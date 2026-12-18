@@ -2,7 +2,13 @@
 // Platform-neutral core of Familiar (no `vscode` import); kept extractable as @vibeskoding/familiar-core.
 module.exports = {
   host: require('./host'),
+  ids: require('./ids'),
   model: require('./model'),
+  pending: require('./pending'),
+  projects: require('./projects'),
   search: require('./search'),
   sources: require('./sources'),
+  text: require('./text'),
+  trash: require('./trash'),
+  util: require('./util'),
 };

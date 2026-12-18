@@ -1,79 +1,104 @@
 'use strict';
-// Data sources of Familiar (no `vscode` import): agent view sessions and saved conversations per project.
+// Agent view sessions of Familiar (no `vscode` import): what `claude agents` lists, enriched from Claude Code's files.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const host = require('./host');
+const ids = require('./ids');
 const model = require('./model');
 
-const JOB_ID = /^[0-9a-f]{6,64}$/i;
-const MAX_HEADS = 10;
-const TAIL_BYTES = [262144, 4194304];
+const TAIL_BYTES = 262144;
+const MAX_STATE_BYTES = 1024 * 1024;
 
-/** Transcript file of a session started in `cwd`. */
-function transcriptOf(sessionId, cwd) {
-  return path.join(host.configDir(), 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
+/** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. */
+function transcriptOf(sessionId, cwd, configDir = host.configDir()) {
+  if (!ids.isSessionId(sessionId) || !ids.isAbsolutePath(cwd)) return undefined;
+  return path.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
 }
 
 /** True when the session has at least one turn on disk; a chat closed before its first message has none. */
-async function hasConversation(sessionId, cwd) {
+async function hasConversation(sessionId, cwd, configDir = host.configDir()) {
+  const file = transcriptOf(sessionId, cwd, configDir);
+  if (!file) return false;
   try {
-    return Boolean(model.lastTurn(await host.readTail(transcriptOf(sessionId, cwd), TAIL_BYTES[0])));
+    return Boolean(model.lastTurn(await host.readTail(file, TAIL_BYTES)));
   } catch {
     return false;
   }
 }
 
+/** The only fields of a job's state file Familiar keeps (the file may also hold credentials, which are never read on). */
+function pickJob(job) {
+  const result = job.output && typeof job.output === 'object' ? job.output.result : undefined;
+  return { state: job.state, detail: job.detail, needs: job.needs, output: { result }, lastTerminalAt: job.lastTerminalAt, updatedAt: job.updatedAt };
+}
+
 /** Every agent-view session (`claude agents --json --all`) with its summary and where its process lives. */
 class AgentsSource {
-  constructor(claudePath) {
+  /** `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension). */
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir() } = {}) {
     this.claudePath = claudePath;
+    this.table = table;
+    this.configDir = configDir;
     this.jobs = new Map();
-    this.parents = new Map();
   }
 
-  /** Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another window's. */
+  /**
+   * Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another window's;
+   * `startKey` identifies the process for a safe kill. One process-table snapshot per call.
+   * O(sessions) time and memory plus one external command and one snapshot.
+   */
   async list() {
-    const raw = model.parseAgents(await host.run(this.claudePath(), ['agents', '--json', '--all']));
-    const marked = await Promise.all(raw.map((s) => this.mark(s)));
-    const live = new Set(marked.map((s) => s.pid).filter(Boolean));
-    for (const pid of this.parents.keys()) if (!live.has(pid)) this.parents.delete(pid);
-    return Promise.all(model.dedupeBySession(marked).map(async (s) => this.withLastActivity(await this.enrich(s))));
+    const raw = model.parseAgents(await host.run(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
+    const table = await this.snapshotOf(raw);
+    const rows = model.dedupeBySession(raw.map((s) => this.mark(s, table)));
+    this.forgetJobsNotIn(rows);
+    return Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
+  }
+
+  /** The process table rows of the listed pids and their parents; empty when it cannot be read (nothing is marked). */
+  async snapshotOf(sessions) {
+    try {
+      return await this.table.snapshot(sessions.map((s) => s.pid));
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** Add `startKey`, and mark an interactive session whose process is a child of a VS Code extension host. */
+  mark(s, table) {
+    const row = Number.isSafeInteger(s.pid) ? table.get(s.pid) : undefined;
+    if (!row) return s;
+    const marked = { ...s, startKey: row.startKey };
+    if (s.kind === 'background' || !s.sessionId) return marked;
+    if (row.ppid === process.pid) return { ...marked, inPanel: true };
+    const parent = table.get(row.ppid);
+    return parent && model.isExtensionHost(parent.command) ? { ...marked, inOtherWindow: true } : marked;
   }
 
   /** Add `lastActivity` (the transcript's last write); `empty` when the session has no transcript (no message sent). */
   async withLastActivity(s) {
-    if (!s.sessionId || !s.cwd) return s;
+    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    if (!file) return s;
     try {
-      return { ...s, lastActivity: (await fs.promises.stat(transcriptOf(s.sessionId, s.cwd))).mtimeMs };
+      return { ...s, lastActivity: (await fs.promises.stat(file)).mtimeMs };
     } catch {
       return { ...s, empty: true };
     }
   }
 
-  /** Mark an interactive session whose process is a child of a VS Code extension host. */
-  async mark(s) {
-    if (s.kind === 'background' || !s.pid || !s.sessionId) return s;
-    if (!this.parents.has(s.pid)) {
-      const ppid = await host.parentOf(s.pid);
-      const isHost = ppid ? model.isExtensionHost(await host.commandOf(ppid)) : false;
-      this.parents.set(s.pid, { ppid, isHost });
-    }
-    const { ppid, isHost } = this.parents.get(s.pid);
-    if (ppid === process.pid) return { ...s, inPanel: true };
-    return isHost ? { ...s, inOtherWindow: true } : s;
-  }
-
   /** Add `summary` and `updatedAt` from the job's state file, re-parsed only when it changed. */
   async enrich(s) {
-    if (s.kind !== 'background' || !JOB_ID.test(String(s.id || ''))) return s;
-    const file = path.join(host.configDir(), 'jobs', s.id, 'state.json');
+    if (s.kind !== 'background' || !ids.isJobId(s.id)) return s;
+    const file = path.join(this.configDir, 'jobs', s.id, 'state.json');
     try {
-      const { mtimeMs } = await fs.promises.stat(file);
+      const st = await fs.promises.stat(file);
+      if (!st.isFile() || st.size > MAX_STATE_BYTES) return s;
       let hit = this.jobs.get(s.id);
-      if (!hit || hit.mtimeMs !== mtimeMs) {
-        const job = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      if (!hit || hit.mtimeMs !== st.mtimeMs) {
+        const job = pickJob(JSON.parse(await fs.promises.readFile(file, 'utf8')));
         // lastTerminalAt reproduces the terminal agent view's order (checked on 20 sessions, 2026-12-19).
-        hit = { mtimeMs, summary: model.summaryOf(job), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
+        hit = { mtimeMs: st.mtimeMs, summary: model.summaryOf(job), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
         this.jobs.set(s.id, hit);
       }
       return { ...s, summary: hit.summary, updatedAt: Number.isFinite(hit.updatedAt) ? hit.updatedAt : undefined };
@@ -81,78 +106,12 @@ class AgentsSource {
       return s;
     }
   }
-}
 
-/** Saved conversations of the open folders and their subfolders, listed through `ccrew sessions list`. */
-class ProjectsSource {
-  constructor(ccrewPath) {
-    this.ccrewPath = ccrewPath;
-    this.cwdOf = new Map();
-    this.cache = new Map();
-    this.ends = new Map();
-  }
-
-  /** Sessions under `roots` (absolute folders), newest data per project folder, re-listed only when files changed. */
-  async list(roots) {
-    const base = path.join(host.configDir(), 'projects');
-    let names = [];
-    try {
-      names = await fs.promises.readdir(base);
-    } catch {
-      return [];
-    }
-    const dirs = new Set(roots.flatMap((r) => model.projectDirsUnder(names, r)));
-    const out = await Promise.all([...dirs].map((d) => this.listDir(path.join(base, d), roots)));
-    const seen = new Set();
-    return out.flat().filter((r) => !seen.has(r.sessionId) && seen.add(r.sessionId));
-  }
-
-  /** Sessions of one project folder, when its working directory lies under one of `roots`. */
-  async listDir(dir, roots) {
-    const files = (await fs.promises.readdir(dir).catch(() => [])).filter((f) => f.endsWith('.jsonl'));
-    if (!files.length) return [];
-    const stats = await Promise.all(files.map((f) => fs.promises.stat(path.join(dir, f)).catch(() => undefined)));
-    const signature = `${files.length}:${Math.max(...stats.map((st) => (st ? st.mtimeMs : 0)))}`;
-    const cwd = await this.workingDir(dir, files);
-    if (!cwd || !model.isInside(cwd, roots)) return [];
-    const hit = this.cache.get(dir);
-    if (hit && hit.signature === signature) return hit.rows;
-    const listed = model.parseCcrewList(await host.run(this.ccrewPath(), ['sessions', 'list', '--dir', cwd, '--json']), cwd);
-    const rows = await Promise.all(listed.map(async (r) => ({ ...r, endState: await this.endState(path.join(dir, `${r.sessionId}.jsonl`)) })));
-    this.cache.set(dir, { signature, rows });
-    return rows;
-  }
-
-  /** How the conversation in `file` ended (model.endStateOf), re-read only when the file changed. */
-  async endState(file) {
-    try {
-      const { mtimeMs, size } = await fs.promises.stat(file);
-      const hit = this.ends.get(file);
-      if (hit && hit.mtimeMs === mtimeMs) return hit.state;
-      let state;
-      for (const bytes of TAIL_BYTES) {
-        state = model.endStateOf(await host.readTail(file, bytes));
-        if (state || bytes >= size) break;
-      }
-      this.ends.set(file, { mtimeMs, state });
-      return state;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** Working directory of a project folder: a transcript `cwd` whose encoding equals the folder name, found once. */
-  async workingDir(dir, files) {
-    if (this.cwdOf.has(dir)) return this.cwdOf.get(dir);
-    for (const f of files.slice(0, MAX_HEADS)) {
-      const cwd = model.cwdForProjectDir(path.basename(dir), model.extractCwds(await host.readHead(path.join(dir, f)).catch(() => '')));
-      if (cwd) {
-        this.cwdOf.set(dir, cwd);
-        return cwd;
-      }
-    }
-    return undefined;
+  /** Drop cached job summaries of jobs that are no longer listed. */
+  forgetJobsNotIn(rows) {
+    const listed = new Set(rows.map((s) => s.id));
+    for (const id of this.jobs.keys()) if (!listed.has(id)) this.jobs.delete(id);
   }
 }
 
-module.exports = { AgentsSource, ProjectsSource, hasConversation, transcriptOf };
+module.exports = { AgentsSource, hasConversation, transcriptOf };

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const m = require('../../src/core/model');
 
+const SID = '0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48';
 const NOW = Date.UTC(2026, 11, 19, 0, 0, 0);
 const MIN = 60000;
 const DAY = 86400000;
@@ -45,16 +46,13 @@ test('firstLine and summaryOf follow the terminal agent view', () => {
   assert.equal(m.summaryOf(null), '');
 });
 
-test('age, localStamp and parseStamp at their boundaries', () => {
+test('age and localStamp at their boundaries', () => {
   assert.equal(m.age(NOW - 59 * MIN, NOW), '59m');
   assert.equal(m.age(NOW - 60 * MIN, NOW), '1h');
   assert.equal(m.age(NOW - 48 * 60 * MIN, NOW), '2d');
   assert.equal(m.age(0, NOW), '');
   assert.equal(m.age(NOW + MIN, NOW), '0m');
   assert.match(m.localStamp(NOW), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$/);
-  assert.equal(m.parseStamp('2026-12-19 03:54 +07:00'), Date.UTC(2026, 11, 18, 20, 54));
-  assert.ok(Number.isNaN(m.parseStamp('yesterday')));
-  assert.ok(Number.isNaN(m.parseStamp(undefined)));
 });
 
 test('recency prefers the transcript write, then the job update, then the start; busy is now', () => {
@@ -169,7 +167,8 @@ test('isInside and canOpenInPanel: true and false positives', () => {
 
 test('panelUri with and without a session', () => {
   assert.equal(m.panelUri('vscode'), 'vscode://anthropic.claude-code/open');
-  assert.equal(m.panelUri('vscode', 'a b&c'), 'vscode://anthropic.claude-code/open?session=a%20b%26c');
+  assert.equal(m.panelUri('vscode', SID), `vscode://anthropic.claude-code/open?session=${SID}`);
+  for (const bad of ['a b&c', '../x', SID.slice(1), `${SID}&x=1`, '', null, 42]) assert.equal(m.panelUri('vscode', bad), 'vscode://anthropic.claude-code/open', String(bad));
 });
 
 test('backgroundForTab and dedupeBySession', () => {
@@ -186,10 +185,31 @@ test('backgroundForTab and dedupeBySession', () => {
 
 test('argv builders never let text become a flag', () => {
   assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name', 'n', '--', '-x']);
-  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: 'u', name: 'n' }), ['--resume', 'u', '--bg', '--name', 'n']);
-  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: 'u' }, 'go'), ['--resume', 'u', '--bg', '--', 'go']);
-  assert.deepEqual(m.renameArgs('u', '  edot/finops:\n ap '), ['--resume', 'u', '--bg', '--', '/rename edot/finops: ap']);
+  assert.deepEqual(m.newSessionArgs('--dangerously-skip-permissions'), ['--bg', '--', '--dangerously-skip-permissions']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name', 'n']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID }, 'go'), ['--resume', SID, '--bg', '--', 'go']);
+  assert.deepEqual(m.renameArgs(SID, '  edot/finops:\n ap '), ['--resume', SID, '--bg', '--', '/rename edot/finops: ap']);
+  assert.deepEqual(m.renameArgs(SID, '--dangerously-skip-permissions'), ['--resume', SID, '--bg', '--', '/rename --dangerously-skip-permissions']);
+});
+
+test('argv builders reject a name that starts with a dash and ids that are not UUIDs', () => {
+  assert.throws(() => m.newSessionArgs('p', '--dangerously-skip-permissions'), /start with/);
+  assert.throws(() => m.newSessionArgs('p', '  -p'), /start with/);
+  assert.throws(() => m.moveToBackgroundArgs({ sessionId: SID, name: '-x' }), /start with/);
+  for (const bad of ['u', '-p', '../x', `${SID} --x`, undefined]) {
+    assert.throws(() => m.moveToBackgroundArgs({ sessionId: bad }), /session id/, String(bad));
+    assert.throws(() => m.renameArgs(bad, 'n'), /session id/, String(bad));
+  }
+});
+
+test('cleanName: one clean line of at most 200 characters', () => {
   assert.equal(m.cleanName('\n'), '');
+  assert.equal(m.cleanName('a\u001b[31m\r\nb\u202ec'), 'a[31m bc');
+  assert.equal(m.cleanName('x'.repeat(200)).length, 200);
+  assert.equal(m.cleanName('x'.repeat(201)).length, 200);
+  assert.equal(m.cleanName('😀'.repeat(150)).length, 200);
+  assert.equal(m.cleanName(null), '');
+  assert.equal(m.cleanName('日本語 \u0007 テスト'), '日本語 テスト');
 });
 
 test('attachIdFrom reads the short id printed by claude --bg', () => {
@@ -198,10 +218,7 @@ test('attachIdFrom reads the short id printed by claude --bg', () => {
   assert.equal(m.attachIdFrom(undefined), undefined);
 });
 
-test('parsePpid and isExtensionHost', () => {
-  assert.equal(m.parsePpid('572026 (2.1.348) S 572010 1 1'), 572010);
-  assert.equal(m.parsePpid('42 (a (b) c) S 7 42'), 7);
-  assert.equal(m.parsePpid(''), undefined);
+test('isExtensionHost', () => {
   assert.equal(m.isExtensionHost('node\0--max-old\0--type=extensionHost\0--transformURIs'), true);
   assert.equal(m.isExtensionHost('node --type=extensionHost --x'), true);
   assert.equal(m.isExtensionHost('node --type=extensionHostX'), false);
@@ -227,16 +244,9 @@ test('extractCwds and cwdForProjectDir pick the folder whose encoding matches', 
   assert.deepEqual(m.extractCwds(undefined), []);
 });
 
-test('parseAgents and parseCcrewList', () => {
+test('parseAgents', () => {
   assert.deepEqual(m.parseAgents('[]'), []);
   assert.throws(() => m.parseAgents('{}'), /array/);
-  const rows = m.parseCcrewList(JSON.stringify({ sessions: [
-    { id: 'u1', title: 'edot/research: claude', first_prompt: 'hai', last_activity: '2026-12-19 03:54 +07:00' }, { title: 'no id' }] }), '/w');
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].sessionId, 'u1');
-  assert.equal(rows[0].cwd, '/w');
-  assert.equal(rows[0].lastActivity, Date.UTC(2026, 11, 18, 20, 54));
-  assert.deepEqual(m.parseCcrewList('[]', '/w'), []);
 });
 
 test('isArchived: manual, automatic by age, unarchive window, live and off', () => {

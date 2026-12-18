@@ -1,6 +1,8 @@
 'use strict';
 // Pure helpers of Familiar: no `vscode` import, so `node --test` covers them.
 const path = require('path');
+const ids = require('./ids');
+const text = require('./text');
 
 const MS_PER_MINUTE = 60000;
 const MS_PER_DAY = 86400000;
@@ -41,14 +43,14 @@ const OUTSIDE = { label: 'Folder not open in this window', icon: 'circle-filled'
 const OVERLAP = { label: 'Parent folder of this window\'s folder', icon: 'circle-filled', color: 'charts.purple' };
 
 /** Where a session's folder lies: `inside` an open folder, `overlap` (it contains one), or `outside` (unrelated). */
-function relationOf(s, folders) {
-  if (!s || !s.cwd || !folders || !folders.length || isInside(s.cwd, folders)) return 'inside';
-  return folders.some((f) => isInside(f, [s.cwd])) ? 'overlap' : 'outside';
+function relationOf(s, folders, p = path) {
+  if (!s || !s.cwd || !folders || !folders.length || isInside(s.cwd, folders, p)) return 'inside';
+  return folders.some((f) => isInside(f, [s.cwd], p)) ? 'overlap' : 'outside';
 }
 
 /** Bullet of a session: its state colour inside this window's folders, purple when overlapping, bright orange when unrelated; a ring once its process is gone. */
-function iconOf(s, folders) {
-  const relation = relationOf(s, folders);
+function iconOf(s, folders, p = path) {
+  const relation = relationOf(s, folders, p);
   const base = relation === 'overlap' ? OVERLAP : relation === 'outside' ? OUTSIDE : STATES[stateOf(s)];
   const noProcess = Boolean(s) && !s.pid && (s.kind === 'background' || Boolean(s.endState));
   const ring = noProcess && base.icon === 'circle-filled';
@@ -148,12 +150,6 @@ function localStamp(ms) {
     + `${sign}${pad(Math.floor(abs / MINUTES_PER_HOUR))}:${pad(abs % MINUTES_PER_HOUR)}`;
 }
 
-/** Parse ccrew's `YYYY-MM-DD HH:MM +HH:MM` into epoch ms. */
-function parseStamp(text) {
-  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) ([+-]\d{2}:\d{2})$/.exec(String(text || '').trim());
-  return m ? Date.parse(`${m[1]}T${m[2]}:00${m[3]}`) : NaN;
-}
-
 /** Row description, shown after the title: `· <how long ago it was last active>` (`· 1m`, `· 12h`, `· 7d`). */
 function describe(s, now = Date.now()) {
   const ago = age(lastActive(s, now), now);
@@ -172,26 +168,21 @@ function tooltip(s, now = Date.now()) {
   return rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
 }
 
-/** True when `cwd` lies inside one of `folders` (absolute paths). */
-function isInside(cwd, folders) {
-  if (!cwd) return false;
-  return folders.some((f) => {
-    const rel = path.relative(f, cwd);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-  });
+/** True when `cwd` lies inside one of `folders` (absolute paths, in path module `p`). O(folders). */
+function isInside(cwd, folders, p = path) {
+  return folders.some((f) => ids.isInside(cwd, f, p));
 }
 
 /** True when the official chat panel can resume `s` here: only sessions of a folder open in this window. */
-function canOpenInPanel(s, folders) {
+function canOpenInPanel(s, folders, p = path) {
   if (!s || !s.sessionId || !s.cwd) return false;
-  const cwd = path.resolve(s.cwd);
-  return folders.some((f) => path.resolve(f) === cwd);
+  return folders.some((f) => ids.isInside(s.cwd, f, p) && ids.isInside(f, s.cwd, p));
 }
 
-/** Documented URL that opens the chat panel, on session `sessionId` when given. */
+/** Documented URL that opens the chat panel, on session `sessionId` when it is a valid session UUID; else the plain URL. */
 function panelUri(scheme, sessionId) {
   const base = `${scheme}://anthropic.claude-code/open`;
-  return sessionId ? `${base}?session=${encodeURIComponent(sessionId)}` : base;
+  return ids.isSessionId(sessionId) ? `${base}?session=${encodeURIComponent(sessionId)}` : base;
 }
 
 /** Running background session that a chat tab labelled `label` was opened for, if exactly one matches. */
@@ -209,22 +200,22 @@ function dedupeBySession(sessions) {
 /** argv for a new `claude --bg`; `--` keeps a prompt that starts with `-` from being read as a flag. */
 function newSessionArgs(prompt, name) {
   const args = ['--bg'];
-  if (name && name.trim()) args.push('--name', name.trim());
+  if (cleanName(name)) args.push('--name', flagSafeName(name));
   args.push('--', prompt);
   return args;
 }
 
 /** argv that continues a saved conversation as a background session under the same id. */
 function moveToBackgroundArgs(s, prompt) {
-  const args = ['--resume', s.sessionId, '--bg'];
-  if (s.name) args.push('--name', s.name);
+  const args = ['--resume', requireSessionId(s.sessionId), '--bg'];
+  if (cleanName(s.name)) args.push('--name', flagSafeName(s.name));
   if (prompt) args.push('--', prompt);
   return args;
 }
 
 /** argv that renames a background session in place: it wakes under the same id and runs `/rename`. */
 function renameArgs(sessionId, name) {
-  return ['--resume', sessionId, '--bg', '--', `/rename ${cleanName(name)}`];
+  return ['--resume', requireSessionId(sessionId), '--bg', '--', `/rename ${cleanName(name)}`];
 }
 
 /** Short id from `claude --bg` output (`claude attach <id>`), else undefined. */
@@ -233,17 +224,22 @@ function attachIdFrom(text) {
   return m ? m[1] : undefined;
 }
 
-/** A session or group name on one line, trimmed. */
+/** A session or group name on one line: control characters and bidi overrides removed, trimmed, at most 200 characters. */
 function cleanName(name) {
-  return String(name || '').replace(/\s+/g, ' ').trim();
+  return text.cleanDisplay(name);
 }
 
-/** Parent pid from the text of `/proc/<pid>/stat` (the command name may hold spaces and parentheses). */
-function parsePpid(statText) {
-  if (typeof statText !== 'string') return undefined;
-  const fields = statText.slice(statText.lastIndexOf(')') + 2).split(' ');
-  const ppid = Number(fields[1]);
-  return Number.isInteger(ppid) && ppid > 0 ? ppid : undefined;
+/** A name that is safe as the value of `--name`: a clean line that does not start with `-` (it would read as a flag); throws otherwise. */
+function flagSafeName(name) {
+  const clean = cleanName(name);
+  if (clean.startsWith('-')) throw new Error('A session name cannot start with "-"');
+  return clean;
+}
+
+/** `sessionId` when it is a valid session UUID; throws otherwise (it ends up in argv). */
+function requireSessionId(sessionId) {
+  if (!ids.isSessionId(sessionId)) throw new Error('Not a valid session id');
+  return sessionId;
 }
 
 /** True for a VS Code extension host command line (NUL- or space-separated). */
@@ -256,9 +252,9 @@ function encodeProjectDir(dir) {
   return String(dir).replace(/[^A-Za-z0-9]/g, '-');
 }
 
-/** Project folder names that can hold sessions of `root` or its subfolders. */
-function projectDirsUnder(names, root) {
-  const prefix = encodeProjectDir(root);
+/** Project folder names that can hold sessions of `root` or its subfolders (a trailing separator on `root` is ignored). */
+function projectDirsUnder(names, root, p = path) {
+  const prefix = encodeProjectDir(p.resolve(root));
   return names.filter((n) => n === prefix || n.startsWith(`${prefix}-`));
 }
 
@@ -286,15 +282,6 @@ function parseAgents(stdout) {
   const data = JSON.parse(stdout);
   if (!Array.isArray(data)) throw new Error('claude agents --json did not return an array');
   return data.filter((s) => s && typeof s === 'object');
-}
-
-/** Sessions of `ccrew sessions list --json` as rows with `sessionId`, `title`, `firstPrompt`, `lastActivity`. */
-function parseCcrewList(stdout, cwd) {
-  const data = JSON.parse(stdout);
-  const rows = Array.isArray(data) ? data : (data && Array.isArray(data.sessions) ? data.sessions : []);
-  return rows.filter((r) => r && r.id).map((r) => ({
-    sessionId: r.id, title: r.title || '', firstPrompt: r.first_prompt || '', lastActivity: parseStamp(r.last_activity), cwd,
-  }));
 }
 
 /** By name (natural order, case-insensitive), then most recent first. */
@@ -369,14 +356,14 @@ function groupBackground(sessions, store, compare = byName) {
  * Explorer-like folder tree of sessions under `root`: a node per folder that holds sessions or leads to one; chains
  * of folders without sessions are compacted into one `a/b/c` node, as Explorer's compact folders do.
  */
-function buildProjectTree(root, sessions, compare = byName) {
-  const top = { name: path.basename(root), path: root, folders: new Map(), sessions: [] };
+function buildProjectTree(root, sessions, compare = byName, p = path) {
+  const top = { name: p.basename(root), path: root, folders: new Map(), sessions: [] };
   for (const s of sessions) {
-    const rel = path.relative(root, s.cwd || root);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    if (s.cwd && !ids.isInside(s.cwd, root, p)) continue;
+    const rel = p.relative(root, s.cwd || root);
     let node = top;
-    for (const part of rel.split(path.sep).filter(Boolean)) {
-      if (!node.folders.has(part)) node.folders.set(part, { name: part, path: path.join(node.path, part), folders: new Map(), sessions: [] });
+    for (const part of rel.split(p.sep).filter(Boolean)) {
+      if (!node.folders.has(part)) node.folders.set(part, { name: part, path: p.join(node.path, part), folders: new Map(), sessions: [] });
       node = node.folders.get(part);
     }
     node.sessions.push(s);
@@ -403,8 +390,8 @@ function countSessions(node) {
 }
 
 module.exports = {
-  STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, parseStamp, describe,
+  STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltip, isInside, canOpenInPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, parsePpid, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
-  parseCcrewList, byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
+  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
+  byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

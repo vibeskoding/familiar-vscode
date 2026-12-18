@@ -1,42 +1,151 @@
 'use strict';
-// Process and CLI helpers of Familiar (no `vscode` import).
+// Process and CLI helpers of Familiar (no `vscode` import). Paths come from `path` and `os.homedir()` only.
 const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const ids = require('./ids');
 const model = require('./model');
 
 const EXEC_TIMEOUT_MS = 30000;
 const MAX_BUFFER_BYTES = 32 * 1024 * 1024;
+const MAX_ERROR_CHARS = 2048;
 const EXIT_POLL_MS = 250;
 const HEAD_BYTES = 65536;
+const POWERSHELL_TIMEOUT_MS = 10000;
+const PROC_STAT_STARTTIME_INDEX = 19; // field 22 of /proc/<pid>/stat, counted from the state field (field 3)
+const WINDOWS_SHIM_EXT = /\.(cmd|bat)$/i;
+const MAX_SHIM_BYTES = 65536;
+const SHIM_ENTRY = /"%dp0%\\([^"%]+\.[cm]?js)"/i;
+const TABLE_MAX_BUFFER = 8 * 1024 * 1024;
+const PS_PATH = '/bin/ps';
+const CIM_QUERY = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress';
 
-/** Claude Code's config folder (`CLAUDE_CONFIG_DIR` aware). */
-function configDir() {
-  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+/** Claude Code's config folder: `CLAUDE_CONFIG_DIR` when it is an absolute path, else `<home>/.claude`. */
+function configDir({ env = process.env, home = os.homedir() } = {}) {
+  const fromEnv = typeof env.CLAUDE_CONFIG_DIR === 'string' ? env.CLAUDE_CONFIG_DIR.trim() : '';
+  return ids.isAbsolutePath(fromEnv) ? fromEnv : path.join(home, '.claude');
 }
 
-/** A program from a setting, else `~/.local/bin/<name>` when it exists, else `<name>` on PATH. */
-function resolveProgram(configured, name) {
-  if (configured && configured.trim()) return configured.trim();
-  const exe = process.platform === 'win32' ? `${name}.exe` : name;
-  const local = path.join(os.homedir(), '.local', 'bin', exe);
-  return fs.existsSync(local) ? local : name;
+/** The absolute entries of PATH (empty, `.` and relative entries are skipped: never the working directory). */
+function pathEntries(env, p) {
+  const raw = typeof env.PATH === 'string' ? env.PATH : (typeof env.Path === 'string' ? env.Path : '');
+  return raw.split(p.delimiter).filter((e) => ids.isAbsolutePath(e, p));
 }
 
-/** Run a program without a shell; resolves stdout, rejects with stderr. */
-function run(file, args, cwd) {
+/** Program file names to try for `name`: on Windows `.exe` first, then `.cmd`. */
+function candidatesOf(name, win) {
+  return win ? [`${name}.exe`, `${name}.cmd`] : [name];
+}
+
+/** First existing `<dir>/<name>` over the absolute PATH entries; undefined when none. O(entries). */
+function resolveOnPath(name, { platform = process.platform, env = process.env, exists = fs.existsSync } = {}) {
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  for (const dir of pathEntries(env, p)) {
+    const hit = candidatesOf(name, win).map((c) => p.join(dir, c)).find((c) => exists(c));
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * A program from a setting (trimmed), else `<home>/.local/bin/<name>` when it exists, else the first match on the
+ * absolute PATH entries, else the bare `<name>` (which `run` refuses: it never lets the OS search the working directory).
+ * On Windows each folder is tried for `<name>.exe` first, then `<name>.cmd`.
+ */
+function resolveProgram(configured, name, { platform = process.platform, home = os.homedir(), env = process.env, exists = fs.existsSync } = {}) {
+  if (typeof configured === 'string' && configured.trim()) return configured.trim();
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const dir = p.join(home, '.local', 'bin');
+  const local = candidatesOf(name, win).map((c) => p.join(dir, c)).find((c) => exists(c));
+  return local || resolveOnPath(name, { platform, env, exists }) || name;
+}
+
+/** A Windows system tool from `%SystemRoot%\System32`, so no planted program in the working directory or PATH can stand in. */
+function windowsTool(relative, env = process.env) {
+  return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', relative);
+}
+
+/** The JS entry an npm `.cmd` shim runs (`"%dp0%\node_modules\x\cli.js"`), relative to the shim's folder; undefined when none. */
+function shimEntry(text) {
+  const m = SHIM_ENTRY.exec(String(text || ''));
+  return m && ids.isSafeRel(m[1], path.win32) ? m[1] : undefined;
+}
+
+function spawnRefused(message, code) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+/** `node` and the JS entry of an npm shim `file` (.cmd), so the arguments reach the program byte for byte and no cmd.exe is involved. */
+async function planShim(file, args, { readFile, exists, env }) {
+  const w = path.win32;
+  let text = '';
+  try {
+    text = (await readFile(file)).subarray(0, MAX_SHIM_BYTES).toString('utf8');
+  } catch {
+    throw spawnRefused('Cannot read the .cmd launcher; set a .exe path in the settings.', 'ESHIM');
+  }
+  const entry = shimEntry(text);
+  const dir = w.dirname(file);
+  const node = [w.join(dir, 'node.exe')].find((c) => exists(c)) || resolveOnPath('node', { platform: 'win32', env, exists });
+  if (!entry || !node) throw spawnRefused('This .cmd launcher cannot be run without cmd.exe; install the native claude.exe or set a .exe path in the settings.', 'ESHIM');
+  return { file: node, args: [w.join(dir, entry), ...args], options: {} };
+}
+
+/**
+ * `{ file, args, options }` for execFile: always an absolute `file` (a bare name is searched on the absolute PATH
+ * entries and refused with `ENOENT` when absent); never a shell. A `.cmd` shim on Windows becomes `node <entry.js>`;
+ * a shim that cannot be resolved, or a `.bat`, is refused with code `ESHIM` (CVE-2024-27980: Node cannot spawn it safely).
+ */
+async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists = fs.existsSync, readFile = fs.promises.readFile } = {}) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (typeof file !== 'string' || !file || file.includes('\0') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
+    throw spawnRefused('Invalid program or argument', 'EINVAL');
+  }
+  const target = p.isAbsolute(file) ? file : resolveOnPath(file, { platform, env, exists });
+  if (!target) throw spawnRefused(`${file} was not found`, 'ENOENT');
+  if (platform !== 'win32' || !WINDOWS_SHIM_EXT.test(target)) return { file: target, args, options: {} };
+  if (!/\.cmd$/i.test(target)) throw spawnRefused('A .bat launcher cannot be run safely; set a .exe path in the settings.', 'ESHIM');
+  return planShim(target, args, { readFile, exists, env });
+}
+
+/** The error `run` rejects with: `.code` is 'ENOENT', 'ETIMEDOUT' or the exit code; the message is stderr cut to 2 KB. */
+function runError(err, stderr, timeoutMs) {
+  const timedOut = err.killed === true && err.signal && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+  const detail = String(stderr || '').trim() || (timedOut ? `timed out after ${timeoutMs} ms` : String(err.message || ''));
+  const out = new Error(detail.slice(0, MAX_ERROR_CHARS));
+  out.code = timedOut ? 'ETIMEDOUT' : err.code;
+  return out;
+}
+
+/**
+ * Run a program without a shell; resolves stdout. Always has a timeout (child is killed). Rejects with an Error whose
+ * `.code` is 'ENOENT' (program missing), 'ETIMEDOUT', 'ESHIM' (see spawnPlan) or the exit code.
+ * O(output) time and memory, bounded by `maxBuffer`.
+ */
+async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env } = {}) {
+  const plan = await spawnPlan(file, args);
+  const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
-    cp.execFile(file, args, { cwd, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER_BYTES, windowsHide: true },
-      (err, stdout, stderr) => {
-        if (err) reject(new Error(String(stderr || stdout || err.message).trim()));
-        else resolve(String(stdout));
-      });
+    cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
+      if (err) reject(runError(err, stderr, timeoutMs));
+      else resolve(String(stdout));
+    });
   });
+}
+
+/** True when `err` says the program does not exist. */
+function isMissingProgram(err) {
+  return Boolean(err) && err.code === 'ENOENT';
 }
 
 /** True while process `pid` exists. */
 function alive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -55,65 +164,176 @@ async function waitForExit(pid, timeoutMs) {
   return !alive(pid);
 }
 
-/** Parent pid of `pid` (Linux /proc, else `ps`); undefined when unknown (e.g. Windows). */
-async function parentOf(pid) {
-  if (process.platform === 'linux') {
-    try {
-      return model.parsePpid(await fs.promises.readFile(`/proc/${pid}/stat`, 'utf8'));
-    } catch {
-      return undefined;
-    }
+/** `{ pid, ppid, startKey, command }` from the text of `/proc/<pid>/stat` (the command name may hold spaces and parentheses). */
+function parseProcStat(text) {
+  if (typeof text !== 'string') return undefined;
+  const open = text.indexOf(' (');
+  const close = text.lastIndexOf(')');
+  if (open < 1 || close < open) return undefined;
+  const pid = Number(text.slice(0, open));
+  const fields = text.slice(close + 2).trim().split(' ');
+  const ppid = Number(fields[1]);
+  const startKey = fields[PROC_STAT_STARTTIME_INDEX];
+  if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid) || !/^\d+$/.test(startKey || '')) return undefined;
+  return { pid, ppid, startKey, command: text.slice(open + 2, close) };
+}
+
+const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$/;
+
+/** Rows `{ pid, ppid, startKey, command }` from `ps -A -o pid=,ppid=,lstart=,command=` (macOS); other lines are skipped. O(lines). */
+function parsePsOutput(text) {
+  const rows = [];
+  for (const line of String(text || '').split('\n')) {
+    const m = PS_LINE.exec(line);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), startKey: m[3].replace(/\s+/g, ' '), command: m[4].trim() });
   }
-  if (process.platform === 'win32') return undefined;
+  return rows;
+}
+
+const CIM_DATE = /^\/Date\((-?\d+)\)\/$/;
+
+/** A CIM creation date as a stable string: epoch ms from the `/Date(ms)/` form of Windows PowerShell, else the ISO text. */
+function cimStartKey(value) {
+  const raw = value && typeof value === 'object' ? value.value : value;
+  if (typeof raw !== 'string' || !raw) return '';
+  const m = CIM_DATE.exec(raw);
+  return m ? m[1] : raw;
+}
+
+/** Rows `{ pid, ppid, startKey, command }` from the JSON of `Get-CimInstance Win32_Process` (one object or an array). O(rows). */
+function parseCimJson(text) {
+  const clean = String(text || '').replace(/^﻿/, '').trim();
+  if (!clean) return [];
+  const data = JSON.parse(clean);
+  const list = Array.isArray(data) ? data : [data];
+  return list
+    .filter((o) => o && Number.isSafeInteger(o.ProcessId))
+    .map((o) => ({ pid: o.ProcessId, ppid: Number.isSafeInteger(o.ParentProcessId) ? o.ParentProcessId : 0, startKey: cimStartKey(o.CreationDate), command: typeof o.CommandLine === 'string' ? o.CommandLine : '' }));
+}
+
+/** One process of Linux read from /proc; undefined when it is gone. */
+async function readProc(pid, fsp) {
   try {
-    const ppid = Number((await run('ps', ['-o', 'ppid=', '-p', String(pid)])).trim());
-    return Number.isInteger(ppid) && ppid > 0 ? ppid : undefined;
+    const row = parseProcStat(await fsp.readFile(`/proc/${pid}/stat`, 'utf8'));
+    if (!row || row.pid !== pid) return undefined;
+    const cmdline = await fsp.readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '');
+    return { ...row, command: cmdline.replace(/\0+/g, ' ').trim() || row.command };
   } catch {
     return undefined;
   }
 }
 
-/** Command line of `pid` (Linux /proc, else `ps`); '' when unknown. */
-async function commandOf(pid) {
-  if (process.platform === 'linux') {
-    try {
-      return await fs.promises.readFile(`/proc/${pid}/cmdline`, 'utf8');
-    } catch {
-      return '';
-    }
+/**
+ * Snapshots of the process table, cheap enough to take on every list. `snapshot(pids)` returns a Map pid ->
+ * `{ ppid, command, startKey }` for the requested pids and their parents. Linux reads /proc for those pids only
+ * (O(pids)); macOS runs one `ps` and Windows one PowerShell per refresh (O(all processes)), and concurrent calls share the
+ * refresh in flight. A pid that has died is absent, so a caller can tell a vanished process from a live one.
+ */
+class ProcessTable {
+  constructor({ platform = process.platform, runner = run, fsp = fs.promises } = {}) {
+    this.platform = platform;
+    this.runner = runner;
+    this.fsp = fsp;
+    this.inflight = undefined;
   }
-  if (process.platform === 'win32') return '';
+
+  /** Map of the requested pids and their parents that are alive now. */
+  async snapshot(pids) {
+    const wanted = [...new Set((pids || []).filter((n) => Number.isSafeInteger(n) && n > 0))];
+    if (!wanted.length) return new Map();
+    const table = this.platform === 'linux' ? await this.readLinux(wanted) : await this.refresh();
+    return this.pick(table, wanted);
+  }
+
+  /** Requested rows plus their parents, without the pids of other processes. */
+  pick(table, wanted) {
+    const out = new Map();
+    for (const pid of wanted) {
+      const row = table.get(pid);
+      if (!row) continue;
+      out.set(pid, row);
+      const parent = table.get(row.ppid);
+      if (parent) out.set(row.ppid, parent);
+    }
+    return out;
+  }
+
+  async readLinux(wanted) {
+    const table = new Map();
+    const rows = await Promise.all(wanted.map((pid) => readProc(pid, this.fsp)));
+    const parents = [...new Set(rows.filter(Boolean).map((r) => r.ppid))].filter((pid) => !wanted.includes(pid));
+    const parentRows = await Promise.all(parents.map((pid) => readProc(pid, this.fsp)));
+    for (const r of [...rows, ...parentRows]) if (r) table.set(r.pid, { ppid: r.ppid, command: r.command, startKey: r.startKey });
+    return table;
+  }
+
+  /** The whole table through one external command; calls made while it runs wait for the same result. */
+  refresh() {
+    if (!this.inflight) {
+      this.inflight = this.load().finally(() => {
+        this.inflight = undefined;
+      });
+    }
+    return this.inflight;
+  }
+
+  async load() {
+    const rows = this.platform === 'win32'
+      ? parseCimJson(await this.runner(windowsTool('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', CIM_QUERY], { timeoutMs: POWERSHELL_TIMEOUT_MS, maxBuffer: TABLE_MAX_BUFFER }))
+      : parsePsOutput(await this.runner(PS_PATH, ['-A', '-o', 'pid=,ppid=,lstart=,command='], { maxBuffer: TABLE_MAX_BUFFER }));
+    return new Map(rows.map((r) => [r.pid, { ppid: r.ppid, command: r.command, startKey: r.startKey }]));
+  }
+}
+
+const defaultTable = new ProcessTable();
+
+/** A pid that may be signalled: a safe integer of at least 2 that is neither this process nor its parent (-1 and 0 address groups). */
+function isKillablePid(pid) {
+  return Number.isSafeInteger(pid) && pid >= 2 && pid !== process.pid && pid !== process.ppid;
+}
+
+/** True when `pid` runs now and started at `startKey`; false when it is gone, was reused, or `startKey` is unknown. */
+async function sameProcess(pid, startKey, { table = defaultTable } = {}) {
+  if (!isKillablePid(pid) || typeof startKey !== 'string' || !startKey) return false;
+  const row = (await table.snapshot([pid])).get(pid);
+  return Boolean(row) && row.startKey === startKey;
+}
+
+/** SIGKILL `pid` after proving it is still the process that started at `startKey`; throws otherwise, and for pids that are not killable. */
+async function killProcess(pid, startKey, { table = defaultTable, kill = process.kill.bind(process) } = {}) {
+  if (!isKillablePid(pid)) throw new Error(`Refusing to signal pid ${pid}`);
+  if (!await sameProcess(pid, startKey, { table })) throw new Error(`Process ${pid} is gone or was reused; not killed`);
+  kill(pid, 'SIGKILL');
+}
+
+/** Bytes `[start, end)` of a file as text, clamped to the file size; '' for an empty range. */
+async function readRange(file, start, end) {
+  const handle = await fs.promises.open(file, 'r');
   try {
-    return (await run('ps', ['-o', 'command=', '-p', String(pid)])).trim();
-  } catch {
-    return '';
+    const { size } = await handle.stat();
+    const from = Math.max(0, Math.floor(start));
+    const length = Math.min(end, size) - from;
+    if (!(length > 0)) return '';
+    const buf = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buf, 0, length, from);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await handle.close();
   }
 }
 
 /** The first `bytes` of a file as text. */
-async function readHead(file, bytes = HEAD_BYTES) {
-  const handle = await fs.promises.open(file, 'r');
-  try {
-    const buf = Buffer.alloc(bytes);
-    const { bytesRead } = await handle.read(buf, 0, bytes, 0);
-    return buf.subarray(0, bytesRead).toString('utf8');
-  } finally {
-    await handle.close();
-  }
+function readHead(file, bytes = HEAD_BYTES) {
+  return readRange(file, 0, bytes);
 }
 
 /** The last `bytes` of a file as text (the first line may be cut). */
 async function readTail(file, bytes) {
-  const handle = await fs.promises.open(file, 'r');
-  try {
-    const { size } = await handle.stat();
-    const length = Math.min(bytes, size);
-    const buf = Buffer.alloc(length);
-    const { bytesRead } = await handle.read(buf, 0, length, size - length);
-    return buf.subarray(0, bytesRead).toString('utf8');
-  } finally {
-    await handle.close();
-  }
+  const { size } = await fs.promises.stat(file);
+  return readRange(file, size - bytes, size);
 }
 
-module.exports = { configDir, resolveProgram, run, alive, waitForExit, parentOf, commandOf, readHead, readTail };
+module.exports = {
+  EXEC_TIMEOUT_MS, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, ProcessTable, parseProcStat, parsePsOutput,
+  parseCimJson, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
+};

@@ -106,18 +106,28 @@ async function spawnPlan(file, args, { platform = process.platform, env = proces
   if (typeof file !== 'string' || !file || file.includes('\0') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
     throw spawnRefused('Invalid program or argument', 'EINVAL');
   }
-  const target = p.isAbsolute(file) ? file : resolveOnPath(file, { platform, env, exists });
+  const bare = !/[\\/]/.test(file);
+  const target = p.isAbsolute(file) ? file : (bare && resolveOnPath(file, { platform, env, exists }));
   if (!target) throw spawnRefused(`${file} was not found`, 'ENOENT');
   if (platform !== 'win32' || !WINDOWS_SHIM_EXT.test(target)) return { file: target, args, options: {} };
   if (!/\.cmd$/i.test(target)) throw spawnRefused('A .bat launcher cannot be run safely; set a .exe path in the settings.', 'ESHIM');
   return planShim(target, args, { readFile, exists, env });
 }
 
+/** What went wrong without echoing the command line (it may hold a prompt): the program's stderr, else a fixed phrase. */
+function failureText(err, stderr, timeoutMs, file) {
+  const text = String(stderr || '').trim();
+  if (text) return text;
+  if (err.code === 'ENOENT') return `${path.basename(file)} was not found`;
+  if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return 'the program printed more than the allowed output';
+  if (err.killed === true && err.signal) return `timed out after ${timeoutMs} ms`;
+  return `the program exited with code ${err.code}`;
+}
+
 /** The error `run` rejects with: `.code` is 'ENOENT', 'ETIMEDOUT' or the exit code; the message is stderr cut to 2 KB. */
-function runError(err, stderr, timeoutMs) {
-  const timedOut = err.killed === true && err.signal && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
-  const detail = String(stderr || '').trim() || (timedOut ? `timed out after ${timeoutMs} ms` : String(err.message || ''));
-  const out = new Error(detail.slice(0, MAX_ERROR_CHARS));
+function runError(err, stderr, timeoutMs, file) {
+  const timedOut = err.killed === true && Boolean(err.signal) && err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+  const out = new Error(failureText(err, stderr, timeoutMs, file).slice(0, MAX_ERROR_CHARS));
   out.code = timedOut ? 'ETIMEDOUT' : err.code;
   return out;
 }
@@ -132,7 +142,7 @@ async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = M
   const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
-      if (err) reject(runError(err, stderr, timeoutMs));
+      if (err) reject(runError(err, stderr, timeoutMs, plan.file));
       else resolve(String(stdout));
     });
   });
@@ -202,9 +212,14 @@ function cimStartKey(value) {
 
 /** Rows `{ pid, ppid, startKey, command }` from the JSON of `Get-CimInstance Win32_Process` (one object or an array). O(rows). */
 function parseCimJson(text) {
-  const clean = String(text || '').replace(/^﻿/, '').trim();
+  const clean = String(text || '').replace(/^\ufeff/, '').trim();
   if (!clean) return [];
-  const data = JSON.parse(clean);
+  let data;
+  try {
+    data = JSON.parse(clean);
+  } catch {
+    throw new Error('The process list is not valid JSON');
+  }
   const list = Array.isArray(data) ? data : [data];
   return list
     .filter((o) => o && Number.isSafeInteger(o.ProcessId))

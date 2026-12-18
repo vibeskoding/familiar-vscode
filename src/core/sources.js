@@ -6,6 +6,7 @@ const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
+const { SingleFlight } = require('./util');
 
 const TAIL_BYTES = 262144;
 const MAX_STATE_BYTES = 1024 * 1024;
@@ -36,20 +37,26 @@ function pickJob(job) {
 /** Every agent-view session (`claude agents --json --all`) with its summary and where its process lives. */
 class AgentsSource {
   /** `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension). */
-  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir() } = {}) {
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run } = {}) {
     this.claudePath = claudePath;
     this.table = table;
     this.configDir = configDir;
+    this.runner = runner;
     this.jobs = new Map();
+    this.flight = new SingleFlight();
   }
 
   /**
    * Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another window's;
    * `startKey` identifies the process for a safe kill. One process-table snapshot per call.
-   * O(sessions) time and memory plus one external command and one snapshot.
+   * Concurrent calls share one run. O(sessions) time and memory plus one external command and one snapshot.
    */
-  async list() {
-    const raw = model.parseAgents(await host.run(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
+  list() {
+    return this.flight.run('list', () => this.listNow());
+  }
+
+  async listNow() {
+    const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
     const table = await this.snapshotOf(raw);
     const rows = model.dedupeBySession(raw.map((s) => this.mark(s, table)));
     this.forgetJobsNotIn(rows);
@@ -59,7 +66,7 @@ class AgentsSource {
   /** The process table rows of the listed pids and their parents; empty when it cannot be read (nothing is marked). */
   async snapshotOf(sessions) {
     try {
-      return await this.table.snapshot(sessions.map((s) => s.pid));
+      return await this.table.snapshot(sessions.map((s) => s.pid).filter(Number.isSafeInteger));
     } catch {
       return new Map();
     }

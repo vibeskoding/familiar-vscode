@@ -1,0 +1,198 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const sources = require('../../src/core/sources');
+const model = require('../../src/core/model');
+const h = require('./helpers');
+
+test.after(h.cleanup);
+
+const SID = '0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48';
+const SID2 = '7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
+const MARKER = 'PROVIDER-ENV-MARKER-sk-ant-do-not-keep';
+
+const rowsOf = (list) => list.map((s) => ({ ...s }));
+/** A runner that answers `claude agents --json --all` with `agents` and records its calls. */
+const fakeRunner = (agents) => {
+  const calls = [];
+  const runner = async (file, args, opts) => {
+    calls.push({ file, args, opts });
+    return JSON.stringify(agents);
+  };
+  return { runner, calls };
+};
+/** A process table like host.ProcessTable: the requested pids and their parents. */
+const tableOf = (rows) => ({
+  calls: [],
+  async snapshot(pids) {
+    this.calls.push(pids);
+    const out = new Map();
+    for (const p of pids.filter((x) => rows[x])) {
+      out.set(p, rows[p]);
+      if (rows[rows[p].ppid]) out.set(rows[p].ppid, rows[rows[p].ppid]);
+    }
+    return out;
+  },
+});
+
+test('transcriptOf and hasConversation: invalid ids and folders give undefined / false', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const file = sources.transcriptOf(SID, cwd, cfg);
+  assert.equal(file, path.join(cfg, 'projects', model.encodeProjectDir(cwd), `${SID}.jsonl`));
+  for (const bad of ['../x', 'u', '', undefined, `${SID}/../x`, `${SID}.jsonl`]) assert.equal(sources.transcriptOf(bad, cwd, cfg), undefined, String(bad));
+  for (const bad of ['relative/dir', '', undefined, null, 'a\0b']) assert.equal(sources.transcriptOf(SID, bad, cfg), undefined, String(bad));
+  assert.equal(await sources.hasConversation('../x', cwd, cfg), false);
+  assert.equal(await sources.hasConversation(SID, 'relative', cfg), false);
+  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'no transcript');
+  h.writeJsonl(file, []);
+  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, '0-byte transcript');
+  h.writeJsonl(file, [{ type: 'last-prompt' }, h.user('<command-name>/clear</command-name>')]);
+  assert.equal(await sources.hasConversation(SID, cwd, cfg), false, 'only meta and command echoes');
+  h.writeJsonl(file, [h.user('hello'), h.assistant('hi')]);
+  assert.equal(await sources.hasConversation(SID, cwd, cfg), true);
+});
+
+test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / other window, carries startKey', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const agents = [
+    { kind: 'interactive', pid: 100, sessionId: SID, cwd },
+    { kind: 'interactive', pid: 200, sessionId: SID2, cwd },
+    { kind: 'interactive', pid: 300, sessionId: '11111111-2222-4333-8444-555555555555', cwd },
+    { kind: 'background', id: '99ee0aa8', pid: 400, sessionId: '22222222-2222-4333-8444-555555555555', cwd },
+    { kind: 'background', id: 'bbbbbbbb', sessionId: '33333333-2222-4333-8444-555555555555', cwd },
+    { kind: 'interactive', pid: 999, sessionId: '44444444-2222-4333-8444-555555555555', cwd },
+  ];
+  const table = tableOf({
+    100: { ppid: process.pid, command: 'claude', startKey: 'K100' },
+    200: { ppid: 77, command: 'claude', startKey: 'K200' },
+    77: { ppid: 1, command: 'code --type=extensionHost --x', startKey: 'K77' },
+    300: { ppid: 78, command: 'claude', startKey: 'K300' },
+    78: { ppid: 1, command: 'bash', startKey: 'K78' },
+    400: { ppid: process.pid, command: 'claude --bg', startKey: 'K400' },
+  });
+  const { runner, calls } = fakeRunner(agents);
+  const src = new sources.AgentsSource(() => '/fake/claude', { table, configDir: cfg, runner });
+  const rows = await src.list();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, '/fake/claude');
+  assert.deepEqual(calls[0].args, ['agents', '--json', '--all']);
+  assert.equal(calls[0].opts.cwd, os.homedir(), 'never a workspace folder');
+  assert.equal(table.calls.length, 1, 'one process-table snapshot per list');
+  assert.deepEqual([...table.calls[0]].sort((a, b) => a - b), [100, 200, 300, 400, 999]);
+  const by = (id) => rows.find((r) => r.sessionId === id);
+  assert.equal(by(SID).inPanel, true);
+  assert.equal(by(SID).startKey, 'K100');
+  assert.equal(by(SID2).inOtherWindow, true);
+  assert.equal(by(SID2).inPanel, undefined);
+  assert.equal(by('11111111-2222-4333-8444-555555555555').inOtherWindow, undefined, 'a parent that is not an extension host');
+  assert.equal(by('11111111-2222-4333-8444-555555555555').startKey, 'K300');
+  const bg = by('22222222-2222-4333-8444-555555555555');
+  assert.equal(bg.startKey, 'K400');
+  assert.equal(bg.inPanel, undefined, 'a background session is never a panel session');
+  assert.equal(by('33333333-2222-4333-8444-555555555555').startKey, undefined, 'no pid, no startKey');
+  assert.equal(by('44444444-2222-4333-8444-555555555555').startKey, undefined, 'pid not in the table (gone)');
+  assert.equal(rows.every((r) => r.empty === true), true, 'no transcripts in the fake tree');
+});
+
+test('AgentsSource.list: a failing process table marks nothing; concurrent calls share one run; bad JSON has no input text', async () => {
+  const cfg = h.tempDir();
+  const agents = [{ kind: 'interactive', pid: 100, sessionId: SID, cwd: path.join(h.REPO, 'w') }];
+  const { runner, calls } = fakeRunner(agents);
+  const table = { snapshot: async () => { throw new Error('ps failed'); } };
+  const src = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner });
+  const [a, b] = [src.list(), src.list()];
+  assert.equal(a, b, 'single flight');
+  const rows = await a;
+  assert.equal(calls.length, 1);
+  assert.equal(rows[0].inPanel, undefined);
+  assert.equal(rows[0].startKey, undefined);
+  await src.list();
+  assert.equal(calls.length, 2, 'a later call runs again');
+  const secret = 'sk-ant-SECRET-FRAGMENT';
+  const broken = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => `{"x": "${secret}` });
+  await assert.rejects(broken.list(), (e) => !e.message.includes(secret));
+  const wrong = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => '{"a":1}' });
+  await assert.rejects(wrong.list(), /array/);
+});
+
+test('AgentsSource: job state keeps only the allow-listed fields, never providerEnv; bounded and validated', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const writeState = (id, body) => {
+    fs.mkdirSync(path.join(cfg, 'jobs', id), { recursive: true });
+    fs.writeFileSync(path.join(cfg, 'jobs', id, 'state.json'), typeof body === 'string' ? body : JSON.stringify(body));
+  };
+  writeState('99ee0aa8', {
+    state: 'blocked', needs: 'Which database?', detail: 'working', output: { result: 'done' }, updatedAt: '2026-12-19T01:00:00Z', lastTerminalAt: '2026-12-19T02:00:00Z',
+    providerEnv: { ANTHROPIC_API_KEY: MARKER }, name: 'x', sessionId: SID,
+  });
+  writeState('aaaaaaaa', { state: 'done', output: { result: 'Finished it.\nMore.' }, updatedAt: '2026-12-19T01:00:00Z' });
+  writeState('bbbbbbbb', `{"state":"done","pad":"${'x'.repeat(2 * 1024 * 1024)}"}`);
+  writeState('cccccccc', '{not json sk-ant-LEAK');
+  const agents = [
+    { kind: 'background', id: '99ee0aa8', sessionId: SID, cwd },
+    { kind: 'background', id: 'aaaaaaaa', sessionId: SID2, cwd },
+    { kind: 'background', id: 'bbbbbbbb', cwd },
+    { kind: 'background', id: 'cccccccc', cwd },
+    { kind: 'background', id: '../../etc', cwd },
+    { kind: 'background', id: 'dddddddd', cwd },
+  ];
+  const { runner } = fakeRunner(agents);
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner });
+  const rows = await src.list();
+  const by = (id) => rows.find((r) => r.id === id);
+  assert.equal(by('99ee0aa8').summary, 'Which database?');
+  assert.equal(by('99ee0aa8').updatedAt, Date.parse('2026-12-19T02:00:00Z'), 'lastTerminalAt wins over updatedAt');
+  assert.equal(by('aaaaaaaa').summary, 'Finished it.');
+  assert.equal(by('bbbbbbbb').summary, undefined, 'a state file over 1 MiB is skipped');
+  assert.equal(by('cccccccc').summary, undefined, 'unparseable state is skipped');
+  assert.equal(by('../../etc').summary, undefined, 'an id that is not hex is never joined into a path');
+  assert.equal(by('dddddddd').summary, undefined, 'no state file');
+  const everything = JSON.stringify(rows) + JSON.stringify([...src.jobs.entries()]);
+  assert.ok(!everything.includes(MARKER), 'providerEnv is neither returned nor cached');
+  assert.ok(!everything.includes('LEAK'));
+  assert.deepEqual([...src.jobs.keys()].sort(), ['99ee0aa8', 'aaaaaaaa']);
+});
+
+test('AgentsSource: caches are pruned to the current listing and re-read only when the file changed', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const state = path.join(cfg, 'jobs', 'aaaaaaaa', 'state.json');
+  fs.mkdirSync(path.dirname(state), { recursive: true });
+  fs.writeFileSync(state, JSON.stringify({ state: 'working', detail: 'one' }));
+  fs.utimesSync(state, 1000, 1000);
+  let agents = [{ kind: 'background', id: 'aaaaaaaa', cwd }];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner: async () => JSON.stringify(agents) });
+  assert.equal((await src.list())[0].summary, 'one');
+  fs.writeFileSync(state, JSON.stringify({ state: 'working', detail: 'two' }));
+  fs.utimesSync(state, 1000, 1000);
+  assert.equal((await src.list())[0].summary, 'one', 'same mtime: cached');
+  fs.utimesSync(state, 2000, 2000);
+  assert.equal((await src.list())[0].summary, 'two', 'new mtime: re-read');
+  agents = [];
+  await src.list();
+  assert.equal(src.jobs.size, 0, 'job gone from the listing, gone from the cache');
+});
+
+test('AgentsSource: lastActivity from the transcript; empty without one; invalid ids left alone', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  h.writeJsonl(sources.transcriptOf(SID, cwd, cfg), [h.user('hi')], Date.UTC(2026, 11, 19, 1, 0, 0));
+  const agents = [
+    { kind: 'interactive', sessionId: SID, cwd },
+    { kind: 'interactive', sessionId: SID2, cwd },
+    { kind: 'interactive', sessionId: '../x', cwd },
+    { kind: 'interactive', sessionId: SID, cwd: 'relative' },
+  ];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner: async () => JSON.stringify(agents) });
+  const rows = rowsOf(await src.list());
+  assert.equal(rows[0].lastActivity, Date.UTC(2026, 11, 19, 1, 0, 0));
+  assert.equal(rows.find((r) => r.sessionId === SID2).empty, true);
+  assert.equal(rows.find((r) => r.sessionId === '../x').empty, undefined);
+  assert.equal(rows.find((r) => r.cwd === 'relative').empty, undefined);
+});

@@ -114,7 +114,7 @@ async function measure(root, st) {
 /** Ids of the background jobs whose state.json names `sessionId`. Bounded: 5,000 job folders, 1 MiB per state file; unreadable ones are skipped. */
 async function jobsOfSession(configDir, sessionId) {
   const jobsDir = path.join(configDir, 'jobs');
-  const names = (await fs.promises.readdir(jobsDir).catch(() => [])).filter(ids.isJobId).slice(0, MAX_JOB_DIRS);
+  const names = (await fs.promises.readdir(jobsDir).catch(() => [])).filter(ids.isJobId).sort().slice(0, MAX_JOB_DIRS);
   const sid = sessionId.toLowerCase();
   const same = (v) => typeof v === 'string' && v.toLowerCase() === sid;
   const hits = await mapLimit(names, CONCURRENCY, async (id) => {

@@ -279,7 +279,12 @@ function cwdForProjectDir(dirName, cwds) {
 
 /** Parse `claude agents --json` output; anything but an array is an error. */
 function parseAgents(stdout) {
-  const data = JSON.parse(stdout);
+  let data;
+  try {
+    data = JSON.parse(stdout);
+  } catch {
+    throw new Error('claude agents --json did not return valid JSON');
+  }
   if (!Array.isArray(data)) throw new Error('claude agents --json did not return an array');
   return data.filter((s) => s && typeof s === 'object');
 }

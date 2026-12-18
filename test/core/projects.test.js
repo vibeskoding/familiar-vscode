@@ -1,0 +1,278 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const projects = require('../../src/core/projects');
+const model = require('../../src/core/model');
+const h = require('./helpers');
+
+test.after(h.cleanup);
+
+const T0 = Date.UTC(2026, 11, 19, 3, 0, 0);
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const custom = (t) => ({ type: 'custom-title', customTitle: t, sessionId: 'x' });
+const ai = (t) => ({ type: 'ai-title', aiTitle: t, sessionId: 'x' });
+const first = (cwd, text, extra) => h.user(text, { cwd, ...extra });
+
+/** A fake config folder and a helper that writes `<uuid>.jsonl` for a working folder. */
+function fixture() {
+  const cfg = h.tempDir();
+  const write = (cwd, n, lines, mtime = T0) => {
+    const file = path.join(cfg, 'projects', model.encodeProjectDir(cwd), `${uuid(n)}.jsonl`);
+    h.writeJsonl(file, lines, mtime);
+    return file;
+  };
+  return { cfg, write, src: () => new projects.ProjectsSource({ configDir: cfg }) };
+}
+
+const repo = path.join(h.REPO, 'work', 'repo');
+
+test('titlesFromChunk: last of each kind, cut first line tolerated, boundaries', () => {
+  const lines = [JSON.stringify(custom('first')), JSON.stringify(ai('a1')), JSON.stringify(h.user('x')), JSON.stringify(custom('second')), JSON.stringify(ai('a2'))];
+  assert.deepEqual(projects.titlesFromChunk(lines.join('\n')), { customTitle: 'second', aiTitle: 'a2' });
+  assert.deepEqual(projects.titlesFromChunk(lines.slice(0, 2).join('\n')), { customTitle: 'first', aiTitle: 'a1' });
+  assert.deepEqual(projects.titlesFromChunk(JSON.stringify(ai('only'))), { customTitle: undefined, aiTitle: 'only' });
+  assert.deepEqual(projects.titlesFromChunk(''), { customTitle: undefined, aiTitle: undefined });
+  assert.deepEqual(projects.titlesFromChunk(undefined), { customTitle: undefined, aiTitle: undefined });
+  const whole = JSON.stringify(custom('日本語 ü 😀'));
+  assert.equal(projects.titlesFromChunk(whole).customTitle, '日本語 ü 😀', 'chunk starts exactly at the line start');
+  assert.equal(projects.titlesFromChunk(whole.slice(1)).customTitle, undefined, 'one byte into the line: a cut first line is skipped');
+  assert.equal(projects.titlesFromChunk(`${whole.slice(10)}\n${JSON.stringify(ai('kept'))}`).aiTitle, 'kept');
+  assert.equal(projects.titlesFromChunk(JSON.stringify({ type: 'user', message: { content: 'the word "custom-title" and "ai-title"' } })).customTitle, undefined, 'mentions in text are not records');
+  assert.equal(projects.titlesFromChunk('{"type":"custom-title","customTitle":5}').customTitle, undefined, 'wrong type of value');
+  assert.equal(projects.titlesFromChunk(JSON.stringify(custom(''))).customTitle, '', 'an emptied title is the last word');
+});
+
+test('firstPromptOf: first real prompt, not meta, sidechain, command or reminder echoes', () => {
+  const chunk = [
+    JSON.stringify({ type: 'last-prompt' }),
+    JSON.stringify(h.user('<command-name>/clear</command-name>')),
+    JSON.stringify(h.user('<local-command-stdout>ok</local-command-stdout>')),
+    JSON.stringify(h.user('<system-reminder>be nice</system-reminder>')),
+    JSON.stringify(h.user('meta text', { isMeta: true })),
+    JSON.stringify(h.user('side text', { isSidechain: true })),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'out' }] } }),
+    JSON.stringify(h.assistant('assistant first')),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'Rapat 日本語 😀' }] } }),
+    JSON.stringify(h.user('second prompt')),
+  ].join('\n');
+  assert.equal(projects.firstPromptOf(chunk), 'Rapat 日本語 😀');
+  assert.equal(projects.firstPromptOf(''), '');
+  assert.equal(projects.firstPromptOf(undefined), '');
+  assert.equal(projects.firstPromptOf(JSON.stringify(h.assistant('nope'))), '');
+  assert.equal(projects.firstPromptOf(`{"type":"user","mess\n${JSON.stringify(h.user('ok'))}`), 'ok', 'a damaged line is skipped');
+  assert.equal(projects.firstPromptOf(JSON.stringify(h.user('p'.repeat(5000)))).length, 2000, 'long prompts are clipped');
+});
+
+test('list: sessions under the roots with title, first prompt, activity, cwd, end state and file', async () => {
+  const f = fixture();
+  const sub = path.join(repo, 'pkg', 'api');
+  const file = f.write(repo, 1, [first(repo, 'Fix the login bug\nsecond line'), h.assistant('Done.')], T0);
+  f.write(sub, 2, [first(sub, 'Add endpoint'), h.assistant('ok'), ai('Endpoint work')], T0 + 1000);
+  f.write(path.join(h.REPO, 'work', 'repo2'), 3, [first(path.join(h.REPO, 'work', 'repo2'), 'Sibling with a shared prefix')], T0);
+  f.write(path.join(h.REPO, 'elsewhere'), 4, [first(path.join(h.REPO, 'elsewhere'), 'Unrelated')], T0);
+  const rows = await f.src().list([repo]);
+  assert.deepEqual(rows.map((r) => r.sessionId).sort(), [uuid(1), uuid(2)]);
+  const r1 = rows.find((r) => r.sessionId === uuid(1));
+  assert.deepEqual(r1, { sessionId: uuid(1), title: 'Fix the login bug', firstPrompt: 'Fix the login bug\nsecond line', lastActivity: T0, cwd: repo, endState: 'done', file });
+  const r2 = rows.find((r) => r.sessionId === uuid(2));
+  assert.equal(r2.title, 'Endpoint work');
+  assert.equal(r2.cwd, sub);
+  assert.equal(r2.lastActivity, T0 + 1000);
+  const onlySub = await f.src().list([sub]);
+  assert.deepEqual(onlySub.map((r) => r.sessionId), [uuid(2)]);
+  const both = await f.src().list([repo, path.join(h.REPO, 'elsewhere')]);
+  assert.equal(both.length, 3);
+});
+
+test('list: title precedence custom > ai > first prompt; last record of each kind wins; end states', async () => {
+  const f = fixture();
+  f.write(repo, 1, [first(repo, 'prompt one'), ai('ai old'), h.assistant('x'), custom('mine old'), ai('ai new'), custom('mine new')]);
+  f.write(repo, 2, [first(repo, 'prompt two'), ai('ai only')]);
+  f.write(repo, 3, [first(repo, '<command-name>/x</command-name>'), first(repo, 'real prompt', { isMeta: false })]);
+  f.write(repo, 4, [first(repo, 'asks'), { type: 'assistant', cwd: repo, message: { role: 'assistant', content: [{ type: 'tool_use', name: 'AskUserQuestion', input: {} }] } }]);
+  f.write(repo, 5, [first(repo, 'unanswered')]);
+  const rows = await f.src().list([repo]);
+  const by = (n) => rows.find((r) => r.sessionId === uuid(n));
+  assert.equal(by(1).title, 'mine new');
+  assert.equal(by(2).title, 'ai only');
+  assert.equal(by(3).title, 'real prompt');
+  assert.equal(by(1).endState, 'done');
+  assert.equal(by(4).endState, 'waiting');
+  assert.equal(by(5).endState, 'failed');
+  assert.equal(by(2).endState, 'failed', 'a user prompt without a reply');
+});
+
+test('list: Unicode folders and titles; a title with control characters is shown as one clean line', async () => {
+  const f = fixture();
+  const uni = path.join(h.REPO, 'work', 'ü-日本語-😀');
+  f.write(uni, 1, [first(uni, 'Rapat café 日本語 😀'), custom('名前 \u001b[31m evil\n\u202etitle')]);
+  const rows = await f.src().list([uni]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].cwd, uni);
+  assert.equal(rows[0].title, '名前 [31m evil title');
+});
+
+test('list: 0-byte, non-UUID, memory, session folders and unreadable names are ignored', async () => {
+  const f = fixture();
+  const dir = path.join(f.cfg, 'projects', model.encodeProjectDir(repo));
+  f.write(repo, 1, [first(repo, 'ok')]);
+  f.write(repo, 2, []);
+  fs.writeFileSync(path.join(dir, `${uuid(2)}.jsonl`), '');
+  fs.writeFileSync(path.join(dir, 'notes.jsonl'), `${JSON.stringify(first(repo, 'not a uuid'))}\n`);
+  fs.writeFileSync(path.join(dir, `${uuid(3)}.jsonl.bak`), `${JSON.stringify(first(repo, 'bak'))}\n`);
+  fs.mkdirSync(path.join(dir, 'memory'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'memory', 'MEMORY.md'), 'x');
+  fs.mkdirSync(path.join(dir, uuid(1), 'subagents'), { recursive: true });
+  fs.writeFileSync(path.join(dir, uuid(1), 'subagents', `${uuid(9)}.jsonl`), `${JSON.stringify(first(repo, 'subagent'))}\n`);
+  fs.mkdirSync(path.join(dir, `${uuid(4)}.jsonl`));
+  const rows = await f.src().list([repo]);
+  assert.deepEqual(rows.map((r) => r.sessionId), [uuid(1)]);
+  assert.deepEqual(await f.src().list([]), []);
+  assert.deepEqual(await f.src().list(undefined), []);
+  assert.deepEqual(await f.src().list(['relative/dir', '']), []);
+  assert.deepEqual(await new projects.ProjectsSource({ configDir: path.join(f.cfg, 'missing') }).list([repo]), []);
+});
+
+test('list: two folders that encode to the same project name are told apart by their recorded cwd', async () => {
+  const f = fixture();
+  const dashed = path.join(h.REPO, 'work', 'a-b');
+  const nested = path.join(h.REPO, 'work', 'a', 'b');
+  assert.equal(model.encodeProjectDir(dashed), model.encodeProjectDir(nested), 'the encoding is lossy');
+  f.write(dashed, 1, [first(dashed, 'dashed')]);
+  f.write(nested, 2, [first(nested, 'nested')]);
+  assert.deepEqual((await f.src().list([nested])).map((r) => [r.sessionId, r.cwd]), [[uuid(2), nested]]);
+  assert.deepEqual((await f.src().list([dashed])).map((r) => [r.sessionId, r.cwd]), [[uuid(1), dashed]]);
+  assert.equal((await f.src().list([dashed, nested])).length, 2);
+});
+
+test('list: the same session id in two folders yields the most recent one', async () => {
+  const f = fixture();
+  const other = path.join(repo, 'sub');
+  f.write(repo, 1, [first(repo, 'older copy')], T0);
+  f.write(other, 1, [first(other, 'newer copy')], T0 + 5000);
+  const rows = await f.src().list([repo]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].firstPrompt, 'newer copy');
+});
+
+test('list: prompt and folder beyond the 64 KiB head are found by streaming on', async () => {
+  const f = fixture();
+  const pad = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'z'.repeat(70000) }] } };
+  f.write(repo, 1, [{ cwd: repo, ...pad }, h.user('prompt after the head', { cwd: repo })]);
+  f.write(repo, 2, [pad, h.user('folder and prompt after the head', { cwd: repo })]);
+  f.write(repo, 3, [pad, h.assistant('no prompt anywhere'), { type: 'last-prompt', cwd: repo }]);
+  const rows = await f.src().list([repo]);
+  const by = (n) => rows.find((r) => r.sessionId === uuid(n));
+  assert.equal(by(1).firstPrompt, 'prompt after the head');
+  assert.equal(by(2).firstPrompt, 'folder and prompt after the head');
+  assert.equal(by(3).firstPrompt, '');
+  assert.equal(by(3).title, '');
+});
+
+test('list: titles beyond the 256 KiB tail are found in the 4 MiB tail', async () => {
+  const f = fixture();
+  const filler = (n) => Array.from({ length: n }, () => h.assistant('f'.repeat(1000)));
+  f.write(repo, 1, [first(repo, 'p'), custom('old but custom'), ...filler(400), h.assistant('end')]);
+  f.write(repo, 2, [first(repo, 'p2'), ...filler(10), ai('near the end')]);
+  const rows = await f.src().list([repo]);
+  assert.equal(rows.find((r) => r.sessionId === uuid(1)).title, 'old but custom');
+  assert.equal(rows.find((r) => r.sessionId === uuid(2)).title, 'near the end');
+  const size = fs.statSync(path.join(f.cfg, 'projects', model.encodeProjectDir(repo), `${uuid(1)}.jsonl`)).size;
+  assert.ok(size > 262144 && size < 4194304, `file of ${size} bytes needs the second tail window`);
+});
+
+test('list: cached by (mtime, size); a changed mtime re-reads; a shrunk file is read afresh', async () => {
+  const f = fixture();
+  const file = f.write(repo, 1, [first(repo, 'p'), custom('AAAA')], T0);
+  const src = f.src();
+  assert.equal((await src.list([repo]))[0].title, 'AAAA');
+  fs.writeFileSync(file, `${JSON.stringify(first(repo, 'p'))}\n${JSON.stringify(custom('BBBB'))}\n`);
+  fs.utimesSync(file, T0 / 1000, T0 / 1000);
+  assert.equal((await src.list([repo]))[0].title, 'AAAA', 'same mtime and size: served from the cache');
+  fs.utimesSync(file, (T0 + 5000) / 1000, (T0 + 5000) / 1000);
+  const again = (await src.list([repo]))[0];
+  assert.equal(again.title, 'BBBB', 'new mtime: re-read');
+  assert.equal(again.lastActivity, T0 + 5000);
+  fs.writeFileSync(file, `${JSON.stringify(first(repo, 'p'))}\n${JSON.stringify(custom('C'))}\n`);
+  fs.utimesSync(file, (T0 + 9000) / 1000, (T0 + 9000) / 1000);
+  assert.equal((await src.list([repo]))[0].title, 'C', 'a smaller file is not an append');
+});
+
+test('list: a file that only grew is scanned from the appended bytes only', async () => {
+  const f = fixture();
+  const file = f.write(repo, 1, [first(repo, 'p'), custom('AAAA'), h.assistant('hi')], T0);
+  const src = f.src();
+  assert.equal((await src.list([repo]))[0].title, 'AAAA');
+  assert.equal((await src.list([repo]))[0].endState, 'done');
+  const ino = fs.statSync(file).ino;
+  // Rewrite the old bytes in place (same length, same inode) ...
+  const fd = fs.openSync(file, 'r+');
+  const text = fs.readFileSync(file, 'utf8');
+  fs.writeSync(fd, text.replace('AAAA', 'BBBB'), 0);
+  fs.closeSync(fd);
+  // ... and append a newer title and a turn that did not finish.
+  fs.appendFileSync(file, `${JSON.stringify(ai('appended ai'))}\n${JSON.stringify(first(repo, 'next question'))}\n`);
+  fs.utimesSync(file, (T0 + 1000) / 1000, (T0 + 1000) / 1000);
+  assert.equal(fs.statSync(file).ino, ino);
+  const grown = (await src.list([repo]))[0];
+  assert.equal(grown.title, 'AAAA', 'the changed old bytes were not re-read: custom title still the cached one');
+  assert.equal(grown.endState, 'failed', 'the appended user turn without a reply');
+  assert.equal(grown.lastActivity, T0 + 1000);
+  assert.equal((await f.src().list([repo]))[0].title, 'BBBB', 'a fresh source reads everything');
+});
+
+test('list: appended lines are picked up even when the previous read ended in a half-written line', async () => {
+  const f = fixture();
+  const file = f.write(repo, 1, [first(repo, 'p')], T0);
+  fs.appendFileSync(file, '{"type":"custom-title","customTitle":"Ne');
+  fs.utimesSync(file, T0 / 1000, T0 / 1000);
+  const src = f.src();
+  assert.equal((await src.list([repo]))[0].title, 'p');
+  fs.appendFileSync(file, 'w name","sessionId":"x"}\n');
+  fs.utimesSync(file, (T0 + 1000) / 1000, (T0 + 1000) / 1000);
+  assert.equal((await src.list([repo]))[0].title, 'New name');
+});
+
+test('list: a missing prompt is found in appended bytes; new and deleted files show up; caches are pruned', async () => {
+  const f = fixture();
+  const file = f.write(repo, 1, [{ type: 'last-prompt', cwd: repo }], T0);
+  const src = f.src();
+  assert.equal((await src.list([repo]))[0].firstPrompt, '');
+  fs.appendFileSync(file, `${JSON.stringify(first(repo, 'finally a prompt'))}\n`);
+  fs.utimesSync(file, (T0 + 1000) / 1000, (T0 + 1000) / 1000);
+  assert.equal((await src.list([repo]))[0].title, 'finally a prompt');
+  const second = f.write(repo, 2, [first(repo, 'second')], T0 + 2000);
+  assert.equal((await src.list([repo])).length, 2, 'a new file in an already listed folder');
+  fs.rmSync(second);
+  assert.deepEqual((await src.list([repo])).map((r) => r.sessionId), [uuid(1)]);
+  assert.equal(src.files.size, 1, 'the deleted file left the cache');
+  await src.list([path.join(h.REPO, 'nowhere')]);
+  assert.equal(src.files.size, 0, 'files of folders no longer listed are forgotten');
+  assert.equal(src.dirs.size, 0);
+});
+
+test('list: concurrent calls with the same roots share one run', async () => {
+  const f = fixture();
+  f.write(repo, 1, [first(repo, 'p')]);
+  const src = f.src();
+  const a = src.list([repo]);
+  const b = src.list([repo]);
+  assert.equal(a, b);
+  assert.equal((await a).length, 1);
+  const [c, d] = [src.list([repo, repo]), src.list([repo])];
+  assert.notEqual(c, d, 'other roots, other run');
+  await Promise.all([c, d]);
+});
+
+test('list: thousands of transcripts, bounded concurrency, no spread of the big array', async () => {
+  const f = fixture();
+  const dir = path.join(f.cfg, 'projects', model.encodeProjectDir(repo));
+  fs.mkdirSync(dir, { recursive: true });
+  const line = `${JSON.stringify(first(repo, 'bulk'))}\n`;
+  for (let i = 1; i <= 1500; i += 1) fs.writeFileSync(path.join(dir, `${uuid(i)}.jsonl`), line);
+  const rows = await f.src().list([repo]);
+  assert.equal(rows.length, 1500);
+  assert.ok(rows.every((r) => r.title === 'bulk' && r.cwd === repo));
+});

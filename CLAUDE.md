@@ -56,6 +56,22 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   explicit go for that action.
 - Bump `version` in `package.json` and add a `CHANGELOG.md` entry (Keep a Changelog) in the same commit.
 
+## CI and release (GitHub Actions)
+- `.github/workflows/ci.yml`: every push and PR to `main` runs `npm ci`, `npm test` and `vsce package` on Ubuntu, macOS
+  and Windows with Node 22, and uploads each `.vsix` as an artifact.
+- `.github/workflows/release.yml`: a pushed `v*` tag checks tag = `v` + `package.json` version, tests, packages once,
+  publishes to the VS Marketplace (org secret `VSCE_PAT`) and Open VSX (org secret `OVSX_PAT`; each step is skipped with
+  a log line when its secret is empty), then creates the GitHub Release with the `.vsix` and the CHANGELOG section.
+- Every third-party action is pinned to a full commit SHA with its version in a comment; permissions are least privilege.
+
+Release procedure (only with the owner's go):
+1. One commit: bump `version` in `package.json` and `package-lock.json`, add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md`.
+2. Open a PR to `main`; merge once CI is green on all three operating systems.
+3. On the merged commit: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`.
+4. Watch the Release run; approve the `marketplace` environment if reviewers are set.
+5. Verify the Marketplace page, Open VSX and the GitHub Release. After a partial failure, re-run the failed workflow
+   (`--skip-duplicate` makes it safe); never move or reuse a tag.
+
 ## Reserved names
 | Name | Use |
 |---|---|

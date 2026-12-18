@@ -1,17 +1,53 @@
 # Compliance review: Familiar 0.1.0
 
-Compliance analysis, not legal advice. Qualified counsel must review the items in "For counsel" before the dates named
-there.
+Compliance analysis, not legal advice. Qualified counsel must review the items in "For counsel" before the first
+public publish.
 
 | Field | Value |
 |---|---|
-| Product | Familiar 0.1.0, VS Code extension, package `familiar-vscode`, publisher `vibeskoding`, MIT, copyright "Vibeskoding" |
-| Distribution | Public VSIX on the Visual Studio Marketplace; later Open VSX (CI with `ovsx`); source on GitHub |
-| Scope in | Anthropic marks and interop identifiers; brand assets and palette; disclaimers; Marketplace and Open VSX publisher terms (privacy, data disclosure, licence, IP, listing accuracy); outbound licence and third-party notices; donation links |
+| Product | Familiar 0.1.0, VS Code extension, id `vibeskoding.familiar` (`package.json:2,6`), MIT, copyright "Vibeskoding" |
+| Distribution | Public VSIX on the Visual Studio Marketplace; Open VSX via CI (`ovsx`); source on GitHub `vibeskoding/familiar-vscode` |
+| Scope in | Anthropic marks and interop identifiers; brand assets and palette; disclaimers; Marketplace and Open VSX publisher terms (privacy, data disclosure, executables, licence, IP, listing accuracy); outbound licence and third-party notices; donation links |
 | Scope out | Security design (appsec), code quality, trademark clearance of the name "Familiar" (counsel), tax and payments for donations |
-| Phase | **Phase 1, 2026-12-19**: requirements and checklist drafted; verdicts PENDING. Phase 2 sets PASS/FAIL/N/A against the merged tree and the built VSIX |
-| Facts relied on | Brief from the orchestrator (2026-12-19); `CLAUDE.md:40-49` trademark rules; `package.json` and `.vscodeignore` in the integration worktree as of 2026-12-19; Familiar has no telemetry and no runtime dependencies (owner's statement, verified in phase 2) |
+| Phase | Phase 1 2026-12-19 (requirements, checklist). **Phase 2 2026-12-19: verdicts set** against the integration worktree at HEAD and `.cache/20261219_pkg/familiar-0.1.0.vsix` (file list `.cache/20261219_pkg/vsce.log:10-34`) |
+| Facts relied on | Orchestrator's phase 2 brief (2026-12-19): the VSIX `package.json` and `readme.md` equal the repo files; decisions J1, J2, J3, J7, J8 applied; J4 kept per owner. The VSIX is a zip the agent cannot open; its content is taken from `vsce.log` and the repo files |
 | Author | compliance (legal-compliance-counsel agent); not counsel |
+
+## Verdict
+
+**Overall: FAIL** for the VSIX built on 2026-12-19. **3 FAILs**, all documentation wording (about 10 lines in
+`README.md` and `docs/privacy.md`) plus a repackage. Once F1-F3 are fixed and the VSIX is rebuilt: **PASS WITH
+CONDITIONS**. The conditions (P1-P7) must hold and counsel items K1-K5 must be decided before the first public
+publish.
+
+| Count | Value |
+|---|---|
+| Checklist items | 39 |
+| PASS | **34**, of which 6 hold only with a condition or counsel item (C11 P7, C20 P3, C25 K2, C27 P1, C34 P3, C39 P4) |
+| FAIL | **3** (C21, C23, C31) |
+| N/A now | **2** (C36 checked at upload, P5; C38 owner actions, P6) |
+
+## FAILs
+
+| # | Item | Finding (evidence) | Fix | Owner | Severity |
+|---|---|---|---|---|---|
+| F1 | C23 executables disclosed (S3 §8(d)) | `README.md:145` says Familiar runs `claude` and, where `/proc` is missing, `ps`, and "runs no other binary". On Windows it also runs `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` with `Get-CimInstance Win32_Process` (`src/core/host.js:22,67-69,296-297`). For an npm `claude.cmd` launcher it runs `node.exe` with the CLI's JS entry (`src/core/host.js:83-96`). `docs/privacy.md:12` has the same gap | `README.md:145`: "Familiar launches the `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH; on Windows an npm `claude.cmd` launcher is run through its `node.exe`) and opens terminals for it. To see which process belongs to which window it reads `/proc` on Linux, runs `/bin/ps` on macOS, and runs Windows PowerShell (`Get-CimInstance Win32_Process`, read-only) on Windows. It runs no other program." Same facts in `docs/privacy.md:12` | writer | Medium: the listing must identify launched code |
+| F2 | C31 donation links / listing accuracy (S4 §3(a), S3 §10(f)) | Shipped `readme.md` (= Marketplace page) shows the placeholders `<<KOFI_URL>>` and `<<SAWERIA_URL>>` (`README.md:183-184`) | Option A: owner supplies the two URLs and writer puts them in. Option B: delete the two lines until the accounts exist. **Recommendation: B**, because the release is not blocked on new accounts and the lines can return in 0.1.1. Then repackage | writer, with the owner's URLs or go-ahead | Medium: visibly unfinished and inaccurate listing |
+| F3 | C21/C24 data-disclosure accuracy (S3 §8(b)(iii), S6 §8(b)) | `README.md:132` and `docs/privacy.md:15` say "Familiar never reads or handles Claude credentials or tokens". But Familiar parses whole job `state.json` files (`src/core/sources.js:100-106`, `src/core/trash.js:123-126`), and its own comment says the file "may also hold credentials, which are never read on" (`src/core/sources.js:31`). Behaviour meets S1 (nothing is used, stored or forwarded; only status fields are kept, `src/core/sources.js:32-35`); the sentence overstates it | Replace with: "Familiar never uses, stores or sends Claude credentials or tokens. A Claude Code state file it reads may contain such a value; Familiar keeps only the status fields and discards the rest." (in `README.md:132` and `docs/privacy.md:15`). `NOTICE.md` was already corrected on 2026-12-19 | writer | Low |
+
+After F1-F3: rebuild the VSIX (P1).
+
+## Conditions before the first public publish
+
+| # | Condition | Evidence / reason | Owner |
+|---|---|---|---|
+| P1 | Rebuild the VSIX after F1-F3. The current package's `NOTICE.md` predates the phase 2 corrections to `NOTICE.md` (extension id, trash moves, credentials sentence, `actions/download-artifact`) | `.cache/20261219_pkg/vsce.log:16` | vscode-eng |
+| P2 | The `sponsor` URL resolves only after GitHub Sponsors approves `vibeskoding` (owner kept it, J4). Publish only after approval, or drop the field for 0.1.0. `.github/FUNDING.yml:3` has active `custom` placeholders: replace or comment them before the repository goes public | `package.json:23-25`; `README.md:182` "(once approved)"; `.github/FUNDING.yml:1-3` | owner |
+| P3 | Make the repository public before the Marketplace publish. vsce rewrites the README's relative icon to a GitHub URL (S5 "repository"), and `bugs`, `repository`, privacy and troubleshooting links point to GitHub; all 404 while it is private | `README.md:2,141,166`; `package.json:14-20` | owner |
+| P4 | Replace `<<CONTACT_EMAIL>>` and turn on GitHub private vulnerability reporting | `SECURITY.md:7-8`; `CODE_OF_CONDUCT.md:39` | owner |
+| P5 | Display name "Familiar" and name `familiar` must be free on both registries (S5: names must be unique). This is checked at upload; a web search on 2026-12-19 found no clash | C36 | owner |
+| P6 | Before accepting the agreements, the owner reviews them with counsel (K5): S3 for the Marketplace, S6 v1.1 for Open VSX. The owner must also hold "owner" rights on the Open VSX namespace `vibeskoding` (S7) | C38 | owner |
+| P7 | Screenshots (now placeholder lines `README.md:23,45,53,63`) must not show any Claude or Anthropic logo. Crop or blur the chat panel header. Remove the placeholder lines if no images are ready | C11 | writer, designer |
 
 ## Sources
 
@@ -29,7 +65,7 @@ All read 2026-12-19. WebFetch output is a summary; quoted phrases below were tak
 | S8 | npm registry: esbuild 0.28.2 | https://registry.npmjs.org/esbuild/0.28.2 | `"license": "MIT"` |
 | S9 | npm registry: @vscode/vsce 4.1.1 | https://registry.npmjs.org/@vscode/vsce/4.1.1 | `"license": "MIT"` |
 | S10 | npm registry: ovsx 1.5.0 | https://registry.npmjs.org/ovsx/1.5.0 | `"license": "EPL-2.0"` |
-| S11 | GitHub Actions licences | https://github.com/actions/checkout, https://github.com/actions/setup-node, https://github.com/actions/upload-artifact (LICENSE on `main`) | MIT, "Copyright (c) 2018 GitHub, Inc. and contributors" |
+| S11 | GitHub Actions licences | https://github.com/actions/checkout, https://github.com/actions/setup-node, https://github.com/actions/upload-artifact, https://github.com/actions/download-artifact (LICENSE on `main`) | MIT, "Copyright (c) 2018 GitHub, Inc. and contributors" |
 
 ## Obligations found
 
@@ -42,98 +78,95 @@ All read 2026-12-19. WebFetch output is a summary; quoted phrases below were tak
 | O5 | Claude Code binary unmodified, its sign-in methods not restricted, no paying for or reselling usage | S1 "Can customers offer Claude Code in their products?": "The Claude Code binary must not be modified"; "may not pay for, resell, or intermediate Claude usage" |
 | O6 | Never collect, store, or intermediate Claude credentials or tokens | S1 "Authentication and credential use": "developers may not collect, store, or intermediate Claude.ai credentials or session tokens — sign-in to a Claude account must complete through Anthropic's own flow" |
 | O7 | Privacy policy if the Offering accesses, collects, or transmits personal data | S3 §8(b)(ii): "You must maintain a privacy policy if (i) your Offering accesses, collects or transmits any Personal Data to you or a third party" |
-| O8 | Data disclosures in English in both the description and the README | S3 §8(b)(iii): "if your Offering accesses, collects or transmits any data to you or a third party, you must display the following information ... in both the package or extension description ... and the package or extension README" (items 1-6: conditions incl. "automatically in the background", categories, use and retention, destination, anonymisation) |
+| O8 | Data disclosures in English in both the description and the README | S3 §8(b)(iii): "if your Offering accesses, collects or transmits any data to you or a third party, you must display the following information ... in both the package or extension description ... and the package or extension README" (items 1-6) |
 | O9 | Launch no executable code beyond what the listing identifies | S3 §8(d): "must not install or launch executable code on the user's environment beyond what is identified in or may reasonably be expected from the Listing Information" |
 | O10 | No obfuscation; ordinary minification allowed | S3 §6(d): "must not contain code that has been obfuscated, encrypted, packed"; "ordinary code minification ... is permitted" |
-| O11 | No infringement of third-party IP; we license the Offering to users | S3 §4(b): "must not infringe or misappropriate any intellectual property"; §4(c): "You, not Microsoft, will license ... your Offerings"; S6 §3(a): Listing Information must not violate "third-party trademarks or icons" |
-| O12 | Listing accurate and kept up to date | S4 §3(a): "must be accurate and kept up to date"; S3 §10(f): information "true, accurate, current, and complete"; S6 §8(b): Listing "not misleading" and describes "data collection functions" |
-| O13 | Notifications clearly ours | S4 §1(d): notification "clearly marked as coming from them (and not from Microsoft)" |
+| O11 | No infringement of third-party IP; we license the Offering to users | S3 §4(b), §4(c); S6 §3(a): Listing Information must not violate "third-party trademarks or icons" |
+| O12 | Listing accurate and kept up to date | S4 §3(a): "must be accurate and kept up to date"; S3 §10(f); S6 §8(b): Listing "not misleading" and describes "data collection functions" |
+| O13 | Notifications clearly ours | S4 §1(d): "clearly marked as coming from them (and not from Microsoft)" |
 | O14 | Documentation available or linked | S4 §1(i): "Publishers must make detailed technical documentation available" |
-| O15 | Microsoft marks only per Microsoft guidelines | S3 §4(d): licence to Microsoft Marks "solely as described in the Microsoft Marketing Guidelines" |
-| O16 | Report security events | S3 §8(d) and S4 §6: "report suspected security events ... at the earliest opportunity" (owner: appsec) |
-| O17 | Icon PNG at least 128x128 px, not SVG; README images https and not SVG | S5: "may not be an SVG"; "PNG file of at least 128x128px"; "Image URLs in README.md and CHANGELOG.md need to resolve to https URLs" |
+| O15 | Microsoft marks only per Microsoft guidelines | S3 §4(d) |
+| O16 | Report security events | S3 §8(d), S4 §6 |
+| O17 | Icon PNG at least 128x128 px, not SVG; README images https and not SVG except trusted badges | S5 |
 | O18 | LICENSE file at the root | S5: "Add a LICENSE file to the root of your extension" |
-| O19 | At most 30 keywords; unique name and display name | S5: "more than 30 keywords"; "requires the extension name to be unique"; "The same rule applies for the display name" |
-| O20 | Open VSX: licence stated (else MIT applies), data information disclosed, same identifier, namespace owner | S6 §4(a): if no licence is specified the Offering is "made available under the MIT license"; S6 §6 "Data Information" if you collect data on use; S7: "use the same identifier between registries", "you must own the ... namespace" |
-| O21 | MIT notice in all copies | MIT licence text, `LICENSE:12-13`: "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software" |
+| O19 | At most 30 keywords; unique name and display name | S5 |
+| O20 | Open VSX: licence stated, data information disclosed, same identifier, namespace owner | S6 §4(a), §6; S7 |
+| O21 | MIT notice in all copies | `LICENSE:12-13` |
 
-Terms the owner accepts by publishing (owner's legal commitment, not the agent's): S3 governing law Washington State,
-King County courts (§14(e)), indemnity of Covered Parties (§11(c)), Microsoft may remove "for any reason or no reason"
-(§3(g)); S6 Belgian law, Brussels courts (§11(c)), indemnity of Eclipse (§9(c)).
+Terms the owner accepts by publishing (the owner's legal commitment, not the agent's): S3 Washington law, King County
+courts (§14(e)), indemnity (§11(c)), removal "for any reason or no reason" (§3(g)); S6 Belgian law, Brussels courts
+(§11(c)), indemnity (§9(c)).
 
-## Checklist
+## Checklist (phase 2, 2026-12-19)
 
-Verdicts are PENDING until phase 2. "Now" records what the integration tree showed on 2026-12-19 as early warning,
-not a verdict.
+| # | Item | Requirement | Evidence | Verdict |
+|---|---|---|---|---|
+| C01 | Product name and display name | O1, O2 | `package.json:2-3` `familiar` / `Familiar`; `README.md:5` | PASS |
+| C02 | Extension id | O1, O12, O19, O20 | `package.json:2,6` → `vibeskoding.familiar`; README links use the same id on both registries (`README.md:10-12,30`) | PASS |
+| C03 | Command ids, titles, category | O1 | 34 commands, all `familiar.*`, category `Familiar`, no title names a Claude feature (`package.json:143-337`) | PASS |
+| C04 | Setting ids and texts | O1, O3 | 11 settings, all `familiar.*` (`package.json:654-738`); `familiar.claudePath` names the CLI (allowed); Claude appears only as plain text in descriptions (`package.json:663,668,673,709`); no `ccrew` in `src/` (grep 2026-12-19: hits only in `test/`) | PASS |
+| C05 | View container and view ids | O1 | `package.json:91-128`: `familiar`, `familiar.search/projects/background/archived` | PASS |
+| C06 | Colour ids | O1 | `package.json:741-762`: `familiar.otherFolder`, `familiar.failed` | PASS |
+| C07 | Other identifiers in the bundle | O1 | `dist/extension.js` contains only the interop tokens `anthropic.claude-code` (lines 4, 14), `claudeVSCodePanel` (14), `claude-vscode.renameSessionTab` (15); context keys `familiar.*` (`package.json:105,387`); walkthrough id `familiar.gettingStarted` (`package.json:765`) | PASS |
+| C08 | Interop identifiers only | O3, NOTICE | `src/vscode/extension.js:21-22,667`; `src/core/model.js:184`; `package.json:581,588`; all are listed in `NOTICE.md` | PASS |
+| C09 | Marketplace icon | O1, O4, O17 | `package.json:26` `media/icon.png`, PNG 128x128 (`docs/assets/brand/README.md:11`; image viewed 2026-12-19): black cat with green cursor eyes and a moon; no mark, letterform, spark or VS Code logo | PASS |
+| C10 | Activity bar icon | O1, O4 | `media/activity.svg:1`: one path (cat head, two rectangular eye holes), `currentColor`; vsce accepted it (`.cache/20261219_pkg/vsce.log:23,34`) | PASS |
+| C11 | Brand sources and other media | O1, O4 | `docs/assets/brand/*.svg`: no `claude`/`anthropic` text (grep); text is "Familiar" and tagline only; asset rules recorded in `docs/assets/brand/README.md:77-84`. No screenshots exist yet (P7) | PASS (screenshots: P7) |
+| C12 | Palette | `CLAUDE.md:45`; O2 | Brand palette is cool navy/lavender plus green `#5CF5A6` (`docs/assets/brand/README.md:27-40`); hex values in SVGs match it plus UI greys and a pink guide line `#FF4D9A` (`preview-sheet.svg:130`); no `#D97757`, `#F0EEE6`, `#FAF9F5` in any asset (grep). Contributed oranges are CIE76 ΔE ≥ 28 from `#D97757` (`package.json:746-749`). Banner `#0F1226` (`package.json:28`) | PASS |
+| C13 | Spark, starburst, asterisk shapes incl. codicons | `CLAUDE.md:45`; O2 | Codicons in `src/`: `terminal`, `error`, `comment-discussion`, `folder`, `account`, `comment` (`src/vscode/views.js:45,123,135,190`; `src/vscode/terminals.js:31`), `circle-filled`, `loading~spin` (`src/core/model.js:18-43`); manifest codicons `package.json:148-335` are not spark-like; `sparkle` absent from `src/` and `dist/` (grep) | PASS |
+| C14 | Disclaimer in README | `CLAUDE.md:46-48`; O2 | `README.md:198`, exact text | PASS |
+| C15 | Disclaimer in docs index | As C14 | `docs/index.md:5`, exact text | PASS |
+| C16 | Disclaimer in Marketplace long description | As C14 | Packaged `readme.md` equals `README.md` (orchestrator; `vsce.log:19`) → `README.md:198` | PASS |
+| C17 | Short description wording | O2, O3, O8 | `package.json:4`: "...works with Claude Code. Unofficial, no telemetry." (199 characters); plain-text reference, non-affiliation and data line. Whether the short line satisfies all six §8(b)(iii) points is K3 | PASS |
+| C18 | Keywords | O2, O3, O19 | 29 keywords (`package.json:39-69`), ≤ 30; `claude code` kept as referential use, bare `claude` dropped (J1) | PASS |
+| C19 | Affiliation wording everywhere | O2 | "official" refers only to Anthropic's own extension (`README.md:35,88`; `docs/faq.md:12`; `docs/getting-started.md:10`); non-affiliation in `docs/faq.md:6`, `CONTRIBUTING.md:54-58`, `SUPPORT.md:15`; no Anthropic logo in any file | PASS |
+| C20 | Privacy statement | O7, S4 §3(a)(i)(7) | `docs/privacy.md:1-40`; linked from `README.md:141` and `docs/index.md:13` | PASS (link live after P3) |
+| C21 | Data disclosures (6 points) | O8, O12, S6 §6, §8 | `README.md:127-141` covers when (timer and on action, automatic reads), what, use and storage, destination ("Nowhere by Familiar"), personal data, and the CLI's background transmission through `familiar.continueOnClose` (`README.md:137`). Wording on credentials overstates (F3) | **FAIL (F3)** |
+| C22 | Telemetry: none | O8, O12, S6 §8(a) | `dist/extension.js` requires only `path`, `child_process`, `fs`, `os`, `crypto`, `vscode` (grep); no `http`, `https`, `net`, `tls`, `fetch(`, `WebSocket`, telemetry API in `src/` or `dist/`. The only URL in `src/` is the install guide, opened in the browser on the user's click (`src/vscode/cli.js:8,80`) | PASS |
+| C23 | Executables launched are disclosed | O9 | Launched: `claude` (`src/vscode/extension.js:53,111`; `src/core/sources.js:59`), terminals running it (`src/vscode/terminals.js:22-30`), `/bin/ps` (`src/core/host.js:21,298`), Windows PowerShell (`src/core/host.js:297`), `node.exe` for `.cmd` launchers (`src/core/host.js:94-96`). README omits the last two | **FAIL (F1)** |
+| C24 | Claude credentials not used, stored or forwarded | O6 | No `credential`, `keychain`, `oauth`, `ANTHROPIC_API_KEY`, token handling in `src/` or `dist/` (grep); job state reduced to status fields (`src/core/sources.js:32-35`); trash moves files only inside `~/.claude` (`README.md:107`). Behaviour PASS; wording see F3 | PASS |
+| C25 | Claude Code run as installed | O5 | User's binary run via `execFile` without a shell and without modification (`src/core/host.js:140-144`); no sign-in handling; Familiar is free (`package.json:22`). Applicability of the Commercial Terms clause is K2 | PASS (subject to K2) |
+| C26 | Outbound licence MIT | O11, O18, O20, O21 | `package.json:7` `MIT`; `LICENSE:1-21` "Copyright (c) 2026 Vibeskoding"; shipped as `extension/LICENSE.txt` (`vsce.log:15`); `README.md:192-194` | PASS |
+| C27 | NOTICE.md | Brief; O2 | `NOTICE.md` at root, corrected 2026-12-19 phase 2; `.vscodeignore:9`; shipped (`vsce.log:16`) | PASS (rebuild: P1) |
+| C28 | No third-party code shipped | O11, O21 | No `dependencies` in `package.json` (only `devDependencies.esbuild`, `package.json:853-855`); 17 files in the VSIX, all Familiar's own (`vsce.log:15-32`); no `node_modules` in `dist/extension.js` (grep count 0) | PASS |
+| C29 | Build and CI tool licences | O21 (not triggered) | esbuild 0.28.2 MIT (S8); vsce 4.1.1 MIT (S9) and ovsx 1.5.0 EPL-2.0 (S10) from `tools/release/package.json:6-9`; actions checkout, setup-node, upload-artifact, download-artifact MIT (S11), SHA-pinned (`.github/workflows/ci.yml:41,46,73`; `.github/workflows/release.yml:48,53,112,145,152,158,222`); none shipped; all listed in `NOTICE.md` | PASS |
+| C30 | No obfuscation | O10 | `esbuild.js:16-18`: `minify` in production, no obfuscator plugin | PASS |
+| C31 | Donation links | O12; O2 | `sponsor` kept (`package.json:23-25`, P2); `README.md:183-184` placeholders shipped; no wording links donations to Anthropic (`README.md:178-186`) | **FAIL (F2)** |
+| C32 | Pricing | S4 §4 | `package.json:22` `Free` | PASS |
+| C33 | Notifications identify Familiar | O13 | 31 notifications through `vscode.window.show*Message` (grep: `src/vscode/extension.js` 19, `deletion.js` 9, `cli.js` 2, `terminals.js` 1); VS Code labels the source extension (platform behaviour, not re-tested); none claims to come from Microsoft | PASS |
+| C34 | Documentation and support links | O14, O12 | Usage, settings, troubleshooting in `README.md:27-166`; `docs/index.md:7-15`; `package.json:13-21` | PASS (links live after P3) |
+| C35 | README and CHANGELOG images | O17 | Icon PNG via relative path, rewritten by vsce (S5); badges from GitHub Actions and img.shields.io (`README.md:9-13`); vsce packaged without an image error (`vsce.log:34`); `CHANGELOG.md` has no images | PASS |
+| C36 | Unique name and display name | O19 | Checked at upload (P5) | N/A now (P5) |
+| C37 | Microsoft marks | O15 | No VS Code logo in icon, banner or brand assets (C09-C12); "VS Code" in plain text only; non-affiliation in `NOTICE.md:17-18` | PASS |
+| C38 | Open VSX readiness | O20, S6 §3(a) | Same id (`README.md:12,30`); licence set (`package.json:7`); data information in the README (`README.md:127-141`); namespace ownership and acceptance of the agreement are owner actions (P6) | N/A now (P6) |
+| C39 | Security event channel | O16 | `SECURITY.md:1-31` present; fallback email placeholder (`SECURITY.md:8`, P4) | PASS (P4) |
 
-| # | Item | Requirement | Evidence to check (phase 2) | Now (2026-12-19) | Verdict |
-|---|---|---|---|---|---|
-| C01 | Product name and display name | O1, O2 | `package.json` `name`, `displayName`; README title | `familiar-vscode`, `Familiar` (`package.json:2-3`): no mark | PENDING |
-| C02 | Extension id | O1, O12, O19, O20 | `publisher` + `name` = shipped id; docs and Open VSX use the same id | Brief says `vibeskoding.familiar`; manifest gives `vibeskoding.familiar-vscode` (`package.json:2,6`). See J7 | PENDING |
-| C03 | Command ids, titles, category | O1 | Every `contributes.commands[].command` starts `familiar.`; no title names a feature after Claude/Anthropic | All 33 commands `familiar.*`, category `Familiar` (`package.json:129-317`) | PENDING |
-| C04 | Setting ids and texts | O1, O3 | Every setting `familiar.*`; `familiar.claudePath` allowed (names the CLI); descriptions use Claude only as plain text; code reads only declared settings | 10 settings `familiar.*` (`package.json:593-670`); code also reads undeclared `familiar.ccrewPath` (`src/vscode/extension.js:41`) | PENDING |
-| C05 | View container and view ids | O1 | `viewsContainers`, `views` ids `familiar*`; names Search, Projects, Background, Archived | `package.json:76-113` | PENDING |
-| C06 | Colour ids | O1 | `contributes.colors[].id` start `familiar.` | `familiar.otherFolder`, `familiar.failed` (`package.json:673-694`) | PENDING |
-| C07 | Context, storage, and other keys | O1 | grep built `dist/extension.js` for `claude`/`anthropic` tokens; only interop identifiers (C08), CLI name `claude`, Claude Code file paths, and plain-text UI strings remain | Not yet built | PENDING |
-| C08 | Interop identifiers only | O3, NOTICE.md | Only `anthropic.claude-code`, `claude-vscode.renameSessionTab`, `claudeVSCodePanel`, `vscode://anthropic.claude-code/open`, `claude` CLI, `~/.claude`/`CLAUDE_CONFIG_DIR` | `src/vscode/extension.js:16-17,636`; `src/core/model.js:193`; `src/core/host.js:16`; `package.json:552,559` | PENDING |
-| C09 | Marketplace icon | O1, O4, O17 | `media/icon.png`: PNG, at least 128x128 px; no Anthropic/Claude/Microsoft mark, letterform, or look-alike | File not present yet (designer) | PENDING |
-| C10 | Activity bar icon | O1, O4 | `media/activity.svg` shape; `vsce package` accepts it (SVG rule in S5 is stated for `icon` and README images; acceptance of a contributed SVG **[UNVERIFIED]** until the package run) | File present, not reviewed | PENDING |
-| C11 | Brand sources and other media | O1, O4 | `docs/assets/brand/*`, `media/walkthrough/*`, screenshots: no marks, no Claude logo visible in screenshots of the chat panel (crop or blur it) | `docs/assets/brand/icon.svg` present, not reviewed | PENDING |
-| C12 | Palette | Project rule `CLAUDE.md:45`; O2 | No `#D97757` or cream in any asset, manifest, or CSS; warm colours far from `#D97757` | `familiar.otherFolder` `#FF9A1F/#E86A00/#FFA31A/#B35400`: CIE76 ΔE ≥ 28 from `#D97757` (hue 27-33 deg at 100 % saturation vs 15 deg at 63 %); my calculation, D65. Banner `#15171C` | PENDING |
-| C13 | Spark, starburst, asterisk shapes incl. codicons | Project rule `CLAUDE.md:45`; O2 | grep `src/` and `dist/` for codicon names containing `sparkle` or `star`, and `$(…)` icons in `package.json`; assets reviewed visually | `ThemeIcon('sparkle')` at `src/vscode/views.js:182` (being replaced). Manifest codicons: none spark-like (`package.json:134-316`) | PENDING (FAIL if unchanged) |
-| C14 | Disclaimer in README | Owner rule `CLAUDE.md:46-48`; O2 | Exact text in `README.md` | `README.md` not present | PENDING |
-| C15 | Disclaimer in docs index | As C14 | Exact text in `docs/index.md` | Not present | PENDING |
-| C16 | Disclaimer in Marketplace description | As C14 | The Marketplace long description is `README.md` as packaged; confirm in the VSIX `extension/README.md` | Depends on C14 | PENDING |
-| C17 | Short description wording | O2, O3, O8, O12 | `package.json` `description`: plain-text "works with Claude Code"; no "official", "by Anthropic", "for Claude" as a name; see J3 | `package.json:4`: "...works with Claude Code." Acceptable; lacks "unofficial" and data line | PENDING |
-| C18 | Keywords | O2, O3, O19 | Count at most 30; mark use only as referential; see J1 | 15 keywords incl. `claude code`, `claude` (`package.json:39-55`) | PENDING |
-| C19 | Affiliation wording everywhere | O2 | README, docs, CHANGELOG, walkthrough, notifications: no claim or hint of partnership; no Anthropic logo | Not present | PENDING |
-| C20 | Privacy statement | O7, O8, S4 §3(a)(i)(7) | `docs/privacy.md` exists, linked from README; see J5 | Not present | PENDING |
-| C21 | Data disclosures (6 points) | O8, O12, S6 §6 and §8(a)-(b) | README section and short description cover: reads `~/.claude` locally; no transmission by Familiar; `claude` CLI transmits to Anthropic or the configured provider under the user's account; `familiar.continueOnClose` sends a continue instruction automatically in the background; local state only; no anonymisation needed because nothing is collected | Not present (writer briefed 2026-12-19) | PENDING |
-| C22 | Telemetry: none | O8, O12, S6 §8(a) | Built `dist/extension.js` contains no `http`, `https`, `net`, `tls`, `fetch(`, `WebSocket`, `createTelemetryLogger`, `TelemetryReporter`, or hard-coded remote URL other than the interop URI and documentation links | `src/` grep 2026-12-19: no network call found | PENDING |
-| C23 | Executables launched are disclosed | O9 | List every `host.run`/spawn target in `src/`; each one is named in the README | `claude` (`src/core/sources.js:36`) and `ccrew` (`src/vscode/extension.js:41,726,741`; `src/core/sources.js:120`). See J8 | PENDING |
-| C24 | Claude credentials untouched | O6 | grep `dist/` and `src/` for `credentials`, `.credentials.json`, `keychain`, `oauth`, `token`, `ANTHROPIC_API_KEY`; none read or passed | None found in `src/` on 2026-12-19 | PENDING |
-| C25 | Claude Code run as installed | O5 | Familiar runs the user's binary unmodified, adds no auth restriction, charges nothing | Design statement; see counsel item K2 | PENDING |
-| C26 | Outbound licence MIT | O11, O18, O20, O21 | `package.json` `license: "MIT"`; root `LICENSE` matches; `extension/LICENSE` in the VSIX | `package.json:7`; `LICENSE:1-21` "Copyright (c) 2026 Vibeskoding"; `.vscodeignore:8` ships it | PENDING |
-| C27 | NOTICE.md | Brief; O2 | `NOTICE.md` at root, content current; shipped or not per J2 | Written 2026-12-19; `.vscodeignore:2-8` excludes it | PENDING |
-| C28 | No third-party code shipped | O11, O21 | `package.json` has no `dependencies`; VSIX file list = `dist/extension.js`, `media/**`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE` (+ `NOTICE.md` per J2); bundle has no `node_modules/` module markers | Only `devDependencies.esbuild` (`package.json:702-704`) | PENDING |
-| C29 | Build and CI tool licences | O21 (not triggered: not distributed) | esbuild 0.28.2 MIT (S8), @vscode/vsce 4.1.1 MIT (S9), ovsx 1.5.0 EPL-2.0 (S10), actions MIT (S11); all CI-only, none in the VSIX; actions pinned in `.github/workflows/` | Verified on registries 2026-12-19 | PENDING |
-| C30 | No obfuscation | O10 | Production build uses esbuild `minify` only; no obfuscator plugin | `esbuild.js:16-17` `minify: production`, `sourcemap: !production` | PENDING |
-| C31 | Donation links | O12; O2 | `package.json` `sponsor.url` resolves to a live page; `.github/FUNDING.yml` has no placeholder values; wording never implies Anthropic receives or endorses donations; see J4 | `sponsor.url` `https://github.com/sponsors/vibeskoding` (`package.json:23-25`), liveness unknown; `FUNDING.yml` not present | PENDING |
-| C32 | Pricing | S4 §4 table: Free SKU prices "may not be increased to non-zero amounts" | `pricing: "Free"` | `package.json:22` | PENDING |
-| C33 | Notifications identify Familiar | O13 | Notification texts; VS Code shows the extension as source | `familiar.notify` (`package.json:614-618`) | PENDING |
-| C34 | Documentation and support links | O14, O12 | README usage section; `bugs`, `repository`, `homepage` resolve | `package.json:13-21` | PENDING |
-| C35 | README and CHANGELOG images | O17 | All image URLs https; no SVG unless a trusted badge provider | Not present | PENDING |
-| C36 | Unique name and display name | O19 | Marketplace and Open VSX have no other `Familiar` display name | **Unknown**: a web search on 2026-12-19 found no extension with display name "Familiar"; resolved at upload | PENDING |
-| C37 | Microsoft marks | O15 | No VS Code logo in icon, banner, README; "VS Code" in plain text only | Not present | PENDING |
-| C38 | Open VSX readiness | O20, S6 §3(a) | Same id as Marketplace (C02); `license` set; namespace `vibeskoding` owned; owner accepted S6 v1.1 | Owner action; out of scope until the Open VSX publish | PENDING |
-| C39 | Security event channel | O16 | `SECURITY.md` or README contact exists (appsec owns) | Not present | PENDING |
+## Judgement calls (phase 1) and decisions
 
-## Judgement calls
-
-| # | Question | Options | Recommendation |
+| # | Question | Recommendation | Decision (orchestrator, 2026-12-19) |
 |---|---|---|---|
-| J1 | Keyword `claude` | A. Drop `claude`, keep `claude code` (search for "claude" still matches the description text). B. Keep both. | **A**: `claude code` is the accurate name of the product Familiar works with (O3); the bare `claude` also covers Claude.ai and the API, which Familiar does not work with, so it reads as capturing the brand rather than describing compatibility (O2). Cost: one line. |
-| J2 | Ship `NOTICE.md` in the VSIX | A. Add `!NOTICE.md` to `.vscodeignore` (vscode-eng). B. Repo only; README carries the disclaimer. | **A**: puts the trademark and interoperability notice into every copy at a cost of one line and a few KB. |
-| J3 | Short description (Marketplace search card) | A. Append "Independent and unofficial; no telemetry." B. Leave as is; README carries everything. | **A**: S3 §8(b)(iii) asks for the data information in the description as well as the README, and the card is where users meet the Claude Code name first. |
-| J4 | `sponsor` field and `FUNDING.yml` | A. Keep only if the GitHub Sponsors page is live at publish; otherwise remove until it is. B. Keep a placeholder. | **A**: a dead or placeholder link makes the listing inaccurate (O12). |
-| J5 | Privacy policy | A. `docs/privacy.md` plus README section, linked from the listing. B. README sentence only. | **A**: Familiar reads session transcripts that can contain personal data, and starts a CLI that transmits them; whether "accesses" alone triggers §8(b)(ii) is unclear (K3), and the document is cheap. |
-| J6 | Feature words in UI ("Claude chat tab", "Claude session") | A. Allowed as plain-text description of Anthropic's product; never as the name of a Familiar feature, command title, or view name. B. Remove every mention. | **A**: S1 allows accurate plain-text reference (O3); the current view and command names carry no mark. |
-| J7 | Extension id mismatch | A. Set `name` to `familiar` before the first publish so the id is `vibeskoding.familiar` (check availability). B. Keep `familiar-vscode` and correct the brief and docs. | **A** if the id `vibeskoding.familiar` is the decided public id: ids cannot be renamed after publishing and a removed name is "permanently reserved" (S5). Owner decides. |
-| J8 | `ccrew` program launched by the prototype | A. Remove it from the shipped build (core replaces it, per `CLAUDE.md:10`). B. Keep it and disclose it in README (O9) with its licence. | **A**: Familiar then launches only the `claude` CLI, which keeps the disclosure and the third-party story simple. |
+| J1 | Keyword `claude` | Drop, keep `claude code` | Done (`package.json:39-69`) |
+| J2 | Ship `NOTICE.md` | Ship | Done (`.vscodeignore:9`) |
+| J3 | Short description | Add "unofficial" and a data line | Done (`package.json:4`) |
+| J4 | `sponsor` and `FUNDING.yml` | Keep only when live | Kept per owner → condition P2 |
+| J5 | Privacy policy | `docs/privacy.md` plus README section | Done (C20) |
+| J6 | "Claude chat tab" wording | Plain text only, never a feature name | Holds (C03, C04) |
+| J7 | Extension id | `name: familiar` | Done (`package.json:2`) |
+| J8 | `ccrew` | Remove | Done (C04) |
 
 ## For counsel
 
 | # | Item | Needed before |
 |---|---|---|
-| K1 | Clearance of the name "Familiar" (and the icon) as a mark in the markets in scope; this review did not search trademark registers | First public publish |
-| K2 | Whether S1 "preinstalling or running Claude Code in your products ... requires agreeing to our Commercial Terms" applies to a free extension that starts the user's own locally installed `claude`; Familiar meets the listed conditions (O5) by design | First public publish |
-| K3 | Whether S3 §8(b)(ii) and §8(b)(iii) are triggered by local access only, and whether the README and `docs/privacy.md` wording satisfies them | First public publish |
-| K4 | Disclaimer wording and the referential use of "Claude Code" in the description and the keyword (J1) | First public publish |
-| K5 | Owner's acceptance of S3 (Washington law, indemnity §11(c)) and S6 (Belgian law, indemnity §9(c)) | Before the owner clicks accept |
+| K1 | Clearance of the name "Familiar" and the cat icon as marks in the markets in scope; this review did not search trademark registers | First public publish |
+| K2 | Whether S1 "preinstalling or running Claude Code in your products ... requires agreeing to our Commercial Terms" applies to a free extension that starts the user's own `claude`; Familiar meets the listed conditions (C25) | First public publish |
+| K3 | Whether S3 §8(b)(ii)-(iii) are triggered by local access only, and whether `package.json:4`, `README.md:127-145` and `docs/privacy.md` satisfy them | First public publish |
+| K4 | Disclaimer wording and referential use of "Claude Code" in the description and keyword | First public publish |
+| K5 | Acceptance of S3 (Washington law, indemnity §11(c)) and S6 (Belgian law, indemnity §9(c)) | Before the owner clicks accept |
 
 ## Not verified
 
-- S2 was read through a summary tool after one timeout; it states no rule on nominative use, keywords, or disclaimers. Phrases cited from S2 are as returned on 2026-12-19.
-- Microsoft Marketing Guidelines and Brand Guidelines referenced by S3 §4(d) were not read; C37 relies only on not using Microsoft logos.
-- Whether `vsce` 4.1.1 accepts `media/activity.svg` (C10): checked by the phase 2 package run.
-- Display-name uniqueness (C36) and sponsor page liveness (C31): checked at phase 2 or at upload.
+- VSIX contents beyond `vsce.log` (the agent has no shell to unzip it). The orchestrator stated that the packaged `package.json` and `readme.md` equal the repo files.
+- `dist/extension.js` was read as it stood in the worktree on 2026-12-19; that it is the build packaged in the VSIX is taken from `vsce.log:1-8` (the prepublish build ran during packaging).
+- S2 was read through a summary tool; it has no rule on nominative use, keywords or disclaimers. Microsoft Marketing and Brand Guidelines (S3 §4(d)) were not read.
+- How VS Code labels the source of a notification (C33) was not re-tested.

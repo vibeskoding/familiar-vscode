@@ -1,13 +1,13 @@
 # Notice
 
-Familiar for VS Code (`familiar-vscode`), version 0.1.0.
+Familiar for VS Code (extension id `vibeskoding.familiar`, repository `familiar-vscode`), version 0.1.0.
 
 ## Copyright and licence
 
 Copyright (c) 2026 Vibeskoding.
 
 Familiar is open-source software released under the MIT License. The full licence text is in the
-[`LICENSE`](LICENSE) file, which ships with every copy of the extension.
+[`LICENSE`](LICENSE) file, which ships with every copy of the extension (as `LICENSE.txt` inside the package).
 
 ## Trademarks
 
@@ -29,13 +29,14 @@ refers to the following identifiers of Anthropic's software only so that it can 
 | `claudeVSCodePanel` | View type of that extension's chat panel | To recognise its chat tabs (menus, hand-off to background) |
 | `vscode://anthropic.claude-code/open` | URI handler of that extension | To open a session in its chat panel |
 | `claude` | Anthropic's command-line program | Familiar starts the locally installed program to run, list, and resume sessions; the setting `familiar.claudePath` points to it |
-| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | Claude Code's local data folder | Familiar reads session files there to list and search sessions |
+| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | Claude Code's local data folder | Familiar reads session files there to list and search sessions; **Delete Permanently…** moves a session's files to `~/.claude/trash/` and **Restore Deleted Session…** moves them back |
 
 - Familiar contains no code, images, or other material from Anthropic.
 - The code of Anthropic's Claude Code extension is proprietary. It is never read, copied, decompiled, or bundled by
   Familiar or its developers; Familiar uses only the public identifiers above.
-- Familiar runs the `claude` program as installed by the user, unmodified, and never reads, stores, or forwards Claude
-  account credentials or session tokens. Sign-in always happens in Claude Code itself.
+- Familiar runs the `claude` program as installed by the user, unmodified, and never uses, stores, or forwards Claude
+  account credentials or session tokens. Where a Claude Code state file that Familiar reads could hold such a value,
+  Familiar keeps only its status fields and discards the rest. Sign-in always happens in Claude Code itself.
 
 ## Third-party software
 
@@ -55,6 +56,7 @@ provided by the editor at run time and is not bundled.
 | [actions/checkout](https://github.com/actions/checkout) | as pinned in `.github/workflows/` | MIT | CI only |
 | [actions/setup-node](https://github.com/actions/setup-node) | as pinned in `.github/workflows/` | MIT | CI only |
 | [actions/upload-artifact](https://github.com/actions/upload-artifact) | as pinned in `.github/workflows/` | MIT | CI only |
+| [actions/download-artifact](https://github.com/actions/download-artifact) | as pinned in `.github/workflows/` | MIT | CI only (release workflow) |
 
 These tools run on the developer's machine or in CI. None of their code is included in the extension package, so their
 licence notices are not reproduced here; each tool's licence is in its own repository.

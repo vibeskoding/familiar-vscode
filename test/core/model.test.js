@@ -42,7 +42,7 @@ test('firstLine and summaryOf follow the terminal agent view', () => {
   assert.equal(m.firstLine('ünïcødé 名前'), 'ünïcødé 名前');
   assert.equal(m.summaryOf({ state: 'blocked', needs: 'Jawab A', detail: 'd' }), 'Jawab A');
   assert.equal(m.summaryOf({ state: 'done', detail: 'd', output: { result: 'Cleanup selesai\nx' } }), 'Cleanup selesai');
-  assert.equal(m.summaryOf({ state: 'working', detail: 'gate hijau' }), 'gate hijau');
+  assert.equal(m.summaryOf({ state: 'working', detail: 'build green' }), 'build green');
   assert.equal(m.summaryOf(null), '');
 });
 
@@ -118,17 +118,17 @@ test('bullets per state', () => {
 });
 
 test('sorting: natural name order by default, last active on request', () => {
-  const a = { name: 'edot/finding: 20261115', lastActivity: 1 };
-  const b = { name: 'edot/finding: 20261204', lastActivity: 9 };
-  const c = { name: 'Dev/ccrew', lastActivity: 5 };
-  const d = { name: 'edot/finding: 9', lastActivity: 2 };
+  const a = { name: 'acme/finding: 20261115', lastActivity: 1 };
+  const b = { name: 'acme/finding: 20261204', lastActivity: 9 };
+  const c = { name: 'Aaa/tools', lastActivity: 5 };
+  const d = { name: 'acme/finding: 9', lastActivity: 2 };
   assert.deepEqual([a, b, c, d].sort(m.comparator('name')).map((x) => x.name),
-    ['Dev/ccrew', 'edot/finding: 9', 'edot/finding: 20261115', 'edot/finding: 20261204']);
+    ['Aaa/tools', 'acme/finding: 9', 'acme/finding: 20261115', 'acme/finding: 20261204']);
   assert.deepEqual([a, b, c, d].sort(m.comparator('lastActive')).map((x) => x.name),
-    ['edot/finding: 20261204', 'Dev/ccrew', 'edot/finding: 9', 'edot/finding: 20261115']);
+    ['acme/finding: 20261204', 'Aaa/tools', 'acme/finding: 9', 'acme/finding: 20261115']);
   assert.equal(m.comparator(undefined), m.byName);
-  assert.deepEqual([a, b, c, d].sort(m.comparator('nameDesc')).map((x) => x.name)[0], 'edot/finding: 20261204');
-  assert.deepEqual([a, b, c, d].sort(m.comparator('timeAsc')).map((x) => x.name)[0], 'edot/finding: 20261115');
+  assert.deepEqual([a, b, c, d].sort(m.comparator('nameDesc')).map((x) => x.name)[0], 'acme/finding: 20261204');
+  assert.deepEqual([a, b, c, d].sort(m.comparator('timeAsc')).map((x) => x.name)[0], 'acme/finding: 20261115');
   assert.equal(m.sortKey('lastActive'), 'timeDesc');
   assert.equal(m.sortKey('name'), 'nameAsc');
   assert.equal(m.sortKey('bogus'), 'nameAsc');
@@ -150,8 +150,8 @@ test('describe and tooltip', () => {
   assert.equal(m.describe({ firstPrompt: 'hai', lastActivity: NOW - 3 * 60 * MIN }, NOW), '· 3h');
   assert.equal(m.describe({ status: 'busy', lastActivity: 1 }, NOW), '· 0m');
   assert.equal(m.describe({}, NOW), '');
-  const tip = m.tooltip(bg({ name: 'edot/research: claude', pid: 7, inOtherWindow: true }), NOW);
-  assert.match(tip, /name: edot\/research: claude/);
+  const tip = m.tooltip(bg({ name: 'acme/research: claude', pid: 7, inOtherWindow: true }), NOW);
+  assert.match(tip, /name: acme\/research: claude/);
   assert.match(tip, /another VS Code window/);
 });
 
@@ -188,7 +188,7 @@ test('argv builders never let text become a flag', () => {
   assert.deepEqual(m.newSessionArgs('--dangerously-skip-permissions'), ['--bg', '--', '--dangerously-skip-permissions']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name', 'n']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID }, 'go'), ['--resume', SID, '--bg', '--', 'go']);
-  assert.deepEqual(m.renameArgs(SID, '  edot/finops:\n ap '), ['--resume', SID, '--bg', '--', '/rename edot/finops: ap']);
+  assert.deepEqual(m.renameArgs(SID, '  acme/billing:\n ap '), ['--resume', SID, '--bg', '--', '/rename acme/billing: ap']);
   assert.deepEqual(m.renameArgs(SID, '--dangerously-skip-permissions'), ['--resume', SID, '--bg', '--', '/rename --dangerously-skip-permissions']);
 });
 
@@ -227,10 +227,10 @@ test('isExtensionHost', () => {
 });
 
 test('project dir encoding and matching: true and false positives', () => {
-  const root = '/home/u/Developer/edot/prompting/it_continent';
-  assert.equal(m.encodeProjectDir(root), '-home-u-Developer-edot-prompting-it-continent');
-  const names = ['-home-u-Developer-edot-prompting-it-continent', '-home-u-Developer-edot-prompting-it-continent--cache-x',
-    '-home-u-Developer-edot-prompting-it-continentals', '-home-u-other'];
+  const root = '/home/u/project/app/service';
+  assert.equal(m.encodeProjectDir(root), '-home-u-project-app-service');
+  const names = ['-home-u-project-app-service', '-home-u-project-app-service--cache-x',
+    '-home-u-project-app-servicex', '-home-u-other'];
   assert.deepEqual(m.projectDirsUnder(names, root), names.slice(0, 2));
   assert.deepEqual(m.projectDirsUnder([], root), []);
 });
@@ -266,9 +266,9 @@ test('groupBackground: stored order, Ungrouped last, empty groups kept, sorted b
   const a = bg({ sessionId: 'a', name: 'zeta', state: 'done', updatedAt: 1 });
   const b = bg({ sessionId: 'b', name: 'alpha', state: 'blocked', updatedAt: 0 });
   const c = bg({ sessionId: 'c', name: 'mid', state: 'done', updatedAt: 5 });
-  const store = { groups: ['finops', 'empty'], assign: { a: 'finops', b: 'finops', c: 'gone' } };
+  const store = { groups: ['billing', 'empty'], assign: { a: 'billing', b: 'billing', c: 'gone' } };
   const out = m.groupBackground([a, b, c], store);
-  assert.deepEqual(out.map((g) => g.name), ['finops', 'empty', 'Ungrouped']);
+  assert.deepEqual(out.map((g) => g.name), ['billing', 'empty', 'Ungrouped']);
   assert.deepEqual(out[0].sessions.map((s) => s.sessionId), ['b', 'a']);
   assert.deepEqual(m.groupBackground([a, b], { groups: ['g'], assign: { a: 'g', b: 'g' } }, m.byLastActive)[0].sessions.map((s) => s.sessionId), ['a', 'b']);
   assert.deepEqual(out[2].sessions.map((s) => s.sessionId), ['c']);

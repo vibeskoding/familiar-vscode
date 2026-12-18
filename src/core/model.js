@@ -11,9 +11,9 @@ const HOURS_SHOWN_AS_HOURS = 48;
 const HOURS_PER_DAY = 24;
 const UNGROUPED = 'Ungrouped';
 
-// Bullets (prompter 2026-12-19). Colour = state: blue = in a chat panel, yellow = needs input, spinning blue = working,
+// Bullets (owner decision 2026-12-19). Colour = state: blue = in a chat panel, yellow = needs input, spinning blue = working,
 // green = completed, bright red = stopped or failed, white = saved conversation. A session outside this window's folders
-// is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (prompter 2026-12-19). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
+// is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
 const STATES = {
   panel: { label: 'In chat panel', icon: 'circle-filled', color: 'charts.blue' },
   waiting: { label: 'Needs input', icon: 'circle-filled', color: 'terminal.ansiBrightYellow' },

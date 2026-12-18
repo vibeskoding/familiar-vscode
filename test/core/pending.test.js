@@ -15,11 +15,11 @@ const entry = (extra = {}) => ({ action: 'open', folder: FOLDER, sessionId: SID,
 const parse = (value, opts) => pending.parsePending(typeof value === 'string' ? value : JSON.stringify(value), { now: NOW, ...opts });
 
 test('parsePending accepts well-formed entries and keeps only known fields', () => {
-  const ok = [entry(), entry({ action: 'new', sessionId: undefined, name: 'Rapat 日本語 😀' }), entry({ action: 'focus', sessionId: undefined }), entry({ action: 'focus' })];
+  const ok = [entry(), entry({ action: 'new', sessionId: undefined, name: 'Report 日本語 😀' }), entry({ action: 'focus', sessionId: undefined }), entry({ action: 'focus' })];
   const got = parse(ok);
   assert.equal(got.length, 4);
   assert.deepEqual(got[0], { action: 'open', folder: FOLDER, sessionId: SID, at: NOW - 1000 });
-  assert.equal(got[1].name, 'Rapat 日本語 😀');
+  assert.equal(got[1].name, 'Report 日本語 😀');
   assert.equal('sessionId' in got[1], false);
   const withExtras = parse([{ ...entry(), evil: 'x', __proto__: { polluted: true } }]);
   assert.deepEqual(Object.keys(withExtras[0]).sort(), ['action', 'at', 'folder', 'sessionId']);

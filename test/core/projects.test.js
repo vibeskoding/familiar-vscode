@@ -54,10 +54,10 @@ test('firstPromptOf: first real prompt, not meta, sidechain, command or reminder
     JSON.stringify(h.user('side text', { isSidechain: true })),
     JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'out' }] } }),
     JSON.stringify(h.assistant('assistant first')),
-    JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'Rapat 日本語 😀' }] } }),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'Report 日本語 😀' }] } }),
     JSON.stringify(h.user('second prompt')),
   ].join('\n');
-  assert.equal(projects.firstPromptOf(chunk), 'Rapat 日本語 😀');
+  assert.equal(projects.firstPromptOf(chunk), 'Report 日本語 😀');
   assert.equal(projects.firstPromptOf(''), '');
   assert.equal(projects.firstPromptOf(undefined), '');
   assert.equal(projects.firstPromptOf(JSON.stringify(h.assistant('nope'))), '');
@@ -107,7 +107,7 @@ test('list: title precedence custom > ai > first prompt; last record of each kin
 test('list: Unicode folders and titles; a title with control characters is shown as one clean line', async () => {
   const f = fixture();
   const uni = path.join(h.REPO, 'work', 'ü-日本語-😀');
-  f.write(uni, 1, [first(uni, 'Rapat café 日本語 😀'), custom('名前 \u001b[31m evil\n\u202etitle')]);
+  f.write(uni, 1, [first(uni, 'Report café 日本語 😀'), custom('名前 \u001b[31m evil\n\u202etitle')]);
   const rows = await f.src().list([uni]);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].cwd, uni);

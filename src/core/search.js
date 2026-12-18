@@ -13,7 +13,7 @@ const MAX_SENTENCE = 240;
 const HITS_PER_SESSION = 5;
 const COMMAND_ECHO = /^\s*<(command-|local-command|system-reminder)/;
 
-/** Lower case without accents, so `rapat` finds `Rapat` and `café` finds `cafe`. */
+/** Lower case without accents, so `report` finds `Report` and `café` finds `cafe`. */
 function normalize(text) {
   return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }

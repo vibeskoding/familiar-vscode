@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in Familiar does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please remove secrets and private text from anything you paste. Security problems go through SECURITY.md, not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: familiar-version
+    attributes:
+      label: Familiar version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version
+      description: Help > About
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code CLI version
+      description: Output of `claude --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Linux, macOS, Windows]
+    validations:
+      required: true
+  - type: dropdown
+    id: remote
+    attributes:
+      label: Where does VS Code run the workspace?
+      options: [Local, Remote-SSH, WSL, Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: official-extension
+    attributes:
+      label: Environment
+      options:
+        - label: The official Claude Code VS Code extension is installed
+        - label: The workspace is in Restricted Mode
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Output from the Familiar output channel or Developer Tools, if relevant. Redact private text.
+      render: text

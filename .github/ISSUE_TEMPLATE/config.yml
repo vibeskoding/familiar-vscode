@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help (Marketplace Q&A)
+    url: https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar&ssr=false#qna
+    about: Ask usage questions here.
+  - name: Discussions
+    url: https://github.com/vibeskoding/familiar-vscode/discussions
+    about: Ideas and open-ended conversation (if Discussions is enabled for the repository).
+  - name: Report a security vulnerability
+    url: https://github.com/vibeskoding/familiar-vscode/blob/main/SECURITY.md
+    about: Please do not file security problems as public issues.

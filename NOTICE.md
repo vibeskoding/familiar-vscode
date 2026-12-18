@@ -1,0 +1,67 @@
+# Notice
+
+Familiar for VS Code (`familiar-vscode`), version 0.1.0.
+
+## Copyright and licence
+
+Copyright (c) 2026 Vibeskoding.
+
+Familiar is open-source software released under the MIT License. The full licence text is in the
+[`LICENSE`](LICENSE) file, which ships with every copy of the extension.
+
+## Trademarks
+
+Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by
+Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
+
+Familiar is not affiliated with, endorsed by, or sponsored by Microsoft. Visual Studio Code, Open VSX, and other
+product names belong to their respective owners and are used only to describe compatibility.
+
+## Interoperability
+
+Familiar works with Claude Code, which the user installs, signs in to, and uses under Anthropic's own terms. Familiar
+refers to the following identifiers of Anthropic's software only so that it can interoperate with it:
+
+| Identifier | What it is | Why Familiar uses it |
+|---|---|---|
+| `anthropic.claude-code` | Extension id of Anthropic's Claude Code extension for VS Code | To detect whether that extension is installed |
+| `claude-vscode.renameSessionTab` | A command that extension registers | To ask it to rename a chat tab after a session is renamed |
+| `claudeVSCodePanel` | View type of that extension's chat panel | To recognise its chat tabs (menus, hand-off to background) |
+| `vscode://anthropic.claude-code/open` | URI handler of that extension | To open a session in its chat panel |
+| `claude` | Anthropic's command-line program | Familiar starts the locally installed program to run, list, and resume sessions; the setting `familiar.claudePath` points to it |
+| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | Claude Code's local data folder | Familiar reads session files there to list and search sessions |
+
+- Familiar contains no code, images, or other material from Anthropic.
+- The code of Anthropic's Claude Code extension is proprietary. It is never read, copied, decompiled, or bundled by
+  Familiar or its developers; Familiar uses only the public identifiers above.
+- Familiar runs the `claude` program as installed by the user, unmodified, and never reads, stores, or forwards Claude
+  account credentials or session tokens. Sign-in always happens in Claude Code itself.
+
+## Third-party software
+
+### Shipped in the extension package
+
+None. The packaged extension contains only Familiar's own code (one bundled file, `dist/extension.js`), its own
+media, its manifest, its documentation, and its licence. Familiar has no runtime dependencies. The `vscode` API is
+provided by the editor at run time and is not bundled.
+
+### Used to build and publish, not shipped
+
+| Tool | Version | Licence | Used for |
+|---|---|---|---|
+| [esbuild](https://github.com/evanw/esbuild) | 0.28.2 | MIT | Bundling the source into `dist/extension.js` |
+| [@vscode/vsce](https://github.com/microsoft/vscode-vsce) | 4.1.1 | MIT | Packaging the extension and publishing it to the Visual Studio Marketplace |
+| [ovsx](https://github.com/eclipse-openvsx/openvsx) | 1.5.0 | EPL-2.0 | Publishing the packaged extension to Open VSX, in CI only |
+| [actions/checkout](https://github.com/actions/checkout) | as pinned in `.github/workflows/` | MIT | CI only |
+| [actions/setup-node](https://github.com/actions/setup-node) | as pinned in `.github/workflows/` | MIT | CI only |
+| [actions/upload-artifact](https://github.com/actions/upload-artifact) | as pinned in `.github/workflows/` | MIT | CI only |
+
+These tools run on the developer's machine or in CI. None of their code is included in the extension package, so their
+licence notices are not reproduced here; each tool's licence is in its own repository.
+
+## Privacy
+
+Familiar has no telemetry and makes no network connections of its own. It reads Claude Code's local files on the
+machine where the workspace runs and keeps its own state locally. The `claude` program that Familiar starts
+communicates with Anthropic, or the provider you configured, under your own account and terms. Details are in
+[`docs/privacy.md`](docs/privacy.md).

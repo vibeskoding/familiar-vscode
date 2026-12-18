@@ -7,7 +7,7 @@
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
 const path = require('path');
-const { host, ids, model, pending, projects, search, sources } = require('../core');
+const { host, ids, model, pending, projects, search, sources, text } = require('../core');
 const { AgentsSource, hasConversation, transcriptOf } = sources;
 const { SearchIndex, searchEntries } = search;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
@@ -16,7 +16,7 @@ const { Store } = require('./store');
 const { Terminals } = require('./terminals');
 const { Deletion } = require('./deletion');
 const { handleRequest } = require('./requests');
-const { CliHealth, cliName, cliMessage, failureText, globalCwd, isTrusted, programFromSetting, requireTrust } = require('./cli');
+const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, programFromSetting, requireTrust } = require('./cli');
 
 const CLAUDE_EXT = 'anthropic.claude-code';
 const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
@@ -55,7 +55,8 @@ const folders = () => (vscode.workspace.workspaceFolders || []).map((f) => f.uri
 const hasClaudeExtension = () => Boolean(vscode.extensions.getExtension(CLAUDE_EXT));
 const isChatTab = (t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith(CHAT_VIEW_TYPE);
 const chatTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter(isChatTab);
-const status = (text) => vscode.window.setStatusBarMessage(`Familiar: ${text}`, 4 * MS_PER_SECOND);
+/** Status-bar text; anything from the CLI or a session is cleaned (one line, no control characters, capped) first. */
+const status = (message) => vscode.window.setStatusBarMessage(`Familiar: ${text.cleanDisplay(message)}`, 4 * MS_PER_SECOND);
 /** Cwd of a CLI call about session `s`: its folder in a trusted workspace, else the home folder (never a workspace). */
 const cwdFor = (s) => (isTrusted() ? s.cwd : globalCwd());
 
@@ -103,7 +104,10 @@ function activate(context) {
   const health = new CliHealth(life);
   const store = new Store(context.globalState);
   const pendingStore = new pending.PendingStore(path.join(context.globalStorageUri.fsPath, 'pending.json'));
-  const terminals = new Terminals(claudePath);
+  const terminals = new Terminals({
+    program: claudePath,
+    onError: (e) => (isMissing(e) ? health.tell() : vscode.window.showErrorMessage(cliMessage(e))),
+  });
   const agents = new AgentsSource(claudePath, { table: new host.ProcessTable(), configDir: host.configDir() });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   const runClaude = async (args, cwd) => {
@@ -116,6 +120,10 @@ function activate(context) {
       throw e;
     }
   };
+  /** `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. */
+  const runJob = (verb, id, cwd) => (ids.isJobId(id)
+    ? runClaude([verb, id], cwd)
+    : Promise.reject(new Error('the background session has no valid id')));
   const handing = new Set();
   // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
   const suppressed = new Map();
@@ -160,8 +168,8 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      vscode.window.showInformationMessage(`"${model.labelOf(s)}" needs input${s.summary ? `: ${s.summary}` : ''}`, 'Open')
-        .then((c) => { if (c === 'Open' && !life.disposed) open(s); });
+      vscode.window.showInformationMessage(`"${model.labelOf(s)}" needs input${s.summary ? `: ${text.cleanDisplay(s.summary)}` : ''}`, 'Open')
+        .then((c) => { if (c === 'Open' && !life.disposed) openWithoutStopping(s); });
     }
   };
 
@@ -362,7 +370,7 @@ function activate(context) {
   const refuseEmpty = async (s) => {
     const choice = await vscode.window.showInformationMessage(
       `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
-    if (choice === 'Remove' && s.id && ids.isJobId(s.id)) await runClaude(['rm', s.id], cwdFor(s)).catch(() => undefined);
+    if (choice === 'Remove') await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
     tick();
   };
 
@@ -407,7 +415,7 @@ function activate(context) {
             'Open in Chat Panel');
           if (ok !== 'Open in Chat Panel') return;
         }
-        await runClaude(['stop', s.id], cwdFor(s));
+        await runJob('stop', s.id, cwdFor(s));
         if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
           vscode.window.showWarningMessage(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
           return;
@@ -415,7 +423,7 @@ function activate(context) {
       }
       for (const t of failedTab ? [failedTab] : chatTabs().filter((x) => x.label === s.name)) await closeOwnTab(t);
       if (await panelOpen(s)) {
-        if (s.id) await runClaude(['rm', s.id], cwdFor(s)).catch(() => undefined);
+        await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
         await openInTerminal({ ...s, pid: undefined });
@@ -487,6 +495,15 @@ function activate(context) {
     }
   };
 
+  /**
+   * Open for requests that did not come from a click on a row (another window, a "needs input" notice): a running
+   * background process is attached in a terminal, never stopped; everything else opens as usual.
+   */
+  const openWithoutStopping = async (s) => {
+    if (s.kind === 'background' && s.pid) await openInTerminal(s);
+    else await open(s);
+  };
+
   /** Close a chat tab and continue its session in the background. */
   const sendToBackground = async (s) => {
     if (!requireTrust('Send to Background')) return;
@@ -538,7 +555,7 @@ function activate(context) {
     return data.sessions.find((x) => x.sessionId === sessionId) || data.projects.find((x) => x.sessionId === sessionId);
   };
 
-  const requestDeps = { trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open };
+  const requestDeps = { trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: openWithoutStopping };
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
   const consumePending = async () => {
@@ -634,7 +651,7 @@ function activate(context) {
     try {
       const saved = s.kind !== 'background';
       if (s.pid) {
-        await runClaude(['stop', s.id], cwdFor(s));
+        await runJob('stop', s.id, cwdFor(s));
         await host.waitForExit(s.pid, EXIT_TIMEOUT_MS);
       }
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
@@ -644,8 +661,8 @@ function activate(context) {
       if (saved) {
         // A saved conversation stays saved: once the new title is written, drop the temporary background row.
         await waitForName(s.sessionId, name);
-        await runClaude(['stop', id], s.cwd).catch(() => undefined);
-        await runClaude(['rm', id], s.cwd).catch(() => undefined);
+        await runJob('stop', id, s.cwd).catch(() => undefined);
+        await runJob('rm', id, s.cwd).catch(() => undefined);
       }
       status(`renamed to "${name}"`);
     } catch (e) {
@@ -780,7 +797,9 @@ function activate(context) {
     },
     'familiar.stop': async (arg) => {
       const s = await pick(arg, (x) => bg(x) && x.pid);
-      if (s) await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
+      if (!s || !await confirm(`Stop "${model.labelOf(s)}"?`,
+        'Its process ends after the current step is interrupted. The conversation saved so far is kept, and you can open it again.', 'Stop')) return;
+      await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
@@ -818,7 +837,7 @@ function activate(context) {
     'familiar.logs': async (arg) => {
       if (!requireTrust('Show Recent Output')) return;
       const s = await pick(arg, bg);
-      if (s && ids.isJobId(s.id)) terminals.open(`logs:${s.id}:${Date.now()}`, `logs · ${model.labelOf(s)}`, ['logs', s.id], s.cwd, true);
+      if (s && ids.isJobId(s.id)) terminals.open(`logs:${s.id}:${Date.now()}`, `logs · ${model.labelOf(s)}`, ['logs', s.id], s.cwd, { panel: true });
     },
     'familiar.copyId': async (arg) => {
       const s = await pick(arg);

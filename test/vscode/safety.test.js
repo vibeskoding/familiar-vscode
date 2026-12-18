@@ -91,7 +91,7 @@ test('a valid session id opens the documented chat panel URL', async () => {
 });
 
 test('a background id that is not hex never reaches the claude CLI', async () => {
-  const run = activateExtension({ answers: ['Remove', 'Restart', 'Remove', 'Restart', 'Remove', 'Restart', 'Remove', 'Restart'] });
+  const run = activateExtension({ answers: ['Remove', 'Restart', 'Stop', 'Remove', 'Restart', 'Stop', 'Remove', 'Restart', 'Stop', 'Remove', 'Restart', 'Stop'] });
   try {
     for (const id of ['--help', '../x', '', undefined]) {
       await run.fake.vscode.commands.executeCommand('familiar.remove', { session: row({ id }) });

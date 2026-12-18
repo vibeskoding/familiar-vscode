@@ -118,7 +118,7 @@ function makeWindow(state) {
     showInformationMessage: makeMessenger(state, 'info'),
     setStatusBarMessage: (text) => { state.status.push(text); return { dispose() {} }; },
     showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
-    showInputBox: async () => undefined,
+    showInputBox: async () => state.input,
     showOpenDialog: async () => undefined,
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
     createTerminal: (options) => {
@@ -153,6 +153,7 @@ function createFake(options = {}) {
     answers: [...(options.answers || [])],
     quickPick: options.quickPick,
     claudeInstalled: Boolean(options.claudeInstalled),
+    input: options.input,
     trustGranted: new FakeEmitter(),
     windowState: new FakeEmitter(),
     reads: [], messages: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),

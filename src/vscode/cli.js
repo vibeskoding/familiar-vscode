@@ -60,20 +60,23 @@ function programFromSetting(value, settingId) {
 class CliHealth {
   constructor(life) {
     this.life = life;
-    this.missing = false;
     this.told = false;
   }
 
   /** Record the outcome of a CLI call: `err` undefined = it worked. Returns the friendly message, if any. */
   observe(err) {
-    this.missing = isMissing(err);
-    if (this.missing) this.tellOnce();
+    if (isMissing(err)) this.tellOnce();
     return err ? cliMessage(err) : undefined;
   }
 
   tellOnce() {
     if (this.told) return;
     this.told = true;
+    this.tell();
+  }
+
+  /** The missing-CLI notification with its two buttons, shown every time (for a user action that just failed). */
+  tell() {
     vscode.window.showErrorMessage(MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE).then((choice) => {
       if (this.life.disposed) return;
       if (choice === OPEN_SETTINGS) vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.claudePath');

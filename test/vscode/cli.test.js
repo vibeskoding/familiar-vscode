@@ -104,7 +104,6 @@ test('CliHealth tells about a missing CLI once, with Open Settings and Install G
     assert.equal(errors.length, 1, 'one notification per window session');
     assert.deepEqual(errors[0].items, ['Open Settings', 'Install Guide']);
     assert.deepEqual(fake.state.opened, ['https://code.claude.com/docs/en/setup']);
-    assert.equal(health.missing, false, 'a later timeout is not "missing"');
   } finally {
     done();
   }

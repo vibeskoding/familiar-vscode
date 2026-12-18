@@ -1,0 +1,705 @@
+{
+  "name": "familiar-vscode",
+  "displayName": "Familiar",
+  "description": "Summon AI agents that never leave: close the chat tab and the session keeps working in the background. Find, search and resume every session from one sidebar; works with Claude Code.",
+  "version": "0.1.0",
+  "publisher": "vibeskoding",
+  "license": "MIT",
+  "private": true,
+  "author": {
+    "name": "Vibeskoding",
+    "url": "https://vibeskoding.com"
+  },
+  "homepage": "https://vibeskoding.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vibeskoding/familiar-vscode.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vibeskoding/familiar-vscode/issues"
+  },
+  "qna": "marketplace",
+  "pricing": "Free",
+  "sponsor": {
+    "url": "https://github.com/sponsors/vibeskoding"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#15171C",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "claude code",
+    "claude",
+    "ai agents",
+    "agent",
+    "background",
+    "sessions",
+    "session manager",
+    "chat history",
+    "search",
+    "terminal",
+    "llm",
+    "coding assistant",
+    "productivity",
+    "remote ssh",
+    "wsl"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode Familiar lists and searches sessions but does not start the claude CLI in the workspace folder.",
+      "restrictedConfigurations": [
+        "familiar.claudePath"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Familiar reads Claude Code session files and runs the claude CLI on the machine of the workspace, which a virtual workspace does not have."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "familiar",
+          "title": "Familiar",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "familiar": [
+        {
+          "id": "familiar.search",
+          "name": "Search",
+          "when": "familiar.searching",
+          "initialSize": 4
+        },
+        {
+          "id": "familiar.projects",
+          "name": "Projects",
+          "initialSize": 12,
+          "when": "!familiar.searching"
+        },
+        {
+          "id": "familiar.background",
+          "name": "Background",
+          "initialSize": 3,
+          "when": "!familiar.searching"
+        },
+        {
+          "id": "familiar.archived",
+          "name": "Archived",
+          "visibility": "collapsed",
+          "initialSize": 1,
+          "when": "!familiar.searching"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "familiar.projects",
+        "contents": "No Claude session in this folder yet.\n[New Session](command:familiar.newSession)\n[New Session in Folder…](command:familiar.newSessionIn)"
+      },
+      {
+        "view": "familiar.background",
+        "contents": "No background session yet. Closing a Claude chat tab moves its session here."
+      },
+      {
+        "view": "familiar.archived",
+        "contents": "No archived session."
+      }
+    ],
+    "commands": [
+      {
+        "command": "familiar.refresh",
+        "title": "Refresh",
+        "category": "Familiar",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "familiar.newSession",
+        "title": "New Session (This Project)",
+        "category": "Familiar",
+        "icon": "$(add)"
+      },
+      {
+        "command": "familiar.newSessionIn",
+        "title": "New Session in Folder…",
+        "category": "Familiar",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "familiar.open",
+        "title": "Open",
+        "category": "Familiar",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "familiar.attach",
+        "title": "Attach to Terminal",
+        "category": "Familiar",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "familiar.sendToBackground",
+        "title": "Send to Background",
+        "category": "Familiar",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "familiar.rename",
+        "title": "Rename…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.moveToGroup",
+        "title": "Move to Group…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.ungroup",
+        "title": "Remove from Group",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.newGroup",
+        "title": "New Group…",
+        "category": "Familiar",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "familiar.renameGroup",
+        "title": "Rename Group…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.deleteGroup",
+        "title": "Delete Group",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.stop",
+        "title": "Stop",
+        "category": "Familiar",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "familiar.kill",
+        "title": "Kill",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.respawn",
+        "title": "Restart on Current Version",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.remove",
+        "title": "Remove from Background",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.deletePermanently",
+        "title": "Delete Permanently…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.archive",
+        "title": "Archive",
+        "category": "Familiar",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "familiar.unarchive",
+        "title": "Unarchive",
+        "category": "Familiar",
+        "icon": "$(inbox)"
+      },
+      {
+        "command": "familiar.logs",
+        "title": "Show Recent Output",
+        "category": "Familiar",
+        "icon": "$(output)"
+      },
+      {
+        "command": "familiar.copyId",
+        "title": "Copy Session ID",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.openAgentView",
+        "title": "Open Agent View in Terminal",
+        "category": "Familiar",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "familiar.openSettings",
+        "title": "Settings",
+        "category": "Familiar",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "familiar.search",
+        "title": "Search Sessions…",
+        "category": "Familiar",
+        "icon": "$(search)"
+      },
+      {
+        "command": "familiar.clearSearch",
+        "title": "Clear Search",
+        "category": "Familiar",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "familiar.sort",
+        "title": "Sort Sessions…",
+        "category": "Familiar",
+        "icon": "$(list-ordered)"
+      },
+      {
+        "command": "familiar.expandAll.projects",
+        "title": "Expand All",
+        "category": "Familiar",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "familiar.collapseAll.projects",
+        "title": "Collapse All",
+        "category": "Familiar",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "familiar.expandAll.background",
+        "title": "Expand All",
+        "category": "Familiar",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "familiar.collapseAll.background",
+        "title": "Collapse All",
+        "category": "Familiar",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "familiar.expandAll.search",
+        "title": "Expand All",
+        "category": "Familiar",
+        "icon": "$(expand-all)"
+      },
+      {
+        "command": "familiar.collapseAll.search",
+        "title": "Collapse All",
+        "category": "Familiar",
+        "icon": "$(collapse-all)"
+      },
+      {
+        "command": "familiar.openInChatPanel",
+        "title": "Open in Chat Panel (retry)",
+        "category": "Familiar",
+        "icon": "$(comment-discussion)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "familiar.newSession",
+          "when": "view == familiar.projects",
+          "group": "navigation@0a"
+        },
+        {
+          "command": "familiar.newSessionIn",
+          "when": "view == familiar.projects",
+          "group": "navigation@0b"
+        },
+        {
+          "command": "familiar.refresh",
+          "when": "view == familiar.projects",
+          "group": "navigation@0c"
+        },
+        {
+          "command": "familiar.newGroup",
+          "when": "view == familiar.background",
+          "group": "navigation@1"
+        },
+        {
+          "command": "familiar.openAgentView",
+          "when": "view == familiar.background",
+          "group": "navigation@2"
+        },
+        {
+          "command": "familiar.refresh",
+          "when": "view == familiar.background",
+          "group": "navigation@3"
+        },
+        {
+          "command": "familiar.clearSearch",
+          "when": "view == familiar.search",
+          "group": "navigation@1"
+        },
+        {
+          "command": "familiar.search",
+          "when": "view == familiar.search",
+          "group": "navigation@6"
+        },
+        {
+          "command": "familiar.sort",
+          "when": "view == familiar.search",
+          "group": "navigation@7"
+        },
+        {
+          "command": "familiar.expandAll.search",
+          "when": "view == familiar.search && !familiar.expanded.search",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.collapseAll.search",
+          "when": "view == familiar.search && familiar.expanded.search",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.openSettings",
+          "when": "view == familiar.search",
+          "group": "navigation@9"
+        },
+        {
+          "command": "familiar.search",
+          "when": "view == familiar.projects",
+          "group": "navigation@6"
+        },
+        {
+          "command": "familiar.sort",
+          "when": "view == familiar.projects",
+          "group": "navigation@7"
+        },
+        {
+          "command": "familiar.expandAll.projects",
+          "when": "view == familiar.projects && !familiar.expanded.projects",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.collapseAll.projects",
+          "when": "view == familiar.projects && familiar.expanded.projects",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.openSettings",
+          "when": "view == familiar.projects",
+          "group": "navigation@9"
+        },
+        {
+          "command": "familiar.search",
+          "when": "view == familiar.background",
+          "group": "navigation@6"
+        },
+        {
+          "command": "familiar.sort",
+          "when": "view == familiar.background",
+          "group": "navigation@7"
+        },
+        {
+          "command": "familiar.expandAll.background",
+          "when": "view == familiar.background && !familiar.expanded.background",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.collapseAll.background",
+          "when": "view == familiar.background && familiar.expanded.background",
+          "group": "navigation@8"
+        },
+        {
+          "command": "familiar.openSettings",
+          "when": "view == familiar.background",
+          "group": "navigation@9"
+        },
+        {
+          "command": "familiar.search",
+          "when": "view == familiar.archived",
+          "group": "navigation@6"
+        },
+        {
+          "command": "familiar.sort",
+          "when": "view == familiar.archived",
+          "group": "navigation@7"
+        },
+        {
+          "command": "familiar.openSettings",
+          "when": "view == familiar.archived",
+          "group": "navigation@9"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "familiar.open",
+          "when": "viewItem =~ /^(active|projects|background|search)\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "familiar.openInChatPanel",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "familiar.attach",
+          "when": "viewItem =~ /\\.(bg|saved)/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "familiar.sendToBackground",
+          "when": "viewItem =~ /\\.panelHere$/",
+          "group": "1_open@3"
+        },
+        {
+          "command": "familiar.logs",
+          "when": "viewItem =~ /\\.bg\\./",
+          "group": "1_open@4"
+        },
+        {
+          "command": "familiar.rename",
+          "when": "viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.)/ || viewItem == archived",
+          "group": "2_edit@0"
+        },
+        {
+          "command": "familiar.moveToGroup",
+          "when": "view == familiar.background && viewItem =~ /\\.bg\\./",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "familiar.ungroup",
+          "when": "view == familiar.background && viewItem =~ /\\.bg\\./",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "familiar.archive",
+          "when": "view == familiar.background && viewItem =~ /\\.bg\\./",
+          "group": "2_edit@4"
+        },
+        {
+          "command": "familiar.stop",
+          "when": "viewItem =~ /\\.bg\\.running/",
+          "group": "3_run@1"
+        },
+        {
+          "command": "familiar.kill",
+          "when": "viewItem =~ /\\.bg\\.running/",
+          "group": "3_run@2"
+        },
+        {
+          "command": "familiar.respawn",
+          "when": "viewItem =~ /\\.bg\\.running/",
+          "group": "3_run@3"
+        },
+        {
+          "command": "familiar.remove",
+          "when": "viewItem =~ /\\.bg\\./",
+          "group": "4_delete@1"
+        },
+        {
+          "command": "familiar.deletePermanently",
+          "when": "viewItem =~ /\\.(bg\\.|saved$)/",
+          "group": "4_delete@2"
+        },
+        {
+          "command": "familiar.copyId",
+          "when": "viewItem =~ /^(active|projects|background|search)\\./",
+          "group": "5_copy@1"
+        },
+        {
+          "command": "familiar.stop",
+          "when": "view == familiar.background && viewItem =~ /\\.bg\\.running/",
+          "group": "inline@1"
+        },
+        {
+          "command": "familiar.unarchive",
+          "when": "view == familiar.archived && viewItem == archived",
+          "group": "inline@1"
+        },
+        {
+          "command": "familiar.unarchive",
+          "when": "view == familiar.archived && viewItem == archived",
+          "group": "1_open@1"
+        },
+        {
+          "command": "familiar.renameGroup",
+          "when": "view == familiar.background && viewItem == background.group",
+          "group": "1_group@1"
+        },
+        {
+          "command": "familiar.deleteGroup",
+          "when": "view == familiar.background && viewItem == background.group",
+          "group": "1_group@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "familiar.sendToBackground",
+          "when": "activeWebviewPanelId == 'claudeVSCodePanel'",
+          "group": "navigation@90"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "familiar.sendToBackground",
+          "when": "activeWebviewPanelId == 'claudeVSCodePanel'",
+          "group": "familiar@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "familiar.expandAll.projects",
+          "when": "false"
+        },
+        {
+          "command": "familiar.collapseAll.projects",
+          "when": "false"
+        },
+        {
+          "command": "familiar.expandAll.background",
+          "when": "false"
+        },
+        {
+          "command": "familiar.collapseAll.background",
+          "when": "false"
+        },
+        {
+          "command": "familiar.expandAll.search",
+          "when": "false"
+        },
+        {
+          "command": "familiar.collapseAll.search",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Familiar",
+      "properties": {
+        "familiar.archiveAfterDays": {
+          "type": "number",
+          "default": 90,
+          "minimum": 0,
+          "markdownDescription": "Days without activity after which a background session without a running process moves to **Archived**. `0` = never archive automatically (Archive from the right-click menu still works)."
+        },
+        "familiar.keepOnClose": {
+          "type": "boolean",
+          "default": true,
+          "description": "When you close a Claude chat tab, continue its session in Background under the same id instead of ending it."
+        },
+        "familiar.continueOnClose": {
+          "type": "boolean",
+          "default": true,
+          "description": "If Claude was working when the tab closed, tell the background session to continue the interrupted step."
+        },
+        "familiar.autoHandoff": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a Claude chat tab opens for a session that runs in the background, stop the background process and let the chat panel take over. A working session asks first."
+        },
+        "familiar.notify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notice with an Open button when a background session starts waiting for input."
+        },
+        "familiar.pollSeconds": {
+          "type": "number",
+          "default": 5,
+          "minimum": 2,
+          "description": "Seconds between refreshes while a Familiar view or a Claude chat tab is open."
+        },
+        "familiar.hiddenPollSeconds": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "description": "Seconds between refreshes otherwise (keeps the badge and notices current)."
+        },
+        "familiar.claudePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path of the claude CLI. Empty: ~/.local/bin/claude when it exists, else claude on PATH."
+        },
+        "familiar.otherFolderOpen": {
+          "type": "string",
+          "enum": [
+            "currentWindow",
+            "folderWindow"
+          ],
+          "default": "currentWindow",
+          "enumDescriptions": [
+            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches).",
+            "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel."
+          ],
+          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window."
+        },
+        "familiar.sortBy": {
+          "type": "string",
+          "enum": [
+            "nameAsc",
+            "nameDesc",
+            "timeDesc",
+            "timeAsc",
+            "statusAsc",
+            "statusDesc"
+          ],
+          "default": "nameAsc",
+          "enumDescriptions": [
+            "Name A → Z (natural order: 9 before 10)",
+            "Name Z → A",
+            "Last active, newest first",
+            "Last active, oldest first",
+            "Status: needs input, failed, working, in chat panel, completed, saved (then by name)",
+            "Status, reversed"
+          ],
+          "description": "Order of sessions in every section (also from the sort button in each section header)."
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "familiar.otherFolder",
+        "description": "Bullet of a Claude session whose folder is not open in this window and does not overlap it.",
+        "defaults": {
+          "dark": "#FF9A1F",
+          "light": "#E86A00",
+          "highContrast": "#FFA31A",
+          "highContrastLight": "#B35400"
+        }
+      },
+      {
+        "id": "familiar.failed",
+        "description": "Bullet of a Claude session that stopped or failed.",
+        "defaults": {
+          "dark": "#FF3B3B",
+          "light": "#E00000",
+          "highContrast": "#FF4D4D",
+          "highContrastLight": "#C00000"
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.js --production",
+    "vscode:prepublish": "npm run build",
+    "test": "node --test \"test/**/*.test.js\"",
+    "package": "npx --yes @vscode/vsce@4.1.1 package"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

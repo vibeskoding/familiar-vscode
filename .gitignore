@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.vsix
+
+# Local scratch and deleted files (never committed)
+.cache/
+trash/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Secrets and OS noise
+.env
+.env.*
+.DS_Store
+Thumbs.db

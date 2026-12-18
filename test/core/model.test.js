@@ -1,0 +1,283 @@
+'use strict';
+// Unit tests of model.js: node --test test/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const m = require('../../src/core/model');
+
+const NOW = Date.UTC(2026, 11, 19, 0, 0, 0);
+const MIN = 60000;
+const DAY = 86400000;
+const bg = (extra) => ({ kind: 'background', id: 'abc12345', sessionId: 'abc12345-u', cwd: '/w/repo', startedAt: NOW - 5 * MIN, ...extra });
+
+test('stateOf covers panel, every background state, saved and broken input', () => {
+  assert.equal(m.stateOf({ kind: 'interactive', inPanel: true }), 'panel');
+  assert.equal(m.stateOf({ kind: 'interactive', inOtherWindow: true }), 'panel');
+  assert.equal(m.stateOf(bg({ state: 'blocked', pid: 1 })), 'waiting');
+  assert.equal(m.stateOf(bg({ status: 'waiting' })), 'waiting');
+  assert.equal(m.stateOf(bg({ state: 'working', status: 'busy', pid: 1 })), 'working');
+  assert.equal(m.stateOf(bg({ state: 'done', pid: 1 })), 'done');
+  assert.equal(m.stateOf(bg({ state: 'done' })), 'done');
+  assert.equal(m.stateOf(bg({ state: 'failed' })), 'stopped');
+  assert.equal(m.stateOf(bg({ state: 'stopped' })), 'stopped');
+  assert.equal(m.stateOf(bg({ state: 'new-thing', pid: 2 })), 'working');
+  assert.equal(m.stateOf(bg({ state: 'new-thing' })), 'stopped');
+  assert.equal(m.stateOf({ sessionId: 'x' }), 'saved');
+  assert.equal(m.stateOf(null), 'saved');
+});
+
+test('keyOf and labelOf fall back in order', () => {
+  assert.equal(m.keyOf({ sessionId: 's', id: 'i' }), 's');
+  assert.equal(m.keyOf({ id: 'i' }), 'i');
+  assert.equal(m.keyOf({ pid: 4 }), 'pid:4');
+  assert.equal(m.labelOf({ name: 'n', title: 't' }), 'n');
+  assert.equal(m.labelOf({ title: 't' }), 't');
+  assert.equal(m.labelOf({ cwd: '/a/b' }), 'b');
+  assert.equal(m.labelOf({}), 'session');
+});
+
+test('firstLine and summaryOf follow the terminal agent view', () => {
+  assert.equal(m.firstLine('\n **Saya** `x`\nnext'), 'Saya x');
+  assert.equal(m.firstLine(undefined), '');
+  assert.equal(m.firstLine('ünïcødé 名前'), 'ünïcødé 名前');
+  assert.equal(m.summaryOf({ state: 'blocked', needs: 'Jawab A', detail: 'd' }), 'Jawab A');
+  assert.equal(m.summaryOf({ state: 'done', detail: 'd', output: { result: 'Cleanup selesai\nx' } }), 'Cleanup selesai');
+  assert.equal(m.summaryOf({ state: 'working', detail: 'gate hijau' }), 'gate hijau');
+  assert.equal(m.summaryOf(null), '');
+});
+
+test('age, localStamp and parseStamp at their boundaries', () => {
+  assert.equal(m.age(NOW - 59 * MIN, NOW), '59m');
+  assert.equal(m.age(NOW - 60 * MIN, NOW), '1h');
+  assert.equal(m.age(NOW - 48 * 60 * MIN, NOW), '2d');
+  assert.equal(m.age(0, NOW), '');
+  assert.equal(m.age(NOW + MIN, NOW), '0m');
+  assert.match(m.localStamp(NOW), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$/);
+  assert.equal(m.parseStamp('2026-12-19 03:54 +07:00'), Date.UTC(2026, 11, 18, 20, 54));
+  assert.ok(Number.isNaN(m.parseStamp('yesterday')));
+  assert.ok(Number.isNaN(m.parseStamp(undefined)));
+});
+
+test('recency prefers the transcript write, then the job update, then the start; busy is now', () => {
+  assert.equal(m.recency({ updatedAt: 3, lastActivity: 2, startedAt: 1 }), 2);
+  assert.equal(m.recency({ updatedAt: 3, startedAt: 1 }), 3);
+  assert.equal(m.recency({ startedAt: 1 }), 1);
+  assert.equal(m.recency({}), 0);
+  assert.equal(m.lastActive({ status: 'busy', lastActivity: 1 }, NOW), NOW);
+  assert.equal(m.lastActive({ state: 'working', lastActivity: 1 }, NOW), NOW);
+  assert.equal(m.lastActive({ status: 'idle', lastActivity: 5 }, NOW), 5);
+});
+
+test('endStateOf classifies how a saved conversation ended: true and false cases', () => {
+  const L = (...objs) => objs.map((o) => JSON.stringify(o)).join('\n');
+  const a = (content, extra = {}) => ({ type: 'assistant', message: { content, stop_reason: 'end_turn' }, ...extra });
+  const u = (content, extra = {}) => ({ type: 'user', message: { content }, ...extra });
+  assert.equal(m.endStateOf(L(u('hai'), a([{ type: 'text', text: 'ok' }]))), 'done');
+  assert.equal(m.endStateOf(L(u('hai'), a([{ type: 'text', text: 'ok' }]), { type: 'custom-title' }, { type: 'attachment' })), 'done');
+  assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'ok' }]), u('<command-name>/rename</command-name>'), u('x', { isMeta: true }))), 'done');
+  assert.equal(m.endStateOf(L(u('hai'), a([{ type: 'tool_use', name: 'Bash' }]))), 'failed');
+  assert.equal(m.endStateOf(L(a([{ type: 'tool_use', name: 'Bash' }]), u([{ type: 'tool_result' }]))), 'failed');
+  assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'ok' }]), u('next prompt'))), 'failed');
+  assert.equal(m.endStateOf(L(u([{ type: 'text', text: '[Request interrupted by user]' }]))), 'failed');
+  assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'API Error' }], { isApiErrorMessage: true }))), 'failed');
+  assert.equal(m.endStateOf(L(a([{ type: 'tool_use', name: 'AskUserQuestion' }]))), 'waiting');
+  assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'side' }], { isSidechain: true }))), undefined);
+  assert.equal(m.endStateOf('{"cut json'), undefined);
+  assert.equal(m.endStateOf(''), undefined);
+  assert.equal(m.stateOf({ sessionId: 'x', endState: 'failed' }), 'stopped');
+  assert.equal(m.stateOf({ sessionId: 'x', endState: 'done' }), 'done');
+  assert.equal(m.stateOf({ sessionId: 'x' }), 'saved');
+  assert.equal(m.stateOf({ kind: 'background', state: 'done', endState: 'failed' }), 'done');
+});
+
+test('bullets per state', () => {
+  assert.deepEqual([m.STATES.panel.icon, m.STATES.panel.color], ['circle-filled', 'charts.blue']);
+  const f = ['/w/repo'];
+  const icon = (s) => { const i = m.iconOf(s, f); return `${i.icon} ${i.color}`; };
+  const inside = bg({ state: 'done', pid: 1, cwd: '/w/repo/sub' });
+  assert.equal(icon(inside), 'circle-filled charts.green');
+  assert.equal(icon({ ...inside, pid: undefined }), 'circle-outline charts.green');
+  assert.equal(icon(bg({ state: 'stopped' })), 'circle-outline familiar.failed');
+  assert.equal(icon(bg({ state: 'blocked' })), 'circle-outline terminal.ansiBrightYellow');
+  assert.equal(icon(bg({ state: 'blocked', pid: 2 })), 'circle-filled terminal.ansiBrightYellow');
+  assert.equal(icon(bg({ state: 'working', pid: 2 })), 'loading~spin charts.blue');
+  assert.equal(icon({ ...inside, cwd: '/w/repo2' }), 'circle-filled familiar.otherFolder');
+  assert.equal(icon({ ...inside, cwd: '/w' }), 'circle-filled charts.purple');
+  assert.equal(icon({ ...inside, cwd: '/w', pid: undefined }), 'circle-outline charts.purple');
+  assert.equal(m.relationOf({ cwd: '/w/repo/x' }, f), 'inside');
+  assert.equal(m.relationOf({ cwd: '/w' }, f), 'overlap');
+  assert.equal(m.relationOf({ cwd: '/' }, f), 'overlap');
+  assert.equal(m.relationOf({ cwd: '/w/repo2' }, f), 'outside');
+  assert.equal(m.relationOf({ cwd: '/x' }, ['/w/a', '/x/b']), 'overlap');
+  assert.equal(m.relationOf({ cwd: '/w/repo2' }, []), 'inside');
+  assert.equal(icon(bg({ state: 'blocked', pid: 2 })).split(' ')[1], 'terminal.ansiBrightYellow');
+  assert.equal(icon({ ...inside, cwd: '/elsewhere', pid: undefined }), 'circle-outline familiar.otherFolder');
+  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo' }), 'circle-filled foreground');
+  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo', endState: 'failed' }), 'circle-outline familiar.failed');
+  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo', endState: 'done' }), 'circle-outline charts.green');
+  assert.equal(m.iconOf(inside, []).color, 'charts.green');
+  assert.equal(m.iconOf({ kind: 'interactive', inPanel: true }, ['/w/repo']).color, 'charts.blue');
+  assert.deepEqual([m.STATES.saved.icon, m.STATES.saved.color], ['circle-filled', 'foreground']);
+});
+
+test('sorting: natural name order by default, last active on request', () => {
+  const a = { name: 'edot/finding: 20261115', lastActivity: 1 };
+  const b = { name: 'edot/finding: 20261204', lastActivity: 9 };
+  const c = { name: 'Dev/ccrew', lastActivity: 5 };
+  const d = { name: 'edot/finding: 9', lastActivity: 2 };
+  assert.deepEqual([a, b, c, d].sort(m.comparator('name')).map((x) => x.name),
+    ['Dev/ccrew', 'edot/finding: 9', 'edot/finding: 20261115', 'edot/finding: 20261204']);
+  assert.deepEqual([a, b, c, d].sort(m.comparator('lastActive')).map((x) => x.name),
+    ['edot/finding: 20261204', 'Dev/ccrew', 'edot/finding: 9', 'edot/finding: 20261115']);
+  assert.equal(m.comparator(undefined), m.byName);
+  assert.deepEqual([a, b, c, d].sort(m.comparator('nameDesc')).map((x) => x.name)[0], 'edot/finding: 20261204');
+  assert.deepEqual([a, b, c, d].sort(m.comparator('timeAsc')).map((x) => x.name)[0], 'edot/finding: 20261115');
+  assert.equal(m.sortKey('lastActive'), 'timeDesc');
+  assert.equal(m.sortKey('name'), 'nameAsc');
+  assert.equal(m.sortKey('bogus'), 'nameAsc');
+  assert.equal(m.sortKey('timeAsc'), 'timeAsc');
+  const st = [
+    { name: 'z-done', kind: 'background', state: 'done', pid: 1 },
+    { name: 'a-saved', sessionId: 's' },
+    { name: 'b-wait', kind: 'background', state: 'blocked' },
+    { name: 'a-fail', kind: 'background', state: 'failed' },
+    { name: 'a-wait', kind: 'background', state: 'blocked' },
+    { name: 'panel', kind: 'interactive', inPanel: true },
+  ];
+  assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'panel', 'z-done', 'a-saved']);
+  assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'a-saved');
+});
+
+test('describe and tooltip', () => {
+  assert.equal(m.describe(bg({ summary: 'Cleanup selesai', updatedAt: NOW - 2 * MIN }), NOW), '· 2m');
+  assert.equal(m.describe({ firstPrompt: 'hai', lastActivity: NOW - 3 * 60 * MIN }, NOW), '· 3h');
+  assert.equal(m.describe({ status: 'busy', lastActivity: 1 }, NOW), '· 0m');
+  assert.equal(m.describe({}, NOW), '');
+  const tip = m.tooltip(bg({ name: 'edot/research: claude', pid: 7, inOtherWindow: true }), NOW);
+  assert.match(tip, /name: edot\/research: claude/);
+  assert.match(tip, /another VS Code window/);
+});
+
+test('isInside and canOpenInPanel: true and false positives', () => {
+  assert.equal(m.isInside('/w/repo/a', ['/w/repo']), true);
+  assert.equal(m.isInside('/w/repo2', ['/w/repo']), false);
+  assert.equal(m.isInside(undefined, ['/w/repo']), false);
+  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: '/w/repo/' }, ['/w/repo']), true);
+  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: '/w/repo/sub' }, ['/w/repo']), false);
+  assert.equal(m.canOpenInPanel({ cwd: '/w/repo' }, ['/w/repo']), false);
+  assert.equal(m.canOpenInPanel(null, ['/w/repo']), false);
+});
+
+test('panelUri with and without a session', () => {
+  assert.equal(m.panelUri('vscode'), 'vscode://anthropic.claude-code/open');
+  assert.equal(m.panelUri('vscode', 'a b&c'), 'vscode://anthropic.claude-code/open?session=a%20b%26c');
+});
+
+test('backgroundForTab and dedupeBySession', () => {
+  const s = bg({ name: 'n', pid: 9 });
+  assert.equal(m.backgroundForTab([s], 'n', ['/w/repo']), s);
+  assert.equal(m.backgroundForTab([s, { ...s, sessionId: 'v' }], 'n', ['/w/repo']), undefined);
+  assert.equal(m.backgroundForTab([{ ...s, pid: undefined }], 'n', ['/w/repo']), undefined);
+  assert.equal(m.backgroundForTab([], 'n', ['/w/repo']), undefined);
+  const stopped = bg({ sessionId: 'u', state: 'stopped' });
+  const panel = { kind: 'interactive', sessionId: 'u', pid: 3 };
+  assert.deepEqual(m.dedupeBySession([stopped, panel]), [panel]);
+  assert.deepEqual(m.dedupeBySession([stopped]), [stopped]);
+});
+
+test('argv builders never let text become a flag', () => {
+  assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name', 'n', '--', '-x']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: 'u', name: 'n' }), ['--resume', 'u', '--bg', '--name', 'n']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: 'u' }, 'go'), ['--resume', 'u', '--bg', '--', 'go']);
+  assert.deepEqual(m.renameArgs('u', '  edot/finops:\n ap '), ['--resume', 'u', '--bg', '--', '/rename edot/finops: ap']);
+  assert.equal(m.cleanName('\n'), '');
+});
+
+test('attachIdFrom reads the short id printed by claude --bg', () => {
+  assert.equal(m.attachIdFrom('note: woke session\n  claude attach 99ee0aa8    open in this terminal'), '99ee0aa8');
+  assert.equal(m.attachIdFrom('claude attach'), undefined);
+  assert.equal(m.attachIdFrom(undefined), undefined);
+});
+
+test('parsePpid and isExtensionHost', () => {
+  assert.equal(m.parsePpid('572026 (2.1.348) S 572010 1 1'), 572010);
+  assert.equal(m.parsePpid('42 (a (b) c) S 7 42'), 7);
+  assert.equal(m.parsePpid(''), undefined);
+  assert.equal(m.isExtensionHost('node\0--max-old\0--type=extensionHost\0--transformURIs'), true);
+  assert.equal(m.isExtensionHost('node --type=extensionHost --x'), true);
+  assert.equal(m.isExtensionHost('node --type=extensionHostX'), false);
+  assert.equal(m.isExtensionHost('zsh'), false);
+  assert.equal(m.isExtensionHost(undefined), false);
+});
+
+test('project dir encoding and matching: true and false positives', () => {
+  const root = '/home/u/Developer/edot/prompting/it_continent';
+  assert.equal(m.encodeProjectDir(root), '-home-u-Developer-edot-prompting-it-continent');
+  const names = ['-home-u-Developer-edot-prompting-it-continent', '-home-u-Developer-edot-prompting-it-continent--cache-x',
+    '-home-u-Developer-edot-prompting-it-continentals', '-home-u-other'];
+  assert.deepEqual(m.projectDirsUnder(names, root), names.slice(0, 2));
+  assert.deepEqual(m.projectDirsUnder([], root), []);
+});
+
+test('extractCwds and cwdForProjectDir pick the folder whose encoding matches', () => {
+  const text = '{"cwd":"/w/repo"}\n{"cwd":"/w/repo/.cache/x_y"}\n{"cwd":"/w/repo"}\n{"cwd":"C:\\\\Users\\\\x"}\n{"cwd":"/cut';
+  assert.deepEqual(m.extractCwds(text), ['/w/repo', '/w/repo/.cache/x_y', 'C:\\Users\\x']);
+  assert.equal(m.cwdForProjectDir('-w-repo--cache-x-y', m.extractCwds(text)), '/w/repo/.cache/x_y');
+  assert.equal(m.cwdForProjectDir('-w-repo', m.extractCwds(text)), '/w/repo');
+  assert.equal(m.cwdForProjectDir('-w-other', m.extractCwds(text)), undefined);
+  assert.deepEqual(m.extractCwds(undefined), []);
+});
+
+test('parseAgents and parseCcrewList', () => {
+  assert.deepEqual(m.parseAgents('[]'), []);
+  assert.throws(() => m.parseAgents('{}'), /array/);
+  const rows = m.parseCcrewList(JSON.stringify({ sessions: [
+    { id: 'u1', title: 'edot/research: claude', first_prompt: 'hai', last_activity: '2026-12-19 03:54 +07:00' }, { title: 'no id' }] }), '/w');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sessionId, 'u1');
+  assert.equal(rows[0].cwd, '/w');
+  assert.equal(rows[0].lastActivity, Date.UTC(2026, 11, 18, 20, 54));
+  assert.deepEqual(m.parseCcrewList('[]', '/w'), []);
+});
+
+test('isArchived: manual, automatic by age, unarchive window, live and off', () => {
+  const old = bg({ sessionId: 'o', state: 'done', updatedAt: NOW - 20 * DAY });
+  const fresh = bg({ sessionId: 'f', state: 'done', updatedAt: NOW - 2 * DAY });
+  assert.equal(m.isArchived(old, {}, 14, NOW), true);
+  assert.equal(m.isArchived(fresh, {}, 14, NOW), false);
+  assert.equal(m.isArchived({ ...old, pid: 3 }, {}, 14, NOW), false);
+  assert.equal(m.isArchived(old, {}, 0, NOW), false);
+  assert.equal(m.isArchived(old, { unarchivedAt: { o: NOW - DAY } }, 14, NOW), false);
+  assert.equal(m.isArchived(old, { unarchivedAt: { o: NOW - 15 * DAY } }, 14, NOW), true);
+  assert.equal(m.isArchived(fresh, { archived: { f: NOW } }, 14, NOW), true);
+  assert.equal(m.isArchived(bg({ sessionId: 'z', updatedAt: 0, startedAt: 0 }), {}, 14, NOW), false);
+});
+
+test('groupBackground: stored order, Ungrouped last, empty groups kept, sorted by name', () => {
+  const a = bg({ sessionId: 'a', name: 'zeta', state: 'done', updatedAt: 1 });
+  const b = bg({ sessionId: 'b', name: 'alpha', state: 'blocked', updatedAt: 0 });
+  const c = bg({ sessionId: 'c', name: 'mid', state: 'done', updatedAt: 5 });
+  const store = { groups: ['finops', 'empty'], assign: { a: 'finops', b: 'finops', c: 'gone' } };
+  const out = m.groupBackground([a, b, c], store);
+  assert.deepEqual(out.map((g) => g.name), ['finops', 'empty', 'Ungrouped']);
+  assert.deepEqual(out[0].sessions.map((s) => s.sessionId), ['b', 'a']);
+  assert.deepEqual(m.groupBackground([a, b], { groups: ['g'], assign: { a: 'g', b: 'g' } }, m.byLastActive)[0].sessions.map((s) => s.sessionId), ['a', 'b']);
+  assert.deepEqual(out[2].sessions.map((s) => s.sessionId), ['c']);
+  assert.deepEqual(m.groupBackground([], {}), []);
+});
+
+test('buildProjectTree nests folders, compacts empty chains, skips outside paths', () => {
+  const root = '/w/repo';
+  const s1 = { sessionId: '1', title: 'b', cwd: '/w/repo', lastActivity: 2 };
+  const s0 = { sessionId: '0', title: 'a', cwd: '/w/repo', lastActivity: 1 };
+  const s2 = { sessionId: '2', cwd: '/w/repo/.cache/research/x', lastActivity: 1 };
+  const s3 = { sessionId: '3', cwd: '/w/repo/.cache/research/y', lastActivity: 3 };
+  const s4 = { sessionId: '4', cwd: '/elsewhere' };
+  const tree = m.buildProjectTree(root, [s1, s0, s2, s3, s4]);
+  assert.equal(tree.name, 'repo');
+  assert.deepEqual(tree.sessions.map((s) => s.sessionId), ['0', '1']);
+  assert.equal(tree.folders.length, 1);
+  assert.equal(tree.folders[0].name, '.cache/research');
+  assert.deepEqual(tree.folders[0].folders.map((f) => f.name), ['x', 'y']);
+  assert.equal(m.countSessions(tree), 4);
+  assert.equal(m.countSessions(m.buildProjectTree(root, [])), 0);
+});

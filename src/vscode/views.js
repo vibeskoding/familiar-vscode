@@ -1,0 +1,194 @@
+'use strict';
+// Tree views of Familiar: Search (while a search is active), Projects (with Open in Chat on top), Background, Archived.
+const vscode = require('vscode');
+const { model } = require('../core');
+
+/** One session row; `section` decides its context menu. */
+class SessionItem extends vscode.TreeItem {
+  constructor(session, section, folders, opens = true) {
+    super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
+    const look = model.iconOf(session, folders);
+    this.session = session;
+    this.id = `${section}:${model.keyOf(session)}`;
+    this.description = model.describe(session);
+    this.tooltip = section === 'active' ? `${model.tooltip(session)}\nwindow: ${session.inPanel ? 'this one' : 'another VS Code window'}` : model.tooltip(session);
+    this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
+    this.contextValue = contextOf(session, section);
+    if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
+  }
+}
+
+/** Context value: `<section>.<kind>` plus flags the menus match on. */
+function contextOf(s, section) {
+  if (section === 'archived') return 'archived';
+  if (s.inPanel) return `${section}.panelHere`;
+  if (s.inOtherWindow) return `${section}.panelOther`;
+  if (s.kind === 'background') return `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}`;
+  return `${section}.saved`;
+}
+
+/** A collapsible group or folder. */
+class NodeItem extends vscode.TreeItem {
+  constructor(id, label, description, children, context, icon, expanded = true) {
+    super(label, expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+    this.id = id;
+    this.description = description;
+    this.children = children;
+    this.contextValue = context;
+    if (icon) this.iconPath = icon;
+  }
+}
+
+/** Shared plumbing of the four views: change event, error row, children of nodes. */
+class BaseProvider {
+  constructor() {
+    this.emitter = new vscode.EventEmitter();
+    this.onDidChangeTreeData = this.emitter.event;
+    this.error = undefined;
+    this.expandMode = undefined;
+    this.generation = 0;
+  }
+
+  /** Expand-all (true) or collapse-all (false) once chosen, else the node's default. */
+  expandedOr(fallback) {
+    return this.expandMode === undefined ? fallback : this.expandMode;
+  }
+
+  /** Node id per expand generation, so VS Code applies a new collapsible state instead of the remembered one. */
+  nodeId(id) {
+    return this.generation ? `${id}#${this.generation}` : id;
+  }
+
+  /** Expand (true) or collapse (false) every node. */
+  setExpanded(expanded) {
+    this.expandMode = expanded;
+    this.generation += 1;
+    this.changed();
+  }
+
+  changed() {
+    this.emitter.fire();
+  }
+
+  getTreeItem(element) {
+    return element;
+  }
+
+  getChildren(element) {
+    if (element && element.children) return element.children();
+    if (this.error) {
+      const item = new vscode.TreeItem(this.error.split('\n')[0]);
+      item.iconPath = new vscode.ThemeIcon('error');
+      item.tooltip = this.error;
+      return [item];
+    }
+    return this.roots();
+  }
+}
+
+/** Explorer-like tree of every saved conversation under the open folders, with its live state. */
+class ProjectsProvider extends BaseProvider {
+  constructor(data) {
+    super();
+    this.data = data;
+  }
+
+  roots() {
+    if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
+    const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
+    const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
+    const roots = this.data.folders.map((root) => model.buildProjectTree(root, merged.filter((s) => model.isInside(s.cwd, [root])), this.data.compare()));
+    const tree = roots.length === 1 ? this.children(roots[0]) : roots.map((r) => this.folderItem(r));
+    const open = this.openGroup();
+    return open ? [open, ...tree] : tree;
+  }
+
+  /**
+   * Chat-panel sessions of every VS Code window on this host as a group on top, like Explorer's Open Editors: a group
+   * inside this tree takes exactly its rows, where a separate view would keep VS Code's minimum pane height.
+   */
+  openGroup() {
+    const open = this.data.sessions.filter((s) => s.inPanel || s.inOtherWindow).sort(this.data.compare());
+    if (!open.length) return undefined;
+    const item = new NodeItem(this.nodeId('group:open'), 'Open in Chat', String(open.length),
+      () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
+      new vscode.ThemeIcon('comment-discussion'), this.expandedOr(true));
+    item.tooltip = 'Sessions open in a Claude Code chat panel, in this or another VS Code window';
+    return item;
+  }
+
+  children(node) {
+    return [...node.folders.map((f) => this.folderItem(f)), ...node.sessions.map((s) => new SessionItem(s, 'projects', this.data.folders))];
+  }
+
+  folderItem(node) {
+    // A plain codicon, not the file-icon theme (resourceUri), so folder and session rows share one indent.
+    const item = new NodeItem(this.nodeId(`folder:${node.path}`), node.name, String(model.countSessions(node)), () => this.children(node),
+      'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
+    item.tooltip = node.path;
+    return item;
+  }
+}
+
+/** Agent-view sessions by user group (Ungrouped last), archived ones left out. */
+class BackgroundProvider extends BaseProvider {
+  constructor(data) {
+    super();
+    this.data = data;
+  }
+
+  roots() {
+    const store = this.data.store();
+    const live = this.data.background().filter((s) => !this.data.archived(s));
+    return model.groupBackground(live, store, this.data.compare()).map((g) => new NodeItem(
+      this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
+      () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
+      g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr(true)));
+  }
+}
+
+/** Archived agent-view sessions; their only action is Unarchive. */
+class ArchivedProvider extends BaseProvider {
+  constructor(data) {
+    super();
+    this.data = data;
+  }
+
+  roots() {
+    return this.data.background().filter((s) => this.data.archived(s))
+      .sort(this.data.compare())
+      .map((s) => new SessionItem(s, 'archived', this.data.folders, false));
+  }
+}
+
+/** Search results: each matching session with its matching sentences; clicking either opens the session. */
+class SearchProvider extends BaseProvider {
+  constructor(data) {
+    super();
+    this.data = data;
+    this.results = [];
+  }
+
+  roots() {
+    return this.results.map(({ session, hits, count }) => {
+      const item = new SessionItem(session, 'search', this.data.folders);
+      item.id = this.nodeId(item.id);
+      item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
+        : (this.expandedOr(true) ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+      item.description = [model.describe(session), count ? `${count} match${count === 1 ? '' : 'es'}` : 'title'].filter(Boolean).join(' · ');
+      item.children = () => hits.map((h, i) => {
+        const row = new vscode.TreeItem(h.sentence, vscode.TreeItemCollapsibleState.None);
+        row.id = this.nodeId(`hit:${model.keyOf(session)}:${i}`);
+        row.iconPath = new vscode.ThemeIcon(h.role === 'you' ? 'account' : 'sparkle');
+        row.tooltip = `${h.role === 'you' ? 'You' : 'Claude'}: ${h.sentence}`;
+        row.session = session;
+        row.contextValue = 'search.hit';
+        row.command = { command: 'familiar.open', title: 'Open', arguments: [row] };
+        return row;
+      });
+      return item;
+    });
+  }
+}
+
+module.exports = { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider };

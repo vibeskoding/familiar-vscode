@@ -1,0 +1,222 @@
+'use strict';
+// A small stand-in for the `vscode` module, enough to load and drive src/vscode/extension.js without an editor.
+// `installFake(options)` hooks Module._load for the request 'vscode' and returns the fake plus an `uninstall()`.
+const Module = require('module');
+const path = require('path');
+
+const REPO = path.resolve(__dirname, '..', '..');
+const MANIFEST = require(path.join(REPO, 'package.json'));
+
+class FakeEmitter {
+  constructor() {
+    this.listeners = new Set();
+    this.disposed = false;
+    this.event = (fn) => {
+      this.listeners.add(fn);
+      return { dispose: () => this.listeners.delete(fn) };
+    };
+  }
+
+  fire(value) {
+    for (const fn of [...this.listeners]) fn(value);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.listeners.clear();
+  }
+}
+
+class FakeUri {
+  constructor(scheme, uriPath, text, fsPath = '') {
+    this.scheme = scheme;
+    this.path = uriPath;
+    this.text = text;
+    this.local = fsPath;
+  }
+
+  get fsPath() {
+    return this.local;
+  }
+
+  with(change) {
+    return new FakeUri(this.scheme, change.path === undefined ? this.path : change.path, this.text);
+  }
+
+  toString() {
+    return this.text || `${this.scheme}://${this.path}`;
+  }
+
+  static file(p) {
+    return new FakeUri('file', p.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1'), undefined, p);
+  }
+
+  static parse(text) {
+    const m = /^([a-z][a-z0-9+.-]*):\/\/(.*)$/i.exec(text);
+    return new FakeUri(m ? m[1] : 'file', m ? m[2] : text, text);
+  }
+}
+
+/** Defaults of every contributed setting, read from the manifest, as VS Code would serve them. */
+const settingDefaults = () => Object.fromEntries(Object.entries(MANIFEST.contributes.configuration.properties)
+  .map(([key, def]) => [key, def.default]));
+
+function makeConfiguration(state) {
+  const defaults = settingDefaults();
+  return (section) => ({
+    get: (key) => {
+      state.reads.push(`${section}.${key}`);
+      const full = `${section}.${key}`;
+      // VS Code's precedence: workspace over user over default.
+      if (full in state.workspaceSettings) return state.workspaceSettings[full];
+      return full in state.userSettings ? state.userSettings[full] : defaults[full];
+    },
+    inspect: (key) => {
+      const full = `${section}.${key}`;
+      return { key: full, defaultValue: defaults[full], globalValue: state.userSettings[full], workspaceValue: state.workspaceSettings[full] };
+    },
+    update: async (key, value) => { state.userSettings[`${section}.${key}`] = value; },
+  });
+}
+
+/** Records messages and answers their buttons from `state.answers` (button label to press, once per message). */
+function makeMessenger(state, level) {
+  return (message, ...rest) => {
+    const items = rest.filter((r) => typeof r === 'string');
+    state.messages.push({ level, message, items });
+    const answer = state.answers.find((a) => items.includes(a));
+    if (answer) state.answers.splice(state.answers.indexOf(answer), 1);
+    return Promise.resolve(answer);
+  };
+}
+
+function makeInputBox() {
+  const emitters = { change: new FakeEmitter(), accept: new FakeEmitter(), hide: new FakeEmitter() };
+  return {
+    emitters,
+    disposed: false,
+    onDidChangeValue: emitters.change.event,
+    onDidAccept: emitters.accept.event,
+    onDidHide: emitters.hide.event,
+    show() { this.shown = true; },
+    hide() { emitters.hide.fire(); },
+    dispose() { this.disposed = true; },
+  };
+}
+
+function makeWindow(state) {
+  const tabs = new FakeEmitter();
+  return {
+    createTreeView: (id, options) => {
+      const visibility = new FakeEmitter();
+      const view = { id, options, visible: false, onDidChangeVisibility: visibility.event, visibility, dispose() { this.disposed = true; } };
+      state.views[id] = view;
+      return view;
+    },
+    showErrorMessage: makeMessenger(state, 'error'),
+    showWarningMessage: makeMessenger(state, 'warning'),
+    showInformationMessage: makeMessenger(state, 'info'),
+    setStatusBarMessage: (text) => { state.status.push(text); return { dispose() {} }; },
+    showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
+    showInputBox: async () => undefined,
+    showOpenDialog: async () => undefined,
+    createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
+    createTerminal: (options) => {
+      const terminal = { options, show() {}, dispose() {} };
+      state.terminals.push(terminal);
+      return terminal;
+    },
+    onDidCloseTerminal: new FakeEmitter().event,
+    onDidChangeWindowState: state.windowState.event,
+    tabGroups: { all: [], activeTabGroup: { activeTab: undefined }, onDidChangeTabs: tabs.event, close: async () => true },
+  };
+}
+
+function makeWorkspace(state, configuration) {
+  return {
+    getConfiguration: configuration,
+    get workspaceFolders() { return state.folders.map((f) => ({ uri: FakeUri.file(f), name: path.basename(f) })); },
+    get isTrusted() { return state.trusted; },
+    onDidChangeConfiguration: new FakeEmitter().event,
+    onDidChangeWorkspaceFolders: new FakeEmitter().event,
+    onDidGrantWorkspaceTrust: state.trustGranted.event,
+  };
+}
+
+/** The fake module and its recordings: `options` = { trusted, folders, settings (user scope), workspaceSettings, answers (buttons to press), claudeInstalled, quickPick }. */
+function createFake(options = {}) {
+  const state = {
+    trusted: options.trusted !== false,
+    folders: options.folders || [],
+    userSettings: { ...(options.settings || {}) },
+    workspaceSettings: { ...(options.workspaceSettings || {}) },
+    answers: [...(options.answers || [])],
+    quickPick: options.quickPick,
+    claudeInstalled: Boolean(options.claudeInstalled),
+    trustGranted: new FakeEmitter(),
+    windowState: new FakeEmitter(),
+    reads: [], messages: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
+  };
+  const configuration = makeConfiguration(state);
+  const commands = {
+    registerCommand: (id, fn) => {
+      state.registered.set(id, fn);
+      return { dispose: () => state.registered.delete(id) };
+    },
+    executeCommand: async (id, ...args) => {
+      state.executed.push([id, ...args]);
+      return state.registered.has(id) ? state.registered.get(id)(...args) : undefined;
+    },
+  };
+  const vscode = {
+    Uri: FakeUri,
+    EventEmitter: FakeEmitter,
+    TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    TabInputWebview: class { constructor(viewType) { this.viewType = viewType; } },
+    TerminalLocation: { Panel: 1, Editor: 2 },
+    ConfigurationTarget: { Global: 1 },
+    window: makeWindow(state),
+    workspace: makeWorkspace(state, configuration),
+    commands,
+    extensions: { getExtension: () => (state.claudeInstalled ? { id: 'anthropic.claude-code' } : undefined) },
+    env: {
+      uriScheme: 'vscode',
+      openExternal: async (uri) => { state.opened.push(String(uri)); return true; },
+      clipboard: { writeText: async () => undefined },
+    },
+  };
+  return { vscode, state };
+}
+
+/** Make `require('vscode')` return `fake.vscode` until `uninstall()`; forget src/vscode modules so they bind to it. */
+function installFake(fake) {
+  const original = Module._load;
+  Module._load = function load(request, ...rest) {
+    return request === 'vscode' ? fake.vscode : original.call(this, request, ...rest);
+  };
+  const forget = () => {
+    for (const key of Object.keys(require.cache)) if (key.startsWith(path.join(REPO, 'src', 'vscode') + path.sep)) delete require.cache[key];
+  };
+  forget();
+  return { uninstall: () => { Module._load = original; forget(); } };
+}
+
+/** A context like the one VS Code passes to `activate`. */
+function createContext(storageDir) {
+  const memento = () => {
+    const map = new Map();
+    return { get: (k) => map.get(k), update: async (k, v) => { map.set(k, v); } };
+  };
+  return {
+    subscriptions: [],
+    globalState: memento(),
+    workspaceState: memento(),
+    globalStorageUri: FakeUri.file(storageDir),
+    extension: { id: 'vibeskoding.familiar' },
+  };
+}
+
+module.exports = { createFake, installFake, createContext, FakeEmitter, REPO, MANIFEST };

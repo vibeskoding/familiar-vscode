@@ -1,0 +1,66 @@
+# Familiar for VS Code — project instructions
+
+Familiar (Marketplace id `vibeskoding.familiar`, package `familiar-vscode`) puts every Claude Code session in one VS Code
+sidebar and keeps a session working in the background after its chat tab closes. Public, open source, MIT, copyright
+"Vibeskoding". Repository `https://github.com/vibeskoding/familiar-vscode`.
+
+## Layout
+| Path | Holds |
+|---|---|
+| `src/core/` | Platform-neutral logic, **no `vscode` import**: session model, states, sort and colour rules, transcript parsing and search index, agent-view and process helpers, native session listing, trash and restore. Kept extractable unchanged into `familiar-core`. |
+| `src/vscode/` | Extension code that uses the VS Code API: activation, tree views, commands, terminals, chat-panel handoff. |
+| `test/` | `node:test` files mirroring `src/` (`test/core/`, `test/vscode/`). |
+| `media/` | Shipped assets: `activity.svg`, `icon.png`, `walkthrough/*.md`. |
+| `docs/` | Product docs, `launch-kit.md`, brand sources in `docs/assets/`. |
+| `reviews/` | Release reviews (appsec, compliance, code review, QA). |
+| `.github/` | Issue and PR templates, `FUNDING.yml`. |
+
+Never hard-code an absolute path of this checkout in any file; the folder may be renamed.
+
+## Commands
+| Task | Command |
+|---|---|
+| Install | `npm install` (Node ≥ 22) |
+| Test | `npm test` (all `test/**/*.test.js`) |
+| Build | `npm run build` (esbuild → `dist/extension.js`, `vscode` external) |
+| Package | `npm run package` (= `npx --yes @vscode/vsce@4.1.1 package`; runs the build first) |
+| Debug | F5 with `.vscode/launch.json` (Extension Development Host) |
+
+`.vscodeignore` ships only `dist/extension.js`, `media/`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`.
+Run heavy jobs (vsce, browsers) at `nice -n 10`.
+
+## Rules
+- Tests never touch the real `~/.claude`: they build a fake tree under `.cache/` and pass `configDir` explicitly.
+- Never run `claude` commands that start, stop or remove real sessions while testing. Never open or read the official
+  Claude Code extension's code (proprietary); interoperate only through its public identifiers.
+- State the time and space complexity of non-trivial code; nothing quadratic on unbounded input; every spawn has a
+  timeout; every timer and listener is disposed.
+- No new runtime dependency without a recorded comparison of at least two candidates; the bundle ships only our code.
+
+## Trademark rules (Anthropic) — must hold everywhere
+- No "Claude", "Claude Code" or "Anthropic" in the product name, ids, command/setting/view/colour prefixes, icon or logo.
+  Plain-text references are fine ("works with Claude Code"). The setting `familiar.claudePath` names the CLI it points to.
+- Interop identifiers stay as they are: `anthropic.claude-code`, `claude-vscode.renameSessionTab`, webview id
+  `claudeVSCodePanel`, `vscode://anthropic.claude-code/open`.
+- No spark, starburst or asterisk shapes (including codicons such as `sparkle`), no terracotta `#D97757` or cream palette.
+- The disclaimer stays in `README.md`, `docs/index.md` and the long Marketplace description: "Familiar is an
+  independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and
+  Claude Code are trademarks of Anthropic PBC."
+- Sources: https://code.claude.com/docs/en/legal-and-compliance and https://www.anthropic.com/legal/trademark-guidelines.
+
+## Commits and releases
+- Small, descriptive commits: an imperative subject, then a body that explains why. No `Co-Authored-By` or any
+  Claude/AI attribution trailer.
+- Never commit secrets, `.env`, `*.vsix`, `dist/`, `.cache/`, `trash/`, `node_modules/`.
+- Never push, publish (Marketplace or Open VSX), tag a release or create a remote repository without the owner's
+  explicit go for that action.
+- Bump `version` in `package.json` and add a `CHANGELOG.md` entry (Keep a Changelog) in the same commit.
+
+## Reserved names
+| Name | Use |
+|---|---|
+| `familiar` | Lowercase id prefix for commands, settings, views, colours, context and storage keys |
+| `@vibeskoding` | npm scope (`@vibeskoding/familiar-core`) |
+| `familiar-core` | Future repo for `src/core/`, published as `@vibeskoding/familiar-core` |
+| `familiar-web` | Future web app at `familiar.vibeskoding.com` |
+| `familiar-mobile` | Future mobile app, bundle id `com.vibeskoding.familiar` |

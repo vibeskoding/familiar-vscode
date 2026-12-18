@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "familiar: build (dev)",
+      "detail": "Bundle src/vscode/extension.js to dist/extension.js with source maps",
+      "type": "shell",
+      "command": "node esbuild.js",
+      "group": "build",
+      "problemMatcher": "$esbuild"
+    }
+  ]
+}

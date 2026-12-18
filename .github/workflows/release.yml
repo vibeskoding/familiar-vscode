@@ -54,6 +54,9 @@ jobs:
         with:
           node-version: 22.x
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/release/package-lock.json
 
       - name: Verify tag matches package.json version
         id: meta
@@ -90,6 +93,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # vsce comes from the committed lockfile, not from an unpinned npx fetch.
+      # Install scripts are off (only @vscode/vsce-sign has one; packaging does
+      # not need it). It is run through node because .bin/vsce is a shim on Windows.
+      - name: Install packaging tool
+        run: npm ci --ignore-scripts --prefix tools/release
+
       - name: Test
         run: npm test
 
@@ -97,7 +106,7 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           OUT_DIR: ${{ runner.temp }}/release
-        run: npx --yes @vscode/vsce@4.1.1 package --out "${OUT_DIR}/familiar-vscode-${VERSION}.vsix"
+        run: node tools/release/node_modules/@vscode/vsce/vsce package --out "${OUT_DIR}/familiar-vscode-${VERSION}.vsix"
 
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

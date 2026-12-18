@@ -221,6 +221,11 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.restoreDeleted",
+        "title": "Restore Deleted Session…",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.archive",
         "title": "Archive",
         "category": "Familiar",
@@ -320,12 +325,12 @@
       "view/title": [
         {
           "command": "familiar.newSession",
-          "when": "view == familiar.projects",
+          "when": "view == familiar.projects && isWorkspaceTrusted",
           "group": "navigation@0a"
         },
         {
           "command": "familiar.newSessionIn",
-          "when": "view == familiar.projects",
+          "when": "view == familiar.projects && isWorkspaceTrusted",
           "group": "navigation@0b"
         },
         {
@@ -340,7 +345,7 @@
         },
         {
           "command": "familiar.openAgentView",
-          "when": "view == familiar.background",
+          "when": "view == familiar.background && isWorkspaceTrusted",
           "group": "navigation@2"
         },
         {
@@ -442,6 +447,16 @@
           "command": "familiar.openSettings",
           "when": "view == familiar.archived",
           "group": "navigation@9"
+        },
+        {
+          "command": "familiar.restoreDeleted",
+          "when": "view == familiar.projects",
+          "group": "9_trash@1"
+        },
+        {
+          "command": "familiar.restoreDeleted",
+          "when": "view == familiar.background",
+          "group": "9_trash@1"
         }
       ],
       "view/item/context": [
@@ -457,22 +472,22 @@
         },
         {
           "command": "familiar.attach",
-          "when": "viewItem =~ /\\.(bg|saved)/",
+          "when": "viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted",
           "group": "1_open@2"
         },
         {
           "command": "familiar.sendToBackground",
-          "when": "viewItem =~ /\\.panelHere$/",
+          "when": "viewItem =~ /\\.panelHere$/ && isWorkspaceTrusted",
           "group": "1_open@3"
         },
         {
           "command": "familiar.logs",
-          "when": "viewItem =~ /\\.bg\\./",
+          "when": "viewItem =~ /\\.bg\\./ && isWorkspaceTrusted",
           "group": "1_open@4"
         },
         {
           "command": "familiar.rename",
-          "when": "viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.)/ || viewItem == archived",
+          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.)/ || viewItem == archived) && isWorkspaceTrusted",
           "group": "2_edit@0"
         },
         {
@@ -502,7 +517,7 @@
         },
         {
           "command": "familiar.respawn",
-          "when": "viewItem =~ /\\.bg\\.running/",
+          "when": "viewItem =~ /\\.bg\\.running/ && isWorkspaceTrusted",
           "group": "3_run@3"
         },
         {
@@ -549,14 +564,14 @@
       "editor/title": [
         {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel'",
+          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
           "group": "navigation@90"
         }
       ],
       "editor/title/context": [
         {
           "command": "familiar.sendToBackground",
-          "when": "activeWebviewPanelId == 'claudeVSCodePanel'",
+          "when": "activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted",
           "group": "familiar@1"
         }
       ],
@@ -584,6 +599,38 @@
         {
           "command": "familiar.collapseAll.search",
           "when": "false"
+        },
+        {
+          "command": "familiar.newSession",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.newSessionIn",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.attach",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.sendToBackground",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.rename",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.respawn",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.logs",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.openAgentView",
+          "when": "isWorkspaceTrusted"
         }
       ]
     },
@@ -632,7 +679,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Path of the claude CLI. Empty: ~/.local/bin/claude when it exists, else claude on PATH."
+          "description": "Absolute path of the claude CLI, read from your user settings only (a workspace cannot set it). Empty: ~/.local/bin/claude when it exists, else claude on PATH."
         },
         "familiar.otherFolderOpen": {
           "type": "string",
@@ -667,6 +714,13 @@
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
+        },
+        "familiar.searchIndexMaxMB": {
+          "type": "number",
+          "default": 64,
+          "minimum": 8,
+          "maximum": 1024,
+          "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
         }
       }
     },

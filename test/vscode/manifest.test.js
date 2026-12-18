@@ -1,0 +1,134 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { MANIFEST, REPO } = require('./fake-vscode');
+const { activateExtension } = require('./harness');
+
+const contributes = MANIFEST.contributes;
+const commandIds = contributes.commands.map((c) => c.command);
+const settingKeys = Object.keys(contributes.configuration.properties);
+const viewIds = Object.values(contributes.views).flat().map((v) => v.id);
+const colorIds = contributes.colors.map((c) => c.id);
+// familiar.claudePath is the one own id that names the CLI it configures; the brief and the notification text fix that name.
+const NAMES_THE_CLI = ['familiar.claudePath'];
+const TRUST_GATED = ['newSession', 'newSessionIn', 'attach', 'sendToBackground', 'rename', 'respawn', 'logs', 'openAgentView']
+  .map((c) => `familiar.${c}`);
+
+/** Every `when` clause of the manifest with where it sits. */
+function whenClauses() {
+  const out = [];
+  for (const [menu, entries] of Object.entries(contributes.menus)) for (const e of entries) out.push({ where: menu, command: e.command, when: e.when });
+  for (const w of contributes.viewsWelcome) out.push({ where: 'viewsWelcome', command: w.view, when: w.when });
+  for (const v of Object.values(contributes.views).flat()) out.push({ where: 'views', command: v.id, when: v.when });
+  return out.filter((c) => c.when !== undefined);
+}
+
+const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
+  .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
+
+test('the manifest has 34 commands and 11 settings', () => {
+  assert.equal(commandIds.length, 34);
+  assert.equal(new Set(commandIds).size, 34, 'command ids are unique');
+  assert.equal(settingKeys.length, 11);
+});
+
+test('contributed commands equal the commands the extension registers', async () => {
+  const run = activateExtension();
+  try {
+    const registered = [...run.fake.state.registered.keys()].sort();
+    assert.deepEqual(registered, [...commandIds].sort());
+  } finally {
+    run.cleanup();
+  }
+});
+
+test('every id, setting, view, colour and context key starts with familiar and avoids trademarks', async () => {
+  const run = activateExtension();
+  try {
+    const contextKeys = run.fake.state.executed.filter((e) => e[0] === 'setContext').map((e) => e[1]);
+    assert.ok(contextKeys.length > 0, 'the extension sets context keys');
+    const own = [...commandIds, ...settingKeys, ...viewIds, ...colorIds, ...contextKeys,
+      ...contributes.viewsContainers.activitybar.map((c) => c.id)];
+    for (const id of own) {
+      assert.match(id, /^familiar(\.|$)/, `${id} starts with familiar`);
+      if (!NAMES_THE_CLI.includes(id)) assert.doesNotMatch(id.toLowerCase(), /claude|anthropic/, `${id} carries no third-party trademark`);
+    }
+  } finally {
+    run.cleanup();
+  }
+});
+
+test('every view named in a when clause exists', () => {
+  const named = new Set();
+  for (const { when } of whenClauses()) for (const m of when.matchAll(/\bview\s*==\s*([\w.]+)/g)) named.add(m[1]);
+  for (const w of contributes.viewsWelcome) named.add(w.view);
+  assert.ok(named.size > 0);
+  for (const id of named) assert.ok(viewIds.includes(id), `${id} is a contributed view`);
+});
+
+test('when clauses are balanced and every menu command is contributed', () => {
+  for (const { where, command, when } of whenClauses()) {
+    assert.equal(when.split('(').length, when.split(')').length, `${where} ${command}: parentheses balance in "${when}"`);
+    assert.doesNotMatch(when, /(&&|\|\|)\s*$|^\s*(&&|\|\|)/, `${where} ${command}: dangling operator in "${when}"`);
+  }
+  for (const entries of Object.values(contributes.menus)) {
+    for (const e of entries) assert.ok(commandIds.includes(e.command), `${e.command} is contributed`);
+  }
+});
+
+test('every setting has a type and a description', () => {
+  for (const key of settingKeys) {
+    const s = contributes.configuration.properties[key];
+    assert.ok(s.type, `${key} has a type`);
+    assert.ok(s.description || s.markdownDescription, `${key} has a description`);
+  }
+});
+
+test('every setting the code reads is declared, and no ccrew setting remains', () => {
+  const read = new Set();
+  for (const text of sourceFiles()) {
+    for (const m of text.matchAll(/cfg\(\)\.(?:get|inspect|update)\('(\w+)'/g)) read.add(`familiar.${m[1]}`);
+  }
+  for (const key of read) assert.ok(settingKeys.includes(key), `${key} is declared in package.json`);
+  assert.ok(read.size >= 9, `found ${read.size} setting reads`);
+  for (const text of sourceFiles()) assert.doesNotMatch(text, /ccrew/i, 'no ccrew reference remains in src/vscode');
+});
+
+test('familiar.searchIndexMaxMB is a bounded number', () => {
+  const s = contributes.configuration.properties['familiar.searchIndexMaxMB'];
+  assert.deepEqual([s.type, s.default, s.minimum, s.maximum], ['number', 64, 8, 1024]);
+});
+
+test('the program path setting is machine-scoped and restricted in untrusted workspaces', () => {
+  const s = contributes.configuration.properties['familiar.claudePath'];
+  assert.equal(s.scope, 'machine');
+  assert.deepEqual(MANIFEST.capabilities.untrustedWorkspaces.restrictedConfigurations, ['familiar.claudePath']);
+  assert.equal(MANIFEST.capabilities.untrustedWorkspaces.supported, 'limited');
+  assert.equal(MANIFEST.capabilities.virtualWorkspaces.supported, false);
+});
+
+test('every menu entry of a command that starts the CLI or a terminal requires a trusted workspace', () => {
+  const entries = Object.values(contributes.menus).flat().filter((e) => TRUST_GATED.includes(e.command));
+  assert.ok(entries.length >= TRUST_GATED.length);
+  for (const e of entries) assert.match(e.when, /isWorkspaceTrusted/, `${e.command} in "${e.when}"`);
+  for (const id of TRUST_GATED) {
+    const palette = contributes.menus.commandPalette.find((e) => e.command === id);
+    assert.ok(palette && /isWorkspaceTrusted/.test(palette.when), `${id} is hidden from the palette in Restricted Mode`);
+  }
+});
+
+test('Restore Deleted Session is in the overflow menus of Projects and Background and the palette', () => {
+  assert.ok(commandIds.includes('familiar.restoreDeleted'));
+  const inMenu = contributes.menus['view/title'].filter((e) => e.command === 'familiar.restoreDeleted');
+  assert.deepEqual(inMenu.map((e) => e.when).sort(), ['view == familiar.background', 'view == familiar.projects']);
+  for (const e of inMenu) assert.doesNotMatch(e.group, /^navigation/, 'overflow, not a toolbar button');
+  assert.equal(contributes.menus.commandPalette.some((e) => e.command === 'familiar.restoreDeleted' && e.when === 'false'), false);
+});
+
+test('welcome links are argument-free familiar commands only', () => {
+  for (const w of contributes.viewsWelcome) {
+    for (const m of w.contents.matchAll(/\(command:([^)]*)\)/g)) assert.match(m[1], /^familiar\.\w+$/, `link ${m[1]}`);
+  }
+});

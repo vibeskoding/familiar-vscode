@@ -39,12 +39,21 @@ class NodeItem extends vscode.TreeItem {
   }
 }
 
+/** One row with an error icon; its first line is the label, the whole text the tooltip. */
+function errorRow(text) {
+  const item = new vscode.TreeItem(text.split('\n')[0]);
+  item.iconPath = new vscode.ThemeIcon('error');
+  item.tooltip = text;
+  return item;
+}
+
 /** Shared plumbing of the four views: change event, error row, children of nodes. */
 class BaseProvider {
   constructor() {
     this.emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this.emitter.event;
     this.error = undefined;
+    this.notice = undefined;
     this.expandMode = undefined;
     this.generation = 0;
   }
@@ -70,19 +79,18 @@ class BaseProvider {
     this.emitter.fire();
   }
 
+  dispose() {
+    this.emitter.dispose();
+  }
+
   getTreeItem(element) {
     return element;
   }
 
   getChildren(element) {
     if (element && element.children) return element.children();
-    if (this.error) {
-      const item = new vscode.TreeItem(this.error.split('\n')[0]);
-      item.iconPath = new vscode.ThemeIcon('error');
-      item.tooltip = this.error;
-      return [item];
-    }
-    return this.roots();
+    if (this.error) return [errorRow(this.error)];
+    return this.notice ? [errorRow(this.notice), ...this.roots()] : this.roots();
   }
 }
 
@@ -179,8 +187,8 @@ class SearchProvider extends BaseProvider {
       item.children = () => hits.map((h, i) => {
         const row = new vscode.TreeItem(h.sentence, vscode.TreeItemCollapsibleState.None);
         row.id = this.nodeId(`hit:${model.keyOf(session)}:${i}`);
-        row.iconPath = new vscode.ThemeIcon(h.role === 'you' ? 'account' : 'sparkle');
-        row.tooltip = `${h.role === 'you' ? 'You' : 'Claude'}: ${h.sentence}`;
+        row.iconPath = new vscode.ThemeIcon(h.role === 'you' ? 'account' : 'comment');
+        row.tooltip = `${h.role === 'you' ? 'You' : 'Assistant'}: ${h.sentence}`;
         row.session = session;
         row.contextValue = 'search.hit';
         row.command = { command: 'familiar.open', title: 'Open', arguments: [row] };

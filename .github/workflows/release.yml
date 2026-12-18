@@ -5,9 +5,11 @@
 #             release notes from CHANGELOG.md. Nothing is published if this fails.
 #             Read-only token, no id-token.
 # 2. publish: downloads that same .vsix and publishes it to the VS Code
-#             Marketplace (vsce --oidc) and Open VSX (ovsx --trusted-publishing),
-#             then creates the GitHub Release. This is the only job with
-#             contents: write and id-token: write.
+#             Marketplace (vsce --oidc) and Open VSX (ovsx --trusted-publishing)
+#             with the tools pinned in tools/release/package-lock.json. Only
+#             id-token: write, no write access to the repository.
+# 3. release: creates the GitHub Release. Only contents: write, and it runs no
+#             npm, npx or node.
 # The .vsix is built once and reused; nothing is rebuilt.
 #
 # One-time setup outside the repo (see CONTRIBUTING.md "Releasing"):
@@ -106,20 +108,101 @@ jobs:
           retention-days: 14
 
   publish:
-    name: Publish and create GitHub Release
+    name: Publish to Marketplace and Open VSX
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # contents: write is for `gh release create`; id-token: write lets the
-    # registries verify this run's OIDC identity. No other job has either.
+    # id-token: write lets the registries verify this run's OIDC identity.
+    # contents: read is for the checkout of tools/release only. This job cannot
+    # write to the repository.
     permissions:
-      contents: write
+      contents: read
       id-token: write
     # The registries' trusted-publisher entries pin this environment name.
     # In Settings > Environments the owner can add required reviewers or a
     # tag-only deployment rule as a manual gate before anything is published.
     # With no rules set, the job runs without waiting.
     environment: marketplace
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    outputs:
+      openvsx: ${{ steps.result.outputs.openvsx }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Only the pinned tool manifest and lockfile, nothing else.
+      - name: Check out publishing tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release
+          sparse-checkout-cone-mode: false
+
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+
+      # Exact versions come from the committed lockfile (vsce 4.1.1, ovsx 1.5.0).
+      # Install scripts are off: the only one in the tree is
+      # @vscode/vsce-sign's postinstall, which publishing does not need.
+      - name: Install publishing tools
+        run: npm ci --ignore-scripts --prefix tools/release
+
+      # --oidc exchanges this run's GitHub OIDC token for a 15-minute Marketplace
+      # credential. --skip-duplicate makes a re-run after a partial failure safe.
+      - name: Publish to VS Code Marketplace (trusted publishing)
+        run: tools/release/node_modules/.bin/vsce publish --oidc --packagePath "release/familiar-vscode-${VERSION}.vsix" --skip-duplicate
+
+      # continue-on-error: a failure here is handled by the fallback and the
+      # result step below, so the GitHub Release is still created.
+      - name: Publish to Open VSX (trusted publishing)
+        id: ovsx_tp
+        continue-on-error: true
+        run: tools/release/node_modules/.bin/ovsx publish --trusted-publishing --skip-duplicate --packagePath "release/familiar-vscode-${VERSION}.vsix"
+
+      # Open VSX needs a token for the very first publish of an extension.
+      # ovsx reads OVSX_PAT from the environment; it is set on this step only.
+      - name: Publish to Open VSX (token fallback)
+        id: ovsx_fb
+        if: steps.ovsx_tp.outcome == 'failure'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "${OVSX_PAT:-}" ]; then
+            echo "Open VSX trusted publishing failed and OVSX_PAT is not set — skipping token fallback"
+            exit 0
+          fi
+          tools/release/node_modules/.bin/ovsx publish --skip-duplicate --packagePath "release/familiar-vscode-${VERSION}.vsix"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Record Open VSX result
+        id: result
+        env:
+          TP_OUTCOME: ${{ steps.ovsx_tp.outcome }}
+          FALLBACK_PUBLISHED: ${{ steps.ovsx_fb.outputs.published }}
+        run: |
+          if [ "$TP_OUTCOME" = "success" ] || [ "$FALLBACK_PUBLISHED" = "true" ]; then
+            echo "openvsx=published" >> "$GITHUB_OUTPUT"
+          else
+            echo "openvsx=failed" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Create GitHub Release
+    needs: [package, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The only job that can write to the repository. It runs no npm, npx or node.
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.package.outputs.version }}
     defaults:
@@ -132,37 +215,7 @@ jobs:
           name: release
           path: release
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22.x
-
-      # --oidc exchanges this run's GitHub OIDC token for a 15-minute Marketplace
-      # credential. --skip-duplicate makes a re-run after a partial failure safe.
-      - name: Publish to VS Code Marketplace (trusted publishing)
-        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "release/familiar-vscode-${VERSION}.vsix" --skip-duplicate
-
-      # continue-on-error: a failure here is handled by the fallback and the
-      # final gate below, so the GitHub Release is still created.
-      - name: Publish to Open VSX (trusted publishing)
-        id: ovsx_tp
-        continue-on-error: true
-        run: npx --yes ovsx@1.5.0 publish --trusted-publishing --skip-duplicate --packagePath "release/familiar-vscode-${VERSION}.vsix"
-
-      # Open VSX needs a token for the very first publish of an extension.
-      # ovsx 1.5.0 reads OVSX_PAT from the environment; it is set on this step only.
-      - name: Publish to Open VSX (token fallback)
-        id: ovsx_fb
-        if: steps.ovsx_tp.outcome == 'failure'
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: |
-          if [ -z "${OVSX_PAT:-}" ]; then
-            echo "Open VSX trusted publishing failed and OVSX_PAT is not set — skipping token fallback"
-            exit 0
-          fi
-          npx --yes ovsx@1.5.0 publish --skip-duplicate --packagePath "release/familiar-vscode-${VERSION}.vsix"
-
+      # No checkout: gh gets the repository from GH_REPO and needs no git data.
       # Idempotent so that a re-run after an Open VSX failure does not fail here.
       - name: Create GitHub Release
         env:
@@ -183,7 +236,7 @@ jobs:
       # leave the run green. The Marketplace publish and the Release are done by
       # now, so a re-run only repeats the missing step.
       - name: Fail the run if Open VSX was not published
-        if: steps.ovsx_tp.outcome == 'failure' && steps.ovsx_fb.outcome != 'success'
+        if: needs.publish.outputs.openvsx != 'published'
         run: |
           echo "::error::Open VSX was not published: trusted publishing failed and the OVSX_PAT fallback did not publish. Fix the Open VSX trusted publisher (or set OVSX_PAT for the first publish) and re-run this workflow."
           exit 1

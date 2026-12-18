@@ -75,7 +75,7 @@ Do this once per registry before the first tag.
 1. In one commit, bump `version` in `package.json` and add the matching section to `CHANGELOG.md` (with its link reference at the bottom).
 2. Merge to `main`. CI has already run tests and `vsce package` on Ubuntu, macOS and Windows with Node 22.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The `package` job checks that the tag equals `version`, runs the tests and builds the `.vsix` once. The `publish` job (environment `marketplace`, the only job with `id-token: write` and `contents: write`) publishes that file to the Marketplace and to Open VSX and creates a GitHub Release with the `.vsix` and the CHANGELOG section. If Open VSX trusted publishing fails, the job falls back to `OVSX_PAT` when that secret exists, and the run ends red if Open VSX still has no new version.
+4. The `package` job (read-only) checks that the tag equals `version`, runs the tests and builds the `.vsix` once. The `publish` job (environment `marketplace`, `id-token: write` only) publishes that file to the Marketplace and to Open VSX with `vsce` and `ovsx` installed from the lockfile in `tools/release/`. The `release` job (`contents: write` only, no npm) creates a GitHub Release with the `.vsix` and the CHANGELOG section. If Open VSX trusted publishing fails, `publish` falls back to `OVSX_PAT` when that secret exists, and the run ends red if Open VSX still has no new version.
 5. Verify the Marketplace page, the Open VSX page and the GitHub Release. After a partial failure, fix the cause and re-run the workflow: publishing skips versions that already exist.
 
 ## Pull requests

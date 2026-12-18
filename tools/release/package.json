@@ -1,0 +1,10 @@
+{
+  "name": "familiar-release-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pinned publishing tools for .github/workflows/release.yml. Not part of the extension.",
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "ovsx": "1.5.0"
+  }
+}

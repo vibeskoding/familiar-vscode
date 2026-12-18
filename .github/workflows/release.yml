@@ -48,6 +48,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Full history and all branches, needed for the "tag is on main" check.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -70,6 +72,14 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+      # A tag on an unmerged branch must never publish.
+      - name: Verify the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Commit ${GITHUB_SHA} is not on main. Merge the release commit to main first, then delete this tag and tag the merged commit."
+            exit 1
+          fi
+
       - name: Extract release notes from CHANGELOG.md
         env:
           VERSION: ${{ steps.meta.outputs.version }}
@@ -91,13 +101,17 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # vsce comes from the committed lockfile, not from an unpinned npx fetch.
       # Install scripts are off (only @vscode/vsce-sign has one; packaging does
       # not need it). It is run through node because .bin/vsce is a shim on Windows.
       - name: Install packaging tool
         run: npm ci --ignore-scripts --prefix tools/release
+
+      # test/smoke loads dist/extension.js, so build first.
+      - name: Build
+        run: npm run build
 
       - name: Test
         run: npm test
@@ -128,9 +142,10 @@ jobs:
       contents: read
       id-token: write
     # The registries' trusted-publisher entries pin this environment name.
-    # In Settings > Environments the owner can add required reviewers or a
-    # tag-only deployment rule as a manual gate before anything is published.
-    # With no rules set, the job runs without waiting.
+    # Owner settings (not enforceable from this file): give the "marketplace"
+    # environment required reviewers, so a human approves each publish, and
+    # protect tags with a ruleset on "v*" so only maintainers can create them.
+    # With no rules set, the job runs without waiting and any tag publishes.
     environment: marketplace
     env:
       VERSION: ${{ needs.package.outputs.version }}

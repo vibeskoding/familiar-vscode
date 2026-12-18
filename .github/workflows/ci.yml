@@ -52,7 +52,7 @@ jobs:
             tools/release/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # vsce comes from the committed lockfile, not from an unpinned npx fetch.
       # Install scripts are off (only @vscode/vsce-sign has one; packaging does
@@ -62,6 +62,10 @@ jobs:
 
       - name: Lint
         run: npm run lint --if-present
+
+      # test/smoke loads dist/extension.js, so build first.
+      - name: Build
+        run: npm run build
 
       - name: Test
         run: npm test

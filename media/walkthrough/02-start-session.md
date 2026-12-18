@@ -4,6 +4,6 @@ Start a new session in this project, or click any saved conversation under **Pro
 
 [New Session (This Project)](command:familiar.newSession)
 
-Need another folder? Use **New Session in Folder…** from the same view. Another folder opens in its own window.
+Need another folder? Use **New Session in Folder…** from the same view. With the Claude Code extension installed, another folder opens in its own window; without it, a terminal opens in this window.
 
 [New Session in Folder…](command:familiar.newSessionIn)

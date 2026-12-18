@@ -15,7 +15,7 @@ Click the **Familiar** icon in the activity bar. You see **Projects**, **Backgro
 
 ## 2. Start a session
 
-In **Projects**, click **New Session (This Project)**. The session opens in the chat panel. Give it a task that takes a minute, for example asking it to summarise the files in the folder.
+In **Projects**, click **New Session** (the toolbar button is called "New Session (This Project)"). The session opens in the chat panel. Give it a task that takes a minute, for example asking it to summarise the files in the folder.
 
 ## 3. Close the tab
 
@@ -35,7 +35,7 @@ In **Background**, click the new-group icon, name a group, then right-click a se
 
 ## 7. Delete and restore
 
-Right-click a saved conversation, choose **Delete Permanently…** and read the plan. Confirm. The files move to `~/.claude/trash/familiar-<UTC stamp>/`. Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
+Right-click a saved conversation, choose **Delete Permanently…** and read the plan. Familiar refuses while the session still runs, so stop it first. Confirm. The files move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
 
 ## Next
 

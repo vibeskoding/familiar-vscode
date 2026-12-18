@@ -1,10 +1,10 @@
 # Troubleshooting
 
-Describes Familiar 0.1.0. Items marked **[UNVERIFIED]** have not been checked on that platform.
+Describes Familiar 0.1.0.
 
 ## The `claude` CLI is not found
 
-Familiar shows a message when it cannot start the CLI.
+Familiar shows "Claude Code CLI not found. Install Claude Code or set familiar.claudePath."
 
 1. In a terminal on the machine that runs the workspace, run `claude --version`.
 2. If that fails, install the Claude Code CLI.
@@ -23,23 +23,29 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 - Or use **Attach to Terminal**.
 - For a session of another folder, set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
+## Delete Permanently refuses
+
+The session's process still runs: in Background, in a chat panel of this or another window, or in a terminal. Stop or close it, then delete again.
+
 ## Remote-SSH and WSL
 
 Familiar runs where the workspace is. The CLI, its login and `~/.claude` must exist on that machine (the remote host or the WSL distribution), not on your local one. Install and sign in to Claude Code there. Sessions of the local machine are not shown in a remote window.
 
 ## Windows
 
-- Set `familiar.claudePath` to the full path of the CLI if it is not on PATH. `where claude` in a terminal prints the path. **[UNVERIFIED]** on Windows.
-- `~/.claude` is `%USERPROFILE%\.claude`, or `CLAUDE_CONFIG_DIR` if set. **[UNVERIFIED]**
-- Process lookup for window ownership is limited on Windows, so some rows may show less detail. **[UNVERIFIED]**
+- Familiar looks for `claude.exe` first, then `claude.cmd`. An npm `claude.cmd` launcher is run through `node.exe`; a `.bat` launcher is refused. If the launcher cannot be run, install the native `claude.exe` or set `familiar.claudePath` to a `.exe`.
+- If the CLI is not on PATH, set `familiar.claudePath` to its full path. `where claude` in a terminal prints it.
+- Claude Code's folder is `%USERPROFILE%\.claude`, or `CLAUDE_CONFIG_DIR` if set.
+- Familiar finds which process belongs to which window with Windows PowerShell (`Get-CimInstance Win32_Process`, read-only).
+- The Windows code paths are covered by unit tests; no manual Windows run is recorded yet.
 
 ## Restricted Mode
 
-In an untrusted workspace, listing, search and opening in the chat panel work. Commands that start the CLI or a terminal are disabled, and `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable them.
+In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, Stop, Kill, Remove from Background and Delete Permanently. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
 
 ## Search uses too much memory
 
-Lower `familiar.searchIndexMaxMB` (default 64, range 8 to 1024) and reload the window. A lower cap may leave older sessions out of search results. **[UNVERIFIED]** how the cap treats sessions beyond it; confirm in the source before release.
+Lower `familiar.searchIndexMaxMB` (default 64, range 8 to 1024). It applies at once; you do not need to reload. Familiar then keeps fewer files in memory, least recently used first, and reads them from disk again when you search, so search is slower but no session is left out. A very long session keeps only its newest messages in the index (4 MiB per file).
 
 ## A row shows less detail than expected
 

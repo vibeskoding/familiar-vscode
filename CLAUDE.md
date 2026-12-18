@@ -26,7 +26,7 @@ Never hard-code an absolute path of this checkout in any file; the folder may be
 | Package | `npm run package` (= `npx --yes @vscode/vsce@4.1.1 package`; runs the build first) |
 | Debug | F5 with `.vscode/launch.json` (Extension Development Host) |
 
-`.vscodeignore` ships only `dist/extension.js`, `media/`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`.
+`.vscodeignore` ships only `dist/extension.js`, `media/`, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `NOTICE.md`.
 Run heavy jobs (vsce, browsers) at `nice -n 10`.
 
 ## Rules

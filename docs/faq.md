@@ -19,7 +19,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **How do I stop a session from continuing a step after I close the tab?** Set `familiar.continueOnClose` to `false`, or use **Stop**.
 
-**Does Delete Permanently really delete?** It moves files to `~/.claude/trash/familiar-<UTC stamp>/`. Use **Restore Deleted Session…** to undo it.
+**Does Delete Permanently really delete?** It refuses while the session runs (stop it first), then moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Use **Restore Deleted Session…** to undo it.
 
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 
@@ -27,6 +27,6 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Why is a bullet orange or purple?** The session's folder is not open in this window (orange), or contains this window's folder (purple).
 
-**Why is search missing a session?** Search covers titles, your prompts and the assistant's replies, not tool output. See also [search memory](troubleshooting.md#search-uses-too-much-memory).
+**Why is search missing a session?** Search covers the saved conversations of your open folders plus agent-view sessions, and matches titles, your prompts and the assistant's replies, not tool output. See also [search memory](troubleshooting.md#search-uses-too-much-memory).
 
 **Where do I report a bug or ask a question?** [SUPPORT.md](../SUPPORT.md).

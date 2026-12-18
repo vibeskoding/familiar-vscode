@@ -7,23 +7,35 @@ Describes Familiar 0.1.0. Familiar has **no telemetry** and makes **no network c
 | Source | Used for |
 |---|---|
 | `~/.claude/projects/**.jsonl` (under `CLAUDE_CONFIG_DIR` if set) | Saved conversations: titles, last activity, search |
-| `~/.claude/jobs/*/state.json` | State and summary of background sessions |
+| `~/.claude/jobs/*/state.json` | State and summary of background sessions. Familiar reads the whole file but keeps only status fields |
 | Output of `claude agents --json --all` | The list of background sessions |
-| Process information (`/proc`, or `ps` where `/proc` is unavailable) | Which process belongs to which window; checking a pid before Kill |
+| Process information: `/proc` on Linux, `/bin/ps` on macOS, PowerShell `Get-CimInstance Win32_Process` on Windows (all read-only) | Which process belongs to which window; checking a process id before Kill |
 | VS Code tab information | Recognising Claude chat tabs by their public webview id |
 
-Familiar never reads or handles Claude credentials or tokens. It does not read or change the official Claude Code extension.
+Familiar never uses, stores or sends credentials. A Claude Code state file may contain such a value; Familiar keeps only the status fields and discards the rest. It does not read or change the official Claude Code extension.
 
-The reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`) and when you act.
+Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSeconds`) and when you act.
+
+## What Familiar runs
+
+| Program | Why |
+|---|---|
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start |
+| Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
+| macOS: `/bin/ps`, read-only | Process lookup |
+| Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |
+
+On Linux it reads `/proc` and starts no extra program. It runs no other program.
 
 ## What Familiar writes
 
 | Where | What | When |
 |---|---|---|
 | VS Code global state | Groups, archive marks, a list of sessions that could not be resolved | When you organise or archive |
+| VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
 | `pending.json` in Familiar's global storage folder | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
-| `~/.claude/trash/familiar-<UTC stamp>/` | Moved files and a `manifest.json` | **Delete Permanently…** |
-| Claude Code's files through the CLI | Rename, stop, restart, remove, background start | When you ask, or on tab close if `familiar.keepOnClose` is on |
+| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Permanently…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
+| Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload |
 
 Titles and the search index live in memory only (capped by `familiar.searchIndexMaxMB`) and are not written to disk.
 
@@ -37,4 +49,14 @@ No analytics, crash reports, update checks or any other outbound request of its 
 
 ## Remove its data
 
-Uninstall the extension. VS Code clears its global state with it. Delete `~/.claude/trash/familiar-*` folders yourself when you no longer need them.
+Uninstalling does **not** clear Familiar's stored state: VS Code keeps an extension's `globalState` and global storage after uninstall (microsoft/vscode#119022, closed as not planned; read 2026-12-19). To clear it:
+
+1. Close all VS Code windows.
+2. Delete the folder `User/globalStorage/vibeskoding.familiar` (this holds `pending.json`).
+3. Back up `User/globalStorage/state.vscdb`, then delete the rows of its `ItemTable` whose key is `vibeskoding.familiar` (groups, archive marks) with an SQLite tool. Check with a `SELECT` first.
+
+`User` is under `~/Library/Application Support/Code` on macOS (verified from the issue above), `~/.config/Code` on Linux and `%APPDATA%\Code` on Windows **[UNVERIFIED]**. Workspace state is stored per workspace by VS Code.
+
+Delete `trash/familiar-*` folders in Claude Code's config folder yourself when you no longer need them.
+
+Delete Permanently does not edit the CLI's shared prompt history `~/.claude/history.jsonl`, because it mixes all sessions. Prompts of a deleted session may still appear in the CLI's up-arrow history until you edit that file yourself.

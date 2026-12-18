@@ -18,7 +18,7 @@ First public release. Familiar evolved from a private prototype.
 - Background sessions that survive closing a chat tab (`familiar.keepOnClose`, `familiar.continueOnClose`, `familiar.autoHandoff`).
 - Groups for background sessions, archive and unarchive, and automatic archiving (`familiar.archiveAfterDays`).
 - Full-text search over titles and transcripts, with up to 5 matching sentences per session.
-- **Delete Permanently…** moves a conversation to `~/.claude/trash/familiar-<UTC stamp>/` with a `manifest.json`, shows its plan first and refuses while the session runs.
+- **Delete Permanently…** refuses while the session's process runs anywhere, shows its plan, then moves the conversation's files (transcript, session folder, job folder, session environment, file history, tasks) to `trash/familiar-<UTC stamp>/` in Claude Code's config folder with a `manifest.json`.
 - **Restore Deleted Session…** (`familiar.restoreDeleted`) brings a deleted session back.
 - `familiar.searchIndexMaxMB` (default 64, 8 to 1024) caps the memory of the search index.
 - A friendly message when the `claude` CLI is missing.
@@ -34,7 +34,7 @@ First public release. Familiar evolved from a private prototype.
 ### Security
 
 - No telemetry and no network calls of its own.
-- Restricted Mode: listing, search and opening in the chat panel work; commands that start the CLI or a terminal are disabled.
+- Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
 [Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...HEAD

@@ -6,6 +6,6 @@ A bullet shows its state: yellow needs input, blue spinning is working, green is
 
 Click a background session to bring it back into the chat panel.
 
-[Show the Background section](command:workbench.view.extension.familiar)
+[Open the Familiar sidebar](command:workbench.view.extension.familiar)
 
 You can turn this off with the setting `familiar.keepOnClose`.

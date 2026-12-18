@@ -17,7 +17,7 @@ A session is one Claude Code conversation with an id. Its transcript is a `.json
 | Chat panel | A session open in the Claude Code chat panel | Click a session |
 | Background | A session of the agent view (`claude agents`) with or without a running process | Close a chat tab; **Send to Background**; **New Session** via the CLI |
 | Archived | A background session set aside | **Archive**, or idle past `familiar.archiveAfterDays` |
-| Trash | Deleted files under `~/.claude/trash/` | **Delete Permanently…** |
+| Trash | Deleted files under `trash/` in Claude Code's config folder (`~/.claude` by default) | **Delete Permanently…** |
 
 ## States and bullets
 
@@ -41,8 +41,8 @@ Archived is a quiet shelf. Archiving is manual, or automatic for background sess
 
 ## Trash and restore
 
-**Delete Permanently…** shows its plan first and refuses while the session runs. It moves the transcript, the session folder, the job state and the session environment to `~/.claude/trash/familiar-<UTC stamp>/`, with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) reads that manifest and puts the files back. Nothing is erased by Familiar; empty the trash folder yourself when you are sure.
+**Delete Permanently…** refuses while the session's process runs anywhere: in Background, in a chat panel of this or another window, or in a terminal. Stop or close it first. It then shows its plan, and after you confirm it moves the transcript, the session folder, the background job folder, the session environment, and the `file-history/<session id>/` and `tasks/<session id>/` folders (when they exist) to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) reads that manifest and puts the files back. The CLI's shared prompt history (`~/.claude/history.jsonl`) mixes all sessions and is not edited, so deleted prompts may still appear in the CLI's up-arrow history. Nothing is erased by Familiar; empty the trash folder yourself when you are sure.
 
 ## Search
 
-Search matches sessions whose title or transcript contains all the words typed. Transcript means your prompts and the assistant's replies, not tool output. The index is built in the background after start and is capped by `familiar.searchIndexMaxMB`.
+Search matches sessions whose title or transcript contains all the words typed. It covers the saved conversations of the folders you have open plus the agent-view sessions of any folder. Transcript means your prompts and the assistant's replies, not tool output. The index is built in the background after start. It is capped by `familiar.searchIndexMaxMB`: the least recently used files leave memory and are read from disk again on the next search, so no session is dropped. A very long session keeps only its newest messages in the index (4 MiB per file).

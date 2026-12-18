@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { createFake, installFake, REPO } = require('./fake-vscode');
+const { waitFor } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const OTHER_SESSION_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
@@ -59,30 +60,68 @@ function setup(options = {}) {
 const messages = (t, level) => t.fake.state.messages.filter((m) => m.level === level);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('blockReason names where a running session lives, and is silent for a stopped or background one', () => {
+test('blockReason names where a running session lives and tells the user to stop it first', () => {
   const t = setup();
   try {
-    assert.match(t.blockReason([{ inPanel: true }], 'A'), /"A" is running in a chat panel of this window/);
+    assert.match(t.blockReason([{ inPanel: true }], 'A'), /"A" is running in a chat panel of this window\. Stop it first/);
     assert.match(t.blockReason([{ inOtherWindow: true }], 'A'), /chat panel of another window/);
     assert.match(t.blockReason([{ kind: 'interactive', pid: 4242 }], 'A'), /terminal \(pid 4242\)/);
+    assert.match(t.blockReason([{ kind: 'background', pid: 4242 }], 'A'), /the background \(pid 4242\)/);
     assert.equal(t.blockReason([], 'A'), undefined);
-    assert.equal(t.blockReason([{ kind: 'background', pid: 4242 }], 'A'), undefined);
+    assert.equal(t.blockReason([{ kind: 'background' }], 'A'), undefined, 'a stopped background row does not block');
     assert.equal(t.blockReason([{ kind: 'interactive' }], 'A'), undefined, 'no pid: not running');
   } finally {
     t.cleanup();
   }
 });
 
-test('delete is refused while the session runs in a panel, another window or a terminal, and nothing moves', async () => {
+test('delete is refused while the session runs in a panel, another window, a terminal or the background, and nothing moves', async () => {
   const t = setup();
   try {
-    for (const row of [{ inPanel: true }, { inOtherWindow: true }, { kind: 'interactive', pid: process.pid }]) {
+    const running = [{ inPanel: true }, { inOtherWindow: true }, { kind: 'interactive', pid: process.pid },
+      { kind: 'background', id: JOB_ID, pid: process.pid }];
+    for (const row of running) {
       t.setRows([{ sessionId: SESSION_ID, ...row }]);
       await t.deletion.run(t.session);
     }
-    assert.equal(messages(t, 'warning').length, 3);
-    assert.equal(t.calls.confirm.length, 0, 'no dialog for a running session');
+    assert.equal(messages(t, 'warning').length, running.length);
+    assert.ok(messages(t, 'warning').every((m) => /Stop it first/.test(m.message)));
+    assert.equal(t.calls.confirm.length, 0, 'no delete dialog for a running session');
+    assert.deepEqual(t.calls.claude, [], 'nothing is stopped on the way');
     assert.equal(t.exists(t.transcript), true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a running background session offers a Stop button that only stops; nothing is deleted', async () => {
+  const t = setup({ answers: ['Stop'] });
+  try {
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
+    await t.deletion.run(t.session);
+    const [warning] = messages(t, 'warning');
+    assert.deepEqual(warning.items, ['Stop']);
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]], 'stop only, no rm');
+    assert.equal(t.calls.confirm.length, 0);
+    assert.equal(t.exists(t.transcript), true);
+    assert.ok(messages(t, 'info').some((m) => /Run Delete Permanently again/.test(m.message)));
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('dismissing the Stop dialog stops nothing, and a panel or terminal row never gets a Stop button', async () => {
+  const t = setup({ answers: [] });
+  try {
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
+    await t.deletion.run(t.session);
+    assert.deepEqual(t.calls.claude, []);
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, inPanel: true }]);
+    await t.deletion.run(t.session);
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: '--all', pid: DEAD_PID }]);
+    await t.deletion.run(t.session);
+    assert.deepEqual(messages(t, 'warning').slice(1).map((m) => m.items), [[], []]);
+    assert.deepEqual(t.calls.claude, []);
   } finally {
     t.cleanup();
   }
@@ -133,7 +172,7 @@ test('confirmed delete moves the files, forgets the row and offers Restore; pres
     const note = messages(t, 'info').find((m) => m.items.includes('Restore'));
     assert.ok(note, 'a notification with a Restore button');
     assert.match(note.message, new RegExp(`Deleted "${TITLE}"`));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitFor(() => t.exists(t.transcript) && messages(t, 'info').some((m) => m.message === `Restored "${TITLE}".`), 'the restore');
     assert.equal(t.exists(t.transcript), true, 'restored');
     assert.equal(fs.readFileSync(path.join(t.sessionDir, 'note.txt'), 'utf8'), 'note');
     assert.ok(messages(t, 'info').some((m) => m.message === `Restored "${TITLE}".`));
@@ -142,27 +181,13 @@ test('confirmed delete moves the files, forgets the row and offers Restore; pres
   }
 });
 
-test('a background row is stopped and removed first, and the modal says so', async () => {
+test('a stopped background row is removed from the agent view, never stopped, when the session is deleted', async () => {
   const t = setup();
   try {
-    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, status: 'waiting' }]);
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd }]);
     await t.deletion.run(t.session);
-    assert.match(t.calls.confirm[0].detail, /Its background process stops\./);
-    assert.deepEqual(t.calls.claude, [['stop', JOB_ID], ['rm', JOB_ID]]);
+    assert.deepEqual(t.calls.claude, [['rm', JOB_ID]]);
     assert.equal(t.exists(t.transcript), false);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('a working background row gets the stronger warning', async () => {
-  const t = setup();
-  try {
-    t.setConfirm(false);
-    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, status: 'busy', state: 'working' }]);
-    await t.deletion.run(t.session);
-    assert.match(t.calls.confirm[0].detail, /working in the background: deleting stops it mid-step/);
-    assert.equal(t.calls.claude.length, 0, 'nothing is stopped before the user confirms');
   } finally {
     t.cleanup();
   }

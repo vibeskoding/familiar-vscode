@@ -10,13 +10,26 @@ const DELETE = 'Delete Permanently';
 const MAX_PLAN_LINES = 12;
 const MAX_CONFLICTS = 3;
 
-/** Why `rows` (the live rows of one session) forbid deleting it, or undefined when nothing blocks. */
-function blockReason(rows, title) {
-  const hit = rows.find((r) => r.inPanel || r.inOtherWindow || (r.kind !== 'background' && r.pid));
-  if (!hit) return undefined;
-  const where = hit.inPanel ? 'a chat panel of this window' : hit.inOtherWindow ? 'a chat panel of another window' : `a terminal (pid ${hit.pid})`;
-  return `"${title}" is running in ${where}. Close it first, then delete it.`;
+const STOP = 'Stop';
+
+/** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
+const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || r.pid);
+
+/** Where a running row lives, for the refusal message. */
+function whereRuns(r) {
+  if (r.inPanel) return 'a chat panel of this window';
+  if (r.inOtherWindow) return 'a chat panel of another window';
+  return r.kind === 'background' ? `the background (pid ${r.pid})` : `a terminal (pid ${r.pid})`;
 }
+
+/** Why `rows` (the live rows of one session) forbid deleting it, or undefined when nothing runs. */
+function blockReason(rows, title) {
+  const hit = rows.find(isRunningRow);
+  return hit ? `"${title}" is running in ${whereRuns(hit)}. Stop it first, then delete it.` : undefined;
+}
+
+/** True when every running row is a background process Familiar can stop with a valid job id (no panel, no terminal). */
+const onlyStoppable = (running) => running.every((r) => r.kind === 'background' && !r.inPanel && !r.inOtherWindow && ids.isJobId(r.id));
 
 /** Why a restore failed; a conflict lists what already exists (nothing was moved). */
 function restoreFailure(e) {
@@ -39,13 +52,17 @@ class Deletion {
     return (await this.deps.agents.list()).filter((r) => r.sessionId === sessionId);
   }
 
-  /** Stop and remove the background rows of one session, waiting for their processes to end. */
-  async stopBackground(rows) {
+  /** Stop the background processes of `running` and wait for them to end; the rows stay (only the user's Stop button calls this). */
+  async stopRunning(running) {
+    for (const r of running) {
+      await this.deps.runClaude(['stop', r.id], this.deps.cwdFor(r));
+      await host.waitForExit(r.pid, this.deps.exitTimeoutMs);
+    }
+  }
+
+  /** Remove the (already stopped) background rows of one session from the agent view. */
+  async removeRows(rows) {
     for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-      if (r.pid) {
-        await this.deps.runClaude(['stop', r.id], this.deps.cwdFor(r));
-        await host.waitForExit(r.pid, this.deps.exitTimeoutMs);
-      }
       await this.deps.runClaude(['rm', r.id], this.deps.cwdFor(r)).catch(() => undefined);
     }
   }
@@ -55,7 +72,7 @@ class Deletion {
     return (await this.liveRows(sessionId)).some((r) => r.pid && host.alive(r.pid));
   }
 
-  /** Delete `s`: refuse while it runs, show the dry run, confirm, stop its background row, move the files, offer Restore. */
+  /** Delete `s`: refuse while it runs anywhere, show the dry run, confirm, remove its stopped row, move the files, offer Restore. */
   async run(s) {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
@@ -69,17 +86,40 @@ class Deletion {
       vscode.window.showErrorMessage(`Cannot check whether "${title}" is running: ${cliMessage(e)}`);
       return;
     }
-    const blocked = blockReason(rows, title);
-    if (blocked) {
-      vscode.window.showWarningMessage(blocked);
+    const running = rows.filter(isRunningRow);
+    if (running.length) {
+      await this.refuse(title, rows, running);
       return;
     }
     const plan = await trash.planDelete({
       configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)),
     });
-    const details = [...this.notesFor(rows), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES })];
+    const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES })];
     if (!await this.deps.confirm(`Delete "${title}" permanently?`, details.join('\n'), DELETE)) return;
     await this.execute(s, rows, plan, title);
+  }
+
+  /**
+   * Delete never stops anything by itself. For background processes the warning offers a Stop button that only stops;
+   * the user then runs Delete again.
+   */
+  async refuse(title, rows, running) {
+    const message = blockReason(rows, title);
+    if (!onlyStoppable(running)) {
+      vscode.window.showWarningMessage(message);
+      return;
+    }
+    const choice = await vscode.window.showWarningMessage(message,
+      { modal: true, detail: 'Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.' }, STOP);
+    if (choice !== STOP) return;
+    try {
+      await this.stopRunning(running);
+      vscode.window.showInformationMessage(`"${title}" is stopped. Run Delete Permanently again to delete it.`);
+    } catch (e) {
+      vscode.window.showErrorMessage(`Could not stop "${title}": ${cliMessage(e)}`);
+    } finally {
+      this.deps.refresh();
+    }
   }
 
   /** The count of files and where they go: the first line of the plan in the confirm dialog. */
@@ -88,17 +128,9 @@ class Deletion {
     return `${files} file(s) move to ${plan.trashRoot}, where Restore Deleted Session finds them:`;
   }
 
-  /** Warnings that precede the plan: a background process stops; a working one loses its current step. */
-  notesFor(rows) {
-    const running = rows.filter((r) => r.kind === 'background' && r.pid);
-    if (!running.length) return [];
-    const working = running.some((r) => model.stateOf(r) === 'working');
-    return [working ? 'It is working in the background: deleting stops it mid-step.' : 'Its background process stops.'];
-  }
-
   async execute(s, rows, plan, title) {
     try {
-      await this.stopBackground(rows);
+      await this.removeRows(rows);
       const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId), title });
       this.deps.forget(s);
       this.offerRestore(s, title, done);

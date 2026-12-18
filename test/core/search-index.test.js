@@ -61,36 +61,36 @@ test('messages: cached by (mtime, size), concurrent reads share one load', async
 test('per-file cap keeps only the newest messages up to maxFileBytes of text', async () => {
   const dir = h.tempDir();
   const file = transcript(dir, 'big', { n: 10, size: 100, tag: 'm' });
-  const cost = (await new SearchIndex().messages(file)).reduce((n, m) => n + m.text.length + m.lower.length, 0);
-  assert.equal(cost, 10 * 200);
-  const index = new SearchIndex({ maxFileBytes: 1000 });
+  const cost = (await new SearchIndex().messages(file)).reduce((n, m) => n + 2 * (m.text.length + m.lower.length), 0);
+  assert.equal(cost, 10 * 400);
+  const index = new SearchIndex({ maxFileBytes: 2000 });
   const kept = await index.messages(file);
   assert.deepEqual(kept.map((m) => m.text.slice(0, 3)), ['m 5', 'm 6', 'm 7', 'm 8', 'm 9'], 'the newest five of ten');
-  assert.equal(index.stats().bytes, 1000);
-  const edge = new SearchIndex({ maxFileBytes: 1001 });
+  assert.equal(index.stats().bytes, 2000);
+  const edge = new SearchIndex({ maxFileBytes: 2001 });
   assert.equal((await edge.messages(file)).length, 5, 'limit + 1 byte is not enough for a sixth message');
-  const exact = new SearchIndex({ maxFileBytes: 1200 });
+  const exact = new SearchIndex({ maxFileBytes: 2400 });
   assert.equal((await exact.messages(file)).length, 6);
-  const small = new SearchIndex({ maxFileBytes: 199 });
+  const small = new SearchIndex({ maxFileBytes: 399 });
   const single = await small.messages(file);
   assert.equal(single.length, 1, 'the newest message always stays');
-  assert.ok(single[0].text.length + single[0].lower.length <= 199, 'cut to fit');
+  assert.ok(2 * (single[0].text.length + single[0].lower.length) <= 399, 'cut to fit');
   assert.equal(single[0].text.startsWith('m 9'), true);
 });
 
 test('LRU: least recently used files go first when the total exceeds maxBytes', async () => {
   const dir = h.tempDir();
   const files = ['a', 'b', 'c', 'd'].map((n) => transcript(dir, n, { n: 1, size: 50 }));
-  const index = new SearchIndex({ maxBytes: 300, maxFileBytes: 1000 });
+  const index = new SearchIndex({ maxBytes: 600, maxFileBytes: 2000 });
   for (const f of files.slice(0, 3)) await index.messages(f);
-  assert.deepEqual(index.stats(), { files: 3, bytes: 300 });
+  assert.deepEqual(index.stats(), { files: 3, bytes: 600 });
   await index.messages(files[0]);
   await index.messages(files[3]);
-  assert.deepEqual(index.stats(), { files: 3, bytes: 300 });
+  assert.deepEqual(index.stats(), { files: 3, bytes: 600 });
   assert.deepEqual([...index.files.keys()], [files[2], files[0], files[3]], 'b was the least recently used and went first');
   await index.messages(files[1]);
   assert.deepEqual([...index.files.keys()], [files[0], files[3], files[1]], 'then c');
-  const tight = new SearchIndex({ maxBytes: 99, maxFileBytes: 1000 });
+  const tight = new SearchIndex({ maxBytes: 199, maxFileBytes: 2000 });
   assert.equal((await tight.messages(files[0])).length, 1, 'the caller still gets the messages');
   assert.deepEqual(tight.stats(), { files: 0, bytes: 0 }, 'a file bigger than the whole budget is not kept');
 });
@@ -111,13 +111,13 @@ test('setLimits: partial objects keep the other limit; shrinking trims and evict
   assert.deepEqual([index.maxBytes, index.maxFileBytes], [1024 * 1024, 500], 'invalid values are ignored');
   index.setLimits({ maxFileBytes: 4 * 1024 * 1024 });
   for (const f of files) await index.messages(f);
-  assert.equal(index.stats().bytes, 3 * 4 * 100);
-  index.setLimits({ maxFileBytes: 250 });
-  assert.equal(index.stats().bytes, 3 * 200, 'each file trimmed to its newest two messages');
-  index.setLimits({ maxBytes: 450 });
-  assert.deepEqual(index.stats(), { files: 2, bytes: 400 }, 'the oldest file was evicted');
+  assert.equal(index.stats().bytes, 3 * 4 * 200);
+  index.setLimits({ maxFileBytes: 500 });
+  assert.equal(index.stats().bytes, 3 * 400, 'each file trimmed to its newest two messages');
+  index.setLimits({ maxBytes: 900 });
+  assert.deepEqual(index.stats(), { files: 2, bytes: 800 }, 'the oldest file was evicted');
   index.setLimits({ maxBytes: 10 ** 12 });
-  assert.equal(index.maxBytes, 256 * 1024 * 1024);
+  assert.equal(index.maxBytes, 1024 * 1024 * 1024, 'the ceiling equals the settings maximum of 1024 MB');
   assert.equal(new SearchIndex({ maxBytes: 12345 }).maxBytes, 12345);
   assert.equal(new SearchIndex({ maxBytes: 12345 }).maxFileBytes, 4 * 1024 * 1024);
 });
@@ -141,14 +141,135 @@ test('build: progress after each file, stops when cancelled, returns the count; 
   assert.equal(index.stats().files, 4);
   index.prune([files[0], files[2]]);
   assert.deepEqual([...index.files.keys()].sort(), [files[0], files[2]].sort());
-  assert.equal(index.stats().bytes, 2 * 3 * (10 + 10), 'bytes follow the pruned files');
+  assert.equal(index.stats().bytes, 2 * 3 * 2 * (10 + 10), 'bytes follow the pruned files');
   const fresh = new SearchIndex();
-  let calls = 0;
-  const done = await fresh.build(files.map((file) => ({ file })), undefined, () => { calls += 1; return calls > 2; });
+  let stop = false;
+  const done = await fresh.build(files.map((file) => ({ file })), (n) => { stop = n >= 2; }, () => stop);
   assert.equal(done, 2);
   assert.equal(fresh.stats().files, 2);
   assert.equal(await new SearchIndex().build([], undefined, () => false), 0);
   const cancelledAtOnce = new SearchIndex();
   assert.equal(await cancelledAtOnce.build(files.map((file) => ({ file })), undefined, () => true), 0);
   assert.equal(cancelledAtOnce.stats().files, 0);
+});
+
+/** Total bytes read by every read stream opened while `fn` runs. */
+async function bytesRead(fn) {
+  const original = fs.createReadStream;
+  const streams = [];
+  fs.createReadStream = (...args) => {
+    const stream = original(...args);
+    streams.push(stream);
+    return stream;
+  };
+  try {
+    await fn();
+  } finally {
+    fs.createReadStream = original;
+  }
+  return streams.reduce((n, st) => n + st.bytesRead, 0);
+}
+
+/** A transcript of about `mib` MiB: numbered one-line messages, written in pieces. */
+function bigTranscript(file, mib) {
+  const fd = fs.openSync(file, 'w');
+  const target = mib * 1024 * 1024;
+  let written = 0;
+  let n = 0;
+  let batch = '';
+  while (written < target) {
+    const text = `msg ${n} `.padEnd(120, 'x');
+    batch += `${JSON.stringify(n % 2 ? h.assistant(text) : h.user(text))}\n`;
+    n += 1;
+    if (batch.length > 1024 * 1024) {
+      written += fs.writeSync(fd, batch);
+      batch = '';
+    }
+  }
+  written += fs.writeSync(fd, batch);
+  fs.closeSync(fd);
+  return n;
+}
+
+test('a first load reads only the tail window and an append reads only the new bytes (64 MiB transcript)', { timeout: 120000 }, async () => {
+  const dir = h.tempDir();
+  const file = path.join(dir, 'huge.jsonl');
+  const total = bigTranscript(file, 64);
+  const size = fs.statSync(file).size;
+  assert.ok(size >= 64 * 1024 * 1024);
+  const index = new SearchIndex();
+  let first;
+  const read1 = await bytesRead(async () => { first = await index.messages(file); });
+  assert.ok(read1 <= 16 * 1024 * 1024, `first load read ${read1} bytes`);
+  assert.ok(read1 >= 4 * 1024 * 1024, 'and it did read a real tail');
+  assert.match(first[first.length - 1].text, new RegExp(`^msg ${total - 1} `), 'the newest message is last');
+  assert.ok(first.every((m) => /^msg \d+ x+$/.test(m.text)), 'no message is cut: the partial first line was dropped');
+  assert.ok(index.stats().bytes <= 4 * 1024 * 1024);
+  const appended = `${JSON.stringify(h.user('appended one'))}\n${JSON.stringify(h.assistant('appended two'))}\n`.repeat(3);
+  assert.ok(appended.length > 400 && appended.length < 1024);
+  fs.appendFileSync(file, appended);
+  let second;
+  const read2 = await bytesRead(async () => { second = await index.messages(file); });
+  assert.ok(read2 <= appended.length + 300, `growth read ${read2} bytes for ${appended.length} appended`);
+  assert.ok(second.length >= 6 && index.stats().bytes <= 4 * 1024 * 1024, 'still within the budget');
+  assert.deepEqual(second.slice(-2).map((m) => m.text), ['appended one', 'appended two']);
+  assert.equal(second.filter((m) => m.text === 'appended two').length, 3);
+  const unchanged = await bytesRead(async () => { await index.messages(file); });
+  assert.equal(unchanged, 0, 'nothing changed: nothing read');
+});
+
+test('growth: an unterminated last line is read again once it is complete, never twice', async () => {
+  const dir = h.tempDir();
+  const file = path.join(dir, 'a.jsonl');
+  fs.writeFileSync(file, `${JSON.stringify(h.user('one'))}\n${JSON.stringify(h.assistant('two'))}`);
+  const index = new SearchIndex();
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['one', 'two'], 'a complete last line without a line break is indexed');
+  fs.appendFileSync(file, `\n${JSON.stringify(h.user('three'))}\n`);
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['one', 'two', 'three']);
+  fs.appendFileSync(file, '{"type":"user","message":{"content":"par');
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['one', 'two', 'three'], 'a half-written line is not a message');
+  fs.appendFileSync(file, 'tial"}}\n');
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['one', 'two', 'three', 'partial']);
+});
+
+test('a file that is replaced or shrinks is read afresh, not as growth', async () => {
+  const dir = h.tempDir();
+  const file = path.join(dir, 'a.jsonl');
+  h.writeJsonl(file, [h.user('old one'), h.assistant('old two'), h.user('old three')]);
+  const index = new SearchIndex();
+  assert.equal((await index.messages(file)).length, 3);
+  h.writeJsonl(file, [h.user('new')]);
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['new']);
+  fs.renameSync(file, `${file}.old`);
+  h.writeJsonl(file, [h.user('replaced one'), h.user('replaced two')]);
+  assert.deepEqual((await index.messages(file)).map((m) => m.text), ['replaced one', 'replaced two'], 'another inode, larger: still a fresh read');
+});
+
+test('the tail window starts mid-line without producing a broken message', async () => {
+  const dir = h.tempDir();
+  const file = transcript(dir, 'a', { n: 200, size: 20, tag: 'm' });
+  const index = new SearchIndex({ maxFileBytes: 1000 });
+  const read = await bytesRead(async () => { await index.messages(file); });
+  assert.ok(read <= 4000, `read ${read}`);
+  const msgs = await index.messages(file);
+  assert.ok(msgs.length > 5 && msgs.length < 200);
+  assert.ok(msgs.every((m) => /^m \d+ x+$/.test(m.text)), msgs.map((m) => m.text).join('|'));
+  assert.match(msgs[msgs.length - 1].text, /^m 199 /);
+});
+
+test('cancellation inside a file: nothing is kept, the next caller reads normally', async () => {
+  const dir = h.tempDir();
+  const file = transcript(dir, 'a', { n: 500, size: 30 });
+  const index = new SearchIndex();
+  let polled = 0;
+  const got = await index.messages(file, { isCancelled: () => { polled += 1; return polled > 20; } });
+  assert.deepEqual(got, []);
+  assert.ok(polled > 20 && polled < 100, `polled ${polled} times: inside the line loop, stopped early`);
+  assert.deepEqual(index.stats(), { files: 0, bytes: 0 });
+  assert.equal((await index.messages(file)).length, 500);
+  const other = new SearchIndex();
+  assert.equal(await other.build([{ file }], undefined, () => true), 0);
+  let buildPolls = 0;
+  assert.equal(await other.build([{ file }, { file }], undefined, () => { buildPolls += 1; return buildPolls > 5; }), 0, 'cancelled mid-file: the file does not count as indexed');
+  assert.equal(other.stats().files, 0);
 });

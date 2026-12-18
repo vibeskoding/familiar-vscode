@@ -2,13 +2,17 @@
 // Full-text search over session titles and transcripts (your prompts and Claude's replies; no tool output).
 // Pure text helpers are exported for tests; SearchIndex streams transcripts once and re-reads only changed files.
 const fs = require('fs');
-const { readLines, MAX_LINE_CHARS } = require('./util');
+const { readLines, MAX_LINE_BYTES } = require('./util');
+const display = require('./text');
 
 const MIB = 1024 * 1024;
 const DEFAULT_MAX_BYTES = 64 * MIB;
 const DEFAULT_MAX_FILE_BYTES = 4 * MIB;
-const HARD_MAX_BYTES = 256 * MIB;
+const HARD_MAX_BYTES = 1024 * MIB;
+const BYTES_PER_CHAR = 2;
+const TAIL_WINDOW_FACTOR = 4;
 const COMPACT_AFTER = 1024;
+const CLEAN_SENTENCE_CHARS = 10 * 240;
 const MAX_SENTENCE = 240;
 const HITS_PER_SESSION = 5;
 const COMMAND_ECHO = /^\s*<(command-|local-command|system-reminder)/;
@@ -32,9 +36,10 @@ function splitSentences(text) {
     .filter(Boolean);
 }
 
-/** A sentence cut to MAX_SENTENCE characters with an ellipsis. */
+/** A sentence without control or bidi characters, cut to MAX_SENTENCE characters with an ellipsis. */
 function clip(sentence) {
-  return sentence.length > MAX_SENTENCE ? `${sentence.slice(0, MAX_SENTENCE - 1)}…` : sentence;
+  const clean = display.cleanDisplay(sentence, CLEAN_SENTENCE_CHARS);
+  return clean.length > MAX_SENTENCE ? `${clean.slice(0, MAX_SENTENCE - 1)}…` : clean;
 }
 
 /** Sentences of `text` that hold every token; when the tokens are spread over sentences, the one with the first token. */
@@ -60,7 +65,8 @@ function messageOf(o) {
 /**
  * Search `entries` ({key, title, messages}) for `query`: a session matches when every word appears in its title or its
  * messages. Each result lists up to HITS_PER_SESSION matching sentences, newest message first. Results with more hits
- * come first.
+ * come first. O(E * M * T * L) time, E = entries, M = messages per entry, T = query words, L = message length;
+ * O(E) space for the result.
  */
 function searchEntries(entries, query) {
   const tokens = tokenize(query);
@@ -85,19 +91,19 @@ function searchEntries(entries, query) {
   return out.sort((a, b) => b.count - a.count);
 }
 
-/** Approximate memory of a message: its text plus its normalized copy, in characters. */
+/** Memory of a message in bytes, worst case: its text plus its normalized copy, 2 bytes (UTF-16) per character. */
 function costOf(m) {
-  return m.text.length + m.lower.length;
+  return BYTES_PER_CHAR * (m.text.length + m.lower.length);
 }
 
 /** `m` with its text cut so that it alone fits in `cap`. */
 function fit(m, cap) {
   if (costOf(m) <= cap) return m;
-  const text = m.text.slice(0, Math.max(1, Math.floor(cap / 2)));
-  return { role: m.role, text, lower: normalize(text) };
+  const cut = m.text.slice(0, Math.max(1, Math.floor(cap / (2 * BYTES_PER_CHAR))));
+  return { role: m.role, text: cut, lower: normalize(cut) };
 }
 
-/** Newest-first suffix of `messages` that costs at most `cap` (always keeps the last one). O(n). */
+/** Newest suffix of `messages` that costs at most `cap` (always keeps the last one). O(n). */
 function newestWithin(messages, cap) {
   let bytes = messages.reduce((n, m) => n + costOf(m), 0);
   let drop = 0;
@@ -114,11 +120,28 @@ function positive(n) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
 }
 
+/** The messages of a transcript line, as the index keeps them; undefined for anything else. */
+function indexedMessage(line, cap) {
+  if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return undefined;
+  let o;
+  try {
+    o = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const m = messageOf(o);
+  return m ? fit({ ...m, lower: normalize(m.text) }, cap) : undefined;
+}
+
 /**
- * Prompt and reply text of transcripts, kept in memory with a byte budget: at most `maxFileBytes` per file (the
- * newest messages), at most `maxBytes` in total (least recently used files go first). A file is re-read only when its
- * (mtime, size) changed. Lines over 1 MiB (tool output) are skipped without being buffered.
- * `messages`: O(file bytes) time, O(maxFileBytes + one line) space. LRU bookkeeping: O(1) per touch.
+ * Prompt and reply text of transcripts, kept in memory with a byte budget. `maxFileBytes` per file (the newest
+ * messages) and `maxBytes` in total (least recently used files go first) count worst-case heap bytes: 2 bytes per
+ * character of the text plus 2 for its lower-case copy, so the setting is what the index can occupy.
+ * A first load reads only the last 4 x `maxFileBytes` bytes of a file (a partial first line is dropped); a file that
+ * only grew (same device and inode, larger) is read from where the last read ended. Lines over 1 MiB (tool output) are
+ * skipped without being buffered, and `isCancelled` is polled inside the line loop.
+ * `messages`: O(min(file size, 4 x maxFileBytes)) on a first load, O(appended bytes) on growth; space
+ * O(maxFileBytes + one line). LRU bookkeeping: O(1) per touch.
  */
 class SearchIndex {
   constructor(limits = {}) {
@@ -164,8 +187,11 @@ class SearchIndex {
     this.files.delete(key);
   }
 
-  /** Messages of `file` (newest within the per-file budget), parsed once per (mtime, size); [] when it cannot be read. */
-  async messages(file) {
+  /**
+   * Messages of `file` (newest within the per-file budget); [] when it cannot be read or when `isCancelled()` turned
+   * true while it was read (nothing is kept then).
+   */
+  async messages(file, { isCancelled } = {}) {
     let stat;
     try {
       stat = await fs.promises.stat(file);
@@ -173,61 +199,79 @@ class SearchIndex {
       this.drop(file);
       return [];
     }
-    const hit = this.files.get(file);
-    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+    const old = this.files.get(file);
+    if (old && old.mtimeMs === stat.mtimeMs && old.size === stat.size) {
       this.files.delete(file);
-      this.files.set(file, hit);
-      return hit.messages;
+      this.files.set(file, old);
+      return old.messages;
     }
     if (!this.loading.has(file)) {
-      const load = this.load(file, stat).finally(() => this.loading.delete(file));
+      const load = this.load(file, stat, old, isCancelled).finally(() => this.loading.delete(file));
       this.loading.set(file, load);
     }
-    return this.loading.get(file);
+    const done = await this.loading.get(file);
+    if (done) return done;
+    return isCancelled && isCancelled() ? [] : this.messages(file, { isCancelled });
   }
 
-  async load(file, stat) {
+  /** The messages of the bytes not yet seen (the tail window on a first load, the appended bytes on growth); undefined when cancelled. */
+  async load(file, stat, old, isCancelled) {
     const cap = this.maxFileBytes;
+    const grown = Boolean(old) && old.dev === stat.dev && old.ino === stat.ino && stat.size > old.size;
+    const floor = grown ? old.scanOffset : 0;
+    const from = Math.max(floor, stat.size - TAIL_WINDOW_FACTOR * cap + 1);
+    const cut = from > floor;
+    const state = {};
     let kept = [];
-    let start = 0;
+    let first = 0;
     let bytes = 0;
-    for await (const line of readLines(file, { maxLineChars: MAX_LINE_CHARS })) {
-      if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
-      let o;
-      try {
-        o = JSON.parse(line);
-      } catch {
+    let tailLine = -1;
+    let skipFirst = cut;
+    for await (const line of readLines(file, { maxLineBytes: MAX_LINE_BYTES, start: cut ? from - 1 : from, end: stat.size, state })) {
+      if (isCancelled && isCancelled()) return undefined;
+      if (skipFirst) {
+        skipFirst = false;
         continue;
       }
-      const m = messageOf(o);
+      const m = indexedMessage(line, cap);
       if (!m) continue;
-      const entry = fit({ ...m, lower: normalize(m.text) }, cap);
-      kept.push(entry);
-      bytes += costOf(entry);
-      while (bytes > cap && kept.length - start > 1) {
-        bytes -= costOf(kept[start]);
-        kept[start] = undefined;
-        start += 1;
+      tailLine = state.offset;
+      kept.push(m);
+      bytes += costOf(m);
+      while (bytes > cap && kept.length - first > 1) {
+        bytes -= costOf(kept[first]);
+        kept[first] = undefined;
+        first += 1;
       }
-      if (start > COMPACT_AFTER && start * 2 > kept.length) {
-        kept = kept.slice(start);
-        start = 0;
+      if (first > COMPACT_AFTER && first * 2 > kept.length) {
+        kept = kept.slice(first);
+        first = 0;
       }
     }
-    const messages = kept.slice(start);
+    const fresh = kept.slice(first);
+    const endedInLine = state.offset < stat.size;
+    const before = grown && !cut ? old.messages.slice(0, old.messages.length - (old.tailMessage ? 1 : 0)) : [];
+    const messages = newestWithin([...before, ...fresh], cap);
+    const entry = {
+      dev: stat.dev, ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size, scanOffset: state.offset, tailMessage: endedInLine && tailLine === state.offset, bytes: 0, messages: [],
+    };
     this.drop(file);
-    this.files.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, bytes, messages });
-    this.bytes += bytes;
+    this.files.set(file, entry);
+    this.resize(entry, messages);
     this.evict();
     return messages;
   }
 
-  /** Index every `{file}` in `sessions` one after another; `onProgress(done, total)` after each file; stops when `isCancelled()` is true. Returns the number indexed. */
+  /**
+   * Index every `{file}` in `sessions` one after another; `onProgress(done, total)` after each file; stops, also in the
+   * middle of a file, when `isCancelled()` is true. Returns the number of files indexed.
+   */
   async build(sessions, onProgress, isCancelled) {
     let done = 0;
     for (const s of sessions) {
       if (isCancelled && isCancelled()) break;
-      await this.messages(s.file);
+      await this.messages(s.file, { isCancelled });
+      if (isCancelled && isCancelled()) break;
       done += 1;
       if (onProgress) onProgress(done, sessions.length);
     }

@@ -71,9 +71,9 @@ test('readLines: a line over the cap is skipped whole, neighbours survive (cap, 
   const f = path.join(dir, 'a.jsonl');
   const cap = 100;
   fs.writeFileSync(f, `first\n${'x'.repeat(cap)}\n${'y'.repeat(cap + 1)}\nlast`);
-  assert.deepEqual(await collect(util.readLines(f, { maxLineChars: cap })), ['first', 'x'.repeat(cap), 'last']);
+  assert.deepEqual(await collect(util.readLines(f, { maxLineBytes: cap })), ['first', 'x'.repeat(cap), 'last']);
   fs.writeFileSync(f, `${'z'.repeat(cap + 5)}`);
-  assert.deepEqual(await collect(util.readLines(f, { maxLineChars: cap })), [], 'an over-long last line without newline is skipped too');
+  assert.deepEqual(await collect(util.readLines(f, { maxLineBytes: cap })), [], 'an over-long last line without newline is skipped too');
 });
 
 test('readLines: lines across the 64 KiB chunk boundary stay intact and over-long ones are skipped', async () => {
@@ -82,9 +82,9 @@ test('readLines: lines across the 64 KiB chunk boundary stay intact and over-lon
   const filler = `${'ü日本語😀'.repeat(20000)}`;
   const lines = ['head', filler, 'ü'.repeat(70000), 'tail'];
   fs.writeFileSync(f, lines.join('\n'));
-  const got = await collect(util.readLines(f, { maxLineChars: 1024 * 1024 }));
+  const got = await collect(util.readLines(f, { maxLineBytes: 1024 * 1024 }));
   assert.deepEqual(got, lines);
-  const skipped = await collect(util.readLines(f, { maxLineChars: 1000 }));
+  const skipped = await collect(util.readLines(f, { maxLineBytes: 1000 }));
   assert.deepEqual(skipped, ['head', 'tail']);
 });
 
@@ -103,4 +103,43 @@ test('readLines: byte range [start, end) and early stop', async () => {
     break;
   }
   assert.deepEqual(seen, ['aaaa']);
+});
+
+test('readLines: state.offset follows the last line that ended with a line break', async () => {
+  const dir = h.tempDir();
+  const f = path.join(dir, 'a.jsonl');
+  const read = async (opts) => {
+    const state = {};
+    await collect(util.readLines(f, { ...opts, state }));
+    return state.offset;
+  };
+  fs.writeFileSync(f, 'aaaa\nbbbb\ncc');
+  assert.equal(await read({}), 10, 'the unterminated last line is not counted');
+  fs.writeFileSync(f, 'aaaa\nbbbb\n');
+  assert.equal(await read({}), 10);
+  assert.equal(await read({ start: 5 }), 10);
+  assert.equal(await read({ start: 5, end: 8 }), 5, 'no complete line inside the range');
+  assert.equal(await read({ start: 3, end: 3 }), 3);
+  fs.writeFileSync(f, `ok\n${'x'.repeat(50)}\nü日\r\nz\n`);
+  assert.equal(await read({ maxLineBytes: 10 }), fs.statSync(f).size, 'skipped lines still advance the offset');
+  fs.writeFileSync(f, '');
+  assert.equal(await read({}), 0);
+});
+
+test('createLimiter: at most N calls at once across all callers, results and errors pass through', async () => {
+  const limit = util.createLimiter(3);
+  let running = 0;
+  let peak = 0;
+  const job = (n) => limit(async () => {
+    running += 1;
+    peak = Math.max(peak, running);
+    await new Promise((r) => setTimeout(r, 5));
+    running -= 1;
+    return n;
+  });
+  const results = await Promise.all([...Array(12).keys()].map(job));
+  assert.deepEqual(results, [...Array(12).keys()]);
+  assert.equal(peak, 3);
+  await assert.rejects(limit(async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(await limit(async () => 'still works'), 'still works', 'a failure frees its slot');
 });

@@ -2,7 +2,8 @@
 // Small shared helpers of Familiar's core (no `vscode` import): bounded concurrency, single flight, capped line reading.
 const fs = require('fs');
 
-const MAX_LINE_CHARS = 1024 * 1024;
+const MAX_LINE_BYTES = 1024 * 1024;
+const LF = 0x0a;
 
 /** `fn` over `items` with at most `limit` calls in flight; results in input order. O(n) time, O(n) space. */
 async function mapLimit(items, limit, fn) {
@@ -35,33 +36,71 @@ class SingleFlight {
   }
 }
 
+/** At most `limit` calls of the returned function run at once, across every caller that shares it. */
+function createLimiter(limit) {
+  let running = 0;
+  const waiting = [];
+  const release = () => {
+    running -= 1;
+    const next = waiting.shift();
+    if (next) next();
+  };
+  return async (fn) => {
+    if (running >= limit) await new Promise((resolve) => waiting.push(resolve));
+    running += 1;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
+}
+
 /**
  * Lines of a UTF-8 file, optionally of the byte range `[start, end)`, without buffering a line longer than
- * `maxLineChars`: such a line is skipped whole. Stops reading when the consumer stops. O(bytes) time,
- * O(maxLineChars + 64 KiB) space.
+ * `maxLineBytes`: such a line is skipped whole. `state.offset` is the byte offset just after the last line that ended
+ * with a line break (a final line without one is yielded but not counted), so a later read can resume there.
+ * Stops reading when the consumer stops. O(bytes) time, O(maxLineBytes + 64 KiB) space.
  */
-async function* readLines(file, { maxLineChars = MAX_LINE_CHARS, start = 0, end } = {}) {
-  const options = { encoding: 'utf8', start };
-  if (end !== undefined) options.end = end - 1;
+async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {} } = {}) {
+  state.offset = start;
   if (end !== undefined && end <= start) return;
-  let carry = '';
+  const options = { start };
+  if (end !== undefined) options.end = end - 1;
+  let chunkStart = start;
+  let carry = [];
+  let carryBytes = 0;
   let skipping = false;
   for await (const chunk of fs.createReadStream(file, options)) {
     let from = 0;
-    for (let nl = chunk.indexOf('\n', from); nl >= 0; nl = chunk.indexOf('\n', from)) {
-      const line = carry + chunk.slice(from, nl);
-      if (!skipping && line.length <= maxLineChars) yield line.endsWith('\r') ? line.slice(0, -1) : line;
-      carry = '';
+    for (let nl = chunk.indexOf(LF, from); nl >= 0; nl = chunk.indexOf(LF, from)) {
+      const piece = chunk.subarray(from, nl);
+      if (!skipping && carryBytes + piece.length <= maxLineBytes) yield decodeLine([...carry, piece]);
+      carry = [];
+      carryBytes = 0;
       skipping = false;
       from = nl + 1;
+      state.offset = chunkStart + from;
     }
-    if (!skipping) carry += chunk.slice(from);
-    if (carry.length > maxLineChars) {
-      carry = '';
-      skipping = true;
+    if (!skipping) {
+      const rest = chunk.subarray(from);
+      carry.push(rest);
+      carryBytes += rest.length;
+      if (carryBytes > maxLineBytes) {
+        carry = [];
+        carryBytes = 0;
+        skipping = true;
+      }
     }
+    chunkStart += chunk.length;
   }
-  if (!skipping && carry) yield carry;
+  if (!skipping && carryBytes) yield decodeLine(carry);
 }
 
-module.exports = { MAX_LINE_CHARS, mapLimit, SingleFlight, readLines };
+/** One line's pieces as text, without a trailing carriage return. */
+function decodeLine(parts) {
+  const text = Buffer.concat(parts).toString('utf8');
+  return text.endsWith('\r') ? text.slice(0, -1) : text;
+}
+
+module.exports = { MAX_LINE_BYTES, mapLimit, createLimiter, SingleFlight, readLines };

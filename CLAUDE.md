@@ -59,9 +59,14 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
 ## CI and release (GitHub Actions)
 - `.github/workflows/ci.yml`: every push and PR to `main` runs `npm ci`, `npm test` and `vsce package` on Ubuntu, macOS
   and Windows with Node 22, and uploads each `.vsix` as an artifact.
-- `.github/workflows/release.yml`: a pushed `v*` tag checks tag = `v` + `package.json` version, tests, packages once,
-  publishes to the VS Marketplace (org secret `VSCE_PAT`) and Open VSX (org secret `OVSX_PAT`; each step is skipped with
-  a log line when its secret is empty), then creates the GitHub Release with the `.vsix` and the CHANGELOG section.
+- `.github/workflows/release.yml`: a pushed `v*` tag runs a `package` job (tag = `v` + `package.json` version, notes from
+  CHANGELOG, tests, one `.vsix`) and a `publish` job (`id-token: write`, environment `marketplace`) that publishes
+  tokenless with trusted publishing (`vsce publish --oidc`, `ovsx publish --trusted-publishing`), falls back to the
+  `OVSX_PAT` secret only when the Open VSX step fails and the secret exists, and creates the GitHub Release.
+- One-time setup (owner): Marketplace publisher `vibeskoding` → Trusted Publishing → policy for owner `vibeskoding`,
+  repo `familiar-vscode`, workflow `release.yml`, environment `marketplace`; GitHub environment `marketplace`; Open VSX
+  namespace `vibeskoding` with a token in `OVSX_PAT` for the first version only, then a trusted publisher at
+  https://open-vsx.org/user-settings/trusted-publishers (same repo, workflow, environment) and delete `OVSX_PAT`.
 - Every third-party action is pinned to a full commit SHA with its version in a comment; permissions are least privilege.
 
 Release procedure (only with the owner's go):

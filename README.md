@@ -1,0 +1,198 @@
+<p align="center">
+  <img src="media/icon.png" alt="Familiar icon" width="128" height="128">
+</p>
+
+# Familiar
+
+**Summon AI agents that never leave. Close the tab, they keep working. Works with Claude Code.**
+
+[![CI](https://github.com/vibeskoding/familiar-vscode/actions/workflows/ci.yml/badge.svg)](https://github.com/vibeskoding/familiar-vscode/actions/workflows/ci.yml)
+[![Marketplace version](https://img.shields.io/visual-studio-marketplace/v/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
+[![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
+[![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
+[![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
+
+> In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
+
+Familiar puts every Claude Code session in one sidebar. Close a chat tab and the session does not end: it moves to **Background** under the same id and keeps going. Come back later, find it by searching, and pick up where it stopped.
+
+- **Sessions that outlive the tab.** Closing a chat tab hands the session to a background process. An interrupted step carries on.
+- **One place for all of it.** Saved conversations, running agents and archived work, grouped by project, with a colour for each state.
+- **Find anything.** Search the titles and transcripts of every session, with matching sentences shown under each result.
+
+> Screenshot: the Familiar sidebar with Projects, Background and Archived sections, one session needing input (yellow) and one working (blue).
+
+Familiar is free, MIT-licensed, has no telemetry and makes no network calls of its own.
+
+## Quick start
+
+1. Install the Claude Code CLI and check that background sessions work: `claude agents` opens the agent view.
+2. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) (or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar)). It needs VS Code 1.94 or newer.
+3. Click the **Familiar** icon in the activity bar.
+4. In **Projects**, click **New Session**, or click a saved conversation to open it in the chat panel.
+5. Close the chat tab. The session appears in **Background** and keeps working. Click it to bring it back.
+
+The official Claude Code VS Code extension is optional. Without it, Familiar opens sessions in a terminal instead of the chat panel.
+
+## Feature tour
+
+### Projects and Open in Chat
+
+**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Claude Code chat panel.
+
+The **Open in Chat** group at the top of Projects shows sessions that are open in a chat panel right now, in any VS Code window on this machine. Click one to focus its tab.
+
+> Screenshot: the Projects tree with a few conversations and the Open in Chat group at the top.
+
+### Background
+
+**Background** lists every session of the agent view (`claude agents`), arranged in the groups you create, with *Ungrouped* last. Click a session to open it in the chat panel. A running background session is stopped first, because the panel cannot open a running one, and is then reopened under the same id.
+
+Closing a chat tab sends its session here. Turn that off with `familiar.keepOnClose`.
+
+> Screenshot: the Background section with two groups and a mix of bullet colours.
+
+### Archived
+
+**Archived** holds background sessions that you archived by hand, plus sessions with no running process that have been idle longer than `familiar.archiveAfterDays` (default 90; `0` = never). **Unarchive** puts a session back in Background, Ungrouped.
+
+### Search
+
+Click the search icon in a section title, or run **Familiar: Search Sessions…**. A session matches when its title or transcript contains **all** the words you typed. The transcript means your prompts and the assistant's replies, not tool output. Up to 5 matching sentences appear under each result; click a result to open the session. While a search is active the other sections step aside. They come back as they were after **Clear Search**.
+
+> Screenshot: the Search section with results and matching sentences.
+
+## Bullet legend
+
+The **colour** is the state. The **shape** shows whether a process is still running: a **full dot** means it runs, a **ring** means it has stopped or was retired.
+
+| Bullet | Meaning |
+|---|---|
+| Yellow | Needs your input |
+| Blue, spinning | Working |
+| Blue | Open in a chat panel |
+| Green | Completed |
+| Bright red (`familiar.failed`) | Stopped or failed |
+| White (foreground colour) | Saved conversation |
+| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window |
+| Purple | Its folder contains the folder of this window |
+
+Change the two Familiar colours with `workbench.colorCustomizations`.
+
+## Actions
+
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 34 commands. The ones you will use most:
+
+| Action | What it does |
+|---|---|
+| Open | Opens the session in the chat panel (a terminal if the official extension is missing) |
+| Open in Chat Panel (retry) | Tries the chat panel again after a refusal |
+| Attach to Terminal | Opens the session in a terminal tab |
+| Send to Background | Moves a session from a chat tab to Background |
+| New Session (This Project), New Session in Folder… | Starts a session here, or in any folder (another folder opens its own window) |
+| Rename… | Wakes the session under the same id and runs `/rename`; a working session is renamed once it is idle |
+| Move to Group…, Remove from Group, New Group…, Rename Group…, Delete Group | Organise Background sessions |
+| Archive, Unarchive | Move a session to or from Archived |
+| Stop, Kill, Restart on Current Version | Stop, force-stop (first checks that the process still belongs to the session), or restart on the current CLI version |
+| Remove from Background | Removes the agent-view row; the conversation stays in Projects |
+| Show Recent Output | Shows the latest output of a background session |
+| Copy Session ID | Copies the id |
+| Delete Permanently… | Shows what will move, then moves the conversation to the trash |
+| Restore Deleted Session… | Brings a deleted conversation back |
+| Open Agent View in Terminal | Runs `claude agents` in a terminal |
+| Sort Sessions… | Changes the sort order |
+
+### Delete Permanently and restore
+
+**Delete Permanently…** shows its plan first and refuses while the session runs. It then moves the transcript, its session folder, the job state and the session environment to `~/.claude/trash/familiar-<UTC stamp>/` together with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) brings a deleted session back.
+
+## Settings
+
+Open them with **Familiar: Settings**, or search for `familiar` in Settings.
+
+| Setting | Default | Range / values | What it does |
+|---|---|---|---|
+| `familiar.archiveAfterDays` | `90` | 0 or more; `0` = never | Days without activity before a background session without a running process moves to Archived |
+| `familiar.keepOnClose` | `true` | true / false | Closing a chat tab continues its session in Background under the same id |
+| `familiar.continueOnClose` | `true` | true / false | If the assistant was working when the tab closed, continue the interrupted step |
+| `familiar.autoHandoff` | `true` | true / false | When a chat tab opens for a background session, stop the background process and let the panel take over (a working session asks first) |
+| `familiar.notify` | `true` | true / false | Show a notice with an Open button when a background session starts waiting for input |
+| `familiar.pollSeconds` | `5` | 2 or more | Seconds between refreshes while a Familiar view or a chat tab is open |
+| `familiar.hiddenPollSeconds` | `30` | 10 or more | Seconds between refreshes otherwise (keeps the badge and notices current) |
+| `familiar.claudePath` | empty | path; machine scope | Path of the `claude` CLI. Empty: `~/.local/bin/claude` if it exists, else `claude` on PATH |
+| `familiar.otherFolderOpen` | `currentWindow` | `currentWindow`, `folderWindow` | Where a session of a folder that is not open here opens: a terminal tab of this window, or the window of its folder |
+| `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
+| `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
+
+## Privacy and data
+
+| Question | Answer |
+|---|---|
+| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic; every change to your files (rename, archive, stop, delete, restore) is something you ask for. |
+| What data? | Claude Code's local files on the workspace machine: `~/.claude/projects/**.jsonl` (transcripts, for titles and search) and `~/.claude/jobs/*/state.json` (state), under `~/.claude` or `CLAUDE_CONFIG_DIR` if set. Familiar never reads or handles Claude credentials or tokens. |
+| How is it used and stored? | Titles and the search index are kept in memory only, capped by `familiar.searchIndexMaxMB`. Familiar stores its own state locally: groups and archive marks in VS Code global state, and a small `pending.json` (requests between windows) in its global storage folder. Deleted sessions move to `~/.claude/trash/`. |
+| Where is it sent? | Nowhere by Familiar. No telemetry and no network calls of its own. |
+| Personal data? | Transcripts can contain personal data. Familiar does not copy, anonymise or share it; it stays on your machine. |
+
+**One thing to know.** Familiar starts your locally installed `claude` CLI. The CLI sends session content to Anthropic (or the provider you configured) under your own account and terms. With `familiar.continueOnClose` on (the default), Familiar automatically tells a background session to continue when its chat tab closes mid-step, so the CLI may transmit data in the background without a click from you. Turn the setting off to prevent that.
+
+Your use of Claude Code is governed by Anthropic's terms; you install it and sign in to it yourself.
+
+Details: [docs/privacy.md](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/privacy.md).
+
+## What Familiar runs
+
+Familiar launches the `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH) and opens terminals for it. Where `/proc` is not available, for example on macOS, it also runs `ps` (read-only) to see which process belongs to which window. It runs no other binary.
+
+## Requirements and limitations
+
+- VS Code 1.94 or newer; Linux, macOS and Windows.
+- Claude Code CLI with background sessions (`claude agents`, `claude --bg`).
+- Works locally and over Remote-SSH and WSL: Familiar runs where the workspace is.
+- **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Commands that start the CLI or a terminal are disabled.
+- **Virtual workspaces** are not supported.
+- The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` for other folders.
+- Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back to less detail.
+
+## Troubleshooting
+
+| Symptom | Try |
+|---|---|
+| "claude CLI not found" message | Install the CLI, or set `familiar.claudePath` |
+| Chat panel refuses a session | Run **Open in Chat Panel (retry)**, or **Attach to Terminal** |
+| Nothing under Background | Check that `claude agents` works in a terminal |
+| Search uses too much memory | Lower `familiar.searchIndexMaxMB` |
+
+More: [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md). Ask questions in the Q&A tab of the Marketplace page. Report bugs in [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues).
+
+## Roadmap
+
+Planned sibling repositories. Nothing here is released or promised.
+
+| Repository | Purpose |
+|---|---|
+| `familiar-core` | `@vibeskoding/familiar-core`, extracted from `src/core` so other front ends can share it |
+| `familiar-web` | A web front end at familiar.vibeskoding.com |
+| `familiar-mobile` | A mobile app with bundle id `com.vibeskoding.familiar` |
+
+## Support Familiar
+
+Familiar is free and stays free. If it saves you time and you want to help keep it going, that is entirely optional:
+
+- GitHub Sponsors: https://github.com/sponsors/vibeskoding (once approved)
+- Ko-fi: <<KOFI_URL>>
+- Saweria (for supporters in Indonesia): <<SAWERIA_URL>>
+
+A star on GitHub, a Marketplace review or a good bug report helps just as much.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Security reports: [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE), copyright Vibeskoding.
+
+## Disclaimer
+
+Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.

@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" width="1400" height="920" font-family="'DejaVu Sans', 'Noto Sans', sans-serif">
+  <title>Familiar brand preview sheet</title>
+  <defs>
+    <linearGradient id="pv-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A1F4A"/>
+      <stop offset="1" stop-color="#0A0C1A"/>
+    </linearGradient>
+    <linearGradient id="pv-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A1F4A"/>
+      <stop offset="1" stop-color="#0A0C1A"/>
+    </linearGradient>
+    <radialGradient id="pv-moon" cx="0.4" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#DDE0FC"/>
+      <stop offset="1" stop-color="#A9AFEA"/>
+    </radialGradient>
+    <filter id="pv-glow" x="-2" y="-2" width="5" height="5">
+      <feGaussianBlur stdDeviation="0.9"/>
+    </filter>
+
+    <!-- copy of media/activity.svg -->
+    <symbol id="act" viewBox="0 0 24 24">
+      <path fill="currentColor" fill-rule="evenodd" d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z M6 12H9V18H6Z M15 12H18V18H15Z"/>
+    </symbol>
+
+    <!-- copy of docs/assets/brand/icon.svg -->
+    <symbol id="app" viewBox="0 0 128 128">
+      <rect x="1" y="1" width="126" height="126" rx="28" fill="url(#pv-tile)" stroke="#343B74" stroke-width="2"/>
+      <g transform="translate(16 22) scale(4)">
+        <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
+        <circle cx="15" cy="4.5" r="7" fill="url(#pv-moon)"/>
+        <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.5" stroke-linejoin="round"/>
+        <g fill="#5CF5A6">
+          <g filter="url(#pv-glow)" opacity="0.8">
+            <rect x="6" y="12" width="3" height="6"/>
+            <rect x="15" y="12" width="3" height="6"/>
+          </g>
+          <rect x="6" y="12" width="3" height="6"/>
+          <rect x="15" y="12" width="3" height="6"/>
+        </g>
+      </g>
+    </symbol>
+
+    <!-- copy of docs/assets/brand/social-preview.svg -->
+    <symbol id="social" viewBox="0 0 1280 640">
+      <rect width="1280" height="640" fill="url(#pv-bg)"/>
+      <g transform="translate(100 156) scale(16)">
+        <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
+        <circle cx="15" cy="4.5" r="7" fill="url(#pv-moon)"/>
+        <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.15" stroke-linejoin="round"/>
+        <g fill="#5CF5A6">
+          <g filter="url(#pv-glow)" opacity="0.8">
+            <rect x="6" y="12" width="3" height="6"/>
+            <rect x="15" y="12" width="3" height="6"/>
+          </g>
+          <rect x="6" y="12" width="3" height="6"/>
+          <rect x="15" y="12" width="3" height="6"/>
+        </g>
+      </g>
+      <text x="520" y="306" fill="#EEF0FF" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="128" font-weight="400" letter-spacing="-2">Familiar</text>
+      <g fill="#A3A9D9" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="38" font-weight="400">
+        <text x="524" y="388">Summon AI agents that never leave.</text>
+        <text x="524" y="440">Close the tab, they keep working.</text>
+      </g>
+      <text x="524" y="512" font-family="'DejaVu Sans Mono', 'Noto Sans Mono', monospace" font-size="26"><tspan fill="#5CF5A6">&gt;</tspan><tspan fill="#C9CDF6"> ext install vibeskoding.familiar</tspan></text>
+      <rect x="1060" y="490" width="14" height="28" fill="#5CF5A6"/>
+    </symbol>
+  </defs>
+
+  <rect width="1400" height="920" fill="#E6E7EE"/>
+  <text x="40" y="40" font-size="20" font-weight="700" fill="#1F2233">Familiar brand preview sheet</text>
+
+  <!-- Row 1: activity-bar icon -->
+  <text x="40" y="74" font-size="13" fill="#3B3F55">Activity-bar icon (media/activity.svg) at 16 / 20 / 24 px, active and inactive, plus 96 px</text>
+  <rect x="40" y="86" width="640" height="170" fill="#181818"/>
+  <g color="#D7D7D7">
+    <use href="#act" x="80" y="112" width="16" height="16"/>
+    <use href="#act" x="140" y="110" width="20" height="20"/>
+    <use href="#act" x="204" y="108" width="24" height="24"/>
+  </g>
+  <g color="#868686">
+    <use href="#act" x="80" y="172" width="16" height="16"/>
+    <use href="#act" x="140" y="170" width="20" height="20"/>
+    <use href="#act" x="204" y="168" width="24" height="24"/>
+  </g>
+  <g font-size="11" fill="#9DA0A6">
+    <text x="80" y="236">16</text><text x="142" y="236">20</text><text x="208" y="236">24</text>
+    <text x="270" y="124">active #D7D7D7</text><text x="270" y="184">inactive #868686</text>
+  </g>
+  <use href="#act" x="520" y="122" width="96" height="96" color="#D7D7D7"/>
+
+  <rect x="720" y="86" width="640" height="170" fill="#F8F8F8"/>
+  <g color="#1F1F1F">
+    <use href="#act" x="760" y="112" width="16" height="16"/>
+    <use href="#act" x="820" y="110" width="20" height="20"/>
+    <use href="#act" x="884" y="108" width="24" height="24"/>
+  </g>
+  <g color="#616161">
+    <use href="#act" x="760" y="172" width="16" height="16"/>
+    <use href="#act" x="820" y="170" width="20" height="20"/>
+    <use href="#act" x="884" y="168" width="24" height="24"/>
+  </g>
+  <g font-size="11" fill="#616161">
+    <text x="760" y="236">16</text><text x="822" y="236">20</text><text x="888" y="236">24</text>
+    <text x="950" y="124">active #1F1F1F</text><text x="950" y="184">inactive #616161</text>
+  </g>
+  <use href="#act" x="1200" y="122" width="96" height="96" color="#1F1F1F"/>
+
+  <!-- Row 2: app icon -->
+  <text x="40" y="294" font-size="13" fill="#3B3F55">App icon (media/icon.png) at 32 / 64 / 128 px on dark and light Marketplace backgrounds, and on the banner colour</text>
+  <rect x="40" y="306" width="640" height="180" fill="#1E1E1E"/>
+  <use href="#app" x="80" y="380" width="32" height="32"/>
+  <use href="#app" x="150" y="348" width="64" height="64"/>
+  <use href="#app" x="250" y="332" width="128" height="128"/>
+  <rect x="720" y="306" width="640" height="180" fill="#FFFFFF"/>
+  <use href="#app" x="760" y="380" width="32" height="32"/>
+  <use href="#app" x="830" y="348" width="64" height="64"/>
+  <use href="#app" x="930" y="332" width="128" height="128"/>
+  <rect x="440" y="332" width="220" height="128" fill="#0F1226"/>
+  <use href="#app" x="460" y="364" width="64" height="64"/>
+  <text x="536" y="392" font-size="16" font-weight="700" fill="#EEF0FF">Familiar</text>
+  <text x="536" y="412" font-size="11" fill="#A3A9D9">banner #0F1226</text>
+  <rect x="1100" y="332" width="220" height="128" fill="#0F1226"/>
+  <use href="#app" x="1120" y="364" width="64" height="64"/>
+  <text x="1196" y="392" font-size="16" font-weight="700" fill="#EEF0FF">Familiar</text>
+  <text x="1196" y="412" font-size="11" fill="#A3A9D9">banner #0F1226</text>
+
+  <!-- Row 3: social preview and palette -->
+  <text x="40" y="524" font-size="13" fill="#3B3F55">Social preview (1280 x 640) at 50 %; dashed line = 1200 x 560 safe area</text>
+  <use href="#social" x="40" y="536" width="640" height="320"/>
+  <rect x="60" y="556" width="600" height="280" fill="none" stroke="#FF4D9A" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <text x="720" y="524" font-size="13" fill="#3B3F55">Palette</text>
+  <g font-size="11" fill="#1F2233">
+    <rect x="720" y="536" width="96" height="64" fill="#05060B"/><text x="720" y="616">Cat</text><text x="720" y="630">#05060B</text>
+    <rect x="824" y="536" width="96" height="64" fill="#0A0C1A"/><text x="824" y="616">Night 950</text><text x="824" y="630">#0A0C1A</text>
+    <rect x="928" y="536" width="96" height="64" fill="#0F1226"/><text x="928" y="616">Banner</text><text x="928" y="630">#0F1226</text>
+    <rect x="1032" y="536" width="96" height="64" fill="#1A1F4A"/><text x="1032" y="616">Night 900</text><text x="1032" y="630">#1A1F4A</text>
+    <rect x="1136" y="536" width="96" height="64" fill="#343B74"/><text x="1136" y="616">Tile edge</text><text x="1136" y="630">#343B74</text>
+    <rect x="1240" y="536" width="96" height="64" fill="#3A4185"/><text x="1240" y="616">Rim</text><text x="1240" y="630">#3A4185</text>
+
+    <rect x="720" y="656" width="96" height="64" fill="#A9AFEA"/><text x="720" y="736">Moon shade</text><text x="720" y="750">#A9AFEA</text>
+    <rect x="824" y="656" width="96" height="64" fill="#C9CDF6"/><text x="824" y="736">Moon</text><text x="824" y="750">#C9CDF6</text>
+    <rect x="928" y="656" width="96" height="64" fill="#DDE0FC"/><text x="928" y="736">Moon light</text><text x="928" y="750">#DDE0FC</text>
+    <rect x="1032" y="656" width="96" height="64" fill="#5CF5A6"/><text x="1032" y="736">Phosphor</text><text x="1032" y="750">#5CF5A6</text>
+    <rect x="1136" y="656" width="96" height="64" fill="#EEF0FF"/><text x="1136" y="736">Text</text><text x="1136" y="750">#EEF0FF</text>
+    <rect x="1240" y="656" width="96" height="64" fill="#A3A9D9"/><text x="1240" y="736">Text muted</text><text x="1240" y="750">#A3A9D9</text>
+  </g>
+  <g font-size="12" fill="#3B3F55">
+    <text x="720" y="790">Phosphor on Cat 14.6:1 | Moon on Cat 13.1:1 | Text on Banner 16.3:1 | Text muted on Banner 8.1:1</text>
+  </g>
+</svg>

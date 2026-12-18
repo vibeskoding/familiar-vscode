@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+  <title>Familiar: summon AI agents that never leave</title>
+  <defs>
+    <linearGradient id="soc-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A1F4A"/>
+      <stop offset="1" stop-color="#0A0C1A"/>
+    </linearGradient>
+    <radialGradient id="soc-moon" cx="0.4" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#DDE0FC"/>
+      <stop offset="1" stop-color="#A9AFEA"/>
+    </radialGradient>
+    <filter id="soc-glow" x="-2" y="-2" width="5" height="5">
+      <feGaussianBlur stdDeviation="0.9"/>
+    </filter>
+  </defs>
+  <rect width="1280" height="640" fill="url(#soc-bg)"/>
+
+  <!-- mark on the 24-unit grid of media/activity.svg, scale 16 -->
+  <g transform="translate(100 156) scale(16)">
+    <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
+    <circle cx="15" cy="4.5" r="7" fill="url(#soc-moon)"/>
+    <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.15" stroke-linejoin="round"/>
+    <g fill="#5CF5A6">
+      <g filter="url(#soc-glow)" opacity="0.8">
+        <rect x="6" y="12" width="3" height="6"/>
+        <rect x="15" y="12" width="3" height="6"/>
+      </g>
+      <rect x="6" y="12" width="3" height="6"/>
+      <rect x="15" y="12" width="3" height="6"/>
+    </g>
+  </g>
+
+  <!-- words; Ubuntu Sans is a variable font, renderers without variation support draw its 400 instance -->
+  <text x="520" y="306" fill="#EEF0FF" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="128" font-weight="400" letter-spacing="-2">Familiar</text>
+  <g fill="#A3A9D9" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="38" font-weight="400">
+    <text x="524" y="388">Summon AI agents that never leave.</text>
+    <text x="524" y="440">Close the tab, they keep working.</text>
+  </g>
+  <g font-family="'DejaVu Sans Mono', 'Noto Sans Mono', monospace" font-size="26">
+    <text x="524" y="512"><tspan fill="#5CF5A6">&gt;</tspan><tspan fill="#C9CDF6"> ext install vibeskoding.familiar</tspan></text>
+  </g>
+  <rect x="1060" y="490" width="14" height="28" fill="#5CF5A6"/>
+</svg>

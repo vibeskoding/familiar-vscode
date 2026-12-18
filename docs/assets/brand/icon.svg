@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Familiar</title>
+  <defs>
+    <linearGradient id="fam-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A1F4A"/>
+      <stop offset="1" stop-color="#0A0C1A"/>
+    </linearGradient>
+    <radialGradient id="fam-moon" cx="0.4" cy="0.36" r="0.72">
+      <stop offset="0" stop-color="#DDE0FC"/>
+      <stop offset="1" stop-color="#A9AFEA"/>
+    </radialGradient>
+    <filter id="fam-glow" x="-2" y="-2" width="5" height="5">
+      <feGaussianBlur stdDeviation="0.9"/>
+    </filter>
+  </defs>
+  <!-- tile with a lighter edge so it reads on dark backgrounds -->
+  <rect x="1" y="1" width="126" height="126" rx="28" fill="url(#fam-tile)" stroke="#343B74" stroke-width="2"/>
+  <!-- everything below is drawn on the 24-unit grid of media/activity.svg, scale 4 -->
+  <g transform="translate(16 22) scale(4)">
+    <!-- moon behind the right ear -->
+    <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
+    <circle cx="15" cy="4.5" r="7" fill="url(#fam-moon)"/>
+    <!-- cat head -->
+    <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.5" stroke-linejoin="round"/>
+    <!-- cursor eyes -->
+    <g fill="#5CF5A6">
+      <g filter="url(#fam-glow)" opacity="0.8">
+        <rect x="6" y="12" width="3" height="6"/>
+        <rect x="15" y="12" width="3" height="6"/>
+      </g>
+      <rect x="6" y="12" width="3" height="6"/>
+      <rect x="15" y="12" width="3" height="6"/>
+    </g>
+  </g>
+</svg>

@@ -1,7 +1,7 @@
 {
-  "name": "familiar-vscode",
+  "name": "familiar",
   "displayName": "Familiar",
-  "description": "Summon AI agents that never leave: close the chat tab and the session keeps working in the background. Find, search and resume every session from one sidebar; works with Claude Code.",
+  "description": "Summon AI agents that never leave: close the chat tab, the session keeps working in the background. Search and resume every session from one sidebar; works with Claude Code. Unofficial, no telemetry.",
   "version": "0.1.0",
   "publisher": "vibeskoding",
   "license": "MIT",
@@ -25,7 +25,7 @@
   },
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#15171C",
+    "color": "#0F1226",
     "theme": "dark"
   },
   "engines": {
@@ -38,20 +38,34 @@
   ],
   "keywords": [
     "claude code",
-    "claude",
     "ai agents",
     "agent",
     "background",
+    "background agents",
     "sessions",
     "session manager",
+    "session history",
     "chat history",
+    "conversation history",
+    "resume",
     "search",
+    "transcript search",
     "terminal",
     "llm",
+    "ai",
     "coding assistant",
     "productivity",
     "remote ssh",
-    "wsl"
+    "wsl",
+    "remote development",
+    "agent view",
+    "long running",
+    "sidebar",
+    "archive",
+    "groups",
+    "restore",
+    "trash",
+    "multi-window"
   ],
   "extensionKind": [
     "workspace"
@@ -744,6 +758,89 @@
           "highContrast": "#FF4D4D",
           "highContrastLight": "#C00000"
         }
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "familiar.gettingStarted",
+        "title": "Get started with Familiar",
+        "description": "Sessions that keep working when you close the tab.",
+        "steps": [
+          {
+            "id": "familiar.step.sidebar",
+            "title": "Open the Familiar sidebar",
+            "description": "Every Claude Code session in one place.\n[Open the Familiar sidebar](command:workbench.view.extension.familiar)",
+            "media": {
+              "markdown": "media/walkthrough/01-open-sidebar.md"
+            },
+            "completionEvents": [
+              "onView:familiar.projects"
+            ]
+          },
+          {
+            "id": "familiar.step.start",
+            "title": "Start a session",
+            "description": "Start one here, or open a saved conversation.\n[New Session (This Project)](command:familiar.newSession)",
+            "media": {
+              "markdown": "media/walkthrough/02-start-session.md"
+            },
+            "completionEvents": [
+              "onCommand:familiar.newSession"
+            ]
+          },
+          {
+            "id": "familiar.step.background",
+            "title": "Close the tab, it keeps working",
+            "description": "A closed chat tab moves to Background and carries on.\n[Show the sidebar](command:workbench.view.extension.familiar)",
+            "media": {
+              "markdown": "media/walkthrough/03-close-the-tab.md"
+            },
+            "completionEvents": [
+              "onView:familiar.background"
+            ]
+          },
+          {
+            "id": "familiar.step.search",
+            "title": "Find any session",
+            "description": "Search titles and transcripts.\n[Search Sessions…](command:familiar.search)",
+            "media": {
+              "markdown": "media/walkthrough/04-search.md"
+            },
+            "completionEvents": [
+              "onCommand:familiar.search"
+            ]
+          },
+          {
+            "id": "familiar.step.organise",
+            "title": "Organise with groups and archive",
+            "description": "Group background sessions and archive old ones.\n[New Group…](command:familiar.newGroup)",
+            "media": {
+              "markdown": "media/walkthrough/05-organise.md"
+            },
+            "completionEvents": [
+              "onCommand:familiar.newGroup"
+            ]
+          },
+          {
+            "id": "familiar.step.delete",
+            "title": "Delete safely, restore any time",
+            "description": "Deleted sessions go to a trash folder you can restore from.\n[Restore Deleted Session…](command:familiar.restoreDeleted)",
+            "media": {
+              "markdown": "media/walkthrough/06-delete-and-restore.md"
+            }
+          },
+          {
+            "id": "familiar.step.settings",
+            "title": "Make it yours",
+            "description": "Tune archiving, polling and more.\n[Open Familiar settings](command:familiar.openSettings)",
+            "media": {
+              "markdown": "media/walkthrough/07-settings.md"
+            },
+            "completionEvents": [
+              "onCommand:familiar.openSettings"
+            ]
+          }
+        ]
       }
     ]
   },

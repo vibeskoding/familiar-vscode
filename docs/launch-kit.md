@@ -32,11 +32,11 @@ Requires VS Code 1.94 or newer and the Claude Code CLI with background sessions.
 Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
 ```
 
-### Tags (30)
+### Tags (29)
 
-`claude code`, `claude`, `ai agents`, `agent`, `background`, `background agents`, `sessions`, `session manager`, `session history`, `chat history`, `conversation history`, `resume`, `search`, `transcript search`, `terminal`, `llm`, `ai`, `coding assistant`, `productivity`, `remote ssh`, `wsl`, `remote development`, `agent view`, `long running`, `sidebar`, `archive`, `groups`, `restore`, `trash`, `multi-window`
+`claude code`, `ai agents`, `agent`, `background`, `background agents`, `sessions`, `session manager`, `session history`, `chat history`, `conversation history`, `resume`, `search`, `transcript search`, `terminal`, `llm`, `ai`, `coding assistant`, `productivity`, `remote ssh`, `wsl`, `remote development`, `agent view`, `long running`, `sidebar`, `archive`, `groups`, `restore`, `trash`, `multi-window`
 
-`package.json` currently has 15 of these; adding the rest is a manifest change for the owner of `package.json`. The Marketplace limit is 30 keywords **[UNVERIFIED]**.
+`package.json` uses exactly these 29 keywords. The bare keyword `claude` is left out on purpose: it would also match Claude.ai and the API, which Familiar does not work with (compliance review J1).
 
 ## 2. Demo GIF storyboard (about 25 s, 1280x720, light and dark not needed)
 

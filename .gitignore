@@ -7,8 +7,9 @@ dist/
 .cache/
 trash/
 
-# Local Claude Code settings
-.claude/settings.local.json
+# Local Claude Code settings and agent memory (any folder)
+**/.claude/settings.local.json
+**/.claude/agent-memory/
 
 # Secrets and OS noise
 .env

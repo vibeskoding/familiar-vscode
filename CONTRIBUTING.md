@@ -60,13 +60,23 @@ Familiar is independent and unofficial. Claude and Claude Code are trademarks of
 
 ## Releasing
 
-Maintainers only. Publishing runs from GitHub Actions.
+Maintainers only. Publishing runs from GitHub Actions (`.github/workflows/release.yml`) with trusted publishing: no registry token is stored for the normal path, each registry verifies the workflow run's identity (OIDC).
+
+### One-time setup
+
+Do this once per registry before the first tag.
+
+1. Visual Studio Marketplace: open [the publisher management page](https://marketplace.visualstudio.com/manage), choose the publisher `vibeskoding`, select **Trusted Publishing**, expand **Create** and enter: repository owner `vibeskoding`, repository `familiar-vscode`, workflow `release.yml`, environment `marketplace`. The environment field is optional; if you set it, it must match exactly.
+2. Open VSX: sign in at open-vsx.org, accept the Publisher Agreement and claim the namespace `vibeskoding`. Open VSX needs a token for the first publish of an extension, so create an access token and store it as the repository (or organisation) secret `OVSX_PAT`. After the first version is live, go to [Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers), select the namespace `vibeskoding`, choose GitHub Actions and enter: organisation `vibeskoding`, repository `familiar-vscode`, workflow filename `release.yml`, environment `marketplace`. Then delete the `OVSX_PAT` secret: a token in the environment takes precedence over trusted publishing.
+3. GitHub: create the environment `marketplace` (Settings, Environments). Optionally add required reviewers and a deployment rule that allows only `v*` tags. The workflow works without rules.
+
+### Each release
 
 1. In one commit, bump `version` in `package.json` and add the matching section to `CHANGELOG.md` (with its link reference at the bottom).
 2. Merge to `main`. CI has already run tests and `vsce package` on Ubuntu, macOS and Windows with Node 22.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The release workflow checks that the tag equals `version`, runs the tests, packages the extension, publishes to the Visual Studio Marketplace (org secret `VSCE_PAT`) and to Open VSX (org secret `OVSX_PAT`), and creates a GitHub Release with the `.vsix` and the CHANGELOG section. A publish step is skipped with a log line when its secret is missing.
-5. Verify the Marketplace page, the Open VSX page and the GitHub Release.
+4. The `package` job checks that the tag equals `version`, runs the tests and builds the `.vsix` once. The `publish` job (environment `marketplace`, the only job with `id-token: write` and `contents: write`) publishes that file to the Marketplace and to Open VSX and creates a GitHub Release with the `.vsix` and the CHANGELOG section. If Open VSX trusted publishing fails, the job falls back to `OVSX_PAT` when that secret exists, and the run ends red if Open VSX still has no new version.
+5. Verify the Marketplace page, the Open VSX page and the GitHub Release. After a partial failure, fix the cause and re-run the workflow: publishing skips versions that already exist.
 
 ## Pull requests
 

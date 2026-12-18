@@ -206,8 +206,10 @@ Dates assume the first publish on 2026-12-19; shift them with the actual date.
 | Day | Date | Item | Done |
 |---|---|---|---|
 | 0 | 2026-12-19 | Replace `<<KOFI_URL>>`, `<<SAWERIA_URL>>`, `<<CONTACT_EMAIL>>` in the README, FUNDING.yml, CODE_OF_CONDUCT.md, SECURITY.md | [ ] |
-| 0 | 2026-12-19 | First publish: create the org secrets `VSCE_PAT` (Azure DevOps personal access token, Marketplace **Manage** scope) and `OVSX_PAT` (Open VSX token, after claiming the `vibeskoding` namespace), then `git tag v0.1.0 && git push origin v0.1.0` | [ ] |
-| 0 | 2026-12-19 | Verify the Marketplace page, the Open VSX page and the GitHub Release. Fallback if the workflow cannot publish Open VSX: `npx ovsx publish <file>.vsix -p <token>` (namespace `vibeskoding`, same as `publisher`) | [ ] |
+| 0 | 2026-12-19 | One-time registry setup (details in CONTRIBUTING.md, "Releasing"): Marketplace publisher `vibeskoding` → **Trusted Publishing** → policy for repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`; Open VSX: claim the namespace `vibeskoding`, sign the Publisher Agreement, store an access token as secret `OVSX_PAT` for the first publish only; create the GitHub environment `marketplace` | [ ] |
+| 0 | 2026-12-19 | First publish: `git tag v0.1.0 && git push origin v0.1.0`. The Marketplace publishes tokenless; Open VSX uses the `OVSX_PAT` fallback for this first version | [ ] |
+| 0 | 2026-12-19 | After the first Open VSX version is live: register the trusted publisher at https://open-vsx.org/user-settings/trusted-publishers (namespace `vibeskoding`, GitHub Actions, repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`), then delete the `OVSX_PAT` secret | [ ] |
+| 0 | 2026-12-19 | Verify the Marketplace page, the Open VSX page and the GitHub Release. Fallbacks if the workflow cannot publish: Marketplace, upload the `.vsix` on the publisher management page; Open VSX, `OVSX_PAT=<token> npx ovsx@1.5.0 publish <file>.vsix` (namespace `vibeskoding`, same as `publisher`) | [ ] |
 | 0 | 2026-12-19 | Enable private vulnerability reporting and Discussions on the repository | [ ] |
 | 1 | 2026-12-20 | Install from the Marketplace on a clean profile and run the getting-started tutorial | [ ] |
 | 1 | 2026-12-20 | Post X, LinkedIn; add screenshots and the GIF to the README | [ ] |

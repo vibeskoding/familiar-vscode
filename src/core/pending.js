@@ -1,7 +1,7 @@
 'use strict';
 // Cross-window requests through small files in VS Code's global storage (no `vscode` import). Any local process of the
 // user can write them, so everything read from them is untrusted input and validated here. One file per request: two
-// windows never overwrite each other, and a window claims a request with an atomic rename, so it is acted on once.
+// windows never overwrite each other, and a window claims a request by creating its claim marker exclusively, so it is acted on once.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -14,7 +14,8 @@ const MAX_REQUEST_BYTES = 16 * 1024;
 const REQUEST_FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
 const MAX_FILES = 64;
 const TEMP_FILE = /^\.tmp-[0-9a-f]{12}$/;
-const CLAIM_FILE = /^\d{13}-[0-9a-f]{12}\.json\.claim-[0-9a-f]{8}$/;
+const CLAIM_FILE = /^\d{13}-[0-9a-f]{12}\.json\.claim(-[0-9a-f]{8})?$/;
+const CLAIM_SUFFIX = '.claim';
 const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 const MAX_NAME_CHARS = 200;
 const DEFAULT_TTL_MS = 120000;
@@ -61,8 +62,8 @@ function requestOf(textOfFile, now) {
 /**
  * The pending requests: a folder `pending/` next to `file` (the path VS Code's global storage gives), one file per request
  * (`<ms>-<random>.json`, mode 0600, written by temp file + rename, folder 0700). Reading never changes anything; `add`
- * also deletes expired and invalid files and keeps the newest 32; `take` claims a request by renaming it, which only one
- * window can win. Files over 16 KiB, with other names, or that are not plain files are ignored. A `pending/` that is a
+ * also deletes expired and invalid files and keeps the newest 32; `take` claims a request by creating its marker file
+ * `<request>.claim` with an exclusive create (`wx`), which only one window can win. Files over 16 KiB, with other names, or that are not plain files are ignored. A `pending/` that is a
  * link, not a folder or not owned by this user is never read, written or pruned (it could point at the user's own files);
  * pruning removes only Familiar's own file names.
  * read/take: O(files <= 64 x size <= 16 KiB). An older single `pending.json` is not read.
@@ -116,27 +117,44 @@ class PendingStore {
     await this.prune(now);
   }
 
-  /** Remove and return the requests whose folder is one of `mineFolders`; the others stay. Each is claimed by an atomic rename. */
+  /**
+   * Claim the request `name`: true for exactly one caller. The claim is an exclusive create of `<name>.claim` (`O_EXCL`,
+   * `CREATE_NEW`), never a rename: on Windows a rename opens the source and renames the handle in two steps, so two
+   * windows renaming the same file to two names can both succeed. A listing may be stale, so the request is read again
+   * once the marker is ours; a request that is gone was taken by a window that has already finished with it.
+   */
+  async claim(name) {
+    const marker = path.join(this.dir, `${name}${CLAIM_SUFFIX}`);
+    try {
+      await (await fs.promises.open(marker, 'wx', FILE_MODE)).close();
+    } catch {
+      return false;
+    }
+    const alive = await fs.promises.lstat(path.join(this.dir, name)).then((st) => st.isFile(), () => false);
+    if (!alive) await fs.promises.rm(marker, { force: true });
+    return alive;
+  }
+
+  /**
+   * Remove and return the requests whose folder is one of `mineFolders`; the others stay. Each is claimed by `claim`, then
+   * deleted, and only then is its marker released, so a late window with an old listing finds the request gone.
+   */
   async take(mineFolders) {
     const mine = (Array.isArray(mineFolders) ? mineFolders : []).filter((f) => ids.isAbsolutePath(f));
     const taken = [];
     for (const { name, entry } of await this.requests()) {
       if (!mine.some((f) => ids.isInside(entry.folder, f) && ids.isInside(f, entry.folder))) continue;
-      const claimed = path.join(this.dir, `${name}.claim-${crypto.randomBytes(4).toString('hex')}`);
-      try {
-        await fs.promises.rename(path.join(this.dir, name), claimed);
-      } catch {
-        continue;
-      }
+      if (!await this.claim(name)) continue;
       taken.push(entry);
-      await fs.promises.rm(claimed, { force: true });
+      await fs.promises.rm(path.join(this.dir, name), { force: true });
+      await fs.promises.rm(path.join(this.dir, `${name}${CLAIM_SUFFIX}`), { force: true });
     }
     return taken;
   }
 
   /**
    * Delete Familiar's own files that are expired, invalid or surplus (request names outside the newest 32), and its own
-   * leftovers of a crash (`.tmp-<hex>`, `<request>.claim-<hex>`) older than 10 minutes. Nothing else is ever deleted.
+   * leftovers of a crash (`.tmp-<hex>`, `<request>.claim`, the older `<request>.claim-<hex>`) older than 10 minutes. Nothing else is ever deleted.
    */
   async prune(now) {
     if (!await isOwnFolder(this.dir)) return;

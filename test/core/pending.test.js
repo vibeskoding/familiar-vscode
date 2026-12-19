@@ -164,6 +164,63 @@ test('m1: two windows adding at once lose nothing, and two windows taking at onc
   assert.deepEqual(await store.read(), []);
 });
 
+/** Both windows see this listing, as when each read the folder before either claimed anything. */
+const staleListing = (store, listing) => { store.requests = async () => listing; };
+
+/**
+ * Windows semantics of fs.rename for a claim: MoveFileExW opens the source and renames the handle in two steps, so a second
+ * window that opened the file before the first rename finished also succeeds, with a name of its own. Here the rename of a
+ * file that is already gone reports success too.
+ */
+function windowsRename() {
+  const real = fs.promises.rename;
+  const calls = [];
+  fs.promises.rename = async (from, to) => {
+    calls.push(from);
+    await real(from, to).catch((err) => { if (err.code !== 'ENOENT') throw err; });
+  };
+  return { calls, restore() { fs.promises.rename = real; } };
+}
+
+test('m1b: a window with an old listing, or two windows claiming at once, never act on a request twice, also where a rename can succeed twice', async () => {
+  const { store, file, clock } = fresh();
+  const windowA = new pending.PendingStore(file, { clock: () => clock.now });
+  const windowB = new pending.PendingStore(file, { clock: () => clock.now });
+  for (let i = 0; i < 12; i += 1) await store.add({ action: 'new', folder: FOLDER, name: `n${i}` });
+  const listing = await store.requests();
+  assert.equal(listing.length, 12);
+  const rename = windowsRename();
+  try {
+    staleListing(windowA, listing);
+    staleListing(windowB, listing);
+    const [x, y] = await Promise.all([windowA.take([FOLDER]), windowB.take([FOLDER])]);
+    assert.deepEqual([...x, ...y].map((e) => e.name).sort(), listing.map((r) => r.entry.name).sort(), 'each request exactly once');
+    assert.deepEqual(await windowB.take([FOLDER]), [], 'a window that comes late with the same listing finds nothing to take');
+    assert.deepEqual(rename.calls, [], 'a claim never rests on a rename');
+  } finally {
+    rename.restore();
+  }
+  assert.deepEqual(fs.readdirSync(path.join(path.dirname(file), 'pending')), [], 'no request and no marker is left');
+});
+
+test('PendingStore.take: a request another window is claiming is skipped and stays; a marker without its request is released', async () => {
+  const { requests, store, clock } = fresh();
+  await store.add({ action: 'new', folder: FOLDER, name: 'busy' });
+  clock.now += 1;
+  await store.add({ action: 'new', folder: FOLDER, name: 'free' });
+  const [busy, free] = fs.readdirSync(requests).filter((n) => n.endsWith('.json')).sort();
+  fs.writeFileSync(path.join(requests, `${busy}.claim`), '');
+  assert.deepEqual((await store.take([FOLDER])).map((e) => e.name), ['free']);
+  assert.ok(fs.existsSync(path.join(requests, busy)), 'the request of the other window stays');
+  assert.ok(fs.existsSync(path.join(requests, `${busy}.claim`)), 'and so does its marker');
+  assert.equal(fs.existsSync(path.join(requests, free)) || fs.existsSync(path.join(requests, `${free}.claim`)), false);
+  assert.equal(await store.claim('0000000000009-aaaaaaaaaaaa.json'), false, 'no request, no claim');
+  assert.equal(fs.existsSync(path.join(requests, '0000000000009-aaaaaaaaaaaa.json.claim')), false, 'the marker made for it is released');
+  fs.utimesSync(path.join(requests, `${busy}.claim`), (clock.now - 11 * 60 * 1000) / 1000, (clock.now - 11 * 60 * 1000) / 1000);
+  await store.add({ action: 'new', folder: FOLDER, name: 'later' });
+  assert.equal(fs.existsSync(path.join(requests, `${busy}.claim`)), false, 'a marker left by a crash is pruned after 10 minutes');
+});
+
 test('PendingStore: at most 32 requests are kept (the newest), whatever their size', async () => {
   const { requests, store, clock } = fresh();
   for (let i = 0; i < 40; i += 1) {

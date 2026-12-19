@@ -112,6 +112,7 @@ class BaseProvider {
     this.error = undefined;
     this.notice = undefined;
     this.expandMode = undefined;
+    this.epoch = newEpoch();
     this.generation = 0;
   }
 
@@ -120,14 +121,17 @@ class BaseProvider {
     return this.expandMode === undefined ? fallback : this.expandMode;
   }
 
-  /** Node id per expand generation, so VS Code applies a new collapsible state instead of the remembered one. */
+  /**
+   * Node id per activation and expand generation. VS Code keeps the expansion state it remembers by id (also across Reload
+   * Window), so an id that repeats would bring back an old expansion: the epoch makes every node of a new activation start at
+   * its collapsible state, and each Expand All or Collapse All starts a new generation.
+   */
   nodeId(id) {
     return `${id}#${this.epoch}.${this.generation}`;
   }
 
   /** Expand (true) or collapse (false) every node. */
   setExpanded(expanded) {
-    this.epoch = newEpoch();
     this.expandMode = expanded;
     this.generation += 1;
     this.changed();

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const projects = require('../../src/core/projects');
+const host = require('../../src/core/host');
 const model = require('../../src/core/model');
 const h = require('./helpers');
 
@@ -75,7 +76,7 @@ test('list: sessions under the roots with title, first prompt, activity, cwd, en
   const rows = await f.src().list([repo]);
   assert.deepEqual(rows.map((r) => r.sessionId).sort(), [uuid(1), uuid(2)]);
   const r1 = rows.find((r) => r.sessionId === uuid(1));
-  assert.deepEqual(r1, { sessionId: uuid(1), title: 'Fix the login bug', firstPrompt: 'Fix the login bug\nsecond line', lastActivity: T0, cwd: repo, endState: 'done', file });
+  assert.deepEqual(r1, { sessionId: uuid(1), title: 'Fix the login bug', firstPrompt: 'Fix the login bug', lastActivity: T0, cwd: repo, endState: 'done', file });
   const r2 = rows.find((r) => r.sessionId === uuid(2));
   assert.equal(r2.title, 'Endpoint work');
   assert.equal(r2.cwd, sub);
@@ -171,16 +172,104 @@ test('list: prompt and folder beyond the 64 KiB head are found by streaming on',
   assert.equal(by(3).title, '');
 });
 
-test('list: titles beyond the 256 KiB tail are found in the 4 MiB tail', async () => {
+/** The sizes of the byte ranges read from transcripts while `fn` runs. */
+async function rangesRead(fn) {
+  const original = host.readRange;
+  const sizes = [];
+  host.readRange = async (file, start, end) => {
+    sizes.push(Math.min(end, fs.statSync(file).size) - Math.max(0, start));
+    return original(file, start, end);
+  };
+  try {
+    await fn();
+  } finally {
+    host.readRange = original;
+  }
+  return sizes;
+}
+
+test('M4: the 256 KiB tail is enough when it holds a turn; the 4 MiB tail is read only when it holds none', async () => {
   const f = fixture();
   const filler = (n) => Array.from({ length: n }, () => h.assistant('f'.repeat(1000)));
-  f.write(repo, 1, [first(repo, 'p'), custom('old but custom'), ...filler(400), h.assistant('end')]);
-  f.write(repo, 2, [first(repo, 'p2'), ...filler(10), ai('near the end')]);
-  const rows = await f.src().list([repo]);
-  assert.equal(rows.find((r) => r.sessionId === uuid(1)).title, 'old but custom');
-  assert.equal(rows.find((r) => r.sessionId === uuid(2)).title, 'near the end');
-  const size = fs.statSync(path.join(f.cfg, 'projects', model.encodeProjectDir(repo), `${uuid(1)}.jsonl`)).size;
-  assert.ok(size > 262144 && size < 4194304, `file of ${size} bytes needs the second tail window`);
+  const noise = (n) => Array.from({ length: n }, (_, i) => ({ type: 'last-prompt', n: i, pad: 'p'.repeat(900) }));
+  const file1 = f.write(repo, 1, [first(repo, 'p'), custom('old but custom'), ...filler(400), h.assistant('end')]);
+  const file2 = f.write(repo, 2, [first(repo, 'p2'), custom('buried custom'), h.assistant('answer'), ...noise(400)]);
+  f.write(repo, 3, [first(repo, 'p3'), ...filler(10), ai('near the end')]);
+  const src = f.src();
+  let rows;
+  const read = await rangesRead(async () => { rows = await src.list([repo]); });
+  const by = (n) => rows.find((r) => r.sessionId === uuid(n));
+  assert.equal(fs.statSync(file1).size > 262144, true);
+  assert.equal(fs.statSync(file2).size > 262144, true);
+  assert.equal(by(1).title, 'p', 'a title before the last 256 KiB is not looked for when the end state is known: the first prompt is the title');
+  assert.equal(by(1).endState, 'done');
+  assert.equal(by(2).title, 'buried custom', 'no turn in the last 256 KiB: the 4 MiB window finds the turn and the title');
+  assert.equal(by(2).endState, 'done');
+  assert.equal(by(3).title, 'near the end');
+  assert.ok(read.filter((n) => n > 262144).length === 1, `exactly one wide read (file 2), sizes: ${read.join(',')}`);
+  assert.ok(Math.max(...read.filter((n) => n <= 262144)) <= 262144);
+});
+
+test('M4: file scans run at most 8 at a time across all project folders', async () => {
+  const f = fixture();
+  const folders = ['a', 'b', 'c'].map((n) => path.join(repo, n));
+  folders.forEach((cwd, k) => { for (let i = 1; i <= 20; i += 1) f.write(cwd, k * 100 + i, [first(cwd, `p${k}-${i}`)]); });
+  const original = host.readHead;
+  let running = 0;
+  let peak = 0;
+  host.readHead = async (...args) => {
+    running += 1;
+    peak = Math.max(peak, running);
+    await new Promise((r) => setTimeout(r, 2));
+    try {
+      return await original(...args);
+    } finally {
+      running -= 1;
+    }
+  };
+  let rows;
+  try {
+    rows = await f.src().list([repo]);
+  } finally {
+    host.readHead = original;
+  }
+  assert.equal(rows.length, 60);
+  assert.ok(peak > 1 && peak <= 8, `peak ${peak}`);
+});
+
+test('L-7: one cap over the whole listing keeps the newest transcripts; rows keep a one-line prompt of at most 200 characters', async () => {
+  const f = fixture();
+  const folders = ['a', 'b', 'c'].map((n) => path.join(repo, n));
+  folders.forEach((cwd, k) => { for (let i = 1; i <= 60; i += 1) f.write(cwd, k * 100 + i, [first(cwd, `p${k}-${i}`)], T0 + (i * 3 + k) * 1000); });
+  const rows = await new projects.ProjectsSource({ configDir: f.cfg, maxFiles: 100 }).list([repo]);
+  assert.equal(rows.length, 100);
+  const times = rows.map((r) => r.lastActivity).sort((x, y) => y - x);
+  assert.equal(times[0], T0 + (60 * 3 + 2) * 1000);
+  assert.equal(times[99], T0 + 83 * 1000, 'only the newest 100 of 180 are listed');
+  assert.equal((await new projects.ProjectsSource({ configDir: f.cfg, maxFiles: 180 }).list([repo])).length, 180);
+  const g = fixture();
+  g.write(repo, 1, [first(repo, `${'long line '.repeat(100)}\nsecond line`)]);
+  const row = (await g.src().list([repo]))[0];
+  assert.ok(row.firstPrompt.length <= 200 && !row.firstPrompt.includes('\n') && row.firstPrompt.startsWith('long line'));
+  assert.ok(row.title.length <= 200);
+});
+
+test('B1: sessions whose recorded cwd differs from the root only in case are listed on case-insensitive systems (Windows, macOS)', async () => {
+  const f = fixture();
+  const lower = path.join(h.REPO, 'work', 'repo');
+  const upper = path.join(h.REPO, 'WORK', 'Repo');
+  f.write(lower, 1, [first(lower, 'recorded in lower case')]);
+  f.write(path.join(lower, 'Sub'), 2, [first(path.join(lower, 'Sub'), 'sub folder')]);
+  f.write(path.join(h.REPO, 'work', 'repo2'), 3, [first(path.join(h.REPO, 'work', 'repo2'), 'prefix sibling')]);
+  const insensitive = new projects.ProjectsSource({ configDir: f.cfg, platform: 'darwin' });
+  const rows = await insensitive.list([upper]);
+  assert.deepEqual(rows.map((r) => r.sessionId).sort(), [uuid(1), uuid(2)], 'p2 is still not under p');
+  assert.equal(rows.find((r) => r.sessionId === uuid(1)).cwd, lower, 'the row keeps the recorded case');
+  assert.equal((await new projects.ProjectsSource({ configDir: f.cfg, platform: 'win32' }).list([upper])).length, 2);
+  assert.deepEqual(await new projects.ProjectsSource({ configDir: f.cfg, platform: 'linux' }).list([upper]), [], 'case-sensitive file systems keep exact matching');
+  const reverse = fixture();
+  reverse.write(upper, 1, [first(upper, 'recorded in upper case')]);
+  assert.equal((await new projects.ProjectsSource({ configDir: reverse.cfg, platform: 'darwin' }).list([lower])).length, 1);
 });
 
 test('list: cached by (mtime, size); a changed mtime re-reads; a shrunk file is read afresh', async () => {

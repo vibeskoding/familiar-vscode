@@ -27,6 +27,30 @@ class FakeEmitter {
   }
 }
 
+/** The part of vscode.MarkdownString the extension uses; appendText escapes Markdown tokens as the real one does. */
+class FakeMarkdownString {
+  constructor(value = '') {
+    this.value = value;
+    this.isTrusted = undefined;
+    this.supportHtml = undefined;
+  }
+
+  appendText(text) {
+    this.value += String(text).replace(/[\\`*_{}[\]()#+\-.!]/g, '\\$&').replace(/[ \t]+/g, (m) => '&nbsp;'.repeat(m.length)).replace(/>/g, '\\>').replace(/\n/g, '\\\n');
+    return this;
+  }
+
+  appendMarkdown(text) {
+    this.value += text;
+    return this;
+  }
+
+  appendCodeblock(code, language = '') {
+    this.value += `\n\`\`\`${language}\n${code}\n\`\`\`\n`;
+    return this;
+  }
+}
+
 class FakeTabInputWebview {
   constructor(viewType) {
     this.viewType = viewType;
@@ -181,6 +205,7 @@ function createFake(options = {}) {
   const vscode = {
     Uri: FakeUri,
     EventEmitter: FakeEmitter,
+    MarkdownString: FakeMarkdownString,
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },

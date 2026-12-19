@@ -23,7 +23,7 @@ const STATES = {
   saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },
 };
 const RING = 'circle-outline';
-const TOOLTIP_VALUE_CHARS = 300;
+const TOOLTIP_VALUE_CHARS = 120;
 
 const END_STATE = { done: 'done', failed: 'stopped', waiting: 'waiting' };
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
@@ -158,16 +158,33 @@ function describe(s, now = Date.now()) {
   return ago ? `· ${ago}` : '';
 }
 
-/** Plain-text tooltip with every known field. */
-function tooltip(s, now = Date.now()) {
+/**
+ * What a row's tooltip shows, as data: `{ title, rows }` with `rows` = `[key, value]` pairs of clean single lines (at most
+ * 120 characters each), in the order State, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary;
+ * a field without a value is left out. Never raw JSON or transcript text beyond the first prompt line. O(1).
+ */
+function tooltipRows(s, now = Date.now()) {
   const last = lastActive(s, now);
+  const started = Number.isFinite(s.startedAt) ? localStamp(s.startedAt) : '';
+  const process = s.pid ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
-    ['name', labelOf(s)], ['state', STATES[stateOf(s)].label], ['summary', s.summary], ['first prompt', firstLine(s.firstPrompt)],
-    ['folder', s.cwd], ['session', s.sessionId], ['background id', s.kind === 'background' ? s.id : ''],
-    ['process', s.pid ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : (s.kind === 'background' ? 'not running (restarts when opened)' : '')],
-    ['last activity', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''],
+    ['State', STATES[stateOf(s)].label], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
+    ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
+    ['Prompt', firstLine(s.firstPrompt)], ['Summary', s.summary],
   ];
-  return rows.map(([k, v]) => [k, text.cleanDisplay(v, TOOLTIP_VALUE_CHARS)]).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
+  return {
+    title: labelOf(s),
+    rows: rows.map(([k, v]) => [k, text.cleanDisplay(v, TOOLTIP_VALUE_CHARS)]).filter(([, v]) => v !== ''),
+  };
+}
+
+const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in chat panel', done: 'done', saved: 'saved' };
+
+/** `[state noun, count]` per state present in `sessions`, most urgent state first (the order of the status sort). O(n). */
+function stateCounts(sessions) {
+  const counts = new Map();
+  for (const s of sessions) counts.set(stateOf(s), (counts.get(stateOf(s)) || 0) + 1);
+  return STATUS_ORDER.filter((k) => counts.has(k)).map((k) => [STATE_NOUN[k], counts.get(k)]);
 }
 
 /** True when `cwd` lies inside one of `folders` (absolute paths, in path module `p`). O(folders). */
@@ -434,7 +451,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltip, isInside, canOpenInPanel, isElsewhere, isLiveJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, isInside, canOpenInPanel, isElsewhere, isLiveJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

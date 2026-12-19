@@ -158,7 +158,6 @@ function describeGroup(place, sessions, { compare, home, p, now, aliases }) {
   const name = place.unknown ? UNKNOWN_LABEL : text.cleanDisplay(p.basename(place.root) || place.root);
   const alias = place.unknown ? '' : text.cleanDisplay(aliases[place.key]);
   const count = sorted.length;
-  const counted = `${count} session${count === 1 ? '' : 's'}`;
   return {
     key: place.key,
     root: place.root,
@@ -168,7 +167,8 @@ function describeGroup(place, sessions, { compare, home, p, now, aliases }) {
     label: alias || name,
     aliased: Boolean(alias),
     description: place.unknown ? '' : text.cleanDisplay(parentLabel(place.root, { home, p })),
-    tooltip: place.unknown ? `Sessions without a folder\n${counted}` : `${text.cleanDisplay(place.root)}\n${counted}`,
+    path: place.unknown ? '' : text.cleanDisplay(place.root),
+    states: model.stateCounts(sorted),
     count,
     // A folder name is untrusted text (control characters, bidi overrides): everything shown passes through cleanDisplay.
     items: sorted.map((session) => ({ session, subpath: place.unknown ? '' : text.cleanDisplay(subpathOf(session.cwd, place.root, p)) })),

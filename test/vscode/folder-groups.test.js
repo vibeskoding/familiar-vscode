@@ -197,7 +197,8 @@ test('Rename Alias… sets the label only: prefilled with the current label, the
     const node = await groupNamed(t, 'background', 'Billing');
     assert.equal(node.contextValue, 'folderGroup.background.elsewhere.aliased');
     assert.equal(node.description, ['2', grouping.parentLabel(t.projectA, { home: os.homedir() })].join(' · '), 'the dim path is the real one');
-    assert.match(node.tooltip, new RegExp(t.projectA.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')));
+    assert.ok(node.tooltip.value.includes(`\`${t.projectA}\``), 'the real path, in code');
+    assert.match(node.tooltip.value, /^\*\*Billing\*\*/, 'the alias in bold');
     assert.deepEqual(await labelsOf(t, 'background'), [path.basename(FOLDER), 'Billing', path.basename(REPO), 'Unknown folder'], 'sorted by the alias');
     seen = undefined;
     await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
@@ -269,7 +270,7 @@ test('a folder node of Projects can carry an alias too', async () => {
     await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
     const renamed = (await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'Subs');
     assert.equal(renamed.contextValue, 'projects.folder.aliased');
-    assert.equal(renamed.tooltip, sub, 'the tooltip keeps the real path');
+    assert.ok(renamed.tooltip.value.includes(`\`${sub}\``), 'the tooltip keeps the real path');
     assert.equal(renamed.description, '1');
     await t.run.fake.vscode.commands.executeCommand('familiar.resetAlias', renamed);
     assert.ok((await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'sub-folder'));

@@ -182,9 +182,8 @@ test('sessions are grouped by root: this window first, then other folders by nam
   assert.deepEqual(groups[1].items.map((i) => [i.session.sessionId, i.subpath]), [['b', 'x/y'], ['f', '']]);
   assert.deepEqual(groups.map((g) => g.description), ['/w', '~', '/n', '']);
   assert.deepEqual(groups.map((g) => g.root), ['/w/repo', '/g/proj', '/n/solo', '']);
-  assert.equal(groups[0].tooltip, '/w/repo\n2 sessions');
-  assert.equal(groups[2].tooltip, '/n/solo\n1 session');
-  assert.equal(groups[3].tooltip, 'Sessions without a folder\n1 session');
+  assert.deepEqual(groups.map((g) => g.path), ['/w/repo', '/g/proj', '/n/solo', '']);
+  assert.deepEqual(groups[0].states, [['done', 2]]);
   assert.deepEqual(groups[3].items.map((i) => i.subpath), ['']);
 });
 
@@ -241,7 +240,7 @@ test('a folder name with control characters or bidi overrides is shown clean: la
   ], { folders: [], finder: finderFor(fakeFs(['/g/proj'])), now: NOW, aliases: { '/g/proj': `al\u202eias\u0007` } });
   assert.deepEqual(groups.map((g) => g.label), ['ab[31m', 'alias', 'leaf']);
   for (const g of groups) {
-    for (const shown of [g.label, g.name, g.description, ...g.tooltip.split('\n'), ...g.items.map((i) => i.subpath)]) assert.doesNotMatch(shown, UNSAFE, `${g.label}: ${JSON.stringify(shown)}`);
+    for (const shown of [g.label, g.name, g.description, g.path, ...g.items.map((i) => i.subpath)]) assert.doesNotMatch(shown, UNSAFE, `${g.label}: ${JSON.stringify(shown)}`);
   }
   assert.equal(groups[1].items[0].subpath, 'subfdp.exe/ab[31m/x');
   assert.equal(groups[2].description, '/ab[31m/n');
@@ -324,7 +323,7 @@ test('an alias replaces the label only: the description and the tooltip keep the
   const named = folderGroups(sessions, { folders: [], finder, now: NOW, aliases: { '/n/zulu': 'Aardvark' } });
   assert.deepEqual(named.map((g) => [g.label, g.name, g.aliased]), [['Aardvark', 'zulu', true], ['alpha', 'alpha', false]]);
   assert.equal(named[0].description, '/n', 'the real parent path');
-  assert.equal(named[0].tooltip, '/n/zulu\n1 session', 'the real path');
+  assert.equal(named[0].path, '/n/zulu', 'the real path');
   assert.equal(named[0].root, '/n/zulu');
 });
 

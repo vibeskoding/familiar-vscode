@@ -2,6 +2,7 @@
 // Tree views of Familiar: Search (while a search is active), Projects (with Open in Chat on top), Background, Archived.
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
+const tooltips = require('./tooltips');
 
 /** One session row; `section` decides its context menu; `subpath` (the folder below its group's root) leads the description. */
 class SessionItem extends vscode.TreeItem {
@@ -11,7 +12,7 @@ class SessionItem extends vscode.TreeItem {
     this.session = session;
     this.id = `${section}:${model.keyOf(session)}`;
     this.description = [subpath, model.describe(session)].filter(Boolean).join(' ');
-    this.tooltip = section === 'active' ? `${model.tooltip(session)}\nwindow: ${session.inPanel ? 'this one' : 'another VS Code window'}` : model.tooltip(session);
+    this.tooltip = tooltips.session(session, { extra: section === 'active' ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
@@ -37,6 +38,11 @@ function contextOf(s, section, folders) {
 function folderGroupContext(section, group) {
   if (group.unknown) return `folderGroup.${section}.unknown`;
   return `folderGroup.${section}${group.workspace ? '' : '.elsewhere'}${group.aliased ? '.aliased' : ''}`;
+}
+
+/** Every session of a project tree node and of the folders below it. */
+function allSessions(node) {
+  return [...node.sessions, ...node.folders.flatMap(allSessions)];
 }
 
 /** A collapsible group or folder. */
@@ -102,7 +108,7 @@ class BaseProvider {
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, description,
         () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath })),
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
-      item.tooltip = g.tooltip;
+      item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
       item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session) };
       return item;
     });
@@ -151,7 +157,7 @@ class ProjectsProvider extends BaseProvider {
     const item = new NodeItem(this.nodeId('group:open'), 'Open in Chat', String(open.length),
       () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
       new vscode.ThemeIcon('comment-discussion'), this.expandedOr(true));
-    item.tooltip = 'Sessions open in a Claude Code chat panel, in this or another VS Code window';
+    item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     return item;
   }
 
@@ -166,7 +172,7 @@ class ProjectsProvider extends BaseProvider {
     const label = alias || text.cleanDisplay(node.name);
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, String(model.countSessions(node)), () => this.children(node),
       alias ? 'projects.folder.aliased' : 'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
-    item.tooltip = text.cleanDisplay(node.path);
+    item.tooltip = tooltips.folder({ label, path: node.path, states: model.stateCounts(allSessions(node)) });
     item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions: [] };
     return item;
   }

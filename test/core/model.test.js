@@ -155,9 +155,31 @@ test('describe and tooltip', () => {
   assert.equal(m.describe({ firstPrompt: 'hai', lastActivity: NOW - 3 * 60 * MIN }, NOW), '· 3h');
   assert.equal(m.describe({ status: 'busy', lastActivity: 1 }, NOW), '· 0m');
   assert.equal(m.describe({}, NOW), '');
-  const tip = m.tooltip(bg({ name: 'acme/research: claude', pid: 7, inOtherWindow: true }), NOW);
-  assert.match(tip, /name: acme\/research: claude/);
-  assert.match(tip, /another VS Code window/);
+});
+
+test('tooltipRows: a title and aligned fields in a fixed order; empty fields are left out', () => {
+  const full = m.tooltipRows(bg({
+    name: 'acme/research: claude', pid: 7, inOtherWindow: true, state: 'working', startedAt: NOW - 90 * MIN, updatedAt: NOW - 2 * MIN,
+    lastActivity: NOW - 5 * MIN, firstPrompt: '  Fix the login\nsecond line', summary: 'Checking the tests',
+  }), NOW);
+  assert.equal(full.title, 'acme/research: claude');
+  assert.deepEqual(full.rows.map(([k]) => k), ['State', 'Folder', 'Session id', 'Job id', 'Process', 'Last active', 'Started', 'Prompt', 'Summary']);
+  const by = Object.fromEntries(full.rows);
+  assert.equal(by.State, 'In chat panel', 'open in another window');
+  assert.equal(by.Folder, P('/w/repo'));
+  assert.equal(by.Process, 'pid 7 (another VS Code window)');
+  assert.match(by['Last active'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(0m ago\)$/, 'working = now');
+  assert.match(by.Started, /^\d{4}-\d{2}-\d{2} /);
+  assert.equal(by.Prompt, 'Fix the login');
+  const bare = m.tooltipRows({ sessionId: SID, name: 'x' }, NOW);
+  assert.deepEqual(bare.rows, [['State', 'Saved conversation'], ['Session id', SID], ['Process', 'not running']], 'no folder, job id, times, prompt or summary');
+  assert.deepEqual(m.tooltipRows({}, NOW).rows.map(([k]) => k), ['State', 'Process']);
+});
+
+test('stateCounts: per state, most urgent first, absent states left out', () => {
+  assert.deepEqual(m.stateCounts([]), []);
+  const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked' }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
+  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['stopped', 1], ['working', 1], ['in chat panel', 1], ['done', 2], ['saved', 1]]);
 });
 
 test('isInside and canOpenInPanel: true and false positives', () => {
@@ -309,14 +331,15 @@ test('L-2: names, summaries and tooltip values are clean single lines', () => {
   assert.equal(m.summaryOf({ state: 'blocked', needs: `Which one?${evil}` }), 'Which one?ab[31m', 'first line only');
   assert.equal(m.summaryOf({ state: 'done', output: { result: `Done\u202e${'y'.repeat(300)}` } }).length, 200);
   assert.equal(m.summaryOf({ detail: '\u001b[2J\u0007' }), '[2J');
-  const tip = m.tooltip(bg({ name: evil, summary: `s\u202e${'z'.repeat(400)}`, firstPrompt: '\u001b[1mhello\u001b[0m\nsecond', cwd: '/w/re\u202epo' }), NOW);
-  assert.ok(!/[\u202a-\u202e\u2066-\u2069\u001b\u0007]/.test(tip), 'no control or bidi character survives');
-  assert.match(tip, /^name: ab\[31m c$/m);
-  assert.match(tip, /^first prompt: \[1mhello\[0m$/m);
-  assert.match(tip, /^folder: \/w\/repo$/m);
-  const summaryLine = tip.split('\n').find((l) => l.startsWith('summary: '));
-  assert.equal(summaryLine.length, 'summary: '.length + 300);
-  assert.equal(tip.split('\n').length, tip.split('\n').filter((l) => /^[a-z ]+: /.test(l)).length, 'one line per field');
+  const tip = m.tooltipRows(bg({ name: evil, summary: `s\u202e${'z'.repeat(400)}`, firstPrompt: '\u001b[1mhello\u001b[0m\nsecond', cwd: '/w/re\u202epo' }), NOW);
+  const shown = [tip.title, ...tip.rows.flat()].join('\n');
+  assert.ok(!/[\u202a-\u202e\u2066-\u2069\u001b\u0007]/.test(shown), 'no control or bidi character survives');
+  assert.equal(tip.title, 'ab[31m c');
+  const by = Object.fromEntries(tip.rows);
+  assert.equal(by.Prompt, '[1mhello[0m');
+  assert.equal(by.Folder, '/w/repo');
+  assert.equal(by.Summary.length, 120, 'long text is cut to 120 characters');
+  assert.ok(tip.rows.every(([, v]) => !v.includes('\n')), 'one line per value');
 });
 
 test('isElsewhere: a session whose folder is not exactly an open one, and only with an id, a folder and an open folder', () => {

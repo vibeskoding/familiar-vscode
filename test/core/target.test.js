@@ -11,15 +11,18 @@ test.after(h.cleanup);
 const CONTROL = 'its path has control, bidirectional or line-separator characters';
 
 test('syntaxProblem: control, bidi and separator characters, relative and empty input', () => {
+  // POSIX-form paths, checked with the POSIX flavour on every OS (a bare `/home/me` is not absolute on Windows).
+  const posix = path.posix;
+  const syntaxProblem = (value) => target.syntaxProblem(value, posix);
   const dir = '/home/me/proj';
-  assert.equal(target.syntaxProblem(dir), undefined);
+  assert.equal(syntaxProblem(dir), undefined);
   for (const bad of [`${dir}\n/cd /etc`, `${dir}\r`, `${dir}\u0000`, `${dir}\t`, `${dir}\u007f`, `${dir}\u0085`, `${dir}\u009f`, `${dir}\u202a`, `${dir}\u202e`, `${dir}\u2066`, `${dir}\u2069`, `${dir}\u2028`, `${dir}\u2029`]) {
-    assert.equal(target.syntaxProblem(bad), CONTROL, JSON.stringify(bad));
+    assert.equal(syntaxProblem(bad), CONTROL, JSON.stringify(bad));
   }
-  for (const ok of [`${dir}\u202f`, `${dir}\u2065`, `${dir}\u206a`, `${dir}/ünï cödé 日本 😀`, `${dir}/a b`]) assert.equal(target.syntaxProblem(ok), undefined, JSON.stringify(ok));
-  for (const rel of ['proj', './proj', '../proj', '~/proj']) assert.equal(target.syntaxProblem(rel), 'its path is not absolute', rel);
-  for (const none of ['', undefined, null, 5, {}]) assert.equal(target.syntaxProblem(none), 'it is not a folder path');
-  assert.equal(target.syntaxProblem(`/${'a'.repeat(4100)}`), 'its path is not absolute', 'over the length limit');
+  for (const ok of [`${dir}\u202f`, `${dir}\u2065`, `${dir}\u206a`, `${dir}/ünï cödé 日本 😀`, `${dir}/a b`]) assert.equal(syntaxProblem(ok), undefined, JSON.stringify(ok));
+  for (const rel of ['proj', './proj', '../proj', '~/proj']) assert.equal(syntaxProblem(rel), 'its path is not absolute', rel);
+  for (const none of ['', undefined, null, 5, {}]) assert.equal(syntaxProblem(none), 'it is not a folder path');
+  assert.equal(syntaxProblem(`/${'a'.repeat(4100)}`), 'its path is not absolute', 'over the length limit');
 });
 
 test('syntaxProblem with Windows paths: drive and UNC are absolute, a bare root or relative path is not', () => {
@@ -68,7 +71,7 @@ test('resolveTarget refuses a missing path, a file, a link to a file, a dangling
 
 test('resolveTarget refuses a link whose real path has a line break, and works with a Windows path flavour and a stand-in fs', async () => {
   const bad = { promises: { realpath: async () => '/real/dir\n/cd /etc', stat: async () => ({ isDirectory: () => true }) } };
-  assert.deepEqual(await target.resolveTarget('/link', { fsApi: bad }), { ok: false, reason: CONTROL });
+  assert.deepEqual(await target.resolveTarget('/link', { fsApi: bad, p: path.posix }), { ok: false, reason: CONTROL });
   const win = { promises: { realpath: async (p) => p.replace('c:/', 'C:\\').replace(/\//g, '\\'), stat: async () => ({ isDirectory: () => true }) } };
   assert.deepEqual(await target.resolveTarget('c:/Users/me/proj', { fsApi: win, p: path.win32 }), { ok: true, folder: 'C:\\Users\\me\\proj' });
   assert.deepEqual(await target.resolveTarget('C:\\Users\\me\n', { fsApi: win, p: path.win32 }), { ok: false, reason: CONTROL });

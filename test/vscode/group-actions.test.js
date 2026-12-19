@@ -218,9 +218,10 @@ test('a failure in one call is counted and reported, the others still run', asyn
 test('a group whose label could form a Markdown link cannot in a dialog or a message', async () => {
   const t = window({ answers: ['Stop'] });
   try {
-    const a = t.dir('[x](command:evil)');
+    // `:` is not a legal character in a Windows folder name: `%3A` keeps the link shape without it.
+    const a = t.dir('[x](command%3Aevil)');
     t.rows.push(job(1, { cwd: a, pid: DEAD_PID, state: 'blocked', name: '[open](command:evil)' }));
-    await t.command('familiar.group.stop', await groupNode(t, '[x](command:evil)'));
+    await t.command('familiar.group.stop', await groupNode(t, '[x](command%3Aevil)'));
     const shown = [warnings(t)[0].message, warnings(t)[0].detail, infos(t).at(-1).message].join('\n');
     assert.doesNotMatch(shown, /\]\(/);
   } finally {

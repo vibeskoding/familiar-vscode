@@ -41,7 +41,9 @@ test('openRegular opens a regular file and returns its handle', async () => {
 
 test('openRegular refuses a directory and a missing file with their own errors', async () => {
   const dir = h.tempDir();
-  assert.equal((await settle(openRegular(dir))).error.code, process.platform === 'win32' ? 'EISDIR' : 'ENOTREG');
+  // Windows may refuse to open a directory itself (EISDIR, EPERM) where POSIX opens it and fstat says it is not a file.
+  const code = (await settle(openRegular(dir))).error.code;
+  assert.ok(['ENOTREG', ...(process.platform === 'win32' ? ['EISDIR', 'EPERM'] : [])].includes(code), code);
   assert.equal((await settle(openRegular(path.join(dir, 'nope')))).error.code, 'ENOENT');
 });
 

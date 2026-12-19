@@ -63,7 +63,13 @@ function activateExtension(options = {}) {
         if (previousTemp[k] === undefined) delete process.env[k];
         else process.env[k] = previousTemp[k];
       }
-      fs.rmSync(scratch, { recursive: true, force: true });
+      // Windows can still hold a file (PowerShell's policy probe in the redirected temp folder, a write in flight): retry, and
+      // leave what stays under the git-ignored .cache rather than fail a test that passed.
+      try {
+        fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch {
+        // best effort
+      }
     },
   };
 }

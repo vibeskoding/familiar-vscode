@@ -180,7 +180,8 @@ test('one render reads the store once in folder mode too', async () => {
 
 // ---------- folder aliases ----------
 
-const ALIAS_KEY = (root) => `familiar.alias.${root}`;
+// The store key is the normalised root path (lower case on Windows), as the extension builds it.
+const ALIAS_KEY = (root) => `familiar.alias.${grouping.rootKey(root)}`;
 const labelsOf = async (t, name) => (await t.view(name).getChildren()).map((n) => n.label);
 const groupNamed = async (t, name, label) => (await t.view(name).getChildren()).find((n) => n.label === label);
 

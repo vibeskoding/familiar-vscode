@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-19
+
 ### Added
 
 - End-to-end tests that run Familiar in a real VS Code window (a fake `claude` CLI and a synthetic Claude folder, never your sessions), with a CI job on Linux, macOS and Windows; see `docs/testing-e2e.md`.
@@ -137,7 +139,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...v0.1.1

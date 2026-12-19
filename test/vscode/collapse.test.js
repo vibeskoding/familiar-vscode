@@ -1,6 +1,7 @@
 'use strict';
-// After Reload Window every expandable node of every Familiar view starts collapsed. VS Code restores a remembered expansion by
-// TreeItem id, so a node's id must be new in each activation; Expand All and Collapse All keep working.
+// After Reload Window every folder, Chat Panel and group of Projects, Background and Archived starts collapsed (search results start
+// expanded, as before: a search is a fresh action). VS Code restores a remembered expansion by TreeItem id, so a node's id must be
+// new in each activation; Expand All and Collapse All keep working.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -69,14 +70,17 @@ async function ready(t, { custom = false } = {}) {
 const expandable = async (t, view) => (await walk(provider(t, view))).filter((n) => typeof n.children === 'function');
 const expandedKey = (t, view) => t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === `familiar.expanded.${view}`).at(-1)[2];
 
-test('every expandable node of every view starts collapsed', async () => {
+/** What a node of `view` starts as: collapsed, except search results. */
+const STARTS = (view) => (view === 'search' ? EXPANDED : COLLAPSED);
+
+test('every folder and group of Projects, Background and Archived starts collapsed; search results start expanded', async () => {
   const t = populated();
   try {
     await ready(t);
     for (const view of VIEWS) {
       const nodes = await expandable(t, view);
       assert.ok(nodes.length > 0, `${view} has expandable nodes`);
-      for (const node of nodes) assert.equal(node.collapsibleState, COLLAPSED, `${view}: ${node.label}`);
+      for (const node of nodes) assert.equal(node.collapsibleState, STARTS(view), `${view}: ${node.label}`);
     }
     const labels = (await expandable(t, 'projects')).map((n) => n.label);
     assert.ok(labels.includes('Chat Panel') && labels.includes('sub-a'), `Projects: ${labels}`);
@@ -142,7 +146,7 @@ test('Expand All and Collapse All still work in each view and keep their context
   const t = populated();
   try {
     await ready(t);
-    for (const view of EXPAND_VIEWS) assert.equal(expandedKey(t, view), false, `${view}: starts with Expand All offered`);
+    for (const view of EXPAND_VIEWS) assert.equal(expandedKey(t, view), view === 'search', `${view}: Expand All is offered, except where results start expanded`);
     for (const view of EXPAND_VIEWS) {
       const startId = (await expandable(t, view))[0].id;
       await t.command(`familiar.expandAll.${view}`);

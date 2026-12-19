@@ -15,7 +15,7 @@ const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
 const { Store } = require('./store');
-const { Removals } = require('./removal');
+const { Removals, restoreWindowMs } = require('./removal');
 const { Terminals } = require('./terminals');
 const { Deletion } = require('./deletion');
 const { Moving } = require('./moving');
@@ -270,12 +270,18 @@ function activate(context) {
   const removals = new Removals({
     life,
     memento: context.globalState,
+    local: context.workspaceState,
     runJob,
+    list: () => agents.list(),
+    lock: (sessionId) => lock.acquire(sessionId),
     refresh: () => { forceFresh = true; tick(); },
     redraw,
     describe: cliMessage,
     status,
+    windowMs: restoreWindowMs(process.env, { allowEnv: context.extensionMode !== vscode.ExtensionMode.Production }),
   });
+  /** Any use of a session cancels its waiting Remove from Background: the one hook, called where the work happens. */
+  const claim = (s) => removals.cancel(s);
   /** Search needs the projects once, even when the user never opened the Projects view. */
   const ensureProjects = () => (data.projectsLoaded ? Promise.resolve() : projectsLoop.trigger());
 
@@ -376,7 +382,8 @@ function activate(context) {
 
   const stopJob = createStopJob({ runJob, cwdFor, agents, life, timeoutMs: EXIT_TIMEOUT_MS });
   const handoff = new Handoff({
-    life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
+    life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick, claim,
+    askTimeoutMs: notify.CONFIRM_TIMEOUT_MS,
     moveHere: (s, options) => moving.run(s, options),
     moveToFolder: (s, options) => moving.runToFolder(s, options),
     acquireLock: (sessionId) => lock.acquire(sessionId),
@@ -392,12 +399,7 @@ function activate(context) {
   };
 
   const requestDeps = {
-    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat,
-    // A request from another window to open the session is work with it: a removal still waiting is cancelled.
-    open: async (s) => {
-      await removals.cancel(s);
-      await handoff.openWithoutStopping(s);
-    },
+    trusted: isTrusted, folders, knownSession, chatTabs, focusTab, openNewChat, open: (s) => handoff.openWithoutStopping(s),
   };
 
   /** Requests from other windows are ignored in Restricted Mode and picked up after trust is granted. */
@@ -426,13 +428,6 @@ function activate(context) {
     }
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
     return chosen && chosen.s;
-  };
-
-  /** `pick`, for a session the user is about to work with: a removal of it that is still waiting is cancelled (a later `claude rm` would end what they start). */
-  const pickToUse = async (arg, filter) => {
-    const s = await pick(arg, filter);
-    if (s) await removals.cancel(s);
-    return s;
   };
 
   const act = async (args, cwd, done) => {
@@ -556,6 +551,7 @@ function activate(context) {
 
   const deletion = new Deletion({
     life,
+    claim,
     agents,
     cwdFor,
     runClaude,
@@ -566,7 +562,7 @@ function activate(context) {
   });
 
   const moving = new Moving({
-    life, agents, runClaude, runJob, stopJob, handoff, globalState: context.globalState, refresh: refreshEverything,
+    life, agents, runClaude, runJob, stopJob, handoff, globalState: context.globalState, refresh: refreshEverything, claim,
     knownFolders: () => data.folderGroups([...data.sessions, ...data.projects].filter((s) => s.cwd)).filter((g) => !g.unknown).map((g) => g.root),
   });
 
@@ -609,8 +605,9 @@ function activate(context) {
   /** Rename: the chat panel's own rename for an open tab, else through the CLI once the session is idle. */
   const rename = async (arg) => {
     if (!requireTrust('Rename')) return;
-    const s = await pickToUse(arg, (x) => !renameBlock(x) && x.sessionId);
+    const s = await pick(arg, (x) => !renameBlock(x) && x.sessionId);
     if (!s) return;
+    await claim(s);
     const blocked = renameBlock(s);
     if (blocked) {
       notify.warn(blocked);
@@ -667,9 +664,9 @@ function activate(context) {
       else if (hasClaudeExtension()) await inFolderWindow(dir, { action: 'new' });
       else terminals.open(`new:${Date.now()}`, `claude · ${path.basename(dir)}`, [], dir);
     },
-    'familiar.open': async (arg) => { const s = await pickToUse(arg); if (s) await handoff.open(s); },
+    'familiar.open': async (arg) => { const s = await pick(arg); if (s) await handoff.open(s); },
     'familiar.openInChatPanel': async (arg) => {
-      const s = await pickToUse(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
+      const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);
     },
     // The batch actions of a folder group: own commands with titles that name the sessions (never the folder on disk).
@@ -683,14 +680,14 @@ function activate(context) {
     'familiar.group.moveHere': (arg) => batch('moveHere', arg, (f) => groupActions.moveHere(f)),
     'familiar.group.moveToFolder': (arg) => batch('moveToFolder', arg, (f) => groupActions.moveToFolder(f)),
     'familiar.moveToFolder': async (arg) => {
-      const s = await pickToUse(arg, (x) => x.sessionId && x.cwd && !x.inPanel && !x.inOtherWindow);
+      const s = await pick(arg, (x) => x.sessionId && x.cwd && !x.inPanel && !x.inOtherWindow);
       if (s) await moving.runToFolder(s);
     },
     'familiar.moveHere': async (arg) => {
-      const s = await pickToUse(arg, (x) => model.isElsewhere(x, folders()));
+      const s = await pick(arg, (x) => model.isElsewhere(x, folders()));
       if (s) await moving.run(s);
     },
-    'familiar.attach': async (arg) => { const s = await pickToUse(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); },
+    'familiar.attach': async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); },
     'familiar.sendToBackground': async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); },
     'familiar.rename': rename,
     'familiar.moveToGroup': async (arg) => {
@@ -733,7 +730,8 @@ function activate(context) {
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
-      const s = await pickToUse(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && x.pid);
+      if (s) await claim(s);
       if (s) await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },
     // Remove acts at once like Stop, Kill and Restart: the row leaves Background, `claude rm` of its jobs runs when the restore window
@@ -745,10 +743,10 @@ function activate(context) {
         notify.warn(`"${model.labelOf(s)}" is not a background session (it is open in a chat panel or only saved), so there is nothing to remove from Background.`);
         return;
       }
-      await removals.remove(s, cwdFor(s));
+      await removals.remove(s);
     },
     'familiar.deletePermanently': async (arg) => {
-      const s = await pickToUse(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
+      const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await deletion.run(s);
     },
     'familiar.restoreDeleted': () => deletion.pickAndRestore(),
@@ -833,7 +831,7 @@ function activate(context) {
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); }),
     { dispose: teardown },
   );
-  removals.start();
+  removals.start().catch(() => undefined);
   refreshAll();
   consumePending();
   syncExpandContext();

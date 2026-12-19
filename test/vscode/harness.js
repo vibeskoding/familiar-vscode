@@ -62,6 +62,7 @@ function activateExtension(options = {}) {
   const extension = require(path.join(REPO, 'src', 'vscode', 'extension.js'));
   const context = createContext(path.join(scratch, STORAGE_DIR), options.globalState);
   for (const [key, value] of Object.entries(options.workspaceState || {})) context.workspaceState.update(key, value);
+  if (options.extensionMode !== undefined) context.extensionMode = options.extensionMode;
   extension.activate(context);
   let disposed = false;
   return {

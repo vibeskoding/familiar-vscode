@@ -31,7 +31,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 
 | Where | What | When |
 |---|---|---|
-| VS Code global state | Groups, archive marks, a list of sessions that could not be resolved, and for at most 60 s a pending Remove from Background (session id, title, job ids, folder, deadline) | When you organise, archive or remove |
+| VS Code global state | Groups, archive marks, a list of sessions that could not be resolved, and for at most 60 s a pending Remove from Background (session id, title, job ids, process id, deadline) | When you organise, archive or remove |
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |

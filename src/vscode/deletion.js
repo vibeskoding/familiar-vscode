@@ -43,8 +43,9 @@ function restoreFailure(e) {
 }
 
 /**
- * The deletion flow. `deps`: life (Lifecycle, optional: ends an open question when the extension is disposed), agents (AgentsSource), configDir, cwdFor(s), runClaude(args, cwd), confirm(message, detail,
- * button), forget(s) (drop groups and archive marks), refresh().
+ * The deletion flow. `deps`: life (Lifecycle, optional: ends an open question when the extension is disposed), agents (AgentsSource),
+ * configDir, cwdFor(s), runClaude(args, cwd), confirm(message, detail, button), forget(s) (drop groups and archive marks),
+ * refresh(), and optionally claim(s) (cancels a waiting Remove from Background).
  */
 class Deletion {
   constructor(deps) {
@@ -104,6 +105,7 @@ class Deletion {
     if (!plan) return;
     const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE];
     if (!await this.deps.confirm(`Delete "${title}" permanently?`, details.join('\n'), DELETE)) return;
+    if (this.deps.claim) await this.deps.claim(s);
     await this.execute(s, rows, plan, title);
   }
 
@@ -207,6 +209,7 @@ class Deletion {
     const kept = folder ? `Only the conversations are deleted: the folder ${folder} and its files stay.` : 'Only the conversations are deleted: no folder or project file is touched.';
     const detail = [`${files} file(s) move to ${planned[0].plan.trashRoot}, where Restore Deleted Session finds them:`, ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
     if (!await this.deps.confirm(`Delete ${planned.length} session(s) of "${text.forNotice(label)}" permanently?`, detail, DELETE)) return;
+    if (this.deps.claim) for (const i of planned) await this.deps.claim(i.s);
     let results;
     try {
       results = await util.mapLimit(planned, CONCURRENCY, (i) => this.deleteOne(i.s, i.rows, i.plan, i.title, RECENT_LIST_MS).then(() => undefined, (e) => cliMessage(e)));

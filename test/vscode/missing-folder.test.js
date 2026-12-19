@@ -177,7 +177,7 @@ test('Move All of sessions that share a missing folder, or missing sibling folde
 });
 
 test('Stop and Remove of a job whose folder is gone run from the home folder instead of failing', async () => {
-  const t = setup({ restoreWindowMs: 60 });
+  const t = setup({ restoreWindowMs: 500 });
   try {
     t.rows.push(job(1, { cwd: t.gone, name: TITLE }));
     await t.command('familiar.remove', { session: { ...t.rows[0] } });

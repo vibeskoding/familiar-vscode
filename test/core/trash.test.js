@@ -636,6 +636,38 @@ test('L-5 / m12: a move never replaces a target that appeared meanwhile and neve
   }
 });
 
+/** fs.promises as on Windows: renaming a folder onto an existing folder fails with EPERM instead of replacing it. */
+const windowsRename = {
+  ...fs.promises,
+  rename: async (from, to) => {
+    if (fs.existsSync(to) && fs.lstatSync(from).isDirectory()) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+    return fs.promises.rename(from, to);
+  },
+};
+
+test('Windows: a folder moved onto an existing folder fails with EEXIST and leaves both untouched; a free name still works', async () => {
+  const dir = h.tempDir();
+  const from = path.join(dir, 'from-folder');
+  const taken = path.join(dir, 'taken');
+  fs.mkdirSync(from);
+  fs.writeFileSync(path.join(from, 'a'), 'A');
+  fs.mkdirSync(taken);
+  fs.writeFileSync(path.join(taken, 'keep'), 'KEEP');
+  await assert.rejects(trash.moveEntry(from, taken, windowsRename, 'win32'), { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(path.join(taken, 'keep'), 'utf8'), 'KEEP');
+  assert.equal(fs.readFileSync(path.join(from, 'a'), 'utf8'), 'A');
+  // The target appears between the check and the rename: the EPERM from the rename is still reported as EEXIST.
+  let checks = 0;
+  const notYet = () => Object.assign(new Error('no such file'), { code: 'ENOENT' });
+  const racing = { ...windowsRename, lstat: async (p) => (p === taken && checks++ === 0 ? Promise.reject(notYet()) : fs.promises.lstat(p)) };
+  await assert.rejects(trash.moveEntry(from, taken, racing, 'win32'), { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(path.join(from, 'a'), 'utf8'), 'A');
+  const free = path.join(dir, 'free');
+  await trash.moveEntry(from, free, windowsRename, 'win32');
+  assert.equal(fs.readFileSync(path.join(free, 'a'), 'utf8'), 'A');
+  assert.equal(fs.existsSync(from), false);
+});
+
 test('L-5 / m12: moves into a free name work for files, links and folders; a failed copy removes only its own partial target', async (t) => {
   const dir = h.tempDir();
   const a = path.join(dir, 'a.txt');

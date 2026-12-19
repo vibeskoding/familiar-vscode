@@ -265,22 +265,31 @@ async function removeSource(from, to, fsp) {
 }
 
 /** A symbolic link moves as the link itself: a new link with the same text (exclusive), then the old one is removed. */
-async function moveLink(from, to, fsp) {
-  if (process.platform === 'win32') return renameIfAbsent(from, to, fsp);
+async function moveLink(from, to, fsp, platform) {
+  if (platform === 'win32') return renameIfAbsent(from, to, fsp);
   await fsp.symlink(await fsp.readlink(from), to);
   return removeSource(from, to, fsp);
 }
 
-/** A folder: the target name is claimed with an exclusive mkdir (POSIX), then renamed over; across file systems copied into it, links as links. */
-async function moveFolder(from, to, fsp) {
-  const claimed = process.platform !== 'win32';
+// Codes a folder rename gets when its target exists and is not replaced (Windows: EPERM or EACCES; POSIX: ENOTEMPTY or EEXIST).
+const RENAME_ONTO_EXISTING = new Set(['EPERM', 'EACCES', 'ENOTEMPTY', 'EEXIST']);
+
+/**
+ * A folder: the target name is claimed with an exclusive mkdir (POSIX), then renamed over; across file systems copied into
+ * it, links as links. Windows cannot rename over a folder, so there the target is checked first and a rename that fails
+ * because the target appeared meanwhile is reported as EEXIST, like on POSIX.
+ */
+async function moveFolder(from, to, fsp, platform) {
+  const claimed = platform !== 'win32';
   if (claimed) await fsp.mkdir(to);
+  else if (await exists(fsp, to)) throw fail(`${path.basename(to)} already exists`, 'EEXIST');
   try {
     await fsp.rename(from, to);
     return;
   } catch (err) {
     if (err.code !== 'EXDEV') {
       if (claimed) await fsp.rmdir(to).catch(() => undefined);
+      else if (RENAME_ONTO_EXISTING.has(err.code) && await exists(fsp, to)) throw fail(`${path.basename(to)} already exists`, 'EEXIST', { cause: err });
       throw err;
     }
   }
@@ -299,12 +308,12 @@ async function moveFolder(from, to, fsp) {
 /**
  * Move one entry (a file, folder or link, as itself) to a name that does not exist: never replaces a target, and only
  * removes what this call created (a failed copy's partial target, the claimed empty folder). Throws EEXIST when the
- * target appeared meanwhile.
+ * target appeared meanwhile. `platform` defaults to this process's (tests pass `win32` to exercise the Windows path).
  */
-async function moveEntry(from, to, fsp) {
+async function moveEntry(from, to, fsp, platform = process.platform) {
   const st = await fsp.lstat(from);
-  if (st.isDirectory()) return moveFolder(from, to, fsp);
-  if (st.isSymbolicLink()) return moveLink(from, to, fsp);
+  if (st.isDirectory()) return moveFolder(from, to, fsp, platform);
+  if (st.isSymbolicLink()) return moveLink(from, to, fsp, platform);
   return moveFile(from, to, fsp);
 }
 

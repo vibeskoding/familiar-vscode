@@ -145,9 +145,10 @@ class BackgroundProvider extends BaseProvider {
     this.data = data;
   }
 
+  /** One store snapshot per render: O(keys + sessions), not their product. */
   roots() {
     const store = this.data.store();
-    const live = this.data.background().filter((s) => !this.data.archived(s));
+    const live = this.data.background().filter((s) => !this.data.archived(s, store));
     return model.groupBackground(live, store, this.data.compare()).map((g) => new NodeItem(
       this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
       () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
@@ -162,8 +163,10 @@ class ArchivedProvider extends BaseProvider {
     this.data = data;
   }
 
+  /** One store snapshot per render: O(keys + sessions), not their product. */
   roots() {
-    return this.data.background().filter((s) => this.data.archived(s))
+    const store = this.data.store();
+    return this.data.background().filter((s) => this.data.archived(s, store))
       .sort(this.data.compare())
       .map((s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
   }

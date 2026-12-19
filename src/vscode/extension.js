@@ -98,7 +98,8 @@ function activate(context) {
     store: () => store.get(),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open.
     background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid)),
-    archived: (s) => model.isArchived(s, store.get(), cfg().get('archiveAfterDays')),
+    // `snapshot` is one store.get() the caller took for a whole list; without it each call reads the store itself.
+    archived: (s, snapshot = store.get()) => model.isArchived(s, snapshot, cfg().get('archiveAfterDays')),
     compare: () => model.comparator(cfg().get('sortBy')),
   };
   const providers = {
@@ -116,7 +117,8 @@ function activate(context) {
 
   // ---------- refresh ----------
   const notify = () => {
-    const now = data.background().filter((s) => model.stateOf(s) === 'waiting' && !data.archived(s));
+    const snapshot = store.get();
+    const now = data.background().filter((s) => model.stateOf(s) === 'waiting' && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
     waiting = new Set(now.map(model.keyOf));
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;

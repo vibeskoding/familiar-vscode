@@ -188,7 +188,8 @@ class Handoff {
     try {
       await life.sleep(REOPEN_GRACE_MS);
       if (life.disposed) return;
-      const now = await this.recentSessions();
+      // A fresh listing, never the cached one: a session reopened within the last second must not be started a second time.
+      const now = await this.deps.agents.list();
       if (now.some((x) => x.sessionId === s.sessionId && x.pid && x.pid !== s.pid) || chatTabs().some((t) => t.label === label)) return;
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;

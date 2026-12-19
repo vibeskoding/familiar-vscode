@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-19
+
 ### Added
 
 - **Batch actions on a Projects folder**: Stop All Sessions, Kill All Sessions…, Archive All Sessions, Remove All from Background, Delete All Sessions… and the new Move All to Folder… act on the sessions of the folder and of the folders below it. Delete All Sessions… says in its question that the folder and its files stay; only the conversations move to Familiar's trash.
@@ -107,6 +109,7 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/vibeskoding/familiar-vscode/releases/tag/v0.1.0

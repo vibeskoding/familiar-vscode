@@ -70,9 +70,10 @@ async function screenshot(name) {
 }
 
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
-// Background as the default settings draw it: this window's folder first, then the other, sessions by name. Group
-// rows read `<label><count> ...`, session rows hold the session name.
-const DEFAULT_BACKGROUND = [/^alpha\d/, LOGIN.name, BILLING.name, /^beta\d/, NOTES.name];
+// Background as the default settings draw it in a window with one folder (0.1.2): that folder's sessions at the top
+// without a folder row, by name, then the other folders. Group rows read `<label><count> ...`, session rows hold the
+// session name.
+const DEFAULT_BACKGROUND = [LOGIN.name, BILLING.name, /^beta\s*· \d+$/, NOTES.name];
 const DEFAULT_SECTIONS = ['Projects', 'Background', 'Archived'];
 
 /** True when `texts` are exactly the rows of the default Background, in order. */
@@ -91,8 +92,11 @@ async function reset() {
   await vscode.commands.executeCommand('familiar.clearSearch');
   await vscode.commands.executeCommand('workbench.view.extension.familiar');
   await vscode.commands.executeCommand('familiar.refresh');
-  await waitFor('the default sections and Background', async () => isDefaultBackground(await backgroundTexts())
-    && JSON.stringify(await titles()) === JSON.stringify(DEFAULT_SECTIONS));
+  await waitFor('the default sections and Background', async () => {
+    const [texts, sections] = [await backgroundTexts(), await titles()];
+    if (isDefaultBackground(texts) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
+    throw new Error(`sections ${JSON.stringify(sections)}, Background rows ${JSON.stringify(texts)}`);
+  });
 }
 
 module.exports = {

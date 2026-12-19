@@ -33,10 +33,13 @@ function byGroup(rows) {
   return groups;
 }
 
-/** The group row of `label` (rows read `<label><count> · <folder>`, with no space between label and count) and its session rows. */
+/** The group row of `label` (rows read `<label>· <count>`) and its session rows. */
 function groupNamed(groups, label) {
-  const key = [...groups.keys()].find((k) => new RegExp(`^${label}\\d`).test(k));
-  return key === undefined ? undefined : { count: Number(key.slice(label.length).match(/^\d+/)[0]), sessions: groups.get(key) };
+  for (const [key, sessions] of groups) {
+    const match = new RegExp(`^${label}\\s*· (\\d+)$`).exec(key);
+    if (match) return { count: Number(match[1]), sessions };
+  }
+  return undefined;
 }
 
 // Extension host log entries start with a timestamp; the lines after one (a stack) belong to it.
@@ -57,6 +60,8 @@ function errorEntries(text) {
   return entries.filter((e) => ERROR_ENTRY.test(e));
 }
 
+/** The manifest title of a command, the text its palette entry shows after `Familiar: `. */
+const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 const has = (texts, name) => texts.some((t) => t.includes(name));
 const index = (texts, name) => texts.findIndex((t) => t.includes(name));
 const agentsCalls = () => session.cliCalls().filter((c) => c.args[0] === 'agents').length;
@@ -97,12 +102,12 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     assert.ok(has(shown, 'Familiar: Restore Deleted Session'), 'a palette command is listed');
     assert.ok(!has(shown, 'Rename Alias') && !has(shown, 'Reset Alias'), 'commands the manifest hides (when: false) are not listed');
 
-    const folderMode = await paletteRows('Familiar: Move', 'Familiar: Move to This Folder');
+    const folderMode = await paletteRows('Familiar: Move', `Familiar: ${titleOf('familiar.moveHere')}`);
     assert.ok(!has(folderMode, 'Move to Group'), 'Move to Group needs familiar.grouping.custom, which is off');
 
     await vscode.commands.executeCommand('familiar.groupByCustom.background');
     const customMode = await paletteRows('Familiar: Move', 'Familiar: Move to Group');
-    assert.ok(has(customMode, 'Move to This Folder'));
+    assert.ok(has(customMode, titleOf('familiar.moveHere')));
   });
 
   it('shows Projects, Background and Archived, and Projects lists the saved conversations', async () => {
@@ -114,17 +119,17 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     assert.ok(!has(projects, NOTES.name), 'a session of a folder this window does not have open is not in Projects');
   });
 
-  it('groups Background by folder, and the setting switches to custom groups', async () => {
-    const groups = byGroup(await session.rows('Background'));
-    const alpha = groupNamed(groups, 'alpha');
-    const beta = groupNamed(groups, 'beta');
-    assert.ok(alpha && beta, `one group per folder, got ${JSON.stringify([...groups.keys()])}`);
-    assert.ok(has(alpha.sessions, LOGIN.name) && has(alpha.sessions, BILLING.name), 'alpha holds its two live sessions');
-    assert.ok(!has(alpha.sessions, SPIKE.name), 'an archived session is not in Background');
-    assert.equal(alpha.count, 2);
+  it("shows this window's sessions at the top of Background and groups the other folders, and the setting switches to custom groups", async () => {
+    const rows = await session.rows('Background');
+    const topLevel = rows.filter((r) => r.level === 1).map((r) => r.text);
+    assert.equal(topLevel.length, 3, `two sessions and one folder group, got ${JSON.stringify(topLevel)}`);
+    assert.ok(topLevel[0].includes(LOGIN.name) && topLevel[1].includes(BILLING.name), "this window's two live sessions come first, by name, without a folder row");
+    assert.ok(!topLevel.some((t) => t.startsWith('alpha')), 'a window with one folder shows no row for its own folder');
+    const beta = groupNamed(byGroup(rows), 'beta');
+    assert.ok(beta, `the other folder is a group, got ${JSON.stringify(topLevel)}`);
     assert.equal(beta.count, 1);
     assert.ok(has(beta.sessions, NOTES.name));
-    assert.match([...groups.keys()][0], /^alpha\d/, "this window's folder comes first");
+    assert.ok(!has(rows.map((r) => r.text), SPIKE.name), 'an archived session is not in Background');
 
     await session.familiar().update('background.groupBy', 'custom', GLOBAL);
     const custom = await waitFor('the custom grouping', async () => {
@@ -132,7 +137,7 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
       return groupNamed(found, 'Ungrouped') ? found : undefined;
     });
     assert.equal(groupNamed(custom, 'Ungrouped').count, 3, 'all three live sessions are ungrouped');
-    assert.equal(groupNamed(custom, 'alpha'), undefined, 'the folder groups are gone');
+    assert.equal(groupNamed(custom, 'beta'), undefined, 'the folder groups are gone');
   });
 
   it('sorts from the sort picker and keeps the choice in settings', async () => {

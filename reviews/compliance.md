@@ -9,25 +9,33 @@ public publish.
 | Distribution | Public VSIX on the Visual Studio Marketplace; Open VSX via CI (`ovsx`); source on GitHub `vibeskoding/familiar-vscode` |
 | Scope in | Anthropic marks and interop identifiers; brand assets and palette; disclaimers; Marketplace and Open VSX publisher terms (privacy, data disclosure, executables, licence, IP, listing accuracy); outbound licence and third-party notices; donation links |
 | Scope out | Security design (appsec), code quality, trademark clearance of the name "Familiar" (counsel), tax and payments for donations |
-| Phase | Phase 1 2026-12-19 (requirements, checklist). **Phase 2 2026-12-19: verdicts set** against the integration worktree at HEAD and `.cache/20261219_pkg/familiar-0.1.0.vsix` (file list `.cache/20261219_pkg/vsce.log:10-34`) |
-| Facts relied on | Orchestrator's phase 2 brief (2026-12-19): the VSIX `package.json` and `readme.md` equal the repo files; decisions J1, J2, J3, J7, J8 applied; J4 kept per owner. The VSIX is a zip the agent cannot open; its content is taken from `vsce.log` and the repo files |
+| Phase | Phase 1 2026-12-19 (requirements, checklist). Phase 2 2026-12-19 (verdicts; 3 FAILs). **Re-check 2026-12-19: F1 and F3 fixed, F2 and P7 accepted by the owner as pre-publish conditions, VSIX rebuilt** |
+| Package checked | `.cache/20261219_pkg/familiar-0.1.0.vsix`, 17 files, 58.72 KB (`.cache/20261219_pkg/vsce.log:10-34`), sha256 `4781a025b60f0ccb4783869e200a998950d561e49d3a456e1c630b143e4f4f1c` (as reported by the orchestrator; the agent has no shell to hash it) |
+| Facts relied on | Orchestrator's briefs (2026-12-19): the VSIX `package.json` and `readme.md` equal the repo files; decisions J1, J2, J3, J7, J8 applied; J4, the README donation placeholders and the screenshot captions kept by explicit owner instruction. The VSIX is a zip the agent cannot open; its content is taken from `vsce.log` and the repo files |
 | Author | compliance (legal-compliance-counsel agent); not counsel |
 
 ## Verdict
 
-**Overall: FAIL** for the VSIX built on 2026-12-19. **3 FAILs**, all documentation wording (about 10 lines in
-`README.md` and `docs/privacy.md`) plus a repackage. Once F1-F3 are fixed and the VSIX is rebuilt: **PASS WITH
-CONDITIONS**. The conditions (P1-P7) must hold and counsel items K1-K5 must be decided before the first public
-publish.
+**Overall: PASS WITH CONDITIONS** for the rebuilt VSIX (sha256 `4781a025…f4f1c`). There are no open FAILs. Do not publish
+until conditions P2-P7 hold and counsel has decided K1-K5. Two of the conditions were accepted by the owner (the
+placeholders in P2 and the captions in P7); publishing with them unresolved would make the listing inaccurate (S4 §3(a)).
 
 | Count | Value |
 |---|---|
-| Checklist items | 39 |
-| PASS | **34**, of which 6 hold only with a condition or counsel item (C11 P7, C20 P3, C25 K2, C27 P1, C34 P3, C39 P4) |
-| FAIL | **3** (C21, C23, C31) |
+| Checklist items | 40 (C40 added on re-check) |
+| PASS | **38**, of which 6 hold only with a condition or counsel item (C11 P7, C20 P3, C25 K2, C31 P2, C34 P3, C39 P4) |
+| FAIL | **0** (F1, F3 fixed; F2 converted to owner-accepted condition P2) |
 | N/A now | **2** (C36 checked at upload, P5; C38 owner actions, P6) |
 
-## FAILs
+## Phase 2 findings and resolution
+
+| # | Finding | Resolution (re-check 2026-12-19) |
+|---|---|---|
+| F1 | Windows PowerShell and `node.exe` were not listed as launched programs | **Fixed**: `README.md:143-153`, `docs/privacy.md:19-28` list every program per OS and match `src/core/host.js:21,94-96,297-298` |
+| F2 | README donation placeholders shipped | **Owner-accepted condition P2** (kept by explicit owner instruction) |
+| F3 | Credentials sentence overstated | **Fixed**: `README.md:132`, `docs/privacy.md:10,15` ("never uses, stores or sends credentials ... keeps only status fields"); matches `src/core/sources.js:31-35` |
+
+Phase 2 detail as found (kept for the record):
 
 | # | Item | Finding (evidence) | Fix | Owner | Severity |
 |---|---|---|---|---|---|
@@ -35,19 +43,17 @@ publish.
 | F2 | C31 donation links / listing accuracy (S4 §3(a), S3 §10(f)) | Shipped `readme.md` (= Marketplace page) shows the placeholders `<<KOFI_URL>>` and `<<SAWERIA_URL>>` (`README.md:183-184`) | Option A: owner supplies the two URLs and writer puts them in. Option B: delete the two lines until the accounts exist. **Recommendation: B**, because the release is not blocked on new accounts and the lines can return in 0.1.1. Then repackage | writer, with the owner's URLs or go-ahead | Medium: visibly unfinished and inaccurate listing |
 | F3 | C21/C24 data-disclosure accuracy (S3 §8(b)(iii), S6 §8(b)) | `README.md:132` and `docs/privacy.md:15` say "Familiar never reads or handles Claude credentials or tokens". But Familiar parses whole job `state.json` files (`src/core/sources.js:100-106`, `src/core/trash.js:123-126`), and its own comment says the file "may also hold credentials, which are never read on" (`src/core/sources.js:31`). Behaviour meets S1 (nothing is used, stored or forwarded; only status fields are kept, `src/core/sources.js:32-35`); the sentence overstates it | Replace with: "Familiar never uses, stores or sends Claude credentials or tokens. A Claude Code state file it reads may contain such a value; Familiar keeps only the status fields and discards the rest." (in `README.md:132` and `docs/privacy.md:15`). `NOTICE.md` was already corrected on 2026-12-19 | writer | Low |
 
-After F1-F3: rebuild the VSIX (P1).
-
 ## Conditions before the first public publish
 
 | # | Condition | Evidence / reason | Owner |
 |---|---|---|---|
-| P1 | Rebuild the VSIX after F1-F3. The current package's `NOTICE.md` predates the phase 2 corrections to `NOTICE.md` (extension id, trash moves, credentials sentence, `actions/download-artifact`) | `.cache/20261219_pkg/vsce.log:16` | vscode-eng |
-| P2 | The `sponsor` URL resolves only after GitHub Sponsors approves `vibeskoding` (owner kept it, J4). Publish only after approval, or drop the field for 0.1.0. `.github/FUNDING.yml:3` has active `custom` placeholders: replace or comment them before the repository goes public | `package.json:23-25`; `README.md:182` "(once approved)"; `.github/FUNDING.yml:1-3` | owner |
+| P1 | ~~Rebuild the VSIX after F1-F3~~ **Done 2026-12-19**: rebuilt from the current tree with the corrected `NOTICE.md` (4.48 KB) | `.cache/20261219_pkg/vsce.log:16,34` | vscode-eng |
+| P2 | **Owner-accepted.** The `sponsor` URL works only after GitHub Sponsors approves `vibeskoding`: publish after approval, or drop the field for 0.1.0. Before publish, the README placeholders `<<KOFI_URL>>` and `<<SAWERIA_URL>>` (shipped in the Marketplace page) must get real URLs or be removed. Before the repository goes public, the `custom` placeholders in `.github/FUNDING.yml:3` must be replaced or commented out | `package.json:23-25`; `README.md:190-192`; `.github/FUNDING.yml:1-3` | owner |
 | P3 | Make the repository public before the Marketplace publish. vsce rewrites the README's relative icon to a GitHub URL (S5 "repository"), and `bugs`, `repository`, privacy and troubleshooting links point to GitHub; all 404 while it is private | `README.md:2,141,166`; `package.json:14-20` | owner |
 | P4 | Replace `<<CONTACT_EMAIL>>` and turn on GitHub private vulnerability reporting | `SECURITY.md:7-8`; `CODE_OF_CONDUCT.md:39` | owner |
 | P5 | Display name "Familiar" and name `familiar` must be free on both registries (S5: names must be unique). This is checked at upload; a web search on 2026-12-19 found no clash | C36 | owner |
 | P6 | Before accepting the agreements, the owner reviews them with counsel (K5): S3 for the Marketplace, S6 v1.1 for Open VSX. The owner must also hold "owner" rights on the Open VSX namespace `vibeskoding` (S7) | C38 | owner |
-| P7 | Screenshots (now placeholder lines `README.md:23,45,53,63`) must not show any Claude or Anthropic logo. Crop or blur the chat panel header. Remove the placeholder lines if no images are ready | C11 | writer, designer |
+| P7 | **Owner-accepted.** The caption lines `README.md:23,45,53,63` stay for now. Before publish, replace them with real screenshots or remove them. No screenshot may show a Claude or Anthropic logo: crop or blur the chat panel header | C11 | writer, designer |
 
 ## Sources
 
@@ -121,17 +127,17 @@ courts (§14(e)), indemnity (§11(c)), removal "for any reason or no reason" (§
 | C18 | Keywords | O2, O3, O19 | 29 keywords (`package.json:39-69`), ≤ 30; `claude code` kept as referential use, bare `claude` dropped (J1) | PASS |
 | C19 | Affiliation wording everywhere | O2 | "official" refers only to Anthropic's own extension (`README.md:35,88`; `docs/faq.md:12`; `docs/getting-started.md:10`); non-affiliation in `docs/faq.md:6`, `CONTRIBUTING.md:54-58`, `SUPPORT.md:15`; no Anthropic logo in any file | PASS |
 | C20 | Privacy statement | O7, S4 §3(a)(i)(7) | `docs/privacy.md:1-40`; linked from `README.md:141` and `docs/index.md:13` | PASS (link live after P3) |
-| C21 | Data disclosures (6 points) | O8, O12, S6 §6, §8 | `README.md:127-141` covers when (timer and on action, automatic reads), what, use and storage, destination ("Nowhere by Familiar"), personal data, and the CLI's background transmission through `familiar.continueOnClose` (`README.md:137`). Wording on credentials overstates (F3) | **FAIL (F3)** |
+| C21 | Data disclosures (6 points) | O8, O12, S6 §6, §8 | `README.md:127-141` covers when (timer and on action, automatic reads), what, use and storage, destination ("Nowhere by Familiar"), personal data, and the CLI's background transmission through `familiar.continueOnClose` (`README.md:137`); actions without a click through settings disclosed (`README.md:131`); credentials wording fixed (`README.md:132`, `docs/privacy.md:15`) | PASS (re-check; was FAIL F3) |
 | C22 | Telemetry: none | O8, O12, S6 §8(a) | `dist/extension.js` requires only `path`, `child_process`, `fs`, `os`, `crypto`, `vscode` (grep); no `http`, `https`, `net`, `tls`, `fetch(`, `WebSocket`, telemetry API in `src/` or `dist/`. The only URL in `src/` is the install guide, opened in the browser on the user's click (`src/vscode/cli.js:8,80`) | PASS |
-| C23 | Executables launched are disclosed | O9 | Launched: `claude` (`src/vscode/extension.js:53,111`; `src/core/sources.js:59`), terminals running it (`src/vscode/terminals.js:22-30`), `/bin/ps` (`src/core/host.js:21,298`), Windows PowerShell (`src/core/host.js:297`), `node.exe` for `.cmd` launchers (`src/core/host.js:94-96`). README omits the last two | **FAIL (F1)** |
+| C23 | Executables launched are disclosed | O9 | Launched: `claude` (`src/vscode/extension.js:53,111`; `src/core/sources.js:59`), terminals running it (`src/vscode/terminals.js:22-30`), `/bin/ps` (`src/core/host.js:21,298`), Windows PowerShell (`src/core/host.js:297`), `node.exe` for `.cmd` launchers (`src/core/host.js:94-96`). All five listed in `README.md:143-153` and `docs/privacy.md:19-28` | PASS (re-check; was FAIL F1) |
 | C24 | Claude credentials not used, stored or forwarded | O6 | No `credential`, `keychain`, `oauth`, `ANTHROPIC_API_KEY`, token handling in `src/` or `dist/` (grep); job state reduced to status fields (`src/core/sources.js:32-35`); trash moves files only inside `~/.claude` (`README.md:107`). Behaviour PASS; wording see F3 | PASS |
 | C25 | Claude Code run as installed | O5 | User's binary run via `execFile` without a shell and without modification (`src/core/host.js:140-144`); no sign-in handling; Familiar is free (`package.json:22`). Applicability of the Commercial Terms clause is K2 | PASS (subject to K2) |
 | C26 | Outbound licence MIT | O11, O18, O20, O21 | `package.json:7` `MIT`; `LICENSE:1-21` "Copyright (c) 2026 Vibeskoding"; shipped as `extension/LICENSE.txt` (`vsce.log:15`); `README.md:192-194` | PASS |
-| C27 | NOTICE.md | Brief; O2 | `NOTICE.md` at root, corrected 2026-12-19 phase 2; `.vscodeignore:9`; shipped (`vsce.log:16`) | PASS (rebuild: P1) |
+| C27 | NOTICE.md | Brief; O2 | `NOTICE.md` at root, corrected 2026-12-19 phase 2; `.vscodeignore:9`; shipped in the rebuilt VSIX (`vsce.log:16`, 4.48 KB) | PASS |
 | C28 | No third-party code shipped | O11, O21 | No `dependencies` in `package.json` (only `devDependencies.esbuild`, `package.json:853-855`); 17 files in the VSIX, all Familiar's own (`vsce.log:15-32`); no `node_modules` in `dist/extension.js` (grep count 0) | PASS |
 | C29 | Build and CI tool licences | O21 (not triggered) | esbuild 0.28.2 MIT (S8); vsce 4.1.1 MIT (S9) and ovsx 1.5.0 EPL-2.0 (S10) from `tools/release/package.json:6-9`; actions checkout, setup-node, upload-artifact, download-artifact MIT (S11), SHA-pinned (`.github/workflows/ci.yml:41,46,73`; `.github/workflows/release.yml:48,53,112,145,152,158,222`); none shipped; all listed in `NOTICE.md` | PASS |
 | C30 | No obfuscation | O10 | `esbuild.js:16-18`: `minify` in production, no obfuscator plugin | PASS |
-| C31 | Donation links | O12; O2 | `sponsor` kept (`package.json:23-25`, P2); `README.md:183-184` placeholders shipped; no wording links donations to Anthropic (`README.md:178-186`) | **FAIL (F2)** |
+| C31 | Donation links | O12; O2 | `sponsor` kept (`package.json:23-25`); `README.md:191-192` placeholders shipped, kept by the owner; no wording links donations to Anthropic (`README.md:186-194`) | PASS only with owner-accepted condition P2 (was FAIL F2) |
 | C32 | Pricing | S4 §4 | `package.json:22` `Free` | PASS |
 | C33 | Notifications identify Familiar | O13 | 31 notifications through `vscode.window.show*Message` (grep: `src/vscode/extension.js` 19, `deletion.js` 9, `cli.js` 2, `terminals.js` 1); VS Code labels the source extension (platform behaviour, not re-tested); none claims to come from Microsoft | PASS |
 | C34 | Documentation and support links | O14, O12 | Usage, settings, troubleshooting in `README.md:27-166`; `docs/index.md:7-15`; `package.json:13-21` | PASS (links live after P3) |
@@ -139,6 +145,7 @@ courts (§14(e)), indemnity (§11(c)), removal "for any reason or no reason" (§
 | C36 | Unique name and display name | O19 | Checked at upload (P5) | N/A now (P5) |
 | C37 | Microsoft marks | O15 | No VS Code logo in icon, banner or brand assets (C09-C12); "VS Code" in plain text only; non-affiliation in `NOTICE.md:17-18` | PASS |
 | C38 | Open VSX readiness | O20, S6 §3(a) | Same id (`README.md:12,30`); licence set (`package.json:7`); data information in the README (`README.md:127-141`); namespace ownership and acceptance of the agreement are owner actions (P6) | N/A now (P6) |
+| C40 | Delete scope disclosed (added on re-check) | O8 (use, storage, retention), O12 | Delete moves `file-history/<sid>/` and `tasks/<sid>/` as well (`src/core/trash.js:13,45-46,188`). It never edits the shared `history.jsonl`: the code has a note (`src/core/trash.js:17`) and no write to that file (grep of `writeFile`/`rename`/`rm`/`unlink` in `src/`: writes only in `trash.js`, `pending.js`, `windows.js`). Both points disclosed, including that deleted prompts stay in the CLI's up-arrow history (`README.md:107`; `docs/privacy.md:37,62`) | PASS |
 | C39 | Security event channel | O16 | `SECURITY.md:1-31` present; fallback email placeholder (`SECURITY.md:8`, P4) | PASS (P4) |
 
 ## Judgement calls (phase 1) and decisions
@@ -163,6 +170,15 @@ courts (§14(e)), indemnity (§11(c)), removal "for any reason or no reason" (§
 | K3 | Whether S3 §8(b)(ii)-(iii) are triggered by local access only, and whether `package.json:4`, `README.md:127-145` and `docs/privacy.md` satisfy them | First public publish |
 | K4 | Disclaimer wording and referential use of "Claude Code" in the description and keyword | First public publish |
 | K5 | Acceptance of S3 (Washington law, indemnity §11(c)) and S6 (Belgian law, indemnity §9(c)) | Before the owner clicks accept |
+
+## Observation (non-blocking)
+
+- `docs/privacy.md:30-38` ("What Familiar writes") does not list the per-window heartbeat files
+  `windows.json.d/<pid>.json` in Familiar's global storage folder (`src/vscode/extension.js:72`;
+  `src/core/windows.js:2-4,74-83`). They hold only `{ pid, startKey, at, intervalMs }`, contain no user content, and are
+  removed with the global storage folder (`docs/privacy.md:55`). Suggested row for 0.1.1 or the next docs touch:
+  "`windows.json.d/` in Familiar's global storage folder | One heartbeat per open window (process id, start time) | While
+  a window runs". Not a FAIL: it is not data about the user, and it stays local.
 
 ## Not verified
 

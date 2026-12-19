@@ -33,7 +33,8 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 |---|---|---|
 | VS Code global state | Groups, archive marks, a list of sessions that could not be resolved | When you organise or archive |
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
-| `pending.json` in Familiar's global storage folder | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
+| `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
+| `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
 | `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Permanently…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
 | Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload |
 
@@ -52,7 +53,7 @@ No analytics, crash reports, update checks or any other outbound request of its 
 Uninstalling does **not** clear Familiar's stored state: VS Code keeps an extension's `globalState` and global storage after uninstall (microsoft/vscode#119022, closed as not planned; read 2026-12-19). To clear it:
 
 1. Close all VS Code windows.
-2. Delete the folder `User/globalStorage/vibeskoding.familiar` (this holds `pending.json`).
+2. Delete the folder `User/globalStorage/vibeskoding.familiar` (this holds the `pending/` and `windows.json.d/` folders).
 3. Back up `User/globalStorage/state.vscdb`, then delete the rows of its `ItemTable` whose key is `vibeskoding.familiar` (groups, archive marks) with an SQLite tool. Check with a `SELECT` first.
 
 `User` is under `~/Library/Application Support/Code` on macOS (verified from the issue above), `~/.config/Code` on Linux and `%APPDATA%\Code` on Windows **[UNVERIFIED]**. Workspace state is stored per workspace by VS Code.

@@ -1,6 +1,6 @@
 # Lifecycle test matrix: Familiar 0.1.1
 
-Owner: QA. Date: 2026-12-19. Build under test: branch `wip/qa-lifecycle`, base commit `1404150` plus the test commit that adds `test/vscode/lifecycle-matrix.test.js`, `test/core/lifecycle-matrix.test.js` and one harness option. Environment: Linux, Node v24.23.0 (CI runs Node 22 on Linux, macOS and Windows), fake `vscode` module, stub `claude` CLI, scratch folders under `.cache/`. The real `~/.claude`, the real CLI and the official Claude Code extension were never touched or read.
+Owner: QA. Date: 2026-12-19. Build under test: branch `wip/qa-lifecycle` rebased onto `main` at `ce1408c` (Move with /cd, drag-and-drop, batch actions, `stopJob`, hardened helpers), plus the test commits that add `test/vscode/lifecycle-matrix.test.js`, `test/vscode/lifecycle-batch.test.js`, `test/core/lifecycle-matrix.test.js` and one harness option. The first run of the matrix was on `1404150`; section 3 says what changed on `main`. Environment: Linux, Node v24.23.0 (CI runs Node 22 on Linux, macOS and Windows), fake `vscode` module, stub `claude` CLI, scratch folders under `.cache/`. The real `~/.claude`, the real CLI and the official Claude Code extension were never touched or read.
 
 ## 1. How to read this
 
@@ -16,7 +16,7 @@ flowchart LR
   BgRun -->|archive| Archived
   BgStop -->|idle past N days| Archived
   Saved -->|other folder click| Terminal
-  Saved -->|Move to This Folder| Panel
+  Saved -->|Move with /cd| Panel
 ```
 
 Oracle policy. Expected behaviour comes from `README.md`, `docs/concepts.md`, the setting descriptions in `package.json`, the doc comments of the code, and the five incidents of 2026-12-19. It never comes from copying what the code does. Where the documents are silent the row says so and the question goes to the product owner (section 6); no test encodes a guess as fact.
@@ -28,7 +28,7 @@ Oracle policy. Expected behaviour comes from `README.md`, `docs/concepts.md`, th
 | Risk | H = loses work, kills a process or breaks the core promise "close the tab, it keeps working"; M = wrong or confusing state, recoverable; L = cosmetic or rare |
 | Test | `LC-xx` = new test in the two `lifecycle-matrix.test.js` files; a file and line = an existing test that already covers the row |
 
-Result marks: PASS, **FAIL** (a real failing test, section 3), n/a (feature absent on this branch).
+Result marks: PASS, **FAIL** (a real failing test, section 3).
 
 ## 2. Matrix
 
@@ -78,11 +78,11 @@ Result marks: PASS, **FAIL** (a real failing test, section 3), n/a (feature abse
 | C3 | Two quick clicks on a saved session of another folder | One background process | **FAIL** D2: two `--resume --bg`, two jobs for one conversation | H | LC-C03 |
 | C4 | `folderWindow` | A pending `open` request for that folder and `vscode.openFolder` with a new window; nothing starts here | PASS | M | LC-C04 |
 | C5 | Chat open in another window | That window is asked to focus the tab, in every mode | PASS | M | LC-C05 |
-| C6 | `move`, session of a subfolder of this folder | Moved into the folder (cwd rewritten), original to trash, opened in the panel | PASS | M | LC-C06, `test/vscode/move-here.test.js:313` |
+| C6 | `move`, session of a subfolder of this window's folder | Moved into the folder with Claude Code's `/cd` (`claude --resume <id> --bg -- "/cd <folder>"` run in the session's folder); the job /cd creates is dropped; opened in the panel | PASS on `main`. On `1404150` the move rewrote the transcript itself; that code is gone | M | LC-C06, `test/vscode/move-here.test.js` |
 | C7 | Claude Code extension missing | Terminal, not panel, even for this folder | PASS | M | LC-C07 |
-| C8 | Move when the target already has the session | Nothing changes, message says so | PASS | H | LC-I01, `move-here.test.js:244` |
-| C9 | Move while open in another window's panel, or running in a terminal, or a background process that will not stop | Refused, nothing moved | PASS | H | LC-I02, `move-here.test.js:230`, `:288` |
-| C10 | Move a running background session | Asks, stops, moves, removes the row | PASS | H | `move-here.test.js:132` |
+| C8 | `/cd` refused by Claude Code (for example the target already has the session) | Error shown with the reason; no row removed, no panel, nothing stopped | PASS on `main` (the old "target exists" case is now Claude Code's) | H | LC-I01, `test/vscode/drag-drop.test.js:231` |
+| C9 | Move while open in another window's panel, in this window's panel, or running in a terminal | Refused, nothing moved | PASS | H | LC-I02, `move-here.test.js` |
+| C10 | Move a running background session | Asks ("Stop and Move"), stops through `stopJob`, moves, drops the stale row | PASS | H | `test/vscode/drag-drop.test.js:184` |
 
 ### W. Two windows, overlapping and unrelated folders
 
@@ -106,7 +106,7 @@ Result marks: PASS, **FAIL** (a real failing test, section 3), n/a (feature abse
 | ID | Scenario | Expected | Current | Risk | Test |
 |---|---|---|---|---|---|
 | F1 | A running job and stopped duplicates of one conversation | One row: the running one | PASS | M | LC-F02, `test/core/model.test.js:179` |
-| F2 | Two stopped jobs of one conversation | One row ("one row per conversation": `src/core/sources.js` list doc, `src/core/model.js:225`) | **FAIL** D5: two rows | M | LC-F03 |
+| F2 | Two stopped jobs of one conversation | One row ("one row per conversation": `src/core/sources.js` list doc, `src/core/model.js:287`) | **FAIL** D5: two rows | M | LC-F03 |
 | F3 | Two running jobs of one conversation | Both listed (a running process is never hidden) with unique tree ids (VS Code `TreeItem.id` "has to be unique across tree") | Rows kept (LC-F04 PASS). **FAIL** D6: both rows get the id `background:<session id>` | M | LC-F04, LC-F01 |
 | F4 | Different conversations | Never merged | PASS | M | LC-F05 |
 | F5 | Remove from Background on a row that has hidden duplicates | undefined in the documents (question Q4) | code read: removes one job; a hidden duplicate appears in its place | M | none |
@@ -129,16 +129,22 @@ Result marks: PASS, **FAIL** (a real failing test, section 3), n/a (feature abse
 | H4 | Out-of-range setting (below 0, not a number) | Never archives everything (package.json `minimum: 0`; the code clamps `pollSeconds` for the same reason) | **FAIL** D7: -1 archives every idle session; NaN, text, undefined, null are safe | M | LC-H05 |
 | H5 | A session archived by hand, used again, returns to Background | undefined in the documents (question Q5) | code read: the archive mark persists, so the session returns straight to Archived | M | none |
 
-### I and J. Move, drag-and-drop, batch actions on folder groups
+### I and J. Move, drag-and-drop, batch actions on folder groups (new on `main`)
+
+Acceptance used (the proposal for question Q6, now checked against `src/vscode/dragdrop.js` and `batch.js`): one confirmation per action, naming the count; a drop or batch acts only on the sessions shown; every session is processed independently and one failure does not stop the rest; at most 4 calls at a time; one refresh at the end; a running session is never stopped or moved without a confirmation; the same refusals as the single Move.
 
 | ID | Scenario | Expected | Current | Risk | Test |
 |---|---|---|---|---|---|
-| I1 | Move to This Folder | see C6 to C10 | PASS | H | see C |
-| J1 | Drag and drop a session onto a folder group or a custom group | n/a: no drag-and-drop controller exists in `src/` or `package.json` on this branch or on `main` (`1e2206b`) | n/a | n/a | none |
-| J2 | Batch action on a folder group (archive all, stop all, move all) | n/a: the group menu has only Rename Alias and Reset Alias (`package.json` menus) | n/a | n/a | none |
-| J3 | Precondition for J1 and J2: the sessions a group node hands to a command are exactly the ones it shows, archived and live never mixed, each session in one group | Required | PASS | M | LC-J01 |
-
-Proposed acceptance for J1 and J2 once built (needs product owner confirmation): a batch action asks once and lists the count; it acts only on the sessions shown in that group (never archived ones for a Background group); each session is processed independently, one failure does not stop the rest, and the final message lists failures; a running session is never stopped or moved without the same confirmation as the single action; a drop on a group of another folder behaves like Move to This Folder (same refusals).
+| J1 | Drop on a folder group, a session row (means the group the user sees in Background and Archived, the row's own folder in Projects), the folder the sessions are already in, a mixed drop | Moves to that folder after one modal with count, sources and target; same folder: nothing; mixed: only the others | PASS | M | `drag-drop.test.js:70`, `:99`, `:114`, `:410` |
+| J2 | Custom-mode group assignment | Drop on a group assigns it, on Ungrouped removes it, on a row joins its group; saved sessions skipped; no move | PASS | M | `drag-drop.test.js:278`, `:302` |
+| J3 | Panel-open, other-window and terminal sessions | Skipped and counted; only such sessions: one warning, no modal | PASS | H | `drag-drop.test.js:146`, `:168` |
+| J4 | Running session in a drop; multi-select | One confirmation "Stop and Move" for the whole drop; each running process stopped once; the stopped one never; one summary | PASS | H | LC-J02, `drag-drop.test.js:184` |
+| J5 | Concurrency and refresh | At most 4 moves or stops at a time; one refresh, not one per session | PASS | M | `drag-drop.test.js:204`, `group-actions.test.js:183` |
+| J6 | A session that is being opened by a hand-off at the moment of the drop | Skipped as "being opened or moved already"; stopped once only | PASS | H | LC-J03 |
+| J7 | Move an archived session | Stays archived, under its new folder | PASS | M | LC-J04 |
+| J8 | Restricted Mode | Drop refused with a reason; Stop All runs from the home folder, never the workspace folder | PASS | H | LC-J05 |
+| J9 | Batch actions: Stop, Kill, Archive, Unarchive, Remove, Delete, Move All | Eligible sessions only, skip counts in the message, one modal for destructive ones, none for Archive and Unarchive; Archive All never touches a running process | PASS | H | LC-J06, `group-actions.test.js:28` to `:206` |
+| J10 | Contract: the sessions a group node hands to a command are exactly the ones it shows; no session in two groups | Required | PASS | M | LC-J01 |
 
 ### K. Windows paths
 
@@ -147,27 +153,27 @@ Proposed acceptance for J1 and J2 once built (needs product owner confirmation):
 | K1 | Drive-letter case, slash style, trailing separator, UNC, prefix trap (`C:\W\Repo2` vs `C:\W\Repo`), other drive, parent, subfolder | The chat panel resumes a session only for the exact open folder; everything else is "elsewhere" | PASS in `path.win32` and `path.posix` forms | M | LC-K01, `test/core/model-paths.test.js:31`, `test/core/model.test.js:338` |
 | K2 | Hand-off flows on a Windows host | Same decisions with the host `path` | Not exercisable on Linux: `Handoff` and `backgroundForTab` call the path functions with the host module. CI runs the suite on `windows-latest`. No manual Windows run recorded (`docs/troubleshooting.md`) | M | CI only |
 
-## 3. Defects found (11 failing tests)
+## 3. Defects found (11 failing tests, all still failing on `main` `ce1408c`)
 
-Severity combines impact and likelihood. Locations are where the fix belongs, from reading the code; none was changed.
+Severity combines impact and likelihood. Locations are where the fix belongs, from reading the code on `main`; none was changed. The first run on `1404150` had the same 11 failures. `main` fixed none of them: its change to `isArchived` (a live job is never archived by age) does not touch D7, and its `isRunningJob` does not touch D9. Two matrix tests, LC-C06 and LC-I01, tested the old transcript-rewrite move; they were rewritten for `/cd` and pass. No new failure on `main`.
 
 | # | Sev | Defect | Failing tests | Suspected location | Proposed fix |
 |---|---|---|---|---|---|
-| D1 | High | A reload moves chats to Background even when `keepOnClose` is off. With `continueOnClose` on, a chat that was working also gets the continue prompt, so the CLI sends data in the background against the user's setting (README privacy table) | LC-E02 | `src/vscode/extension.js:692-702` (recovery calls `handoff.toBackground` without `cfg().get('keepOnClose')`) | Gate the recovery loop on `keepOnClose`; keep `toBackground` ungated because Send to Background uses it |
-| D2 | High | `openInTerminal` has no single-flight: two quick clicks (a double-click) on a saved session of another folder run `claude --resume --bg` twice, two jobs for one conversation (the symptom of incident 1, from Familiar itself). The lock covers only the tab-close path | LC-C03 | `src/vscode/handoff.js:135-153` | Take `handing` for the session around the start branch, or use `acquireLock` as `toBackground` does |
-| D3 | High | The tab-to-session link is the tab label. Same-title chats: (a) closing one drops its continuation silently (`handoff.js:221` skips when any tab has the label); (b) a tab of chat B opens and `backgroundForTab` takes background session A (`src/vscode/tabs.js:36`, `src/core/model.js:219`); (c) clicking A closes B's tab (`handoff.js:186`), ending B | LC-A06, LC-B09, LC-B10 | as listed | Use the listing's `inPanel` rows: if an `inPanel` row of another session id has that label, the tab is not ours; check `sessionId`, not the label, for "reopened" |
+| D1 | High | A reload moves chats to Background even when `keepOnClose` is off. With `continueOnClose` on, a chat that was working also gets the continue prompt, so the CLI sends data in the background against the user's setting (README privacy table) | LC-E02 | `src/vscode/extension.js:740-747` (recovery calls `handoff.toBackground` without `cfg().get('keepOnClose')`) | Gate the recovery loop on `keepOnClose`; keep `toBackground` ungated because Send to Background uses it |
+| D2 | High | `openInTerminal` has no single-flight: two quick clicks (a double-click) on a saved session of another folder run `claude --resume --bg` twice, two jobs for one conversation (the symptom of incident 1, from Familiar itself). The lock covers only the tab-close path | LC-C03 | `src/vscode/handoff.js:135` | Take `handing` for the session around the start branch, or use `acquireLock` as `toBackground` does |
+| D3 | High | The tab-to-session link is the tab label. Same-title chats: (a) closing one drops its continuation silently (`handoff.js:220` skips when any tab has the label); (b) a tab of chat B opens and `backgroundForTab` takes background session A (`src/vscode/tabs.js:36`, `src/core/model.js:281`); (c) clicking A closes B's tab (`handoff.js:185`), ending B | LC-A06, LC-B09, LC-B10 | as listed | Use the listing's `inPanel` rows: if an `inPanel` row of another session id has that label, the tab is not ours; check `sessionId`, not the label, for "reopened" |
 | D4 | Medium | A tab event within 1 s of the last listing reuses that listing; if Claude Code has just taken the session over, Familiar still stops the job and closes the tab Claude Code opened (incident 2 mechanism) | LC-B08 | `src/vscode/tabs.js:34` (`recentSessions`), `src/vscode/handoff.js:173-192` (`handToPanel` stops without a fresh check) | `agents.list()` with no cache at the start of `handToPanel`; abort when the session is already `inPanel` or no longer running |
-| D5 | Medium | Two stopped jobs of one conversation show as two rows | LC-F03 | `src/core/model.js:225` (`dedupeBySession` only collapses when a live row exists) | Keep the most recently updated stopped row |
-| D6 | Medium | Two running jobs of one conversation produce two tree items with the same id `background:<session id>`; VS Code throws "Element with id ... is already registered" on duplicate ids in older builds and replaces the node in newer ones, so one of the two rows is lost or the view breaks | LC-F01 | `src/vscode/views.js:12` | Add the job id to the id of a background row |
-| D7 | Medium | `archiveAfterDays` below 0 archives every idle session (schema `minimum: 0` is not enforced on read) | LC-H05 | `src/core/model.js:373-379`; read at `src/vscode/extension.js:111` | Treat a value that is not a number above 0 as 0 (never), as `pollSeconds` is clamped |
+| D5 | Medium | Two stopped jobs of one conversation show as two rows | LC-F03 | `src/core/model.js:287` (`dedupeBySession` only collapses when a live row exists) | Keep the most recently updated stopped row |
+| D6 | Medium | Two running jobs of one conversation produce two tree items with the same id `background:<session id>`; VS Code throws "Element with id ... is already registered" on duplicate ids in older builds and replaces the node in newer ones, so one of the two rows is lost or the view breaks | LC-F01 | `src/vscode/views.js:17` | Add the job id to the id of a background row |
+| D7 | Medium | `archiveAfterDays` below 0 archives every idle session (schema `minimum: 0` is not enforced on read) | LC-H05 | `src/core/model.js:435-441` | Treat a value that is not a number above 0 as 0 (never), as `pollSeconds` is clamped |
 | D8 | Low | Closing one tab waits up to 6 s for every chat still open in the window, so the hand-off of the closed chat starts 6,024 ms late | LC-A11 | `src/vscode/tabs.js:20-23` | Wait only for sessions whose label matches a closed tab |
-| D9 | Low | `isLiveJob` reads only `state`; the list view also treats `status: busy|waiting` and `waitingFor` as running, so a job the list shows as working can be started a second time. No evidence yet that the real CLI emits such a row without `state` | LC-A09 | `src/core/model.js:193-199` | Use `stateOf(row)` in `working` or `waiting` as the test |
+| D9 | Low | `isLiveJob` reads only `state`; the list view also treats `status: busy|waiting` and `waitingFor` as running, so a job the list shows as working can be started a second time. No evidence yet that the real CLI emits such a row without `state` | LC-A09 | `src/core/model.js:250` (`isLiveJob`) | Use `stateOf(row)` in `working` or `waiting` as the test |
 
 Incident coverage: incident 1 = A7, A8, A12, A13, C3 (D2), F; incident 2 = B7, B8 (D4), B9, B12; incident 3 = A5, B3 (Q2); incident 4 = C1 to C7 (Q1); incident 5 = E1, E2 (D1), F1 to F4 (D5, D6).
 
 ## 4. Regression set for a change in this area
 
-Run `npm test` (all files, about 10 s). Minimum when only the hand-off code changes: `node --test test/vscode/lifecycle-matrix.test.js test/vscode/background-lock.test.js test/vscode/background-notice.test.js test/vscode/move-here.test.js test/vscode/review-round2.test.js test/core/lifecycle-matrix.test.js test/core/model.test.js test/core/lock.test.js`.
+Run `npm test` (all files, about 10 s). Minimum when only the hand-off code changes: `node --test test/vscode/lifecycle-matrix.test.js test/vscode/background-lock.test.js test/vscode/background-notice.test.js test/vscode/move-here.test.js test/vscode/drag-drop.test.js test/vscode/group-actions.test.js test/vscode/lifecycle-batch.test.js test/vscode/review-round2.test.js test/core/lifecycle-matrix.test.js test/core/model.test.js test/core/lock.test.js`.
 
 ## 5. What this matrix does not cover
 
@@ -179,25 +185,28 @@ Run `npm test` (all files, about 10 s). Minimum when only the hand-off code chan
 | B4b, F5, H5 | No written oracle | Questions Q3, Q4, Q5 |
 | Accessibility, load, remote (SSH, WSL) | Not part of the ask | Separate charters |
 
-## 6. Questions for the product owner
+## 6. Questions for the product owner, with QA's recommended answer
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| Q1 | Incident 4: a session of another folder opens in a terminal by default and the user is not told why | (a) keep the default and show a one-line status naming the reason and the Move to This Folder action; (b) default to `move` (asks once); (c) default to `folderWindow` | (a): no behaviour change, removes the surprise |
-| Q2 | Incident 3: a click on a working background session stops its sub-agents and the panel does not restore them | (a) the modal names the risk and offers "Attach in terminal" next to "Open in Chat Panel"; (b) leave as is; (c) hand over only when idle | (a), after a spike on whether `state.json` or the listing exposes running sub-agents (Familiar reads no such field today) |
+| Q1 | Incident 4: a session of another folder opens in a terminal by default and the user is not told why | (a) keep the default, add a one-line status naming the reason and Move to This Window's Folder; (b) default to `move` (asks once); (c) default to `folderWindow` | (a): no behaviour change, removes the surprise |
+| Q2 | Incident 3: a click on a working background session stops its sub-agents and the panel does not restore them | (a) the modal names the risk and offers "Attach in terminal" next to "Open in Chat Panel"; (b) leave as is; (c) hand over only when idle | (a), after a spike on whether the listing or `state.json` exposes running sub-agents; `stopJob` is now the single hook for a guard |
 | Q3 | The panel accepted the URL but no chat appears after 8 s: the row is removed | (a) keep the row and tell the user; (b) remove | (a): the row is the user's only handle |
-| Q4 | Remove from Background on a session with hidden duplicate jobs | (a) remove every row of the session after one confirmation that shows the count; (b) only the shown row; (c) warn | (a) |
-| Q5 | A session archived by hand, then used, returns to Background straight into Archived | (a) clear the mark when the transcript is newer than the mark; (b) keep | (a): "Archived is a quiet shelf" for idle sessions |
-| Q6 | Acceptance for drag-and-drop and batch actions on folder groups (absent) | Proposal in section 2, J | Confirm or amend before they are built |
+| Q4 | Remove from Background on a session with hidden duplicate jobs | (a) remove every row of the session after one confirmation that shows the count; (b) only the shown row | (a) |
+| Q5 | A session archived by hand, used again, returns straight into Archived | (a) clear the mark when the transcript is newer than the mark; (b) keep | (a) |
+| Q6 | Acceptance for drag-and-drop and batch actions | Resolved: the proposal in section 2 I and J is met by `main` (all J rows pass) | Accept as the acceptance record |
 
 ## 7. Evidence
 
 | Command (in the worktree, `nice -n 10`) | Result |
 |---|---|
-| `node --test test/core/lifecycle-matrix.test.js` | tests 10, pass 8, fail 2 (LC-F03, LC-H05) |
-| `node --test test/vscode/lifecycle-matrix.test.js` three times | tests 41, pass 32, fail 9, identical each time (then two tests added: LC-I01, LC-I02, both pass) |
-| `npm test` once at the end | tests 448, pass 434, fail 13, skipped 1, 9.6 s wall, 97% of one core, peak 138 MiB RSS (`/usr/bin/time -v`). Fails: the 11 defects above plus 2 pre-existing, see below |
-| Pre-existing failures | `test/vscode/folder-groups.test.js:59` and `:77` depend on the checkout folder name: they fail at base commit `1404150` in a checkout named `qa-name-zz` (pass 9, fail 2) and pass in one named `familiar-vscode` (pass 11, fail 0). Not caused by this work; left untouched |
-| Skipped | 1: `test/smoke/smoke.test.js:239` skips without `npm run build` (by design; CI builds first) |
+| First run on `1404150`: `node --test` of the two matrix files | core 10 (8 pass, 2 fail), vscode 41 (32 pass, 9 fail), identical on three runs |
+| After the rebase onto `ce1408c`: the same two files | core 10 (8 pass, 2 fail); vscode 43 (32 pass, 11 fail): the 9 known plus LC-C06 and LC-I01, which tested the replaced move and were then rewritten |
+| `node --test test/vscode/lifecycle-batch.test.js`; the rewritten LC-C06, LC-I01 | 5 of 5 pass; 3 of 3 pass |
+| `npm test` once at the end | tests 493, pass 481, fail 11, skipped 1, 9.6 s wall, 105% of one core, peak 137 MiB RSS (`/usr/bin/time -v`). The 11 failures are the defects in section 3; no other failure |
+| `test/vscode/folder-groups.test.js` | The checkout-name dependence found on `1404150` (two failures in a checkout not named `familiar-vscode`) is gone on `main`: 50 of 50 pass across folder-groups, drag-drop and group-actions in a checkout named `qa-lifecycle`. No change was needed |
+| Skipped | 1: `test/smoke/smoke.test.js` skips without `npm run build` (by design; CI builds first) |
+
+The full suite leaves two `.cache/test-vscode-*` folders in the worktree (git-ignored); the matrix tests leave none.
 
 Sources checked on 2026-12-19: VS Code `TreeItem.id` documentation in https://raw.githubusercontent.com/microsoft/vscode/main/src/vscode-dts/vscode.d.ts ("Optional id for the tree item that has to be unique across tree"); duplicate-id behaviour in https://github.com/microsoft/vscode/issues/71698 and https://forum.cursor.com/t/bug-element-with-id-x-is-already-registered-in-tree-views-missing-upstream-vs-code-race-condition-fix/160706 (older builds throw, 1.146 and later replace the node, per that report; unverified for the exact build users run).

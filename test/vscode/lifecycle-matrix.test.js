@@ -658,16 +658,21 @@ test('LC-C05 a chat that is open in another window is brought forward in that wi
   }
 });
 
-test('LC-C06 familiar.otherFolderOpen = move: a session of a subfolder of this window\'s folder moves into the folder and opens in the chat panel', async () => {
-  const w = openWindow({ settings: { 'familiar.otherFolderOpen': 'move' }, answers: ['Move Here'] });
+test('LC-C06 familiar.otherFolderOpen = move: a session of a subfolder of this window\'s folder moves into the folder with /cd and opens in the chat panel', async () => {
+  const sub = path.join(FOLDER, 'sub-project');
+  const rows = [];
+  // What Claude Code's /cd does for a saved session: it lists the session as a new job in the target folder.
+  const output = (args) => {
+    if (args[0] !== '--resume') return '';
+    rows.splice(0, rows.length, bgRow({ id: JOB_B, cwd: args[args.length - 1].slice('/cd '.length) }));
+    return `claude attach ${JOB_B}`;
+  };
+  const w = openWindow({ rows, settings: { 'familiar.otherFolderOpen': 'move' }, answers: ['Move Here'], output });
   try {
-    const sub = path.join(FOLDER, 'sub-project');
-    const file = w.transcript(sub, SID_A, [{ type: 'user', cwd: sub, message: { role: 'user', content: 'hello' } }]);
     w.panelAccepts('Saved title');
     await w.command('familiar.open', { session: savedRow(sub) });
-    const moved = path.join(w.run.configDir, 'projects', encode(FOLDER), `${SID_A}.jsonl`);
-    assert.equal(JSON.parse(fs.readFileSync(moved, 'utf8').trim()).cwd, FOLDER, 'the folder reference now points at this folder');
-    assert.equal(fs.existsSync(file), false, 'the original went to the trash');
+    assert.deepEqual(w.starts().map((c) => [c.args, c.cwd]), [[['--resume', SID_A, '--bg', '--', `/cd ${FOLDER}`], sub]], 'one /cd, run in the session\'s own folder');
+    assert.deepEqual(w.removals(), [['rm', JOB_B]], 'the job /cd created is dropped: a saved session stays saved');
     assert.deepEqual(w.state.opened, [`vscode://anthropic.claude-code/open?session=${SID_A}`]);
     assert.deepEqual(w.messages('error'), []);
   } finally {
@@ -881,24 +886,23 @@ test('LC-H02 Archive moves a session out of Background at once, and Unarchive br
 
 // ---------- I. Move to This Folder ----------
 
-test('LC-I01 Move to This Folder changes nothing when this folder already has the session, and says so', async () => {
-  const w = openWindow({ rows: [bgRow({ pid: undefined })] });
+test('LC-I01 Move to This Window\'s Folder reports a /cd that Claude Code refuses, and changes nothing else', async () => {
+  const output = (args) => {
+    if (args[0] === '--resume') throw new Error('/cd failed: the target already has this session');
+    return '';
+  };
+  const w = openWindow({ output });
   try {
     const other = path.join(w.run.scratch, 'other-project');
-    const original = w.transcript(other, SID_A);
-    const existing = w.transcript(FOLDER, SID_A, [userLine('already here')]);
     await w.command('familiar.moveHere', { session: savedRow(other) });
-    assert.match(w.messages('error')[0].message, /already has this session. Nothing was changed/);
-    assert.equal(fs.readFileSync(existing, 'utf8').includes('already here'), true, 'the copy in this folder is untouched');
-    assert.equal(fs.existsSync(original), true, 'the original stays');
-    assert.equal(fs.existsSync(path.join(w.run.configDir, 'trash')), false, 'nothing went to the trash');
-    assert.deepEqual(w.removals().concat(w.state.opened), []);
+    assert.match(w.messages('error')[0].message, /Could not move "Saved title".*already has this session/);
+    assert.deepEqual(w.removals().concat(w.state.opened, w.stops()), [], 'no row removed, no panel, nothing stopped');
   } finally {
     w.cleanup();
   }
 });
 
-test('LC-I02 Move to This Folder refuses while the session is open in a chat panel of another window, and moves nothing', async () => {
+test('LC-I02 Move to This Window\'s Folder refuses while the session is open in a chat panel of another window, and moves nothing', async () => {
   const w = openWindow();
   try {
     const other = path.join(w.run.scratch, 'other-project');

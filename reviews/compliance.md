@@ -194,3 +194,15 @@ exists (https://github.com/sponsors/ifundeasy and https://saweria.co/ifundeasy, 
 `sponsor`, `.github/FUNDING.yml` (`github: [ifundeasy]`, Saweria under `custom`) and the README "Support Familiar" section
 use them; the README states that sponsorships go to the solo maintainer. The Ko-fi placeholder is removed. The screenshot
 captions (P7) remain an owner-accepted condition.
+
+## Owner decisions before the first publish (2026-12-19)
+
+- P4: the contact address in `SECURITY.md` and `CODE_OF_CONDUCT.md` is ifundeasy@gmail.com (already public as the commit
+  author); private vulnerability reporting is turned on when the repository is created.
+- P7: 0.1.0 ships without screenshots; the four caption lines are removed from the README. Real screenshots, cropped so
+  no Claude or Anthropic logo shows, are planned for 0.1.1.
+- K1-K5: the owner accepts the residual legal risk and publishes without a counsel review. Mitigations in place:
+  Anthropic marks appear only as plain-text references with the disclaimer, no Anthropic logo or palette, the user's own
+  unmodified `claude` binary and sign-in, no credential handling.
+- P3 and the appsec M-2 settings (environment `marketplace` with a required reviewer, tag ruleset on `v*`) are applied
+  when the public repository is created, before the first tag push.

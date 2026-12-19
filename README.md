@@ -20,7 +20,6 @@ Familiar puts every Claude Code session in one sidebar. Close a chat tab and the
 - **One place for all of it.** Saved conversations, running agents and archived work, grouped by project, with a colour for each state.
 - **Find anything.** Search the titles and transcripts of your sessions, with matching sentences shown under each result.
 
-> Screenshot: the Familiar sidebar with Projects, Background and Archived sections, one session needing input (yellow) and one working (blue).
 
 Familiar is free, MIT-licensed, has no telemetry and makes no network calls of its own.
 
@@ -42,7 +41,6 @@ The official Claude Code VS Code extension is optional. Without it, Familiar ope
 
 The **Open in Chat** group at the top of Projects shows sessions that are open in a chat panel right now, in any VS Code window on this machine. Click one to focus its tab.
 
-> Screenshot: the Projects tree with a few conversations and the Open in Chat group at the top.
 
 ### Background
 
@@ -50,7 +48,6 @@ The **Open in Chat** group at the top of Projects shows sessions that are open i
 
 Closing a chat tab sends its session here. Turn that off with `familiar.keepOnClose`.
 
-> Screenshot: the Background section with two groups and a mix of bullet colours.
 
 ### Archived
 
@@ -60,7 +57,6 @@ Closing a chat tab sends its session here. Turn that off with `familiar.keepOnCl
 
 Click the search icon in a section title, or run **Familiar: Search Sessions…**. A session matches when its title or transcript contains **all** the words you typed. Search covers the saved conversations of the folders you have open plus every session of the agent view (any folder); a saved conversation of a folder that is neither open nor in the agent view is not searched. The transcript means your prompts and the assistant's replies, not tool output. Up to 5 matching sentences appear under each result; click a result to open the session. While a search is active the other sections step aside. They come back as they were after **Clear Search**.
 
-> Screenshot: the Search section with results and matching sentences.
 
 ## Bullet legend
 

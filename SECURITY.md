@@ -5,7 +5,7 @@
 Please do not open a public issue for a security problem.
 
 1. **Preferred:** use GitHub private vulnerability reporting. Open the repository's **Security** tab, choose **Report a vulnerability**, and fill in the form: https://github.com/vibeskoding/familiar-vscode/security/advisories/new
-2. **Fallback:** email <<CONTACT_EMAIL>> with "Familiar security" in the subject.
+2. **Fallback:** email ifundeasy@gmail.com with "Familiar security" in the subject.
 
 Include the Familiar version, VS Code version, OS, steps to reproduce and the impact. Do not include real session transcripts or credentials; redact them.
 

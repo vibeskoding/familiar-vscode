@@ -111,3 +111,6 @@ C1 is resolved: the owner supplied live donation links (GitHub Sponsors https://
 Saweria https://saweria.co/ifundeasy, both HTTP 200 on 2026-12-19); the Ko-fi entry is removed. `grep '<<KOFI\|<<SAWERIA'`
 over README.md, docs/, package.json and .github/ finds nothing. C4 is resolved by commit 8663eac (VS Code user folder per
 OS cited from the VS Code settings documentation).
+
+C2 is resolved by the owner's decision of 2026-12-19: 0.1.0 ships without screenshots and the four "Screenshot:" caption
+lines are removed from README.md; real screenshots are planned for 0.1.1.

@@ -1,6 +1,6 @@
 # Launch kit
 
-For maintainers. Describes Familiar 0.1.0. Not shipped in the extension package. Placeholders to replace before use: `<<CONTACT_EMAIL>>` and screenshots.
+For maintainers. Describes Familiar 0.1.0. Not shipped in the extension package. Screenshots are planned for 0.1.1 (0.1.0 ships without them, owner decision 2026-12-19).
 
 > Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
 
@@ -205,7 +205,7 @@ Dates assume the first publish on 2026-12-19; shift them with the actual date.
 
 | Day | Date | Item | Done |
 |---|---|---|---|
-| 0 | 2026-12-19 | Replace `<<CONTACT_EMAIL>>` in CODE_OF_CONDUCT.md and SECURITY.md (donation links are live: GitHub Sponsors https://github.com/sponsors/ifundeasy and Saweria https://saweria.co/ifundeasy, verified 2026-12-19) | [ ] |
+| 0 | 2026-12-19 | Replace `<<CONTACT_EMAIL>>` in CODE_OF_CONDUCT.md and SECURITY.md (donation links are live: GitHub Sponsors https://github.com/sponsors/ifundeasy and Saweria https://saweria.co/ifundeasy, verified 2026-12-19) | [x] |
 | 0 | 2026-12-19 | One-time registry setup (details in CONTRIBUTING.md, "Releasing"): Marketplace publisher `vibeskoding` → **Trusted Publishing** → policy for repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`; Open VSX: claim the namespace `vibeskoding`, sign the Publisher Agreement, store an access token as secret `OVSX_PAT` for the first publish only; create the GitHub environment `marketplace` | [ ] |
 | 0 | 2026-12-19 | First publish: `git tag v0.1.0 && git push origin v0.1.0`. The Marketplace publishes tokenless; Open VSX uses the `OVSX_PAT` fallback for this first version | [ ] |
 | 0 | 2026-12-19 | After the first Open VSX version is live: register the trusted publisher at https://open-vsx.org/user-settings/trusted-publishers (namespace `vibeskoding`, GitHub Actions, repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`), then delete the `OVSX_PAT` secret | [ ] |

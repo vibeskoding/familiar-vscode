@@ -16,3 +16,6 @@ trash/
 .env.*
 .DS_Store
 Thumbs.db
+
+# VS Code build downloaded by the end-to-end tests
+.vscode-test/

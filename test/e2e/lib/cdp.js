@@ -1,0 +1,101 @@
+'use strict';
+// A minimal Chrome DevTools Protocol client (Node's global fetch and WebSocket, no dependency) for the VS Code window
+// under test. The extension API cannot read what a tree view shows, so the tests read the rendered workbench instead.
+const { pause } = require('./wait');
+
+const CONNECT_TIMEOUT_MS = 30000;
+const RETRY_MS = 250;
+const CALL_TIMEOUT_MS = 15000;
+
+/** The workbench page of the window listening on `port`, waited for until `timeoutMs`. */
+async function findWorkbench(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = targets.find((t) => t.type === 'page' && /workbench/.test(t.url));
+      if (page) return page;
+    } catch {
+      // The debug port is not listening yet.
+    }
+    if (Date.now() > deadline) throw new Error(`no VS Code workbench page on debug port ${port}`);
+    await pause(RETRY_MS);
+  }
+}
+
+class Cdp {
+  constructor(socket) {
+    this.socket = socket;
+    this.nextId = 1;
+    this.pending = new Map();
+    socket.addEventListener('message', (event) => this.onMessage(JSON.parse(event.data)));
+    socket.addEventListener('close', () => this.rejectAll(new Error('DevTools connection closed')));
+  }
+
+  /** Connects to the workbench page of the window on `port`. */
+  static async connect(port, timeoutMs = CONNECT_TIMEOUT_MS) {
+    const page = await findWorkbench(port, timeoutMs);
+    const socket = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error('cannot open the DevTools socket')), { once: true });
+    });
+    return new Cdp(socket);
+  }
+
+  onMessage(message) {
+    const call = this.pending.get(message.id);
+    if (!call) return;
+    this.pending.delete(message.id);
+    clearTimeout(call.timer);
+    if (message.error) call.reject(new Error(`${call.method}: ${message.error.message}`));
+    else call.resolve(message.result);
+  }
+
+  rejectAll(error) {
+    for (const call of this.pending.values()) {
+      clearTimeout(call.timer);
+      call.reject(error);
+    }
+    this.pending.clear();
+  }
+
+  /** One protocol call; rejects after 15 s. */
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method} timed out`));
+      }, CALL_TIMEOUT_MS);
+      this.pending.set(id, { resolve, reject, timer, method });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  /** Runs `fn(...args)` in the page and returns its JSON-able result. */
+  async evaluate(fn, ...args) {
+    const expression = `(${fn.toString()})(...${JSON.stringify(args)})`;
+    const { result, exceptionDetails } = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(`page error: ${exceptionDetails.exception ? exceptionDetails.exception.description : exceptionDetails.text}`);
+    return result.value;
+  }
+
+  /** Types `text` into the focused element, as a user would paste it. */
+  insertText(text) {
+    return this.send('Input.insertText', { text });
+  }
+
+  /** Presses and releases one key (a `key` such as `Enter` or `ArrowDown`, with its Windows virtual key code). */
+  async press(key, code) {
+    const base = { key, code: key, windowsVirtualKeyCode: code };
+    await this.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  }
+
+  close() {
+    this.socket.close();
+  }
+}
+
+module.exports = { Cdp };

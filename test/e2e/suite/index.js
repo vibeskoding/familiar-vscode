@@ -1,0 +1,46 @@
+'use strict';
+// Entry point VS Code calls inside the Extension Development Host (`--extensionTestsPath`): runs every `*.e2e.js` file of
+// this folder with node:test, in this process (isolation `none`: a child process would not have the `vscode` module), one
+// test at a time, and rejects when any test fails so the launcher exits non-zero.
+// With isolation `none` the result stream never ends, so completion is counted instead: every file holds exactly one
+// top-level `describe` per repetition (lib/repeat.js), and the run is over when each of them has reported.
+const fs = require('fs');
+const path = require('path');
+const { run: runTests } = require('node:test');
+const { REPEAT } = require('../lib/repeat');
+
+const TOP_LEVEL = 0;
+const INDENT = '  ';
+
+/** One report line per finished test, indented by its depth; a failure adds its message. */
+function line({ name, nesting, details }, failed) {
+  const cause = failed && details.error && (details.error.cause || details.error);
+  const head = `${INDENT.repeat(nesting)}${failed ? 'not ok' : 'ok'} ${name} (${Math.round(details.duration_ms)} ms)`;
+  return failed ? `${head}\n${INDENT.repeat(nesting + 1)}${cause && cause.message ? cause.message : cause}` : head;
+}
+
+async function run() {
+  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.e2e.js')).sort().map((f) => path.join(__dirname, f));
+  const failures = [];
+  const report = path.join(JSON.parse(process.env.FAMILIAR_E2E_FIXTURE).root, 'results.txt');
+  const stream = runTests({ files, concurrency: 1, isolation: 'none' });
+  let finishedTopLevel = 0;
+  const done = new Promise((resolve) => {
+    const finish = (failed) => (data) => {
+      console.log(line(data, failed));
+      if (failed) {
+        failures.push(data.name);
+        fs.writeFileSync(report, failures.join('\n'));
+      }
+      if (data.nesting === TOP_LEVEL) finishedTopLevel += 1;
+      if (finishedTopLevel === files.length * REPEAT) resolve();
+    };
+    stream.on('test:pass', finish(false));
+    stream.on('test:fail', finish(true));
+  });
+  stream.resume();
+  await done;
+  if (failures.length) throw new Error(`${failures.length} end-to-end test(s) failed: ${failures.join('; ')}`);
+}
+
+module.exports = { run };

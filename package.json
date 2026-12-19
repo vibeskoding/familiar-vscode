@@ -1160,9 +1160,11 @@
     "build": "node esbuild.js --production",
     "vscode:prepublish": "npm run build",
     "test": "node --test \"test/**/*.test.js\"",
+    "test:e2e": "npm run build && node test/e2e/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package"
   },
   "devDependencies": {
+    "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2"
   }
 }

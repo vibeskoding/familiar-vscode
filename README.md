@@ -11,6 +11,8 @@
 [![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
 [![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ifundeasy)
+[![Support on Saweria](https://img.shields.io/badge/Saweria-Support-FAAE2B)](https://saweria.co/ifundeasy)
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
@@ -182,6 +184,8 @@ Planned sibling repositories. Nothing here is released or promised.
 ## Support Familiar
 
 Familiar is free and stays free. Familiar is built by Vibeskoding; sponsorships go to its solo maintainer. If it saves you time and you want to help keep it going, that is entirely optional:
+
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ifundeasy) [![Support on Saweria](https://img.shields.io/badge/Saweria-Support-FAAE2B)](https://saweria.co/ifundeasy)
 
 - GitHub Sponsors: https://github.com/sponsors/ifundeasy
 - Saweria (QRIS and e-wallets, for supporters in Indonesia): https://saweria.co/ifundeasy

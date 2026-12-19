@@ -62,6 +62,8 @@ function sessionFiles() {
     [`projects/${enc}/${SESSION.custom}/subagents/agent-1.jsonl`]: 'subagent transcript',
     [`jobs/${JOB_ID}/state.json`]: JSON.stringify({ sessionId: SESSION.custom, state: 'done' }),
     [`session-env/${SESSION.custom}/hook.sh`]: 'echo smoke',
+    [`file-history/${SESSION.custom}/abc123@v1`]: 'file history',
+    [`tasks/${SESSION.custom}/1.json`]: '{"id":"1"}',
   };
 }
 
@@ -99,6 +101,9 @@ test.before(() => {
   put(path.join(configDir, 'projects', encode(workDir), SESSION.custom, 'subagents', 'agent-1.jsonl'), 'subagent transcript');
   put(path.join(configDir, 'jobs', JOB_ID, 'state.json'), JSON.stringify({ sessionId: SESSION.custom, state: 'done' }));
   put(path.join(configDir, 'session-env', SESSION.custom, 'hook.sh'), 'echo smoke');
+  put(path.join(configDir, 'file-history', SESSION.custom, 'abc123@v1'), 'file history');
+  put(path.join(configDir, 'tasks', SESSION.custom, '1.json'), '{"id":"1"}');
+  put(path.join(configDir, 'file-history', SESSION.ai, 'keep@v1'), 'another session');
 });
 
 test.after(() => {
@@ -170,7 +175,7 @@ test('delete moves the session to <config>/trash/familiar-<UTC>, listing shows i
   const untouchedBody = fs.readFileSync(untouched, 'utf8');
 
   const plan = await trash.planDelete({ configDir, sessionId: SESSION.custom, cwd: workDir });
-  assert.deepEqual(plan.items.map((i) => i.kind).sort(), ['job', 'sessionDir', 'sessionEnv', 'transcript']);
+  assert.deepEqual(plan.items.map((i) => i.kind).sort(), ['fileHistory', 'job', 'sessionDir', 'sessionEnv', 'tasks', 'transcript']);
   assert.equal(plan.trashRoot, path.join(configDir, 'trash'));
   assert.equal(allPresent(before), true, 'a plan is a dry run: nothing moved');
   assert.ok(trash.formatPlan(plan).length >= 4);
@@ -182,6 +187,7 @@ test('delete moves the session to <config>/trash/familiar-<UTC>, listing shows i
     assert.equal(fs.readFileSync(path.join(done.trashDir, ...rel.split('/')), 'utf8'), body, `${rel} is in the trash`);
   }
   assert.equal(fs.readFileSync(untouched, 'utf8'), untouchedBody, 'another session is untouched');
+  assert.equal(fs.existsSync(path.join(configDir, 'file-history', SESSION.ai, 'keep@v1')), true, 'another session keeps its file history');
   const afterDelete = await new ProjectsSource({ configDir }).list([workDir]);
   assert.deepEqual(afterDelete.map((r) => r.sessionId).sort(), [SESSION.ai, SESSION.prompt].sort());
 
@@ -194,7 +200,7 @@ test('delete moves the session to <config>/trash/familiar-<UTC>, listing shows i
   assert.equal(entries[0].name, TRASH_FOLDER);
 
   const result = await trash.restore(entries[0], { configDir });
-  assert.equal(result.restored, 4);
+  assert.equal(result.restored, 6);
   assert.equal(allPresent(before), true, 'every file is back with its content');
   assert.deepEqual(await trash.listTrash({ configDir }), [], 'the restored entry is no longer listed');
   assert.equal(fs.existsSync(path.join(done.trashDir, 'restored.json')), true);
@@ -211,6 +217,21 @@ test('delete refuses a running session and moves nothing', async () => {
   await assert.rejects(trash.executeDelete(plan, { now: DELETED_AT, isRunning: async () => true }), /still running/);
   assert.equal(allPresent(before), true);
   assert.deepEqual(await trash.listTrash({ configDir }), []);
+});
+
+test('a tampered trash manifest is neither listed nor restored, and nothing outside the config folder is touched', async () => {
+  const trash = require(CORE_DIR).trash;
+  const outside = path.join(scratch, 'outside-target.txt');
+  const dir = path.join(configDir, 'trash', 'familiar-20261218T000000Z');
+  put(path.join(dir, 'planted.txt'), 'planted');
+  put(path.join(dir, 'manifest.json'), JSON.stringify({
+    version: 1, tool: 'familiar', createdAt: '2026-12-18T00:00:00.000Z', sessionId: SESSION.prompt, cwd: workDir, title: 'tampered',
+    items: [{ kind: 'transcript', rel: '../../outside-target.txt' }],
+  }));
+  assert.deepEqual(await trash.listTrash({ configDir }), [], 'a manifest that escapes the config folder is not listed');
+  await assert.rejects(trash.restore(dir, { configDir }), /no valid manifest/);
+  assert.equal(fs.existsSync(outside), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'planted.txt'), 'utf8'), 'planted', 'the trash folder is left as it was');
 });
 
 const distMissing = fs.existsSync(DIST) ? false : 'dist/extension.js is missing: run `npm run build` first';

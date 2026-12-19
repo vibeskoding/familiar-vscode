@@ -9,7 +9,7 @@
 const vscode = require('vscode');
 const os = require('os');
 const path = require('path');
-const { grouping, host, ids, lock, model, pending, projects, search, sources, text, windows } = require('../core');
+const { grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -156,6 +156,8 @@ function activate(context) {
 
   let forceFresh = false;
   let backgroundBefore = new Set();
+  // What each running background session still had in flight when last read: the notice below needs it after the move.
+  const pendingTracker = new tasks.PendingTracker({ configDir: host.configDir() });
 
   /**
    * Tell the user once when Claude Code itself (not Familiar) took a session from Background into a chat panel: the row
@@ -168,8 +170,9 @@ function activate(context) {
     // A listing may be reused for up to RECENT_LIST_MS, so only hand-offs that ended before that are fully reflected.
     handoff.settle(startedAt - RECENT_LIST_MS);
     for (const s of moved) {
-      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}`);
+      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}${tasks.stoppedSuffix(pendingTracker.count(s.sessionId))}`);
     }
+    pendingTracker.retain(backgroundBefore);
   };
 
   /** The cheap poll: the agents list, which feeds the "needs input" badge and the Background view. */
@@ -180,6 +183,7 @@ function activate(context) {
       const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       data.sessions = await agents.list({ maxAgeMs });
+      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       notify();

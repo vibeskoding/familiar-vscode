@@ -1,7 +1,7 @@
 'use strict';
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
-const { host, ids, model, sources } = require('../core');
+const { host, ids, model, sources, tasks } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
 
@@ -12,6 +12,7 @@ const VERIFY_TIMEOUT_MS = 8000;
 const VERIFY_POLL_MS = 500;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
+const STOP_AND_OPEN = 'Stop and open in panel';
 const CONTINUE_PROMPT = 'Your chat tab was closed while you were working. Continue the interrupted step from where it stopped.';
 
 /** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
@@ -157,18 +158,38 @@ class Handoff {
     }
   }
 
-  /** Ask before a hand-off stops a running background session: always when it was not a click, and when it is working. */
+  /** The background tasks `s` still has running, or undefined when its transcript cannot tell (see core `tasks`). */
+  pendingWork(s) {
+    return tasks.pendingFor(s).catch(() => undefined);
+  }
+
+  /** Ask before a hand-off stops an idle background session when the trigger was not a click (a tab event). */
   async confirmStop(s, askAlways) {
-    const working = model.stateOf(s) === 'working';
-    if (!working && !askAlways) return true;
-    const message = working ? `"${model.labelOf(s)}" is working in the background.` : `"${model.labelOf(s)}" is running in the background.`;
+    if (!askAlways) return true;
+    const message = `"${model.labelOf(s)}" is running in the background.`;
     const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
     return (await vscode.window.showWarningMessage(message, { modal: true, detail }, OPEN_IN_PANEL)) === OPEN_IN_PANEL;
   }
 
+  /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
+  async confirmStopBusy(s, pending) {
+    const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
+    const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
+    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, STOP_AND_OPEN)) === STOP_AND_OPEN;
+  }
+
+  /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
+  async keepRunning(s, pending) {
+    vscode.window.showInformationMessage(tasks.keptNotice(model.labelOf(s), pending));
+    await this.openInTerminal(s);
+  }
+
   /**
    * Background -> chat panel: stop the background process (the panel refuses a running one), reopen, drop the agent-view
-   * row. `options.confirm` asks first even for an idle session (the trigger was a tab event, not a click).
+   * row. A session that is working, or whose transcript shows background agents or commands still running, is never
+   * stopped unless the user picks "Stop and open in panel": it is kept alive and attached in a terminal. An unknown
+   * count (undefined) of an idle session changes nothing. `options.confirm` asks first even for an idle session (the
+   * trigger was a tab event, not a click).
    */
   async handToPanel(s, failedTab, { confirm = false } = {}) {
     const { runJob, tick } = this.deps;
@@ -176,7 +197,16 @@ class Handoff {
     this.handing.add(s.sessionId);
     try {
       if (s.pid) {
-        if (!await this.confirmStop(s, confirm)) return;
+        const pending = await this.pendingWork(s);
+        const guard = tasks.canStopSafely(s, pending);
+        if (!guard.ok) {
+          if (!await this.confirmStopBusy(s, guard.pendingCount)) {
+            await this.keepRunning(s, guard.pendingCount);
+            return;
+          }
+        } else if (!await this.confirmStop(s, confirm)) {
+          return;
+        }
         if (!await this.deps.stopJob(s)) {
           vscode.window.showWarningMessage(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
           return;

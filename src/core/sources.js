@@ -11,10 +11,10 @@ const { SingleFlight } = require('./util');
 const TAIL_BYTES = 262144;
 const MAX_STATE_BYTES = 1024 * 1024;
 
-/** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. */
-function transcriptOf(sessionId, cwd, configDir = host.configDir()) {
-  if (!ids.isSessionId(sessionId) || !ids.isAbsolutePath(cwd)) return undefined;
-  return path.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
+/** Transcript file of a session started in `cwd`; undefined for an invalid session id or folder. `p` is the path flavour (path.win32 for a Windows layout). */
+function transcriptOf(sessionId, cwd, configDir = host.configDir(), p = path) {
+  if (!ids.isSessionId(sessionId) || !ids.isAbsolutePath(cwd, p)) return undefined;
+  return p.join(configDir, 'projects', model.encodeProjectDir(cwd), `${sessionId}.jsonl`);
 }
 
 /** True when the session has at least one turn on disk; a chat closed before its first message has none. */

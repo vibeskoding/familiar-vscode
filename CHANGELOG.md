@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Two copies of the extension reacting to the same chat-tab close could start the same conversation twice in the background. Starting a background session now takes a per-session lock shared by all processes (`familiar-locks-<user id>/<session id>` in the operating system's temp folder, replaced after 60 seconds), released when the start settles.
 - A background job that the listing shows as working or blocked, but without a process id, now counts as running (it is not started a second time, is stopped before a move, and is never archived by age).
 - Every title, folder name, alias and summary shown in a row, a tooltip, a dialog or a notification is cleaned of control characters and bidi overrides, and cannot form a Markdown link.
+- Opening a background session in the chat panel no longer stops it while it is working or still has background agents or shell commands running (read from the end of its transcript): it stays alive, attaches in a terminal and says so, "Stop and open in panel" is the explicit way to stop it, and the notice that Claude Code took a session into a panel now says how many background tasks that stopped.
 
 ### Changed
 

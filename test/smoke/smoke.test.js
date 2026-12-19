@@ -258,7 +258,7 @@ test('built dist/extension.js activates, registers exactly the contributed comma
 
     extension.activate(context);
     const contributed = MANIFEST.contributes.commands.map((c) => c.command).sort();
-    assert.equal(contributed.length, 35);
+    assert.equal(contributed.length, 37);
     assert.deepEqual([...fake.state.registered.keys()].sort(), contributed);
     assert.equal(registrations.length, contributed.length, 'no command is registered twice');
     assert.ok(Object.keys(fake.state.views).length >= 4, `views created: ${Object.keys(fake.state.views).join(', ')}`);

@@ -204,6 +204,18 @@
         "icon": "$(new-folder)"
       },
       {
+        "command": "familiar.groupByFolder.background",
+        "title": "Group Sessions by Folder",
+        "category": "Familiar",
+        "icon": "$(root-folder)"
+      },
+      {
+        "command": "familiar.groupByCustom.background",
+        "title": "Group Sessions in My Own Groups",
+        "category": "Familiar",
+        "icon": "$(list-tree)"
+      },
+      {
         "command": "familiar.renameGroup",
         "title": "Rename Group…",
         "category": "Familiar"
@@ -359,8 +371,18 @@
         },
         {
           "command": "familiar.newGroup",
-          "when": "view == familiar.background",
+          "when": "view == familiar.background && familiar.grouping.custom",
           "group": "navigation@1"
+        },
+        {
+          "command": "familiar.groupByFolder.background",
+          "when": "view == familiar.background && familiar.grouping.custom",
+          "group": "navigation@4"
+        },
+        {
+          "command": "familiar.groupByCustom.background",
+          "when": "view == familiar.background && !familiar.grouping.custom",
+          "group": "navigation@4"
         },
         {
           "command": "familiar.openAgentView",
@@ -516,12 +538,12 @@
         },
         {
           "command": "familiar.moveToGroup",
-          "when": "view == familiar.background && viewItem =~ /\\.bg\\./",
+          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.bg\\./",
           "group": "2_edit@2"
         },
         {
           "command": "familiar.ungroup",
-          "when": "view == familiar.background && viewItem =~ /\\.bg\\./",
+          "when": "view == familiar.background && familiar.grouping.custom && viewItem =~ /\\.bg\\./",
           "group": "2_edit@3"
         },
         {
@@ -625,6 +647,18 @@
           "when": "false"
         },
         {
+          "command": "familiar.moveToGroup",
+          "when": "familiar.grouping.custom"
+        },
+        {
+          "command": "familiar.ungroup",
+          "when": "familiar.grouping.custom"
+        },
+        {
+          "command": "familiar.newGroup",
+          "when": "familiar.grouping.custom"
+        },
+        {
           "command": "familiar.newSession",
           "when": "isWorkspaceTrusted"
         },
@@ -719,6 +753,19 @@
             "Move the session into this window's folder and resume it in this window's chat panel. The original goes to Familiar's trash, where Restore Deleted Session finds it. Asks once."
           ],
           "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Folder does the same move on demand from the right-click menu."
+        },
+        "familiar.background.groupBy": {
+          "type": "string",
+          "enum": [
+            "folder",
+            "custom"
+          ],
+          "default": "folder",
+          "enumDescriptions": [
+            "One group per project folder, like Projects: the folder of this window first, then the others. Archived is grouped the same way.",
+            "Your own groups, made with New Group and Move to Group, with Ungrouped last. Archived stays one flat list."
+          ],
+          "description": "How the Background section groups its sessions. The toggle button in the section title switches between the two."
         },
         "familiar.sortBy": {
           "type": "string",

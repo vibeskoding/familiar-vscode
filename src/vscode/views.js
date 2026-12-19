@@ -3,14 +3,14 @@
 const vscode = require('vscode');
 const { model } = require('../core');
 
-/** One session row; `section` decides its context menu. */
+/** One session row; `section` decides its context menu; `subpath` (the folder below its group's root) leads the description. */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '' } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = model.iconOf(session, folders);
     this.session = session;
     this.id = `${section}:${model.keyOf(session)}`;
-    this.description = model.describe(session);
+    this.description = [subpath, model.describe(session)].filter(Boolean).join(' ');
     this.tooltip = section === 'active' ? `${model.tooltip(session)}\nwindow: ${session.inPanel ? 'this one' : 'another VS Code window'}` : model.tooltip(session);
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders);
@@ -82,6 +82,21 @@ class BaseProvider {
     this.emitter.fire();
   }
 
+  /**
+   * One node per folder group of `sessions` (Background and Archived grouped by folder). A row shows its folder below
+   * the group's root first, so nothing is ambiguous; the description of a node is its count, then the folder that holds it.
+   */
+  folderNodes(sessions, section) {
+    return this.data.folderGroups(sessions).map((g) => {
+      const description = [String(g.count), g.description].filter(Boolean).join(' · ');
+      const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, description,
+        () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath })),
+        `folderGroup.${section}`, new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
+      item.tooltip = g.tooltip;
+      return item;
+    });
+  }
+
   dispose() {
     this.emitter.dispose();
   }
@@ -141,7 +156,7 @@ class ProjectsProvider extends BaseProvider {
   }
 }
 
-/** Agent-view sessions by user group (Ungrouped last), archived ones left out. */
+/** Agent-view sessions by folder, or by the user's own groups (Ungrouped last) in custom mode; archived ones left out. */
 class BackgroundProvider extends BaseProvider {
   constructor(data) {
     super();
@@ -152,6 +167,7 @@ class BackgroundProvider extends BaseProvider {
   roots() {
     const store = this.data.store();
     const live = this.data.background().filter((s) => !this.data.archived(s, store));
+    if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background');
     return model.groupBackground(live, store, this.data.compare()).map((g) => new NodeItem(
       this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
       () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
@@ -159,7 +175,7 @@ class BackgroundProvider extends BaseProvider {
   }
 }
 
-/** Archived agent-view sessions; their only action is Unarchive. */
+/** Archived agent-view sessions, by folder when Background is grouped by folder, else one flat list; their only action is Unarchive. */
 class ArchivedProvider extends BaseProvider {
   constructor(data) {
     super();
@@ -169,8 +185,9 @@ class ArchivedProvider extends BaseProvider {
   /** One store snapshot per render: O(keys + sessions), not their product. */
   roots() {
     const store = this.data.store();
-    return this.data.background().filter((s) => this.data.archived(s, store))
-      .sort(this.data.compare())
+    const archived = this.data.background().filter((s) => this.data.archived(s, store));
+    if (this.data.groupBy() === 'folder') return this.folderNodes(archived, 'archived');
+    return archived.sort(this.data.compare())
       .map((s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
   }
 }

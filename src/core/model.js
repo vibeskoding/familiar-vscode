@@ -436,5 +436,5 @@ module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltip, isInside, canOpenInPanel, isElsewhere, isLiveJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
-  byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
+  byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

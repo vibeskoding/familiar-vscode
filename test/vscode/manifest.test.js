@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 35 commands and 11 settings', () => {
-  assert.equal(commandIds.length, 35);
-  assert.equal(new Set(commandIds).size, 35, 'command ids are unique');
-  assert.equal(settingKeys.length, 11);
+test('the manifest has 37 commands and 12 settings', () => {
+  assert.equal(commandIds.length, 37);
+  assert.equal(new Set(commandIds).size, 37, 'command ids are unique');
+  assert.equal(settingKeys.length, 12);
 });
 
 test('contributed commands equal the commands the extension registers', async () => {
@@ -89,7 +89,7 @@ test('every setting has a type and a description', () => {
 test('every setting the code reads is declared, and no ccrew setting remains', () => {
   const read = new Set();
   for (const text of sourceFiles()) {
-    for (const m of text.matchAll(/cfg\(\)\.(?:get|inspect|update)\('(\w+)'/g)) read.add(`familiar.${m[1]}`);
+    for (const m of text.matchAll(/cfg\(\)\.(?:get|inspect|update)\('([\w.]+)'/g)) read.add(`familiar.${m[1]}`);
   }
   for (const key of read) assert.ok(settingKeys.includes(key), `${key} is declared in package.json`);
   assert.ok(read.size >= 9, `found ${read.size} setting reads`);
@@ -152,4 +152,23 @@ test('Delete Permanently still matches a saved row that also carries the elsewhe
   const matches = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
   for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere']) assert.ok(matches(yes), yes);
   for (const no of ['projects.panelHere', 'archived', 'projects.folder']) assert.equal(matches(no), false, no);
+});
+
+test('the folder grouping is the default; the group commands and the toggle follow familiar.grouping.custom', () => {
+  const setting = contributes.configuration.properties['familiar.background.groupBy'];
+  assert.deepEqual([setting.type, setting.default, setting.enum], ['string', 'folder', ['folder', 'custom']]);
+  assert.equal(setting.enumDescriptions.length, setting.enum.length);
+  const title = contributes.menus['view/title'];
+  const when = (command) => title.filter((e) => e.command === command).map((e) => e.when);
+  assert.deepEqual(when('familiar.groupByFolder.background'), ['view == familiar.background && familiar.grouping.custom']);
+  assert.deepEqual(when('familiar.groupByCustom.background'), ['view == familiar.background && !familiar.grouping.custom']);
+  assert.deepEqual(when('familiar.newGroup'), ['view == familiar.background && familiar.grouping.custom']);
+  const item = contributes.menus['view/item/context'];
+  for (const command of ['familiar.moveToGroup', 'familiar.ungroup']) {
+    const entry = item.find((e) => e.command === command);
+    assert.match(entry.when, /familiar\.grouping\.custom/, `${command} only in custom mode`);
+    const palette = contributes.menus.commandPalette.find((e) => e.command === command);
+    assert.equal(palette.when, 'familiar.grouping.custom');
+  }
+  assert.equal(contributes.menus.commandPalette.find((e) => e.command === 'familiar.newGroup').when, 'familiar.grouping.custom');
 });

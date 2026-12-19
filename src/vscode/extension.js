@@ -7,8 +7,9 @@
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
+const os = require('os');
 const path = require('path');
-const { host, ids, lock, model, pending, projects, search, sources, text, windows } = require('../core');
+const { grouping, host, ids, lock, model, pending, projects, search, sources, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -29,6 +30,9 @@ const RENAME_TIMEOUT_MS = 20000;
 const RECOVER_DELAY_MS = 12000;
 const WAIT_POLL_MS = 500;
 const PANEL_SEEN_KEY = 'familiar.panelSeen';
+const GROUP_FOLDER = 'folder';
+const GROUP_CUSTOM = 'custom';
+const CUSTOM_GROUPING_CONTEXT = 'familiar.grouping.custom';
 // Default expansion per view with nodes: Projects folders start collapsed, groups and search results expanded.
 const EXPAND_DEFAULT = { projects: false, background: true, search: true };
 const PROJECTS_POLL_SECONDS = 30;
@@ -88,6 +92,9 @@ function activate(context) {
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
     ? runClaude([verb, id], cwd)
     : Promise.reject(new Error('the background session has no valid id')));
+  const rootFinder = new grouping.RootFinder();
+  /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */
+  const groupByMode = () => (cfg().get('background.groupBy') === GROUP_CUSTOM ? GROUP_CUSTOM : GROUP_FOLDER);
   let waiting = new Set();
   let first = true;
 
@@ -103,6 +110,11 @@ function activate(context) {
     // `snapshot` is one store.get() the caller took for a whole list; without it each call reads the store itself.
     archived: (s, snapshot = store.get()) => model.isArchived(s, snapshot, cfg().get('archiveAfterDays')),
     compare: () => model.comparator(cfg().get('sortBy')),
+    groupBy: () => groupByMode(),
+    // Background and Archived by folder: this window's folders first, then the others, by the view's sort order.
+    folderGroups: (sessions) => grouping.folderGroups(sessions, {
+      folders: folders(), finder: rootFinder, sortBy: cfg().get('sortBy'), compare: model.comparator(cfg().get('sortBy')), home: os.homedir(),
+    }),
   };
   const providers = {
     search: new SearchProvider(data),
@@ -244,6 +256,13 @@ function activate(context) {
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
   const syncExpandContext = () => Object.keys(EXPAND_DEFAULT)
     .forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr(EXPAND_DEFAULT[v])));
+  // The Group/Ungroup menu items and the toggle button follow this key.
+  const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
+  const setGrouping = async (mode) => {
+    await cfg().update('background.groupBy', mode, vscode.ConfigurationTarget.Global);
+    syncGroupingContext();
+    redraw();
+  };
 
   // ---------- search ----------
   const searchIndex = new search.SearchIndex(indexLimits());
@@ -590,6 +609,8 @@ function activate(context) {
       const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Sort sessions in every section' });
       if (chosen) await cfg().update('sortBy', chosen.key, vscode.ConfigurationTarget.Global);
     },
+    'familiar.groupByFolder.background': () => setGrouping(GROUP_FOLDER),
+    'familiar.groupByCustom.background': () => setGrouping(GROUP_CUSTOM),
     ...Object.fromEntries(Object.keys(EXPAND_DEFAULT).flatMap((v) => [
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
@@ -611,6 +632,7 @@ function activate(context) {
 
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration('familiar.searchIndexMaxMB')) searchIndex.setLimits(indexLimits());
+    if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 
@@ -629,6 +651,7 @@ function activate(context) {
   refreshAll();
   consumePending();
   syncExpandContext();
+  syncGroupingContext();
   setContext('familiar.searching', false);
   // After the chat panel restored its tabs: a chat that was open before the reload and is now nowhere moves to Background.
   life.setTimeout(async () => {

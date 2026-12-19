@@ -20,8 +20,9 @@ const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Attach to Terminal';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
-// Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose).
-const CONTINUE_PROMPT = 'continue';
+// Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
+// who sent it and why, so neither the assistant nor the user reading the transcript mistakes it for the user's own words.
+const CONTINUE_PROMPT = 'Familiar (VS Code extension): the chat tab closed while you were working, so this session now runs in the background. Continue where you left off.';
 
 /** True when the chat panel refused `s` (`unresolvable`: session id -> time of the refusal) after its last activity. */
 function panelRefused(unresolvable, s) {

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **Move to This Project**, **Move to Folder…**, **Move All** and drag and drop only move a session; they no longer open it. Projects and Background refresh once after the moves.
 - **Remove from Background** acts at once, without a question: the row leaves Background and a notification offers **Restore** for 60 seconds; `claude rm` runs only when that time is over, so Restore is a full undo. A removal still waiting survives Reload Window. Remove All from Background still asks once.
 - **Background** also lists the sessions that are open in a chat panel, in this window or another, with the panel's state and menu (Open, Send to Background, Rename, Copy); Stop, Kill, Attach, Remove, Move and Delete stay hidden on them. The "moved from Background to the chat panel" notice appears only when the move stopped background tasks.
+- The prompt that continues a session whose chat tab closed mid-step (`familiar.continueOnClose`) now says it comes from Familiar: "Familiar (VS Code extension): the chat tab closed while you were working, so this session now runs in the background. Continue where you left off."
 - After **Reload Window** every folder, group and result in Familiar's views starts collapsed; Expand All works as before.
 - 51 commands and 13 settings in total (unchanged).
 

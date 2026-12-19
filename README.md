@@ -136,7 +136,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 |---|---|---|---|
 | `familiar.archiveAfterDays` | `14` | 0 or more; `0` = never | Days without activity before a background session without a running process moves to Archived |
 | `familiar.keepOnClose` | `true` | true / false | Closing a chat tab continues its session in Background under the same id |
-| `familiar.continueOnClose` | `true` | true / false | If the assistant was working when the tab closed, continue the interrupted step |
+| `familiar.continueOnClose` | `true` | true / false | If the assistant was working when the tab closed, continue the interrupted step: Familiar sends one short prompt that says it comes from Familiar and asks to continue where it left off |
 | `familiar.autoHandoff` | `true` | true / false | When a chat tab opens for a background session, stop the background process and let the panel take over (a session that is working or has background tasks running is kept alive and attached in a terminal instead) |
 | `familiar.notify` | `true` | true / false | Show a notice with an Open button when a background session starts waiting for input |
 | `familiar.pollSeconds` | `5` | 2 or more | Seconds between refreshes while a Familiar view or a chat tab is open |

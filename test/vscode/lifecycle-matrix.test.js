@@ -218,7 +218,7 @@ test('LC-A02 a chat that was working continues the interrupted step, unless fami
       assert.equal(w.starts().length, 1, JSON.stringify(settings));
       const { args } = w.starts()[0];
       assert.equal(args.includes('--'), prompted, JSON.stringify(settings));
-      if (prompted) assert.equal(args[args.length - 1], 'continue', 'the continue prompt is just "continue"');
+      if (prompted) assert.match(args[args.length - 1], /^Familiar \(VS Code extension\): .*Continue where you left off\.$/, 'the continue prompt names Familiar and asks to continue');
     } finally {
       w.cleanup();
     }

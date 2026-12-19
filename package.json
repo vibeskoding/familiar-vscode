@@ -944,7 +944,7 @@
         "familiar.continueOnClose": {
           "type": "boolean",
           "default": true,
-          "description": "If Claude was working when the tab closed, tell the background session to continue the interrupted step."
+          "description": "If Claude was working when the tab closed, tell the background session to continue the interrupted step, with one short prompt that says it comes from Familiar."
         },
         "familiar.autoHandoff": {
           "type": "boolean",

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { RootFinder, folderGroups, parentLabel, subpathOf, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS } = require('../../src/core/grouping');
+const { RootFinder, folderGroups, parentLabel, subpathOf, rootKey, cleanAlias, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS, MAX_ALIAS_CHARS } = require('../../src/core/grouping');
 
 const posix = path.posix;
 const win = path.win32;
@@ -230,10 +230,21 @@ test('Windows roots that differ only in letter case are one group, shown with th
   assert.equal(groups[0].description, 'C:\\W');
 });
 
-test('a folder name with control characters or bidi overrides is shown clean', () => {
-  const groups = folderGroups([row({ cwd: '/n/a\u202eb\u001b[31m' })], { folders: [], finder: finderFor(fakeFs()), now: NOW });
-  assert.equal(groups[0].label, 'ab[31m');
-  assert.doesNotMatch(groups[0].tooltip, /[\u0000-\u0009\u000b-\u001f\u202e]/);
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+
+test('a folder name with control characters or bidi overrides is shown clean: label, description, tooltip and sub-folder', () => {
+  const evil = 'a\u202eb\u001b[31m';
+  const groups = folderGroups([
+    row({ sessionId: '1', cwd: `/n/${evil}` }),
+    row({ sessionId: '2', cwd: `/g/proj/sub\u202efdp.exe/${evil}/x` }),
+    row({ sessionId: '3', cwd: `/${evil}/n/leaf` }),
+  ], { folders: [], finder: finderFor(fakeFs(['/g/proj'])), now: NOW, aliases: { '/g/proj': `al\u202eias\u0007` } });
+  assert.deepEqual(groups.map((g) => g.label), ['ab[31m', 'alias', 'leaf']);
+  for (const g of groups) {
+    for (const shown of [g.label, g.name, g.description, ...g.tooltip.split('\n'), ...g.items.map((i) => i.subpath)]) assert.doesNotMatch(shown, UNSAFE, `${g.label}: ${JSON.stringify(shown)}`);
+  }
+  assert.equal(groups[1].items[0].subpath, 'subfdp.exe/ab[31m/x');
+  assert.equal(groups[2].description, '/ab[31m/n');
 });
 
 // ---------- order per sort mode ----------
@@ -276,4 +287,56 @@ test('groups of equal urgency or time fall back to name; a panel row ranks betwe
 
 test('no sessions, no groups', () => {
   assert.deepEqual(groupsOf([]), []);
+});
+
+// ---------- aliases ----------
+
+test('rootKey: absolute, no trailing separator, lower case on Windows only', () => {
+  assert.equal(rootKey('/w/repo', posix), '/w/repo');
+  assert.equal(rootKey('/w/repo/', posix), '/w/repo');
+  assert.equal(rootKey('/w/Repo', posix), '/w/Repo', 'POSIX paths are case-sensitive');
+  assert.equal(rootKey('C:\\W\\Repo\\', win), 'c:\\w\\repo');
+  assert.equal(rootKey('c:\\w\\repo', win), rootKey('C:\\W\\REPO', win));
+  assert.notEqual(rootKey('/w/repo', posix), rootKey('/w/repo2', posix));
+});
+
+test('cleanAlias: trimmed, empty resets, one line, at most 60 characters', () => {
+  assert.deepEqual(cleanAlias('  Billing  '), { value: 'Billing' });
+  assert.deepEqual(cleanAlias(''), { value: '' });
+  assert.deepEqual(cleanAlias('   '), { value: '' });
+  assert.deepEqual(cleanAlias(undefined), { value: '' });
+  assert.deepEqual(cleanAlias(null), { value: '' });
+  assert.deepEqual(cleanAlias('x'.repeat(MAX_ALIAS_CHARS)), { value: 'x'.repeat(MAX_ALIAS_CHARS) }, 'the limit itself');
+  assert.match(cleanAlias('x'.repeat(MAX_ALIAS_CHARS + 1)).error, /at most 60/, 'limit + 1');
+  assert.deepEqual(cleanAlias('🚀'.repeat(MAX_ALIAS_CHARS)), { value: '🚀'.repeat(MAX_ALIAS_CHARS) }, 'characters, not UTF-16 units');
+  assert.match(cleanAlias('🚀'.repeat(MAX_ALIAS_CHARS + 1)).error, /at most 60/);
+  for (const multi of ['a\nb', 'a\r\nb', 'a\rb']) assert.match(cleanAlias(multi).error, /one line/, JSON.stringify(multi));
+  assert.deepEqual(cleanAlias('\nBilling\n'), { value: 'Billing' }, 'surrounding line breaks are trimmed');
+  assert.deepEqual(cleanAlias('Bil\u202eling\u0007'), { value: 'Billing' }, 'control characters and bidi overrides are removed');
+  assert.deepEqual(cleanAlias('Équipe 日本'), { value: 'Équipe 日本' });
+});
+
+test('an alias replaces the label only: the description and the tooltip keep the real path; groups sort by the alias', () => {
+  const finder = finderFor(fakeFs());
+  const sessions = [row({ sessionId: '1', cwd: '/n/alpha' }), row({ sessionId: '2', cwd: '/n/zulu' })];
+  const plain = folderGroups(sessions, { folders: [], finder, now: NOW });
+  assert.deepEqual(plain.map((g) => [g.label, g.name, g.aliased]), [['alpha', 'alpha', false], ['zulu', 'zulu', false]]);
+  const named = folderGroups(sessions, { folders: [], finder, now: NOW, aliases: { '/n/zulu': 'Aardvark' } });
+  assert.deepEqual(named.map((g) => [g.label, g.name, g.aliased]), [['Aardvark', 'zulu', true], ['alpha', 'alpha', false]]);
+  assert.equal(named[0].description, '/n', 'the real parent path');
+  assert.equal(named[0].tooltip, '/n/zulu\n1 session', 'the real path');
+  assert.equal(named[0].root, '/n/zulu');
+});
+
+test('aliases match on the normalised key: Windows case is ignored, a look-alike folder is not aliased', () => {
+  const finder = finderFor(fakeFs(), win);
+  const groups = folderGroups([row({ sessionId: '1', cwd: 'C:\\W\\Repo' }), row({ sessionId: '2', cwd: 'C:\\W\\Repo2' })], { folders: [], finder, now: NOW, aliases: { [rootKey('c:\\w\\REPO', win)]: 'Mine' } });
+  assert.deepEqual(groups.map((g) => [g.label, g.aliased]), [['Mine', true], ['Repo2', false]]);
+  const posixGroups = folderGroups([row({ cwd: '/w/repo2' })], { folders: [], finder: finderFor(fakeFs()), now: NOW, aliases: { '/w/repo': 'Mine' } });
+  assert.deepEqual(posixGroups.map((g) => [g.label, g.aliased]), [['repo2', false]]);
+});
+
+test('the group without a folder cannot be aliased', () => {
+  const groups = folderGroups([row({ cwd: undefined })], { folders: [], finder: finderFor(fakeFs()), now: NOW, aliases: { '': 'Nope', '/': 'Nope' } });
+  assert.deepEqual(groups.map((g) => [g.label, g.aliased]), [[UNKNOWN_LABEL, false]]);
 });

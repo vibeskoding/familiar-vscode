@@ -18,10 +18,25 @@ const HOME = '~';
 const ELLIPSIS = '…';
 const MAX_PARENT_CHARS = 40;
 const KEPT_TAIL_SEGMENTS = 2;
+const MAX_ALIAS_CHARS = 60;
 // A shortened path needs a first segment, the ellipsis stands for at least one segment, and the tail keeps two.
 const MIN_SEGMENTS_TO_SHORTEN = KEPT_TAIL_SEGMENTS + 2;
 // Where a group sits: this window's folders first, every other folder next, the group without a folder last.
 const RANK = { workspace: 0, other: 1, unknown: 2 };
+
+/** The key of a folder in the alias store and among the groups: absolute, without a trailing separator, lower case for Windows paths. */
+function rootKey(root, p = path) {
+  const resolved = p.resolve(root);
+  return p === path.win32 ? resolved.toLowerCase() : resolved;
+}
+
+/** `{ value }` for an alias the user typed (trimmed; '' means reset), or `{ error }` when it is not one line of at most 60 characters. */
+function cleanAlias(input) {
+  const raw = String(input === undefined || input === null ? '' : input).trim();
+  if (/[\r\n]/.test(raw)) return { error: 'An alias is one line.' };
+  if ([...raw].length > MAX_ALIAS_CHARS) return { error: `An alias has at most ${MAX_ALIAS_CHARS} characters.` };
+  return { value: text.cleanDisplay(raw) };
+}
 
 /** `dir` of the deepest folder in `folders` that contains `cwd` (both absolute), or undefined. O(folders). */
 function deepestFolder(cwd, folders, p) {
@@ -134,14 +149,14 @@ const GROUP_ORDER = {
 function placeOf(s, folders, finder) {
   const found = finder.find(s.cwd, folders);
   if (!found) return { key: '', root: '', workspace: false, unknown: true };
-  const key = finder.p === path.win32 ? found.root.toLowerCase() : found.root;
-  return { key, root: found.root, workspace: found.workspace, unknown: false };
+  return { key: rootKey(found.root, finder.p), root: found.root, workspace: found.workspace, unknown: false };
 }
 
 /** The descriptor of one group: what the tree shows, with the rows in `items` (`{ session, subpath }`) in the caller's order. */
-function describeGroup(place, sessions, { compare, home, p, now }) {
+function describeGroup(place, sessions, { compare, home, p, now, aliases }) {
   const sorted = [...sessions].sort(compare);
-  const label = place.unknown ? UNKNOWN_LABEL : text.cleanDisplay(p.basename(place.root) || place.root);
+  const name = place.unknown ? UNKNOWN_LABEL : text.cleanDisplay(p.basename(place.root) || place.root);
+  const alias = place.unknown ? '' : text.cleanDisplay(aliases[place.key]);
   const count = sorted.length;
   const counted = `${count} session${count === 1 ? '' : 's'}`;
   return {
@@ -149,11 +164,14 @@ function describeGroup(place, sessions, { compare, home, p, now }) {
     root: place.root,
     workspace: place.workspace,
     unknown: place.unknown,
-    label,
+    name,
+    label: alias || name,
+    aliased: Boolean(alias),
     description: place.unknown ? '' : text.cleanDisplay(parentLabel(place.root, { home, p })),
     tooltip: place.unknown ? `Sessions without a folder\n${counted}` : `${text.cleanDisplay(place.root)}\n${counted}`,
     count,
-    items: sorted.map((session) => ({ session, subpath: place.unknown ? '' : subpathOf(session.cwd, place.root, p) })),
+    // A folder name is untrusted text (control characters, bidi overrides): everything shown passes through cleanDisplay.
+    items: sorted.map((session) => ({ session, subpath: place.unknown ? '' : text.cleanDisplay(subpathOf(session.cwd, place.root, p)) })),
     newest: Math.max(...sorted.map((s) => model.lastActive(s, now))),
     urgency: Math.min(...sorted.map((s) => model.STATUS_ORDER.indexOf(model.stateOf(s)))),
   };
@@ -162,13 +180,13 @@ function describeGroup(place, sessions, { compare, home, p, now }) {
 /**
  * Groups `sessions` by the project root of each session's folder. Options: `folders` (this window's folders), `finder`
  * (a RootFinder), `sortBy` (the setting; also the order of the rows in a group via `compare`), `home` (the home folder,
- * shown as `~`), `now` (epoch ms, for "working now"). Group order: this window's folders first, then the others, then
+ * shown as `~`), `aliases` (`rootKey` -> the label the user gave the folder), `now` (epoch ms, for "working now"). Group order: this window's folders first, then the others, then
  * "Unknown folder"; inside those, per sort mode: name = label then full path; time = the newest session; status = the most
  * urgent state (needs input, failed, working, in a panel, completed, saved). Two roots with the same folder name are two
  * groups, told apart by their description. O(n * depth) time for n sessions (one memoised root look-up each, no file
  * system access inside this window's folders) plus O(n log n) for the sorts; O(n) space.
  */
-function folderGroups(sessions, { folders = [], finder, sortBy, compare = model.byName, home, now = Date.now() } = {}) {
+function folderGroups(sessions, { folders = [], finder, sortBy, compare = model.byName, home, aliases = {}, now = Date.now() } = {}) {
   const p = finder.p;
   const places = new Map();
   const members = new Map();
@@ -183,8 +201,8 @@ function folderGroups(sessions, { folders = [], finder, sortBy, compare = model.
   }
   const order = GROUP_ORDER[model.sortKey(sortBy)];
   const rank = (g) => (g.unknown ? RANK.unknown : g.workspace ? RANK.workspace : RANK.other);
-  return [...places].map(([id, place]) => describeGroup(place, members.get(id), { compare, home, p, now }))
+  return [...places].map(([id, place]) => describeGroup(place, members.get(id), { compare, home, p, now, aliases }))
     .sort((a, b) => (rank(a) - rank(b)) || order(a, b));
 }
 
-module.exports = { RootFinder, folderGroups, parentLabel, subpathOf, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS };
+module.exports = { RootFinder, folderGroups, parentLabel, subpathOf, rootKey, cleanAlias, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS, MAX_ALIAS_CHARS };

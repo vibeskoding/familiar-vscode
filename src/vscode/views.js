@@ -1,7 +1,7 @@
 'use strict';
 // Tree views of Familiar: Search (while a search is active), Projects (with Open in Chat on top), Background, Archived.
 const vscode = require('vscode');
-const { model } = require('../core');
+const { grouping, model, text } = require('../core');
 
 /** One session row; `section` decides its context menu; `subpath` (the folder below its group's root) leads the description. */
 class SessionItem extends vscode.TreeItem {
@@ -28,6 +28,15 @@ function contextOf(s, section, folders) {
   if (s.inOtherWindow) return `${section}.panelOther`;
   const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
   return model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind;
+}
+
+/**
+ * Context value of a folder group: `folderGroup.<section>`, then `.unknown` for the group without a folder, else
+ * `.elsewhere` when the folder is not one of this window's, then `.aliased` when the user renamed it; menus match on these.
+ */
+function folderGroupContext(section, group) {
+  if (group.unknown) return `folderGroup.${section}.unknown`;
+  return `folderGroup.${section}${group.workspace ? '' : '.elsewhere'}${group.aliased ? '.aliased' : ''}`;
 }
 
 /** A collapsible group or folder. */
@@ -83,16 +92,18 @@ class BaseProvider {
   }
 
   /**
-   * One node per folder group of `sessions` (Background and Archived grouped by folder). A row shows its folder below
-   * the group's root first, so nothing is ambiguous; the description of a node is its count, then the folder that holds it.
+   * One node per folder group of `sessions` (Background and Archived grouped by folder; `aliases` = the user's labels).
+   * A row shows its folder below the group's root first, so nothing is ambiguous; the description of a node is its count,
+   * then the folder that holds it. `node.folder` carries what the commands and drops need: the root and the group's sessions.
    */
-  folderNodes(sessions, section) {
-    return this.data.folderGroups(sessions).map((g) => {
+  folderNodes(sessions, section, aliases) {
+    return this.data.folderGroups(sessions, aliases).map((g) => {
       const description = [String(g.count), g.description].filter(Boolean).join(' · ');
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, description,
         () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath })),
-        `folderGroup.${section}`, new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
+        folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
       item.tooltip = g.tooltip;
+      item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session) };
       return item;
     });
   }
@@ -121,6 +132,7 @@ class ProjectsProvider extends BaseProvider {
 
   roots() {
     if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
+    this.aliases = this.data.store().alias;
     const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
     const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
     const roots = this.data.folders.map((root) => model.buildProjectTree(root, merged.filter((s) => model.isInside(s.cwd, [root])), this.data.compare()));
@@ -149,9 +161,13 @@ class ProjectsProvider extends BaseProvider {
 
   folderItem(node) {
     // A plain codicon, not the file-icon theme (resourceUri), so folder and session rows share one indent.
-    const item = new NodeItem(this.nodeId(`folder:${node.path}`), node.name, String(model.countSessions(node)), () => this.children(node),
-      'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
-    item.tooltip = node.path;
+    const key = grouping.rootKey(node.path);
+    const alias = text.cleanDisplay((this.aliases || {})[key]);
+    const label = alias || text.cleanDisplay(node.name);
+    const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, String(model.countSessions(node)), () => this.children(node),
+      alias ? 'projects.folder.aliased' : 'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
+    item.tooltip = text.cleanDisplay(node.path);
+    item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions: [] };
     return item;
   }
 }
@@ -167,7 +183,7 @@ class BackgroundProvider extends BaseProvider {
   roots() {
     const store = this.data.store();
     const live = this.data.background().filter((s) => !this.data.archived(s, store));
-    if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background');
+    if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
     return model.groupBackground(live, store, this.data.compare()).map((g) => new NodeItem(
       this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
       () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
@@ -186,7 +202,7 @@ class ArchivedProvider extends BaseProvider {
   roots() {
     const store = this.data.store();
     const archived = this.data.background().filter((s) => this.data.archived(s, store));
-    if (this.data.groupBy() === 'folder') return this.folderNodes(archived, 'archived');
+    if (this.data.groupBy() === 'folder') return this.folderNodes(archived, 'archived', store.alias);
     return archived.sort(this.data.compare())
       .map((s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
   }

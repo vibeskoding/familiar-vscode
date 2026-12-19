@@ -15,13 +15,13 @@ function memento() {
 }
 
 test('an empty store has no groups, assignments or marks', () => {
-  assert.deepEqual(new Store(memento()).get(), { groups: [], assign: {}, archived: {}, unarchivedAt: {} });
+  assert.deepEqual(new Store(memento()).get(), { groups: [], assign: {}, archived: {}, unarchivedAt: {}, alias: {} });
 });
 
 test('groups, assignments and marks round-trip', async () => {
   const store = new Store(memento());
   await store.update((s) => { s.groups.push('backend'); s.assign['id:1'] = 'backend'; s.archived['id:2'] = 123; s.unarchivedAt['id:3'] = 456; });
-  assert.deepEqual(store.get(), { groups: ['backend'], assign: { 'id:1': 'backend' }, archived: { 'id:2': 123 }, unarchivedAt: { 'id:3': 456 } });
+  assert.deepEqual(store.get(), { groups: ['backend'], assign: { 'id:1': 'backend' }, archived: { 'id:2': 123 }, unarchivedAt: { 'id:3': 456 }, alias: {} });
 });
 
 test('two windows changing different sessions do not overwrite each other', async () => {
@@ -64,7 +64,7 @@ test('renaming a group moves its assignments, deleting one leaves its sessions u
     s.groups = s.groups.filter((g) => g !== 'new');
     for (const k of Object.keys(s.assign)) if (s.assign[k] === 'new') delete s.assign[k];
   });
-  assert.deepEqual(store.get(), { groups: ['keep'], assign: { y: 'keep' }, archived: {}, unarchivedAt: {} });
+  assert.deepEqual(store.get(), { groups: ['keep'], assign: { y: 'keep' }, archived: {}, unarchivedAt: {}, alias: {} });
 });
 
 test('keys of other extensions or of the same prefix without a dot are ignored', () => {
@@ -72,5 +72,18 @@ test('keys of other extensions or of the same prefix without a dot are ignored',
   shared.map.set('other.assign.x', 'g');
   shared.map.set('familiar.assignx', 'g');
   shared.map.set('familiar.groups', ['g']);
-  assert.deepEqual(new Store(shared).get(), { groups: ['g'], assign: {}, archived: {}, unarchivedAt: {} });
+  assert.deepEqual(new Store(shared).get(), { groups: ['g'], assign: {}, archived: {}, unarchivedAt: {}, alias: {} });
+});
+
+test('folder aliases are keyed by the folder path, shared by every window, and reset by deleting the key', async () => {
+  const shared = memento();
+  const windowA = new Store(shared);
+  const windowB = new Store(shared);
+  await windowA.update((s) => { s.alias['/w/repo'] = 'Billing'; });
+  await windowB.update((s) => { s.alias['C:\\w\\other'] = 'Other'; });
+  assert.deepEqual(windowA.get().alias, { '/w/repo': 'Billing', 'C:\\w\\other': 'Other' });
+  assert.equal(shared.map.get('familiar.alias./w/repo'), 'Billing');
+  await windowB.update((s) => { delete s.alias['/w/repo']; });
+  assert.deepEqual(windowA.get().alias, { 'C:\\w\\other': 'Other' });
+  assert.equal(shared.map.has('familiar.alias./w/repo'), false);
 });

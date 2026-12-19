@@ -112,8 +112,8 @@ function activate(context) {
     compare: () => model.comparator(cfg().get('sortBy')),
     groupBy: () => groupByMode(),
     // Background and Archived by folder: this window's folders first, then the others, by the view's sort order.
-    folderGroups: (sessions) => grouping.folderGroups(sessions, {
-      folders: folders(), finder: rootFinder, sortBy: cfg().get('sortBy'), compare: model.comparator(cfg().get('sortBy')), home: os.homedir(),
+    folderGroups: (sessions, aliases) => grouping.folderGroups(sessions, {
+      folders: folders(), finder: rootFinder, sortBy: cfg().get('sortBy'), compare: model.comparator(cfg().get('sortBy')), home: os.homedir(), aliases,
     }),
   };
   const providers = {
@@ -393,6 +393,39 @@ function activate(context) {
 
   const bg = (x) => x.kind === 'background';
 
+  /** The folder behind a folder node (Projects, or a Background or Archived group), or undefined for any other element or a group without a folder. */
+  const folderOf = (arg) => (arg && arg.folder && arg.folder.path ? arg.folder : undefined);
+
+  /** Give the folder of node `arg` the label `value` (one line, at most 60 characters), or reset it when `value` is empty. */
+  const setAlias = async (arg, value) => {
+    const folder = folderOf(arg);
+    if (!folder) return;
+    await store.update((st) => {
+      if (value) st.alias[folder.key] = value;
+      else delete st.alias[folder.key];
+    });
+    redraw();
+  };
+
+  /** Rename Alias…: an input box with the current label; an empty answer resets, Escape changes nothing. */
+  const renameAlias = async (arg) => {
+    const folder = folderOf(arg);
+    if (!folder) return;
+    const answer = await vscode.window.showInputBox({
+      title: 'Rename folder alias',
+      prompt: `A label for ${text.cleanDisplay(folder.path)}. Leave it empty to show the folder name again.`,
+      value: folder.label,
+      validateInput: (v) => grouping.cleanAlias(v).error,
+    });
+    if (answer === undefined) return;
+    const cleaned = grouping.cleanAlias(answer);
+    if (cleaned.error) {
+      vscode.window.showWarningMessage(cleaned.error);
+      return;
+    }
+    await setAlias(arg, cleaned.value);
+  };
+
   /** Resolves once agent view lists session `sessionId` under `name`, after RENAME_TIMEOUT_MS, or on dispose. */
   const waitForName = async (sessionId, name) => {
     const end = Date.now() + RENAME_TIMEOUT_MS;
@@ -609,6 +642,8 @@ function activate(context) {
       const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Sort sessions in every section' });
       if (chosen) await cfg().update('sortBy', chosen.key, vscode.ConfigurationTarget.Global);
     },
+    'familiar.renameAlias': renameAlias,
+    'familiar.resetAlias': (arg) => setAlias(arg, ''),
     'familiar.groupByFolder.background': () => setGrouping(GROUP_FOLDER),
     'familiar.groupByCustom.background': () => setGrouping(GROUP_CUSTOM),
     ...Object.fromEntries(Object.keys(EXPAND_DEFAULT).flatMap((v) => [

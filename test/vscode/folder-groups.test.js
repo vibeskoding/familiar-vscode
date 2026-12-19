@@ -62,7 +62,7 @@ test('Background groups by folder by default: this window first, a repository ro
     fill(t);
     const roots = await t.settled('background', 4);
     assert.deepEqual(roots.map((n) => n.label), [path.basename(FOLDER), path.basename(REPO), 'proj-a', 'Unknown folder']);
-    assert.deepEqual(roots.map((n) => n.contextValue), Array(4).fill('folderGroup.background'));
+    assert.deepEqual(roots.map((n) => n.contextValue), ['folderGroup.background', 'folderGroup.background.elsewhere', 'folderGroup.background.elsewhere', 'folderGroup.background.unknown']);
     assert.deepEqual(roots.map((n) => n.iconPath.id), ['root-folder', 'folder', 'folder', 'folder']);
     const home = os.homedir();
     assert.equal(roots[0].description, ['2', grouping.parentLabel(FOLDER, { home })].join(' · '), 'the count, then the folder that holds it');
@@ -143,7 +143,7 @@ test('Archived is grouped by folder in folder mode and stays one flat list in cu
     t.rows.push(job(1, { cwd: t.projectA, state: 'done' }), job(2, { cwd: path.join(t.projectA, 'pkg'), state: 'done' }));
     for (const n of [1, 2]) await t.run.context.globalState.update(`familiar.archived.${sid(n)}`, Date.now());
     const roots = await t.settled('archived', 1);
-    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description.startsWith('2')]), [['proj-a', 'folderGroup.archived', true]]);
+    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description.startsWith('2')]), [['proj-a', 'folderGroup.archived.elsewhere', true]]);
     const rows = roots[0].children();
     assert.deepEqual(rows.map((r) => r.contextValue), ['archived', 'archived']);
     assert.equal(rows[0].command, undefined, 'archived rows do not open on a click');
@@ -171,6 +171,108 @@ test('one render reads the store once in folder mode too', async () => {
     reads = 0;
     await t.view('archived').getChildren();
     assert.equal(reads, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- folder aliases ----------
+
+const ALIAS_KEY = (root) => `familiar.alias.${root}`;
+const labelsOf = async (t, name) => (await t.view(name).getChildren()).map((n) => n.label);
+const groupNamed = async (t, name, label) => (await t.view(name).getChildren()).find((n) => n.label === label);
+
+test('Rename Alias… sets the label only: prefilled with the current label, the real path stays in the description and the tooltip', async () => {
+  const t = setup();
+  try {
+    fill(t);
+    await t.settled('background', 4);
+    let seen;
+    t.run.fake.vscode.window.showInputBox = async (options) => { seen = options; return '  Billing  '; };
+    await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', await groupNamed(t, 'background', 'proj-a'));
+    assert.equal(seen.value, 'proj-a', 'prefilled with the current label');
+    assert.match(seen.validateInput('x'.repeat(61)), /at most 60/);
+    assert.equal(seen.validateInput('ok'), undefined);
+    assert.equal(t.run.context.globalState.get(ALIAS_KEY(t.projectA)), 'Billing', 'trimmed, keyed by the root path');
+    const node = await groupNamed(t, 'background', 'Billing');
+    assert.equal(node.contextValue, 'folderGroup.background.elsewhere.aliased');
+    assert.equal(node.description, ['2', grouping.parentLabel(t.projectA, { home: os.homedir() })].join(' · '), 'the dim path is the real one');
+    assert.match(node.tooltip, new RegExp(t.projectA.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')));
+    assert.deepEqual(await labelsOf(t, 'background'), [path.basename(FOLDER), 'Billing', path.basename(REPO), 'Unknown folder'], 'sorted by the alias');
+    seen = undefined;
+    await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
+    assert.equal(seen.value, 'Billing', 'the alias is the current label next time');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an empty answer or Reset Alias shows the folder name again; Escape, a long or a multi-line answer change nothing', async () => {
+  const t = setup();
+  try {
+    fill(t);
+    await t.settled('background', 4);
+    await t.run.context.globalState.update(ALIAS_KEY(t.projectA), 'Billing');
+    const ask = (answer) => { t.run.fake.vscode.window.showInputBox = async () => answer; };
+    const rename = async () => t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', await groupNamed(t, 'background', 'Billing'));
+    ask(undefined);
+    await rename();
+    ask('x'.repeat(61));
+    await rename();
+    ask('a\nb');
+    await rename();
+    assert.equal(t.run.context.globalState.get(ALIAS_KEY(t.projectA)), 'Billing');
+    assert.equal(t.run.fake.state.messages.filter((m) => m.level === 'warning').length, 2);
+    ask('');
+    await rename();
+    assert.equal(t.run.context.globalState.get(ALIAS_KEY(t.projectA)), undefined, 'empty = reset');
+    await t.run.context.globalState.update(ALIAS_KEY(t.projectA), 'Billing');
+    await t.run.fake.vscode.commands.executeCommand('familiar.resetAlias', await groupNamed(t, 'background', 'Billing'));
+    assert.equal(t.run.context.globalState.get(ALIAS_KEY(t.projectA)), undefined);
+    assert.ok(await groupNamed(t, 'background', 'proj-a'));
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the alias follows the folder into Archived, and the group without a folder has none', async () => {
+  const t = setup();
+  try {
+    t.rows.push(job(1, { cwd: t.projectA, state: 'done' }), job(2, { cwd: undefined }));
+    await t.run.context.globalState.update(`familiar.archived.${sid(1)}`, Date.now());
+    await t.run.context.globalState.update(ALIAS_KEY(t.projectA), 'Billing');
+    await t.settled('archived', 1);
+    assert.deepEqual(await labelsOf(t, 'archived'), ['Billing']);
+    const unknown = await groupNamed(t, 'background', 'Unknown folder');
+    t.run.fake.vscode.window.showInputBox = async () => 'Nope';
+    await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', unknown);
+    await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', { label: 'not a folder node' });
+    assert.deepEqual(t.run.context.globalState.keys().filter((k) => k.startsWith('familiar.alias.')), [ALIAS_KEY(t.projectA)]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a folder node of Projects can carry an alias too', async () => {
+  const t = setup();
+  try {
+    const sub = path.join(FOLDER, 'sub-folder');
+    const dir = path.join(t.run.configDir, 'projects', sub.replace(/[^A-Za-z0-9]/g, '-'));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${sid(9)}.jsonl`), `${JSON.stringify({ type: 'user', cwd: sub, message: { role: 'user', content: 'hello' } })}\n`);
+    const view = t.run.fake.state.views['familiar.projects'];
+    view.visible = true;
+    view.visibility.fire({ visible: true });
+    const node = await waitFor(async () => (await view.options.treeDataProvider.getChildren()).find((n) => n.contextValue === 'projects.folder'), 'the folder node');
+    assert.equal(node.label, 'sub-folder');
+    t.run.fake.vscode.window.showInputBox = async () => 'Subs';
+    await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
+    const renamed = (await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'Subs');
+    assert.equal(renamed.contextValue, 'projects.folder.aliased');
+    assert.equal(renamed.tooltip, sub, 'the tooltip keeps the real path');
+    assert.equal(renamed.description, '1');
+    await t.run.fake.vscode.commands.executeCommand('familiar.resetAlias', renamed);
+    assert.ok((await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'sub-folder'));
   } finally {
     t.cleanup();
   }

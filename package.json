@@ -204,6 +204,16 @@
         "icon": "$(new-folder)"
       },
       {
+        "command": "familiar.renameAlias",
+        "title": "Rename Alias…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.resetAlias",
+        "title": "Reset Alias",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.groupByFolder.background",
         "title": "Group Sessions by Folder",
         "category": "Familiar",
@@ -597,6 +607,16 @@
           "group": "1_open@1"
         },
         {
+          "command": "familiar.renameAlias",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?|projects\\.folder(\\.aliased)?)$/",
+          "group": "1_alias@1"
+        },
+        {
+          "command": "familiar.resetAlias",
+          "when": "viewItem =~ /^(folderGroup\\..*|projects\\.folder)\\.aliased$/",
+          "group": "1_alias@2"
+        },
+        {
           "command": "familiar.renameGroup",
           "when": "view == familiar.background && viewItem == background.group",
           "group": "1_group@1"
@@ -644,6 +664,14 @@
         },
         {
           "command": "familiar.collapseAll.search",
+          "when": "false"
+        },
+        {
+          "command": "familiar.renameAlias",
+          "when": "false"
+        },
+        {
+          "command": "familiar.resetAlias",
           "when": "false"
         },
         {

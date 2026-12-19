@@ -119,11 +119,15 @@ test('PendingStore: expired, invalid and foreign files are ignored; add cleans t
   const left = fs.readdirSync(requests);
   assert.ok(!left.includes('0000000000001-aaaaaaaaaaaa.json') && !left.includes('0000000000002-bbbbbbbbbbbb.json') && !left.includes('0000000000003-cccccccccccc.json'), 'invalid request files were pruned');
   assert.ok(left.includes('not-a-request.json') && left.includes('pending.json'), 'fresh foreign files are left alone');
-  const stale = path.join(requests, 'crashed.claim');
+  const stale = path.join(requests, '0000000000008-222222222222.json.claim-33333333');
+  const foreign = path.join(requests, 'crashed.claim');
+  put('0000000000008-222222222222.json.claim-33333333', valid);
   put('crashed.claim', valid);
+  fs.utimesSync(foreign, (clock.now - 11 * 60 * 1000) / 1000, (clock.now - 11 * 60 * 1000) / 1000);
   fs.utimesSync(stale, (clock.now - 11 * 60 * 1000) / 1000, (clock.now - 11 * 60 * 1000) / 1000);
   await store.add({ action: 'new', folder: FOLDER, name: 'again' });
-  assert.equal(fs.existsSync(stale), false, 'a leftover older than 10 minutes is removed');
+  assert.equal(fs.existsSync(stale), false, 'a claim leftover of Familiar older than 10 minutes is removed');
+  assert.equal(fs.existsSync(foreign), true, 'a file of another shape is never removed, however old');
 });
 
 test('PendingStore.take: only requests of this window leave, the rest stay; folders compare as paths', async () => {
@@ -177,4 +181,50 @@ test('PendingStore: at most 32 requests are kept (the newest), whatever their si
   const big = fs.readdirSync(requests).map((n) => fs.statSync(path.join(requests, n)).size);
   assert.ok(Math.max(...big) <= pending.MAX_REQUEST_BYTES, 'one request always fits the 16 KiB limit');
   assert.equal((await store.read()).at(-1).name, 'big');
+});
+
+/** A link to `target` at `link`, or false when this system does not allow links (the caller skips). */
+function link(target, link) {
+  try {
+    fs.symlinkSync(target, link, 'junction');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('N-1: a pending folder that is a link is refused and nothing in its target is ever removed', async (t) => {
+  const { dir, requests, store, clock } = fresh();
+  const victim = h.tempDir();
+  const notes = path.join(victim, 'notes.txt');
+  fs.writeFileSync(notes, 'the user\'s own file');
+  fs.utimesSync(notes, 1000, 1000);
+  fs.writeFileSync(path.join(victim, `0000000000001-aaaaaaaaaaaa.json`), 'looks like a request but belongs to the user');
+  fs.mkdirSync(path.dirname(requests), { recursive: true });
+  if (!link(victim, requests)) { t.skip('cannot create links on this system'); return; }
+  await assert.rejects(store.add({ action: 'new', folder: FOLDER }), { code: 'EUNSAFEFOLDER' });
+  assert.deepEqual(await store.read(), []);
+  assert.deepEqual(await store.take([FOLDER]), []);
+  await store.prune(clock.now + 10 * 60 * 1000 * 100);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'the user\'s own file');
+  assert.deepEqual(fs.readdirSync(victim).sort(), ['0000000000001-aaaaaaaaaaaa.json', 'notes.txt'], 'nothing was written or removed through the link');
+  assert.ok(dir);
+});
+
+test('N-1: a real pending folder is pruned by Familiar\'s own file names only', async () => {
+  const { requests, store, clock } = fresh();
+  await store.add({ action: 'new', folder: FOLDER, name: 'seed' });
+  const old = (name) => {
+    const file = path.join(requests, name);
+    fs.writeFileSync(file, 'x');
+    const t = (clock.now - 3 * 60 * 60 * 1000) / 1000;
+    fs.utimesSync(file, t, t);
+  };
+  const ours = ['.tmp-0123456789ab', '0000000000009-444444444444.json.claim-55555555'];
+  const foreign = ['notes.txt', '.tmp-notmine', '.tmp-0123456789abcd', 'report.json.claim-1', '0000000000009-444444444444.json.bak', '.hidden'];
+  [...ours, ...foreign].forEach(old);
+  await store.add({ action: 'new', folder: FOLDER, name: 'trigger' });
+  const left = fs.readdirSync(requests);
+  for (const name of ours) assert.equal(left.includes(name), false, `${name} is Familiar's leftover`);
+  for (const name of foreign) assert.equal(left.includes(name), true, `${name} is not Familiar's and stays`);
 });

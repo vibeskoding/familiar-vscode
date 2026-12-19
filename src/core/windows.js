@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { isOwnFolder } = require('./util');
 
 const DEFAULT_TTL_MS = 15000;
 const FUTURE_SLACK_MS = 5000;
@@ -18,6 +19,8 @@ const MISSED_BEATS = 3;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const FILE_NAME = /^(\d{1,10})\.json$/;
+const TEMP_FILE = /^\.[0-9a-f]{12}\.tmp$/;
+const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 
 /** The writer's poll interval when it is a finite number of 1 s to 1 h; anything else counts as absent. */
 function validInterval(value) {
@@ -59,7 +62,10 @@ function parseWindows(text, { now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
   return data.map((e) => validWindow(e, now, ttlMs)).filter(Boolean);
 }
 
-/** The windows that run Familiar, as heartbeat files in `<file>.d/`. */
+/**
+ * The windows that run Familiar, as heartbeat files in `<file>.d/`. A folder that is a link, not a folder or not owned by
+ * this user is never read, written or pruned; pruning removes only `<pid>.json` and `.<hex>.tmp` files of Familiar's shape.
+ */
 class WindowRegistry {
   constructor(file, { clock = Date.now, ttlMs = DEFAULT_TTL_MS } = {}) {
     this.dir = `${file}.d`;
@@ -77,6 +83,7 @@ class WindowRegistry {
     const entry = validWindow({ pid, startKey, intervalMs, at: now }, now, this.ttlMs);
     if (!entry) throw new Error('Invalid window entry');
     await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
+    if (!await isOwnFolder(this.dir)) throw Object.assign(new Error('The window folder is a link or not yours; it is not used'), { code: 'EUNSAFEFOLDER' });
     const tmp = path.join(this.dir, `.${crypto.randomBytes(6).toString('hex')}.tmp`);
     await fs.promises.writeFile(tmp, JSON.stringify(entry), { mode: FILE_MODE, flag: 'wx' });
     try {
@@ -104,6 +111,7 @@ class WindowRegistry {
 
   /** `{ pid, entry }` for each heartbeat file (entry is undefined when invalid or expired): the file name must equal the pid inside. */
   async entries(now) {
+    if (!await isOwnFolder(this.dir)) return [];
     const names = (await fs.promises.readdir(this.dir).catch(() => [])).filter((n) => FILE_NAME.test(n)).slice(0, MAX_ENTRIES);
     return Promise.all(names.map(async (name) => {
       const pid = Number(FILE_NAME.exec(name)[1]);
@@ -122,7 +130,16 @@ class WindowRegistry {
   /** Delete heartbeat files that expired (a window that crashed leaves one behind). */
   async prune(now) {
     for (const { pid, entry } of await this.entries(now)) {
-      if (!entry) await fs.promises.rm(path.join(this.dir, `${pid}.json`), { force: true });
+      if (entry) continue;
+      const file = path.join(this.dir, `${pid}.json`);
+      const st = await fs.promises.lstat(file).catch(() => undefined);
+      if (st && st.isFile()) await fs.promises.rm(file, { force: true });
+    }
+    if (!await isOwnFolder(this.dir)) return;
+    for (const name of (await fs.promises.readdir(this.dir).catch(() => [])).filter((n) => TEMP_FILE.test(n))) {
+      const file = path.join(this.dir, name);
+      const st = await fs.promises.lstat(file).catch(() => undefined);
+      if (st && st.isFile() && now - st.mtimeMs > STALE_LEFTOVER_MS) await fs.promises.rm(file, { force: true });
     }
   }
 }

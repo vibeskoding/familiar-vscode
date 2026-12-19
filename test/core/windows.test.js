@@ -126,3 +126,44 @@ test('WindowRegistry: invalid beats throw; tampered files are ignored', async ()
   fs.mkdirSync(path.join(dir, '4444.json'));
   assert.deepEqual((await registry.others(1)).map((e) => e.pid), [4242], 'wrong pid in the file, garbage, over 4 KiB, other names and folders are skipped');
 });
+
+test('N-1: a window folder that is a link is refused and nothing in its target is removed', async (t) => {
+  const { registry, file, clock } = fresh();
+  const victim = h.tempDir();
+  const notes = path.join(victim, 'notes.txt');
+  fs.writeFileSync(notes, 'the user\'s own file');
+  fs.writeFileSync(path.join(victim, '4242.json'), JSON.stringify(entry({ at: NOW - 999999, pid: 4242 })));
+  fs.writeFileSync(path.join(victim, '.0123456789ab.tmp'), 'x');
+  fs.utimesSync(path.join(victim, '.0123456789ab.tmp'), 1000, 1000);
+  try {
+    fs.symlinkSync(victim, `${file}.d`, 'junction');
+  } catch {
+    t.skip('cannot create links on this system');
+    return;
+  }
+  await assert.rejects(registry.beat({ pid: 5151, startKey: 'B' }), { code: 'EUNSAFEFOLDER' });
+  assert.deepEqual(await registry.others(1), []);
+  await registry.prune(clock.now + 10 * 60 * 1000 * 100);
+  assert.deepEqual(fs.readdirSync(victim).sort(), ['.0123456789ab.tmp', '4242.json', 'notes.txt']);
+  assert.equal(fs.readFileSync(notes, 'utf8'), 'the user\'s own file');
+});
+
+test('N-1: a real window folder is pruned by Familiar\'s own names only; a folder called <pid>.json does not break it', async () => {
+  const { registry, file, clock } = fresh();
+  await registry.beat({ pid: 4242, startKey: 'A' });
+  const dir = `${file}.d`;
+  const old = (name, body = 'x') => {
+    fs.writeFileSync(path.join(dir, name), body);
+    const t = (clock.now - 3 * 60 * 60 * 1000) / 1000;
+    fs.utimesSync(path.join(dir, name), t, t);
+  };
+  old('.0123456789ab.tmp');
+  for (const foreign of ['notes.txt', '.tmp', '.0123456789abcd.tmp', 'x.json', '99999999999.json']) old(foreign);
+  old('3333.json', JSON.stringify(entry({ pid: 3333, at: NOW - 999999 })));
+  fs.mkdirSync(path.join(dir, '4444.json'));
+  await registry.beat({ pid: 5151, startKey: 'B' });
+  const left = fs.readdirSync(dir).sort();
+  assert.ok(!left.includes('.0123456789ab.tmp'), 'our stale temp file is gone');
+  assert.ok(!left.includes('3333.json'), 'an expired heartbeat is gone');
+  for (const keep of ['notes.txt', '.tmp', '.0123456789abcd.tmp', 'x.json', '99999999999.json', '4444.json', '4242.json', '5151.json']) assert.ok(left.includes(keep), `${keep} stays`);
+});

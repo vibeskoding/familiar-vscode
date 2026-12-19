@@ -6,12 +6,15 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const { isOwnFolder } = require('./util');
 
 const ACTIONS = new Set(['new', 'focus', 'open']);
 const MAX_ENTRIES = 32;
 const MAX_REQUEST_BYTES = 16 * 1024;
 const REQUEST_FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
 const MAX_FILES = 64;
+const TEMP_FILE = /^\.tmp-[0-9a-f]{12}$/;
+const CLAIM_FILE = /^\d{13}-[0-9a-f]{12}\.json\.claim-[0-9a-f]{8}$/;
 const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 const MAX_NAME_CHARS = 200;
 const DEFAULT_TTL_MS = 120000;
@@ -59,7 +62,9 @@ function requestOf(textOfFile, now) {
  * The pending requests: a folder `pending/` next to `file` (the path VS Code's global storage gives), one file per request
  * (`<ms>-<random>.json`, mode 0600, written by temp file + rename, folder 0700). Reading never changes anything; `add`
  * also deletes expired and invalid files and keeps the newest 32; `take` claims a request by renaming it, which only one
- * window can win. Files over 16 KiB, with other names, or that are not plain files are ignored.
+ * window can win. Files over 16 KiB, with other names, or that are not plain files are ignored. A `pending/` that is a
+ * link, not a folder or not owned by this user is never read, written or pruned (it could point at the user's own files);
+ * pruning removes only Familiar's own file names.
  * read/take: O(files <= 64 x size <= 16 KiB). An older single `pending.json` is not read.
  */
 class PendingStore {
@@ -71,6 +76,7 @@ class PendingStore {
   /** `{ name, entry }` of every valid, unexpired request file, oldest first; at most the newest 64 files are looked at. */
   async requests(listing) {
     const now = this.clock();
+    if (!await isOwnFolder(this.dir)) return [];
     const all = listing || await fs.promises.readdir(this.dir).catch(() => []);
     const names = all.filter((n) => REQUEST_FILE.test(n)).sort().slice(-MAX_FILES);
     const found = await Promise.all(names.map(async (name) => {
@@ -98,6 +104,7 @@ class PendingStore {
     const valid = validEntry({ ...entry, at: entry && entry.at !== undefined ? entry.at : now }, now, DEFAULT_TTL_MS);
     if (!valid) throw new Error('Invalid pending request');
     await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
+    if (!await isOwnFolder(this.dir)) throw Object.assign(new Error('The pending folder is a link or not yours; it is not used'), { code: 'EUNSAFEFOLDER' });
     const tmp = path.join(this.dir, `.tmp-${crypto.randomBytes(6).toString('hex')}`);
     await fs.promises.writeFile(tmp, JSON.stringify([valid]), { mode: FILE_MODE, flag: 'wx' });
     try {
@@ -127,16 +134,20 @@ class PendingStore {
     return taken;
   }
 
-  /** Delete files that are expired, invalid, surplus (over the newest 32) or leftovers of a crash (older than 10 minutes). */
+  /**
+   * Delete Familiar's own files that are expired, invalid or surplus (request names outside the newest 32), and its own
+   * leftovers of a crash (`.tmp-<hex>`, `<request>.claim-<hex>`) older than 10 minutes. Nothing else is ever deleted.
+   */
   async prune(now) {
+    if (!await isOwnFolder(this.dir)) return;
     const listing = await fs.promises.readdir(this.dir).catch(() => []);
     const live = new Set((await this.requests(listing)).slice(-MAX_ENTRIES).map((r) => r.name));
     for (const name of listing) {
-      if (live.has(name)) continue;
+      const request = REQUEST_FILE.test(name);
+      if (live.has(name) || !(request || TEMP_FILE.test(name) || CLAIM_FILE.test(name))) continue;
       const file = path.join(this.dir, name);
       const st = await fs.promises.lstat(file).catch(() => undefined);
-      const leftover = !REQUEST_FILE.test(name);
-      if (st && st.isFile() && (!leftover || now - st.mtimeMs > STALE_LEFTOVER_MS)) await fs.promises.rm(file, { force: true });
+      if (st && st.isFile() && (request || now - st.mtimeMs > STALE_LEFTOVER_MS)) await fs.promises.rm(file, { force: true });
     }
   }
 }

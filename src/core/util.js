@@ -36,6 +36,19 @@ class SingleFlight {
   }
 }
 
+/**
+ * True when `dir` is a real folder (not a symbolic link, junction or file) that belongs to this user (POSIX). Folders that
+ * other local processes can write to must pass this before Familiar reads or deletes anything in them.
+ */
+async function isOwnFolder(dir) {
+  try {
+    const st = await fs.promises.lstat(dir);
+    return st.isDirectory() && (typeof process.getuid !== 'function' || st.uid === process.getuid());
+  } catch {
+    return false;
+  }
+}
+
 /** At most `limit` calls of the returned function run at once, across every caller that shares it. */
 function createLimiter(limit) {
   let running = 0;
@@ -103,4 +116,4 @@ function decodeLine(parts) {
   return text.endsWith('\r') ? text.slice(0, -1) : text;
 }
 
-module.exports = { MAX_LINE_BYTES, mapLimit, createLimiter, SingleFlight, readLines };
+module.exports = { MAX_LINE_BYTES, mapLimit, createLimiter, SingleFlight, readLines, isOwnFolder };

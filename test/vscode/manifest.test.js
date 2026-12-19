@@ -172,3 +172,8 @@ test('the folder grouping is the default; the group commands and the toggle foll
   }
   assert.equal(contributes.menus.commandPalette.find((e) => e.command === 'familiar.newGroup').when, 'familiar.grouping.custom');
 });
+
+test('the default archive age is 14 days; 0 still means never', () => {
+  const setting = contributes.configuration.properties['familiar.archiveAfterDays'];
+  assert.deepEqual([setting.type, setting.default, setting.minimum], ['number', 14, 0]);
+});

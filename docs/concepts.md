@@ -50,7 +50,7 @@ Groups only organise the Background section. Create, rename and delete them from
 
 ## Archive
 
-Archived is a quiet shelf. Archiving is manual, or automatic for background sessions without a running process after `familiar.archiveAfterDays` of inactivity (default 90; `0` = never). **Unarchive** returns a session to Background, Ungrouped.
+Archived is a quiet shelf. Archiving is manual, or automatic for background sessions without a running process after `familiar.archiveAfterDays` of inactivity (default 14; `0` = never). **Unarchive** returns a session to Background, Ungrouped.
 
 ## Trash and restore
 

@@ -61,7 +61,7 @@ Familiar copies the conversation into this folder's project with its folder refe
 
 ### Archived
 
-**Archived** holds background sessions that you archived by hand, plus sessions with no running process that have been idle longer than `familiar.archiveAfterDays` (default 90; `0` = never). **Unarchive** puts a session back in Background, Ungrouped.
+**Archived** holds background sessions that you archived by hand, plus sessions with no running process that have been idle longer than `familiar.archiveAfterDays` (default 14; `0` = never). **Unarchive** puts a session back in Background, Ungrouped.
 
 ### Search
 
@@ -119,7 +119,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 
 | Setting | Default | Range / values | What it does |
 |---|---|---|---|
-| `familiar.archiveAfterDays` | `90` | 0 or more; `0` = never | Days without activity before a background session without a running process moves to Archived |
+| `familiar.archiveAfterDays` | `14` | 0 or more; `0` = never | Days without activity before a background session without a running process moves to Archived |
 | `familiar.keepOnClose` | `true` | true / false | Closing a chat tab continues its session in Background under the same id |
 | `familiar.continueOnClose` | `true` | true / false | If the assistant was working when the tab closed, continue the interrupted step |
 | `familiar.autoHandoff` | `true` | true / false | When a chat tab opens for a background session, stop the background process and let the panel take over (a working session asks first) |

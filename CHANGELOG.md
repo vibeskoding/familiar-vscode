@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- The default archive age is now 14 days: a background session without a running process that was idle longer moves to Archived. Set `familiar.archiveAfterDays` to `90` to keep the old behaviour; `0` still means never.
 - The message of **Open in Chat Panel (retry)** for a session of another folder points to **Move to This Folder**.
 
 ## [0.1.0] - 2026-12-19

@@ -697,7 +697,7 @@
       "properties": {
         "familiar.archiveAfterDays": {
           "type": "number",
-          "default": 90,
+          "default": 14,
           "minimum": 0,
           "markdownDescription": "Days without activity after which a background session without a running process moves to **Archived**. `0` = never archive automatically (Archive from the right-click menu still works)."
         },

@@ -8,7 +8,7 @@
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
 const path = require('path');
-const { host, ids, model, pending, projects, search, sources, text, windows } = require('../core');
+const { host, ids, lock, model, pending, projects, search, sources, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -289,6 +289,7 @@ function activate(context) {
   const handoff = new Handoff({
     life, agents, data, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
     moveHere: (s, options) => moving.run(s, options),
+    acquireLock: (sessionId) => lock.acquire(sessionId),
   });
   const tabs = new Tabs({ data, handoff, tick });
 

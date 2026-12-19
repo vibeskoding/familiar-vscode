@@ -3,6 +3,7 @@
 module.exports = {
   host: require('./host'),
   ids: require('./ids'),
+  lock: require('./lock'),
   model: require('./model'),
   move: require('./move'),
   pending: require('./pending'),

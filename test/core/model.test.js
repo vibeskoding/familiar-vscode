@@ -340,6 +340,20 @@ test('isElsewhere: Windows paths compare without case and with either separator'
   assert.equal(m.isElsewhere({ sessionId: SID, cwd: 'C:\\w\\repo\\src' }, folders, path.win32), true);
 });
 
+test('isLiveJob and runsElsewhere: a working or blocked background job is alive with or without a pid', () => {
+  assert.equal(m.isLiveJob(bg({ state: 'working' })), true);
+  assert.equal(m.isLiveJob(bg({ state: 'blocked' })), true);
+  for (const state of ['done', 'failed', 'stopped', 'new-thing', undefined]) assert.equal(m.isLiveJob(bg({ state })), false, String(state));
+  assert.equal(m.isLiveJob({ kind: 'interactive', state: 'working' }), false, 'only a background job');
+  assert.equal(m.isLiveJob(undefined), false);
+  assert.equal(m.runsElsewhere(bg({ pid: 99, state: 'done' }), 10), true, 'another process id');
+  assert.equal(m.runsElsewhere(bg({ pid: 10, state: 'working' }), 10), false, 'the process that just ended');
+  assert.equal(m.runsElsewhere(bg({ state: 'working' }), 10), true, 'working, no pid in the listing');
+  assert.equal(m.runsElsewhere(bg({ state: 'blocked' }), undefined), true);
+  assert.equal(m.runsElsewhere(bg({ state: 'done' }), 10), false);
+  assert.equal(m.runsElsewhere(bg({}), 10), false);
+});
+
 test('backgroundIds and movedToPanel: a background session that is now in a panel, once per listing pair', () => {
   const rows = [bg({ sessionId: 'a' }), bg({ sessionId: 'b', pid: 1 }), { kind: 'interactive', sessionId: 'c', inPanel: true }, { kind: 'background', id: 'no-session' }];
   assert.deepEqual([...m.backgroundIds(rows)].sort(), ['a', 'b']);

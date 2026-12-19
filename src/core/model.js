@@ -186,6 +186,19 @@ function isElsewhere(s, folders, p = path) {
   return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
 }
 
+/** Job states in which a background session is alive even when the listing gives no process id. */
+const LIVE_JOB_STATES = new Set(['working', 'blocked']);
+
+/** True for a background row whose job state says it is working or blocked on input, with or without a pid. */
+function isLiveJob(s) {
+  return Boolean(s) && s.kind === 'background' && LIVE_JOB_STATES.has(s.state);
+}
+
+/** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */
+function runsElsewhere(row, pid) {
+  return row.pid ? row.pid !== pid : isLiveJob(row);
+}
+
 /** Session ids of the background rows of `sessions`. O(n). */
 function backgroundIds(sessions) {
   return new Set(sessions.filter((s) => s.kind === 'background' && s.sessionId).map((s) => s.sessionId));
@@ -421,7 +434,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltip, isInside, canOpenInPanel, isElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltip, isInside, canOpenInPanel, isElsewhere, isLiveJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

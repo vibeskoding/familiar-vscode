@@ -7,6 +7,7 @@ const { createFake, installFake, createContext, REPO } = require('./fake-vscode'
 const SCRATCH_PREFIX = 'test-vscode-';
 const CLAUDE_DIR = 'claude-config';
 const STORAGE_DIR = 'global-storage';
+const TEMP_VARIABLES = ['TMPDIR', 'TEMP', 'TMP'];
 
 /** Poll `check()` every 10 ms until it returns truthy or `timeoutMs` passes; resolves the value, rejects on timeout. */
 async function waitFor(check, what, timeoutMs = 5000) {
@@ -31,6 +32,11 @@ function activateExtension(options = {}) {
   fs.mkdirSync(path.join(configDir, 'projects'), { recursive: true });
   const previousConfig = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = configDir;
+  // The cross-process session locks live in os.tmpdir(); point it into the scratch folder so no test writes to the system temp folder.
+  const tmpDir = path.join(scratch, 'tmp');
+  fs.mkdirSync(tmpDir);
+  const previousTemp = Object.fromEntries(TEMP_VARIABLES.map((k) => [k, process.env[k]]));
+  for (const k of TEMP_VARIABLES) process.env[k] = tmpDir;
   const missing = path.join(scratch, 'no-such-claude');
   const fake = createFake({ settings: { 'familiar.claudePath': missing }, ...options });
   const hook = installFake(fake);
@@ -39,7 +45,7 @@ function activateExtension(options = {}) {
   extension.activate(context);
   let disposed = false;
   return {
-    fake, context, extension, scratch, configDir, missing,
+    fake, context, extension, scratch, configDir, missing, tmpDir,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -51,6 +57,10 @@ function activateExtension(options = {}) {
       hook.uninstall();
       if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+      for (const k of TEMP_VARIABLES) {
+        if (previousTemp[k] === undefined) delete process.env[k];
+        else process.env[k] = previousTemp[k];
+      }
       fs.rmSync(scratch, { recursive: true, force: true });
     },
   };

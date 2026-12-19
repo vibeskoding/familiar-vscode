@@ -23,7 +23,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), acquireLock(sessionId), tick().
  */
 class Handoff {
   constructor(deps) {
@@ -198,17 +198,27 @@ class Handoff {
     }
   }
 
-  /** Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working. */
+  /**
+   * Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working.
+   * The session's cross-process lock is taken first and held until the launch settles: a second extension host that
+   * reacted to the same close finds it held and does nothing, and one that comes later finds the job in a fresh listing.
+   */
   async toBackground(s, label, wasBusy) {
     const { life, runClaude, tick } = this.deps;
     if (!isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
+    let release;
     try {
+      release = await this.deps.acquireLock(s.sessionId);
+      if (!release) {
+        status(`"${s.name || label}" is already being continued in Background by another window`);
+        return;
+      }
       await life.sleep(REOPEN_GRACE_MS);
       if (life.disposed) return;
       // A fresh listing, never the cached one: a session reopened within the last second must not be started a second time.
       const now = await this.deps.agents.list();
-      if (now.some((x) => x.sessionId === s.sessionId && x.pid && x.pid !== s.pid) || chatTabs().some((t) => t.label === label)) return;
+      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || chatTabs().some((t) => t.label === label)) return;
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
       await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
@@ -216,6 +226,7 @@ class Handoff {
     } catch (e) {
       vscode.window.showErrorMessage(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
     } finally {
+      if (release) await release();
       this.finish(s.sessionId);
       tick();
     }

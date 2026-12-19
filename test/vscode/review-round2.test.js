@@ -55,6 +55,7 @@ test('toBackground lists afresh before it starts the process, so a session reope
       runClaude: async (args) => { started.push(args); return ''; },
       runJob: async () => '',
       inFolderWindow: async () => undefined,
+      acquireLock: async () => async () => undefined,
       tick() {},
     });
     const session = { sessionId: SESSION_ID, cwd, name: 'Chat', pid: 1234 };

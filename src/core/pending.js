@@ -1,6 +1,7 @@
 'use strict';
-// Cross-window requests through a JSON file in VS Code's global storage (no `vscode` import). Any local process of the
-// user can write that file, so everything read from it is untrusted input and validated here.
+// Cross-window requests through small files in VS Code's global storage (no `vscode` import). Any local process of the
+// user can write them, so everything read from them is untrusted input and validated here. One file per request: two
+// windows never overwrite each other, and a window claims a request with an atomic rename, so it is acted on once.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +9,10 @@ const ids = require('./ids');
 
 const ACTIONS = new Set(['new', 'focus', 'open']);
 const MAX_ENTRIES = 32;
-const MAX_FILE_BYTES = 64 * 1024;
+const MAX_REQUEST_BYTES = 16 * 1024;
+const REQUEST_FILE = /^\d{13}-[0-9a-f]{12}\.json$/;
+const MAX_FILES = 64;
+const STALE_LEFTOVER_MS = 10 * 60 * 1000;
 const MAX_NAME_CHARS = 200;
 const DEFAULT_TTL_MS = 120000;
 const FUTURE_SLACK_MS = 5000;
@@ -45,58 +49,96 @@ function parsePending(input, { now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) 
   return data.map((e) => validEntry(e, now, ttlMs)).filter(Boolean);
 }
 
-/** The pending-requests file: atomic writes (temp + rename), mode 0600, a file over 64 KiB counts as empty. */
+/** The request in a file's text: exactly one valid entry, else undefined. */
+function requestOf(textOfFile, now) {
+  const entries = parsePending(textOfFile, { now });
+  return entries.length === 1 ? entries[0] : undefined;
+}
+
+/**
+ * The pending requests: a folder `pending/` next to `file` (the path VS Code's global storage gives), one file per request
+ * (`<ms>-<random>.json`, mode 0600, written by temp file + rename, folder 0700). Reading never changes anything; `add`
+ * also deletes expired and invalid files and keeps the newest 32; `take` claims a request by renaming it, which only one
+ * window can win. Files over 16 KiB, with other names, or that are not plain files are ignored.
+ * read/take: O(files <= 64 x size <= 16 KiB). An older single `pending.json` is not read.
+ */
 class PendingStore {
   constructor(file, { clock = Date.now } = {}) {
-    this.file = file;
+    this.dir = path.join(path.dirname(file), 'pending');
     this.clock = clock;
   }
 
-  /** Valid, unexpired entries. */
-  async read() {
-    try {
-      const st = await fs.promises.stat(this.file);
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) return [];
-      return parsePending(await fs.promises.readFile(this.file, 'utf8'), { now: this.clock() });
-    } catch {
-      return [];
-    }
+  /** `{ name, entry }` of every valid, unexpired request file, oldest first; at most the newest 64 files are looked at. */
+  async requests(listing) {
+    const now = this.clock();
+    const all = listing || await fs.promises.readdir(this.dir).catch(() => []);
+    const names = all.filter((n) => REQUEST_FILE.test(n)).sort().slice(-MAX_FILES);
+    const found = await Promise.all(names.map(async (name) => {
+      try {
+        const file = path.join(this.dir, name);
+        const st = await fs.promises.lstat(file);
+        if (!st.isFile() || st.size > MAX_REQUEST_BYTES) return undefined;
+        const entry = requestOf(await fs.promises.readFile(file, 'utf8'), now);
+        return entry ? { name, entry } : undefined;
+      } catch {
+        return undefined;
+      }
+    }));
+    return found.filter(Boolean).sort((x, y) => x.entry.at - y.entry.at);
   }
 
-  /** Append a request (`at` defaults to now); throws on an invalid one. Oldest entries go first when the file would grow past its limits. */
+  /** Valid, unexpired entries (at most the newest 32), oldest first. */
+  async read() {
+    return (await this.requests()).slice(-MAX_ENTRIES).map((r) => r.entry);
+  }
+
+  /** Add a request (`at` defaults to now); throws on an invalid one. Prunes expired, invalid and surplus files afterwards. */
   async add(entry) {
     const now = this.clock();
     const valid = validEntry({ ...entry, at: entry && entry.at !== undefined ? entry.at : now }, now, DEFAULT_TTL_MS);
     if (!valid) throw new Error('Invalid pending request');
-    await this.write([...await this.read(), valid]);
-  }
-
-  /** Remove and return the entries whose folder is one of `mineFolders`; the others stay. */
-  async take(mineFolders) {
-    const mine = (Array.isArray(mineFolders) ? mineFolders : []).filter((f) => ids.isAbsolutePath(f));
-    const all = await this.read();
-    const taken = all.filter((e) => mine.some((f) => ids.isInside(e.folder, f) && ids.isInside(f, e.folder)));
-    if (taken.length) await this.write(all.filter((e) => !taken.includes(e)));
-    return taken;
-  }
-
-  async write(entries) {
-    let kept = entries.slice(-MAX_ENTRIES);
-    let json = JSON.stringify(kept);
-    while (kept.length > 1 && Buffer.byteLength(json) > MAX_FILE_BYTES) {
-      kept = kept.slice(1);
-      json = JSON.stringify(kept);
-    }
-    await fs.promises.mkdir(path.dirname(this.file), { recursive: true, mode: DIR_MODE });
-    const tmp = `${this.file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tmp, json, { mode: FILE_MODE, flag: 'wx' });
+    await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
+    const tmp = path.join(this.dir, `.tmp-${crypto.randomBytes(6).toString('hex')}`);
+    await fs.promises.writeFile(tmp, JSON.stringify([valid]), { mode: FILE_MODE, flag: 'wx' });
     try {
-      await fs.promises.rename(tmp, this.file);
+      await fs.promises.rename(tmp, path.join(this.dir, `${String(now).padStart(13, '0')}-${crypto.randomBytes(6).toString('hex')}.json`));
     } catch (err) {
       await fs.promises.rm(tmp, { force: true });
       throw err;
     }
+    await this.prune(now);
+  }
+
+  /** Remove and return the requests whose folder is one of `mineFolders`; the others stay. Each is claimed by an atomic rename. */
+  async take(mineFolders) {
+    const mine = (Array.isArray(mineFolders) ? mineFolders : []).filter((f) => ids.isAbsolutePath(f));
+    const taken = [];
+    for (const { name, entry } of await this.requests()) {
+      if (!mine.some((f) => ids.isInside(entry.folder, f) && ids.isInside(f, entry.folder))) continue;
+      const claimed = path.join(this.dir, `${name}.claim-${crypto.randomBytes(4).toString('hex')}`);
+      try {
+        await fs.promises.rename(path.join(this.dir, name), claimed);
+      } catch {
+        continue;
+      }
+      taken.push(entry);
+      await fs.promises.rm(claimed, { force: true });
+    }
+    return taken;
+  }
+
+  /** Delete files that are expired, invalid, surplus (over the newest 32) or leftovers of a crash (older than 10 minutes). */
+  async prune(now) {
+    const listing = await fs.promises.readdir(this.dir).catch(() => []);
+    const live = new Set((await this.requests(listing)).slice(-MAX_ENTRIES).map((r) => r.name));
+    for (const name of listing) {
+      if (live.has(name)) continue;
+      const file = path.join(this.dir, name);
+      const st = await fs.promises.lstat(file).catch(() => undefined);
+      const leftover = !REQUEST_FILE.test(name);
+      if (st && st.isFile() && (!leftover || now - st.mtimeMs > STALE_LEFTOVER_MS)) await fs.promises.rm(file, { force: true });
+    }
   }
 }
 
-module.exports = { parsePending, PendingStore, MAX_ENTRIES, MAX_FILE_BYTES };
+module.exports = { parsePending, PendingStore, MAX_ENTRIES, MAX_REQUEST_BYTES };

@@ -63,47 +63,70 @@ test('parsePending: anything that is not a JSON array is empty, and errors never
 const fresh = () => {
   const dir = h.tempDir();
   const clock = { now: NOW };
-  return { dir, file: path.join(dir, 'sub', 'pending.json'), clock, store: new pending.PendingStore(path.join(dir, 'sub', 'pending.json'), { clock: () => clock.now }) };
+  const file = path.join(dir, 'sub', 'pending.json');
+  return { dir, file, requests: path.join(dir, 'sub', 'pending'), clock, store: new pending.PendingStore(file, { clock: () => clock.now }) };
 };
 
-test('PendingStore: add sets `at`, read returns valid entries, writes are atomic and private', async () => {
-  const { file, store, dir } = fresh();
-  assert.deepEqual(await store.read(), [], 'no file yet');
+test('PendingStore: add sets `at`, read returns valid entries oldest first, one private file per request', async () => {
+  const { requests, store, dir } = fresh();
+  assert.deepEqual(await store.read(), [], 'no folder yet');
   await store.add({ action: 'new', folder: FOLDER, name: 'n' });
   await store.add({ action: 'open', folder: FOLDER, sessionId: SID, at: NOW - 5 });
   const got = await store.read();
-  assert.deepEqual(got.map((e) => [e.action, e.at]), [['new', NOW], ['open', NOW - 5]]);
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['pending.json'], 'no temp files are left behind');
-  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.ok(file.startsWith(dir));
+  assert.deepEqual(got.map((e) => [e.action, e.at]), [['open', NOW - 5], ['new', NOW]], 'ordered by their time');
+  const names = fs.readdirSync(requests);
+  assert.equal(names.length, 2);
+  assert.ok(names.every((n) => /^\d{13}-[0-9a-f]{12}\.json$/.test(n)), names.join());
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(path.join(requests, names[0])).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(requests).mode & 0o777, 0o700);
+  }
+  assert.ok(requests.startsWith(dir));
   for (const bad of [{ action: 'open', folder: FOLDER }, { action: 'x', folder: FOLDER }, { action: 'new', folder: 'rel' }, null, undefined, { action: 'new', folder: FOLDER, at: NOW + 99999 }]) {
     await assert.rejects(store.add(bad), /Invalid pending request/, JSON.stringify(bad));
   }
   assert.equal((await store.read()).length, 2, 'rejected entries were not written');
+  assert.deepEqual(fs.readdirSync(requests).sort(), names.sort(), 'and left no temp file');
 });
 
-test('PendingStore: expired and tampered entries are dropped on read; a file over 64 KiB counts as empty', async () => {
-  const { file, store, clock } = fresh();
-  await store.add({ action: 'new', folder: FOLDER });
+test('PendingStore: expired, invalid and foreign files are ignored; add cleans them up', async () => {
+  const { requests, store, clock } = fresh();
+  await store.add({ action: 'new', folder: FOLDER, name: 'old' });
   clock.now += 200000;
   assert.deepEqual(await store.read(), [], 'expired');
-  await store.add({ action: 'new', folder: FOLDER });
-  assert.equal((await store.read()).length, 1);
-  fs.writeFileSync(file, `[${JSON.stringify(entry({ at: clock.now }))}]${' '.repeat(pending.MAX_FILE_BYTES)}`);
-  assert.deepEqual(await store.read(), [], 'over 64 KiB');
-  fs.writeFileSync(file, `[${JSON.stringify(entry({ at: clock.now }))}]${' '.repeat(pending.MAX_FILE_BYTES - 2 - JSON.stringify(entry({ at: clock.now })).length)}`);
-  assert.equal(fs.statSync(file).size, pending.MAX_FILE_BYTES);
-  assert.equal((await store.read()).length, 1, 'exactly 64 KiB is still read');
-  fs.writeFileSync(file, 'garbage');
-  assert.deepEqual(await store.read(), []);
-  await store.add({ action: 'new', folder: FOLDER });
-  assert.equal((await store.read()).length, 1, 'a damaged file is replaced');
-  fs.rmSync(file);
-  fs.mkdirSync(file);
-  assert.deepEqual(await store.read(), [], 'a directory in its place is not a file');
+  await store.add({ action: 'new', folder: FOLDER, name: 'fresh' });
+  assert.deepEqual(fs.readdirSync(requests).length, 1, 'the expired file was deleted by add');
+  const put = (name, body) => {
+    fs.writeFileSync(path.join(requests, name), body);
+    fs.utimesSync(path.join(requests, name), clock.now / 1000, clock.now / 1000);
+  };
+  const valid = JSON.stringify([entry({ at: clock.now })]);
+  put('0000000000001-aaaaaaaaaaaa.json', 'garbage');
+  put('0000000000002-bbbbbbbbbbbb.json', JSON.stringify([entry({ at: clock.now }), entry({ at: clock.now })]));
+  put('0000000000003-cccccccccccc.json', `${valid}${' '.repeat(pending.MAX_REQUEST_BYTES)}`);
+  put('not-a-request.json', valid);
+  put('0000000000004-dddddddddddd.json.claim-1', valid);
+  put('pending.json', valid);
+  fs.mkdirSync(path.join(requests, '0000000000005-eeeeeeeeeeee.json'));
+  assert.deepEqual((await store.read()).map((e) => e.name), ['fresh'], 'only the valid single-entry request counts');
+  put('0000000000006-ffffffffffff.json', valid);
+  assert.equal((await store.read()).length, 2);
+  const exact = valid + ' '.repeat(pending.MAX_REQUEST_BYTES - valid.length);
+  put('0000000000007-111111111111.json', exact);
+  assert.equal(fs.statSync(path.join(requests, '0000000000007-111111111111.json')).size, pending.MAX_REQUEST_BYTES);
+  assert.equal((await store.read()).length, 3, 'exactly 16 KiB is still read');
+  await store.add({ action: 'new', folder: FOLDER, name: 'trigger' });
+  const left = fs.readdirSync(requests);
+  assert.ok(!left.includes('0000000000001-aaaaaaaaaaaa.json') && !left.includes('0000000000002-bbbbbbbbbbbb.json') && !left.includes('0000000000003-cccccccccccc.json'), 'invalid request files were pruned');
+  assert.ok(left.includes('not-a-request.json') && left.includes('pending.json'), 'fresh foreign files are left alone');
+  const stale = path.join(requests, 'crashed.claim');
+  put('crashed.claim', valid);
+  fs.utimesSync(stale, (clock.now - 11 * 60 * 1000) / 1000, (clock.now - 11 * 60 * 1000) / 1000);
+  await store.add({ action: 'new', folder: FOLDER, name: 'again' });
+  assert.equal(fs.existsSync(stale), false, 'a leftover older than 10 minutes is removed');
 });
 
-test('PendingStore.take: only entries of this window leave, the rest stay; folders compare as paths', async () => {
+test('PendingStore.take: only requests of this window leave, the rest stay; folders compare as paths', async () => {
   const { store } = fresh();
   const a = path.join(h.REPO, 'work', 'a');
   const b = path.join(h.REPO, 'work', 'b');
@@ -115,25 +138,43 @@ test('PendingStore.take: only entries of this window leave, the rest stay; folde
   assert.deepEqual(await store.take(['relative', undefined, 5]), []);
   assert.equal((await store.read()).length, 4);
   const mine = await store.take([`${a}${path.sep}`]);
-  assert.deepEqual(mine.map((e) => e.name || e.action), ['one', 'focus']);
-  assert.deepEqual((await store.read()).map((e) => e.name), ['two', 'child of a']);
-  assert.deepEqual(await store.take([a]), [], 'taken entries do not come back');
-  assert.deepEqual((await store.take([b, path.join(a, 'child')])).map((e) => e.name), ['two', 'child of a']);
+  assert.deepEqual(mine.map((e) => e.name || e.action).sort(), ['focus', 'one']);
+  assert.deepEqual((await store.read()).map((e) => e.name).sort(), ['child of a', 'two']);
+  assert.deepEqual(await store.take([a]), [], 'taken requests do not come back');
+  assert.deepEqual((await store.take([b, path.join(a, 'child')])).map((e) => e.name).sort(), ['child of a', 'two']);
   assert.deepEqual(await store.read(), []);
   assert.deepEqual(await store.take(undefined), []);
 });
 
-test('PendingStore: at most 32 entries (oldest dropped) and always under 64 KiB', async () => {
-  const { file, store } = fresh();
-  for (let i = 0; i < 40; i += 1) await store.add({ action: 'new', folder: FOLDER, name: `n${i}` });
+test('m1: two windows adding at once lose nothing, and two windows taking at once act on each request exactly once', async () => {
+  const { store, file, clock } = fresh();
+  const windowA = new pending.PendingStore(file, { clock: () => clock.now });
+  const windowB = new pending.PendingStore(file, { clock: () => clock.now });
+  await Promise.all(Array.from({ length: 30 }, (_, i) => (i % 2 ? windowA : windowB).add({ action: 'new', folder: FOLDER, name: `n${i}` })));
+  const names = (await store.read()).map((e) => e.name).sort();
+  assert.deepEqual(names, Array.from({ length: 30 }, (_, i) => `n${i}`).sort(), 'no lost update');
+  const [x, y] = await Promise.all([windowA.take([FOLDER]), windowB.take([FOLDER])]);
+  const all = [...x, ...y].map((e) => e.name).sort();
+  assert.deepEqual(all, names, 'every request was taken, none twice');
+  assert.ok(x.length + y.length === 30);
+  assert.deepEqual(await store.read(), []);
+});
+
+test('PendingStore: at most 32 requests are kept (the newest), whatever their size', async () => {
+  const { requests, store, clock } = fresh();
+  for (let i = 0; i < 40; i += 1) {
+    clock.now += 1;
+    await store.add({ action: 'new', folder: FOLDER, name: `n${i}` });
+  }
   const names = (await store.read()).map((e) => e.name);
   assert.equal(names.length, 32);
   assert.equal(names[0], 'n8');
   assert.equal(names[31], 'n39');
+  assert.equal(fs.readdirSync(requests).length, 32, 'the surplus files were deleted');
   const longFolder = path.join(h.REPO, 'work', 'f'.repeat(3000));
-  for (let i = 0; i < 32; i += 1) await store.add({ action: 'new', folder: longFolder, name: `big${i}` });
-  assert.ok(fs.statSync(file).size <= pending.MAX_FILE_BYTES, 'the file stays readable');
-  const after = await store.read();
-  assert.ok(after.length >= 1 && after.length < 32);
-  assert.equal(after[after.length - 1].name, 'big31', 'the newest survives');
+  clock.now += 1;
+  await store.add({ action: 'new', folder: longFolder, name: 'big' });
+  const big = fs.readdirSync(requests).map((n) => fs.statSync(path.join(requests, n)).size);
+  assert.ok(Math.max(...big) <= pending.MAX_REQUEST_BYTES, 'one request always fits the 16 KiB limit');
+  assert.equal((await store.read()).at(-1).name, 'big');
 });

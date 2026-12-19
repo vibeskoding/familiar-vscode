@@ -56,7 +56,7 @@ Uninstalling does **not** clear Familiar's stored state: VS Code keeps an extens
 2. Delete the folder `User/globalStorage/vibeskoding.familiar` (this holds the `pending/` and `windows.json.d/` folders).
 3. Back up `User/globalStorage/state.vscdb`, then delete the rows of its `ItemTable` whose key is `vibeskoding.familiar` (groups, archive marks) with an SQLite tool. Check with a `SELECT` first.
 
-`User` is under `~/Library/Application Support/Code` on macOS (verified from the issue above), `~/.config/Code` on Linux and `%APPDATA%\Code` on Windows **[UNVERIFIED]**. Workspace state is stored per workspace by VS Code.
+`User` is `%APPDATA%\Code\User` on Windows, `~/Library/Application Support/Code/User` on macOS and `~/.config/Code/User` on Linux (VS Code settings documentation, https://code.visualstudio.com/docs/configure/settings, read 2026-12-19); VS Code Insiders uses `Code - Insiders` instead of `Code`. Workspace state is stored per workspace by VS Code.
 
 Delete `trash/familiar-*` folders in Claude Code's config folder yourself when you no longer need them.
 

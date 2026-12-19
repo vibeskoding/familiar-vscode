@@ -9,7 +9,7 @@
 const path = require('path');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { grouping, host, ids, model, settings, target: folderTarget, tasks, text, util } = require('../core');
+const { grouping, host, ids, model, settings, sources, target: folderTarget, tasks, text, util } = require('../core');
 const { RECENT_LIST_MS, cfg, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
 const { cliMessage, requireTrust } = require('./cli');
 
@@ -33,6 +33,18 @@ function blockReason(rows, title) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Why some background jobs of moved sessions are still listed: `claude rm` would have deleted their own worktree. `kept`:
+ * `{ old, started }` counts (old jobs of the sessions; jobs the move started, stopped, which leave the session in Background).
+ */
+function keptJobsNote({ old = 0, started = 0 }) {
+  const why = 'with a worktree of its own (or a state Familiar cannot read)';
+  const notes = [];
+  if (old) notes.push(`${plural(old, 'old background job')} ${why.replace('its', old === 1 ? 'its' : 'their')} ${old === 1 ? 'stays' : 'stay'} in Background, so no worktree was deleted.`);
+  if (started) notes.push(`${started === 1 ? 'The background job the move started' : `${started} background jobs the move started`} ${why.replace('its', started === 1 ? 'its' : 'their')} ${started === 1 ? 'stays' : 'stay'} stopped in Background instead of going back to saved.`);
+  return notes.length ? `${notes.join(' ')} Use Remove from Background when you no longer need ${old + started === 1 ? 'it' : 'them'}.` : '';
+}
 /** A path in a dialog or notice: clean, and unable to form a Markdown link. */
 const shown = (p) => text.forNotice(p);
 /** A session's title in a dialog or notice, with the same treatment. */
@@ -213,7 +225,7 @@ class Moving {
       // and the jobs it leaves behind are stopped and removed (a process still in the folder could keep it from going away).
       const { result, left } = await folderTarget.withFolder(cwdFor(s), () => this.cdAndTidy(item, target, { keepJob }));
       if (result.fail) return fail(...result.fail);
-      return { session: s, status: 'moved', row: result.row, left: left ? s.cwd : undefined };
+      return { session: s, status: 'moved', row: result.row, left: left ? s.cwd : undefined, kept: result.kept };
     } catch (e) {
       return fail('failed', cliMessage(e));
     }
@@ -223,7 +235,9 @@ class Moving {
    * Run /cd for `item` and wait until Claude Code lists the session in `target`; then tidy up. Resolves `{ row }` or
    * `{ fail: [kind, reason] }`. A saved session goes back to saved: the job /cd started is stopped (and waited for), then
    * removed. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
-   * same stopJob and removes it.
+   * same stopJob and removes it. A job is given to `claude rm` only when its state says it has no worktree of its own
+   * (`claude rm` deletes that worktree); any other job stays listed, and `kept` counts it: `old` jobs of the session, and
+   * the job the move `started` (then stopped), which leaves a saved session as a stopped Background row.
    */
   async cdAndTidy(item, target, { keepJob }) {
     const { session: s } = item;
@@ -236,11 +250,16 @@ class Moving {
       return { fail: ['failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`] };
     }
     const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
+    const kept = { old: 0, started: 0 };
     for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
       if (r === row && model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
+      if (!await sources.jobSharesFolder(host.configDir(), r.id)) {
+        kept[r === row ? 'started' : 'old'] += 1;
+        continue;
+      }
       await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
     }
-    return { row };
+    return { row, kept };
   }
 
   /**
@@ -329,10 +348,16 @@ class Moving {
   /** Tell the user the outcome: one session in its own words, several as one summary with the skipped and failed counts. */
   report(results, skipped, target) {
     const all = [...results, ...skipped.map((k) => ({ ...k, status: 'skipped' }))];
+    const keptJobs = all.reduce((sum, r) => ({ old: sum.old + ((r.kept && r.kept.old) || 0), started: sum.started + ((r.kept && r.kept.started) || 0) }), { old: 0, started: 0 });
+    const anyKept = keptJobs.old + keptJobs.started > 0;
     if (all.length === 1) {
       const [only] = all;
       const title = titleOf(only.session);
-      if (only.status === 'moved' && only.left) notify.info(`Moved "${title}" to ${shown(path.basename(target))}. Its old folder, recreated for the move, could not be removed again (it is not empty or still in use): ${shown(only.left)}`);
+      const notes = [
+        ...(only.left ? [`Its old folder, recreated for the move, could not be removed again (it is not empty or still in use): ${shown(only.left)}`] : []),
+        ...(anyKept ? [keptJobsNote(keptJobs)] : []),
+      ];
+      if (only.status === 'moved' && notes.length) notify.info(`Moved "${title}" to ${shown(path.basename(target))}. ${notes.join(' ')}`);
       else if (only.status === 'moved') status(`moved "${title}" to ${shown(path.basename(target))}`);
       else if (only.status === 'failed') notify.error(`Could not move "${title}": ${only.reason}`);
       else if (only.kind === 'same') notify.info(only.reason);
@@ -345,8 +370,9 @@ class Moving {
     const parts = [`Moved ${moved} of ${plural(all.length, 'session')} to "${shown(path.basename(target) || target)}".`];
     if (left.length) parts.push(`Skipped ${left.length}: ${this.countByKind(left)}.`);
     if (failed.length) parts.push(`${failed.length} failed: ${failed[0].reason}`);
-    const kept = [...new Set(all.map((r) => r.left).filter(Boolean))];
-    if (kept.length) parts.push(`${plural(kept.length, 'old folder')} recreated for the move could not be removed again (not empty or still in use): ${shown(kept[0])}${kept.length > 1 ? ' and more' : ''}.`);
+    const keptFolders = [...new Set(all.map((r) => r.left).filter(Boolean))];
+    if (keptFolders.length) parts.push(`${plural(keptFolders.length, 'old folder')} recreated for the move could not be removed again (not empty or still in use): ${shown(keptFolders[0])}${keptFolders.length > 1 ? ' and more' : ''}.`);
+    if (anyKept) parts.push(keptJobsNote(keptJobs));
     const message = parts.join(' ');
     if (failed.length) notify.warn(message);
     else notify.info(message);

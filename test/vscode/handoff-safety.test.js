@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { activateExtension, waitFor } = require('./harness');
+const { activateExtension, ensureJobStates, waitFor } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
@@ -26,6 +26,7 @@ function stubRun({ listing = () => [], stdout = '' } = {}) {
   const calls = [];
   host.run = async (file, args) => {
     calls.push({ file, args });
+    if (args.join(' ') === AGENTS_ARGS.join(' ')) ensureJobStates(listing());
     return args.join(' ') === AGENTS_ARGS.join(' ') ? JSON.stringify(listing()) : stdout;
   };
   const jobCalls = () => calls.map((c) => c.args).filter((a) => ['stop', 'rm', 'respawn'].includes(a[0]));

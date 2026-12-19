@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { activateExtension, waitFor, refreshAndWait } = require('./harness');
+const { activateExtension, ensureJobStates, waitFor, refreshAndWait } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
@@ -29,6 +29,7 @@ function windowWith(rows, answers = []) {
   const calls = [];
   host.run = async (file, args) => {
     calls.push(args);
+    if (args.join(' ') === AGENTS) ensureJobStates(rows());
     return args.join(' ') === AGENTS ? JSON.stringify(rows()) : '';
   };
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER], claudeInstalled: true, answers });

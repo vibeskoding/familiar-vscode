@@ -120,4 +120,26 @@ function spyOnTimers() {
   };
 }
 
-module.exports = { activateExtension, spyOnTimers, waitFor, refreshAndWait };
+const JOB_ID = /^[0-9a-f]{8}$/;
+
+/**
+ * Give each listed background job the state.json Claude Code writes, saying it runs in its session's folder (no worktree
+ * of its own), once per job and never where the job folder exists already (a test that made it chose its state, or none).
+ * Familiar gives a job to `claude rm` only when that state says so. `configDir` defaults to CLAUDE_CONFIG_DIR, which the
+ * harness and the hand-off fixture point at their scratch folder. O(rows).
+ */
+function ensureJobStates(rows, { configDir = process.env.CLAUDE_CONFIG_DIR, seen = ensureJobStates.seen } = {}) {
+  if (!configDir) return;
+  for (const r of rows) {
+    if (!r || r.kind !== 'background' || !JOB_ID.test(String(r.id))) continue;
+    const dir = path.join(configDir, 'jobs', r.id);
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    if (fs.existsSync(dir)) continue;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ sessionId: r.sessionId, cwd: r.cwd, state: r.state || 'done', bgIsolation: 'none' }));
+  }
+}
+ensureJobStates.seen = new Set();
+
+module.exports = { activateExtension, spyOnTimers, waitFor, refreshAndWait, ensureJobStates };

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { FakeTabInputWebview } = require('./fake-vscode');
-const { activateExtension, waitFor, refreshAndWait } = require('./harness');
+const { activateExtension, ensureJobStates, waitFor, refreshAndWait } = require('./harness');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 
 const OTHER_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
@@ -47,6 +47,7 @@ function windowWith(rows) {
   const calls = [];
   host.run = async (file, args) => {
     calls.push(args);
+    if (args.join(' ') === AGENTS) ensureJobStates(rows);
     return args.join(' ') === AGENTS ? JSON.stringify(rows) : '';
   };
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER], claudeInstalled: true });

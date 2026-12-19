@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- Familiar's own tidy-ups no longer give `claude rm` a background job that has a worktree of its own, or whose state Familiar cannot read, since `claude rm` also deletes that worktree: a move (the session's old jobs and the job the move started), opening a background session in the chat panel, and Rename of a saved session. Such a job stays in Background and Familiar says so; Remove from Background stays the explicit way to remove it. Delete, Move, the hand-off and Rename share one check.
+
 ## [0.1.3] - 2026-12-19
 
 ### Changed

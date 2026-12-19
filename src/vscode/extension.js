@@ -551,7 +551,9 @@ function activate(context) {
         // A saved conversation stays saved: once the new title is written, drop the temporary background row.
         await waitForName(s.sessionId, name);
         await runJob('stop', id, s.cwd).catch(() => undefined);
-        await runJob('rm', id, s.cwd).catch(() => undefined);
+        // `claude rm` would also delete a worktree of the job's own: such a job stays (stopped) in Background.
+        if (await sources.jobSharesFolder(host.configDir(), id)) await runJob('rm', id, s.cwd).catch(() => undefined);
+        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Remove from Background when you no longer need it.`);
       }
       status(`renamed to "${name}"`);
     } catch (e) {

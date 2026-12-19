@@ -71,17 +71,9 @@ class Deletion {
    */
   async removeRows(rows) {
     for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-      if (!await this.sharesFolder(r.id)) continue;
+      if (!await sources.jobSharesFolder(host.configDir(), r.id)) continue;
       await this.deps.runClaude(['rm', r.id], jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
     }
-  }
-
-  /** True only when job `id`'s state.json was read and it runs in the session's folder, not in a worktree of its own. */
-  async sharesFolder(id) {
-    const read = await sources.readJobState(host.configDir(), id);
-    if (!read || !read.job) return false;
-    const isolation = read.job.bgIsolation;
-    return isolation === undefined || isolation === null || isolation === '' || isolation === 'none';
   }
 
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */

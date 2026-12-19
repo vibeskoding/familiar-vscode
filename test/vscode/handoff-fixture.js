@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createFake, installFake, REPO } = require('./fake-vscode');
+const { ensureJobStates } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 
@@ -27,7 +28,7 @@ function handoffs() {
   const rows = [];
   const make = ({ runClaude, deps = {} } = {}) => new Handoff({
     life: { disposed: false, sleep: () => delay(20) },
-    agents: { list: async () => rows },
+    agents: { list: async () => { ensureJobStates(rows); return rows; } },
     data: { sessions: [] },
     globalState: { get: () => ({}), update: async () => undefined },
     terminals: {},

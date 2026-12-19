@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createFake, installFake, FakeTabInputWebview, REPO } = require('./fake-vscode');
-const { activateExtension, waitFor } = require('./harness');
+const { activateExtension, ensureJobStates, waitFor } = require('./harness');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 
 const SID_A = SESSION_ID;
@@ -98,6 +98,7 @@ function openWindow({ rows = [], folders = [FOLDER], settings = {}, tabs = [], a
     calls.push({ args, cwd: options && options.cwd });
     if (args.join(' ') === AGENTS) {
       lastAgentsAt = Date.now();
+      ensureJobStates(rows);
       return JSON.stringify(rows);
     }
     events.push(args[0]);

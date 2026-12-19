@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { FakeTabInputWebview } = require('./fake-vscode');
-const { activateExtension } = require('./harness');
+const { activateExtension, ensureJobStates } = require('./harness');
 
 const DEAD_PID = 2147483646;
 const FOLDER = path.join(__dirname);
@@ -44,9 +44,15 @@ function stubRun(rows, { configDir, cd, onCall } = {}) {
     rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : (cd === 'idle' ? 'working' : 'done'), status: cd === 'idle' ? 'idle' : undefined, waitingFor: cd === 'blocked' ? 'dialog open' : undefined, pid: cd === 'live' || cd === 'idle' ? DEAD_PID : undefined });
     return `claude attach ${jobId}\n`;
   };
+  // Every listed job gets the state.json Claude Code writes (no worktree of its own), once, unless the test made its folder.
+  const seen = new Set();
+  const ensureStates = () => ensureJobStates(rows, { configDir: configDir(), seen });
   host.run = async (file, args, opts = {}) => {
     calls.push({ args, cwd: opts.cwd });
-    if (args.join(' ') === AGENTS) return JSON.stringify(rows);
+    if (args.join(' ') === AGENTS) {
+      ensureStates();
+      return JSON.stringify(rows);
+    }
     if (onCall) await onCall(args, opts);
     if (args[0] === 'stop') for (const r of rows) if (r.id === args[1]) r.state = 'stopped';
     if (args[0] === 'rm') rows.splice(0, rows.length, ...rows.filter((r) => r.id !== args[1]));

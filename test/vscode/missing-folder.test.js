@@ -293,6 +293,7 @@ test('Delete fails closed: no claude rm for a job whose state cannot be read (mi
     t.write(project, sid(1));
     t.write(project, sid(2));
     const jobs = path.join(t.run.configDir, 'jobs');
+    fs.mkdirSync(path.join(jobs, 'ab12cd01'), { recursive: true }); // a job folder without a state.json
     fs.mkdirSync(path.join(jobs, 'ab12cd02'), { recursive: true });
     fs.writeFileSync(path.join(jobs, 'ab12cd02', 'state.json'), '{not json');
     for (const n of [1, 2]) t.rows.push(job(n, { cwd: project }));

@@ -163,4 +163,16 @@ class AgentsSource {
   }
 }
 
-module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, MAX_STATE_BYTES };
+/**
+ * True only when background job `id`'s state.json was read and the job runs in its session's folder, not in a worktree of
+ * its own (`bgIsolation` absent or `none`). `claude rm` deletes a job's own worktree, so a job for which this is false (or
+ * whose state cannot be read) must not be given to `claude rm`. One bounded state read.
+ */
+async function jobSharesFolder(configDir, id) {
+  const read = await readJobState(configDir, id);
+  if (!read || !read.job) return false;
+  const isolation = read.job.bgIsolation;
+  return isolation === undefined || isolation === null || isolation === '' || isolation === 'none';
+}
+
+module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };

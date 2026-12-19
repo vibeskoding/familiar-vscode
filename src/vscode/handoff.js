@@ -319,7 +319,9 @@ class Handoff {
       if (opened === UNCONFIRMED) {
         notify.info(`The chat panel did not show "${text.forNotice(model.labelOf(s))}" yet, so it stays in Background. Open it from there if the chat does not appear.`);
       } else if (opened) {
-        await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+        // The panel has the conversation: drop its Background row, unless `claude rm` would also delete a worktree of its own.
+        if (await sources.jobSharesFolder(host.configDir(), s.id)) await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Remove from Background when you no longer need it.`);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
         await this.openInTerminal({ ...s, pid: undefined });

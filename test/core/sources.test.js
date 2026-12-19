@@ -276,3 +276,23 @@ test('readJobState: validated folder and file, size cap, unchanged-file shortcut
   }
   for (const bad of ['../x', '', undefined, 'zz', '99ee0aa8/..', 'ffffffff']) assert.equal(await sources.readJobState(cfg, bad), undefined, String(bad));
 });
+
+test('jobSharesFolder: true only for a readable state without its own worktree; a worktree, a missing or broken state is false', async () => {
+  const { jobSharesFolder } = require('../../src/core/sources');
+  const config = h.tempDir();
+  const write = (id, body) => {
+    fs.mkdirSync(path.join(config, 'jobs', id), { recursive: true });
+    if (body !== undefined) fs.writeFileSync(path.join(config, 'jobs', id, 'state.json'), typeof body === 'string' ? body : JSON.stringify(body));
+  };
+  write('a1a1a1a1', { bgIsolation: 'none' });
+  write('b2b2b2b2', {});
+  write('c3c3c3c3', { bgIsolation: '' });
+  write('d4d4d4d4', { bgIsolation: 'worktree' });
+  write('e5e5e5e5', '{broken');
+  write('f6f6f6f6', undefined);
+  const answers = {};
+  for (const id of ['a1a1a1a1', 'b2b2b2b2', 'c3c3c3c3', 'd4d4d4d4', 'e5e5e5e5', 'f6f6f6f6', '00000000', 'not-a-job']) answers[id] = await jobSharesFolder(config, id);
+  assert.deepEqual(answers, {
+    a1a1a1a1: true, b2b2b2b2: true, c3c3c3c3: true, d4d4d4d4: false, e5e5e5e5: false, f6f6f6f6: false, '00000000': false, 'not-a-job': false,
+  });
+});

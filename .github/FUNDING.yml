@@ -1,3 +1,4 @@
-# Enable once GitHub Sponsors approves the org: remove the leading "# " below.
-# github: [vibeskoding]
-custom: ["<<KOFI_URL>>", "<<SAWERIA_URL>>"]
+# Donations go to Familiar's solo maintainer. Move `github:` to the vibeskoding org once
+# Vibeskoding is a registered company (PT Perorangan).
+github: [ifundeasy]
+custom: ["https://saweria.co/ifundeasy"]

@@ -185,11 +185,10 @@ Planned sibling repositories. Nothing here is released or promised.
 
 ## Support Familiar
 
-Familiar is free and stays free. If it saves you time and you want to help keep it going, that is entirely optional:
+Familiar is free and stays free. Familiar is built by Vibeskoding; sponsorships go to its solo maintainer. If it saves you time and you want to help keep it going, that is entirely optional:
 
-- GitHub Sponsors: https://github.com/sponsors/vibeskoding (once approved)
-- Ko-fi: <<KOFI_URL>>
-- Saweria (for supporters in Indonesia): <<SAWERIA_URL>>
+- GitHub Sponsors: https://github.com/sponsors/ifundeasy
+- Saweria (QRIS and e-wallets, for supporters in Indonesia): https://saweria.co/ifundeasy
 
 A star on GitHub, a Marketplace review or a good bug report helps just as much.
 

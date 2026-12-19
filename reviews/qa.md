@@ -104,3 +104,10 @@ Tampered manifest with path traversal (rejected, nothing written outside); delet
 ## 7. What this does not cover
 
 Real VS Code, real CLI, concurrency across two windows with real processes, manual Windows and macOS behaviour, accessibility of the tree icons and colours (colour is the only state cue besides shape: review with `accessibility-review` if required), load with thousands of transcripts (core has bounded scans and tests, not load-tested).
+
+## Addendum 2026-12-19 (orchestrator)
+
+C1 is resolved: the owner supplied live donation links (GitHub Sponsors https://github.com/sponsors/ifundeasy and
+Saweria https://saweria.co/ifundeasy, both HTTP 200 on 2026-12-19); the Ko-fi entry is removed. `grep '<<KOFI\|<<SAWERIA'`
+over README.md, docs/, package.json and .github/ finds nothing. C4 is resolved by commit 8663eac (VS Code user folder per
+OS cited from the VS Code settings documentation).

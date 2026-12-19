@@ -186,3 +186,11 @@ courts (§14(e)), indemnity (§11(c)), removal "for any reason or no reason" (§
 - `dist/extension.js` was read as it stood in the worktree on 2026-12-19; that it is the build packaged in the VSIX is taken from `vsce.log:1-8` (the prepublish build ran during packaging).
 - S2 was read through a summary tool; it has no rule on nominative use, keywords or disclaimers. Microsoft Marketing and Brand Guidelines (S3 §4(d)) were not read.
 - How VS Code labels the source of a notification (C33) was not re-tested.
+
+## Addendum 2026-12-19 (orchestrator)
+
+P2 (donation links) is resolved: GitHub Sponsors is approved and public for the maintainer's personal account and Saweria
+exists (https://github.com/sponsors/ifundeasy and https://saweria.co/ifundeasy, HTTP 200 on 2026-12-19). `package.json`
+`sponsor`, `.github/FUNDING.yml` (`github: [ifundeasy]`, Saweria under `custom`) and the README "Support Familiar" section
+use them; the README states that sponsorships go to the solo maintainer. The Ko-fi placeholder is removed. The screenshot
+captions (P7) remain an owner-accepted condition.

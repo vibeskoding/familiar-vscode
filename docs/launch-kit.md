@@ -1,6 +1,6 @@
 # Launch kit
 
-For maintainers. Describes Familiar 0.1.0. Not shipped in the extension package. Placeholders to replace before use: `<<KOFI_URL>>`, `<<SAWERIA_URL>>`, `<<CONTACT_EMAIL>>`, and screenshots.
+For maintainers. Describes Familiar 0.1.0. Not shipped in the extension package. Placeholders to replace before use: `<<CONTACT_EMAIL>>` and screenshots.
 
 > Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
 
@@ -205,7 +205,7 @@ Dates assume the first publish on 2026-12-19; shift them with the actual date.
 
 | Day | Date | Item | Done |
 |---|---|---|---|
-| 0 | 2026-12-19 | Replace `<<KOFI_URL>>`, `<<SAWERIA_URL>>`, `<<CONTACT_EMAIL>>` in the README, FUNDING.yml, CODE_OF_CONDUCT.md, SECURITY.md | [ ] |
+| 0 | 2026-12-19 | Replace `<<CONTACT_EMAIL>>` in CODE_OF_CONDUCT.md and SECURITY.md (donation links are live: GitHub Sponsors https://github.com/sponsors/ifundeasy and Saweria https://saweria.co/ifundeasy, verified 2026-12-19) | [ ] |
 | 0 | 2026-12-19 | One-time registry setup (details in CONTRIBUTING.md, "Releasing"): Marketplace publisher `vibeskoding` → **Trusted Publishing** → policy for repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`; Open VSX: claim the namespace `vibeskoding`, sign the Publisher Agreement, store an access token as secret `OVSX_PAT` for the first publish only; create the GitHub environment `marketplace` | [ ] |
 | 0 | 2026-12-19 | First publish: `git tag v0.1.0 && git push origin v0.1.0`. The Marketplace publishes tokenless; Open VSX uses the `OVSX_PAT` fallback for this first version | [ ] |
 | 0 | 2026-12-19 | After the first Open VSX version is live: register the trusted publisher at https://open-vsx.org/user-settings/trusted-publishers (namespace `vibeskoding`, GitHub Actions, repo `vibeskoding/familiar-vscode`, workflow `release.yml`, environment `marketplace`), then delete the `OVSX_PAT` secret | [ ] |
@@ -214,11 +214,10 @@ Dates assume the first publish on 2026-12-19; shift them with the actual date.
 | 1 | 2026-12-20 | Install from the Marketplace on a clean profile and run the getting-started tutorial | [ ] |
 | 1 | 2026-12-20 | Post X, LinkedIn; add screenshots and the GIF to the README | [ ] |
 | 2-3 | 2026-12-21 | Read live Reddit rules; post r/vscode and r/ClaudeAI (or the megathread); Show HN when you can answer for several hours | [ ] |
-| 3 | 2026-12-22 | Apply for GitHub Sponsors for the organisation; keep `# github: [vibeskoding]` commented in `.github/FUNDING.yml` until approved | [ ] |
+| later | | Move GitHub Sponsors to the vibeskoding org once Vibeskoding is a registered company (PT Perorangan); then update `.github/FUNDING.yml` (`github:`) and the `sponsor` field in `package.json` | [ ] |
 | 7 | 2026-12-26 | Triage issues and Q&A; answer within a week | [ ] |
 | 7 | 2026-12-26 | Publish the dev.to article | [ ] |
 | 14 | 2027-01-02 | Review install counts and feedback; plan 0.1.1 | [ ] |
-| after approval | | Remove `# ` from the `github:` line; the `sponsor` field in `package.json` works only after approval, so check it then | [ ] |
 | 30 | 2027-01-18 | Retrospective: issues closed, installs, top requests; update the roadmap | [ ] |
 
 Link to anthropics/claude-code threads only as in section 5.

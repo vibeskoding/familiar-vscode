@@ -112,7 +112,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | `reload-check.js` | After Reload Window every expandable node of Projects, Background and Archived is collapsed | background-ux | A node is open in each section before the reload (otherwise the check proves nothing) |
 
 On a build without a feature, its tests fail by design: that is how they were written (against the agreed behaviour, before
-the feature was merged). All 22 tests and the reload check pass on the integration branch `feat/open-and-background` at `8666215`.
+the feature was merged). All 22 tests and the reload check pass on the integration branch `feat/open-and-background` at `b3339c7`, and on the base commit `efcd900` 10 of the 12 new tests and the reload check fail (the 10 main journeys pass; the two tests that a closed or ignored notification does nothing pass there too, because the base never acted on such a notice either).
 
 ## Runner choice
 
@@ -178,9 +178,10 @@ Choices and their reasons:
 
 ## Machine budget
 
-Measured on 2026-12-19 on 16 cores and 62 GB RAM, one window at a time, `nice -n 10`, full run of 22 tests and the reload check (105 s):
-peak CPU 39% of the machine (`vmstat` idle samples every second), peak extra RAM about 1.4 GB (2.2% of total), peak 1-minute load 2.74
-(2.18 before the run), software rendering (headless, `--disable-gpu`). One VS Code window at a time is the rule for a developer machine.
+Measured on 2026-12-19 on 16 cores and 62 GB RAM, one window at a time, `nice -n 10`, full run of 22 tests and the reload check (105 s),
+two runs, samples every second (`vmstat` for CPU, `MemAvailable` for RAM): peak CPU 39% and 56% of the machine, peak extra RAM 1.4 GB
+and 1.8 GB (2.2% and 2.9% of total), peak 1-minute load 2.74 and 2.2 (2.18 before the first run), software rendering (headless,
+`--disable-gpu`). One VS Code window at a time is the rule for a developer machine.
 
 ## Limits
 

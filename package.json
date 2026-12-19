@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "Summon AI agents that never leave: close the chat tab, the session keeps working in the background. Search and resume every session from one sidebar; works with Claude Code. Unofficial, no telemetry.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,

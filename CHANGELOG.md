@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
+### Changed
+
+- **Stop**, **Kill** and **Restart on Current Version** of a single session act at once, without a confirmation: choosing them is the decision, and the conversation is kept. Stop All and Kill All on a folder still ask once.
+- 51 commands and 13 settings in total (unchanged).
+
 ## [0.1.2] - 2026-12-19
 
 ### Added
@@ -109,7 +116,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/vibeskoding/familiar-vscode/releases/tag/v0.1.0

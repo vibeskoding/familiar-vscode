@@ -24,13 +24,13 @@ function stubKill(behaviour) {
   return { calls, restore: () => { host.killProcess = original; } };
 }
 
-test('Kill passes the pid and its start key to host.killProcess after a modal confirmation', async () => {
+test('Kill passes the pid and its start key to host.killProcess at once, without a question', async () => {
   const stub = stubKill(async () => undefined);
-  const run = activateExtension({ answers: ['Kill'] });
+  const run = activateExtension({ answers: [] });
   try {
     await run.fake.vscode.commands.executeCommand('familiar.kill', { session: row() });
     assert.deepEqual(stub.calls, [[4242, 'start-1']]);
-    assert.match(warnings(run)[0].message, /Kill "Fix the login bug"\?/);
+    assert.deepEqual(warnings(run), [], 'no question: choosing Kill is the decision');
     assert.ok(run.fake.state.status.some((s) => /killed "Fix the login bug"/.test(s)));
   } finally {
     stub.restore();
@@ -38,12 +38,13 @@ test('Kill passes the pid and its start key to host.killProcess after a modal co
   }
 });
 
-test('Kill does nothing when the user dismisses the modal', async () => {
+test('Kill from the palette with no running session says so and kills nothing', async () => {
   const stub = stubKill(async () => undefined);
   const run = activateExtension({ answers: [] });
   try {
-    await run.fake.vscode.commands.executeCommand('familiar.kill', { session: row() });
+    await run.fake.vscode.commands.executeCommand('familiar.kill');
     assert.deepEqual(stub.calls, []);
+    assert.ok(run.fake.state.messages.some((m) => m.message === 'No matching session.'));
   } finally {
     stub.restore();
     run.cleanup();

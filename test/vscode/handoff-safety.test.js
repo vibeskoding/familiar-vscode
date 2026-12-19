@@ -73,20 +73,43 @@ test('removing the empty row "--all" from the notice never runs claude rm', asyn
   }
 });
 
-test('Stop asks first; confirming stops the process and the status text is cleaned and capped', async () => {
+test('Stop acts at once (no question) and the status text is cleaned and capped', async () => {
   const stub = stubRun({ stdout: DIRTY_STDOUT });
   const run = activateExtension(withClaude({ answers: [] }));
   try {
     await run.fake.vscode.commands.executeCommand('familiar.stop', { session: row() });
-    assert.deepEqual(stub.jobCalls(), [], 'dismissing the modal stops nothing');
-    assert.match(warnings(run)[0].message, /Stop "Fix the login bug"\?/);
-    run.fake.state.answers.push('Stop');
-    await run.fake.vscode.commands.executeCommand('familiar.stop', { session: row() });
+    assert.deepEqual(warnings(run), [], 'no question');
     assert.deepEqual(stub.jobCalls(), [['stop', JOB_ID]]);
     const text = run.fake.state.status.find((t) => /stopped/.test(t));
     assert.ok(text, 'a status text');
     assert.doesNotMatch(text, /[\u0000-\u001f‮]/);
     assert.ok(text.length <= STATUS_PREFIX.length + MAX_STATUS_CHARS, `status is ${text.length} characters`);
+  } finally {
+    stub.restore();
+    run.cleanup();
+  }
+});
+
+test('Restart without a question is still refused in Restricted Mode: no respawn reaches the CLI', async () => {
+  const stub = stubRun();
+  const run = activateExtension(withClaude({ trusted: false, answers: [] }));
+  try {
+    await run.fake.vscode.commands.executeCommand('familiar.respawn', { session: row() });
+    assert.deepEqual(stub.jobCalls(), [], 'nothing restarted');
+    assert.ok(run.fake.state.messages.some((m) => /Restricted Mode/.test(m.message)), 'the refusal explains itself');
+  } finally {
+    stub.restore();
+    run.cleanup();
+  }
+});
+
+test('Restart in a trusted workspace acts at once: one respawn of the job, no question', async () => {
+  const stub = stubRun();
+  const run = activateExtension(withClaude({ answers: [] }));
+  try {
+    await run.fake.vscode.commands.executeCommand('familiar.respawn', { session: row() });
+    assert.deepEqual(stub.jobCalls(), [['respawn', JOB_ID]]);
+    assert.deepEqual(warnings(run), [], 'no question');
   } finally {
     stub.restore();
     run.cleanup();

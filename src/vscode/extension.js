@@ -426,9 +426,6 @@ function activate(context) {
   /** A confirmation as a VS Code notification (never a modal dialog): true only when `button` was chosen. */
   const confirm = (message, detail, button) => notify.confirm(message, detail, button);
 
-  /** `detail` of a confirmation that ends a process, plus what is still in flight (when the guard is not ok). */
-  const withWorkNote = (detail, guard) => [detail, tasks.lossNote(guard)].filter(Boolean).join('\n\n');
-
   const askGroup = async (current) => {
     const groups = store.get().groups.filter((g) => g !== current);
     const NEW = '$(add) New group…';
@@ -603,12 +600,13 @@ function activate(context) {
     await renameViaCli(s, name);
   };
 
-  /** SIGKILL after the user confirms; the process is checked against its start key so a reused pid is never hit. */
+  /**
+   * SIGKILL at once: the user chose Kill on this session, so it is not asked again (the owner's decision: Stop, Kill and
+   * Restart act without a question). The process is checked against its start key so a reused pid is never hit.
+   */
   const kill = async (arg) => {
     const s = await pick(arg, (x) => bg(x) && x.pid);
     if (!s) return;
-    const detail = withWorkNote(`SIGKILL to pid ${s.pid}: the process ends at once, mid-step. The conversation saved so far is kept.`, await tasks.checkStop(s));
-    if (!await confirm(`Kill "${model.labelOf(s)}"?`, detail, 'Kill')) return;
     try {
       await host.killProcess(s.pid, s.startKey);
       status(`killed "${model.labelOf(s)}"`);
@@ -689,21 +687,16 @@ function activate(context) {
         for (const k of Object.keys(st.assign)) if (st.assign[k] === old) delete st.assign[k];
       }).then(redraw);
     },
+    // Stop, Kill and Restart of one session act at once: choosing them is the decision (the conversation is kept).
     'familiar.stop': async (arg) => {
       const s = await pick(arg, (x) => bg(x) && x.pid);
-      if (!s) return;
-      const detail = withWorkNote('Its process ends after the current step is interrupted. The conversation saved so far is kept, and you can open it again.', await tasks.checkStop(s));
-      if (!await confirm(`Stop "${model.labelOf(s)}"?`, detail, 'Stop')) return;
-      await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
+      if (s) await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
       const s = await pick(arg, (x) => bg(x) && x.pid);
-      if (!s) return;
-      const detail = withWorkNote('Its process is replaced by a new one under the same session id; a step in progress is interrupted.', await tasks.checkStop(s));
-      if (!await confirm(`Restart "${model.labelOf(s)}" on the current version?`, detail, 'Restart')) return;
-      await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
+      if (s) await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },
     'familiar.remove': async (arg) => {
       const s = await pick(arg, bg);

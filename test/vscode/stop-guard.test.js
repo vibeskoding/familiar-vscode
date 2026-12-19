@@ -158,7 +158,7 @@ test('Kill All names the work in flight in its one question and kills only after
   }
 });
 
-test('Kill, Stop and Restart state the lost work in the confirmation; a quiet session gets no such line; nothing happens unconfirmed', async () => {
+test('Kill, Stop and Restart of one session act at once, without a question, busy or not (the owner\'s decision)', async () => {
   const stub = killed();
   const t = window({ answers: [] });
   try {
@@ -166,21 +166,13 @@ test('Kill, Stop and Restart state the lost work in the confirmation; a quiet se
     const busy = running(t, 1, a, 2);
     const quiet = running(t, 2, a, 0);
     await ready(t);
-    for (const command of ['familiar.kill', 'familiar.stop', 'familiar.respawn']) {
-      await t.command(command, { session: busy });
-      await t.command(command, { session: quiet });
-    }
-    const asks = warnings(t);
-    assert.equal(asks.length, 6);
-    for (const [i, busyAsk] of [[0, asks[0]], [2, asks[2]], [4, asks[4]]]) {
-      assert.match(busyAsk.detail, new RegExp(`Still busy: ${TWO}\\. Stopping it ends that work and it is not restored\\.$`), `ask ${i}`);
-      assert.doesNotMatch(asks[i + 1].detail, /Still busy/, `ask ${i + 1}`);
-    }
-    assert.deepEqual(stub.calls, []);
-    assert.deepEqual(t.stub.jobCalls(), []);
-    t.run.fake.state.answers.push('Kill');
     await t.command('familiar.kill', { session: busy });
-    assert.deepEqual(stub.calls, [DEAD_PID], 'confirmed kill goes ahead');
+    await t.command('familiar.stop', { session: quiet });
+    await t.command('familiar.respawn', { session: busy });
+    assert.deepEqual(warnings(t), [], 'no question at all');
+    assert.deepEqual(stub.calls, [DEAD_PID], 'Kill went ahead');
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop'], 'Stop went ahead');
+    assert.ok(t.stub.calls.some((c) => c[0] === 'respawn'), 'Restart went ahead');
   } finally {
     stub.restore();
     t.cleanup();

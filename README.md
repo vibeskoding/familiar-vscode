@@ -58,11 +58,11 @@ The chat panel only resumes sessions of the folder open in its window. A click o
 
 The move is Claude Code's own `/cd` command: Familiar stops the session's process, runs `claude --resume <id> --bg -- "/cd <folder>"` in the session's folder, and Claude Code moves the conversation and keeps its session id. Familiar never edits a transcript. It refuses while the session is open in a chat panel, here or in another window (close it there first), asks once before it stops an idle running background session, skips (and counts) a session that is working or has background tasks running, and skips and counts what cannot move. The target folder must be an existing real directory; its real path is what `/cd` gets. If Claude Code asks you to approve the new folder, Familiar says so: attach to the session and approve.
 
-On a folder group, **Stop All**, **Kill All**, **Archive All**, **Unarchive All**, **Remove All**, **Delete All Sessions…**, **Move All to This Project** and **Move All to Folder…** act on the group's sessions that they apply to; a folder in Projects has the same actions except Unarchive All and Move All to This Project, for its sessions and those of the folders below it. They skip the rest with a count, ask once for the destructive ones (in a notification), and refresh once. They act on sessions only: **Delete All Sessions…** moves the conversations to Familiar's trash and never deletes the folder or its files. Stop All also skips sessions that are working or have background tasks running; Kill All and the single Stop, Kill and Restart name that work in their confirmation.
+On a folder group, **Stop All**, **Kill All**, **Archive All**, **Unarchive All**, **Remove All**, **Delete All Sessions…**, **Move All to This Project** and **Move All to Folder…** act on the group's sessions that they apply to; a folder in Projects has the same actions except Unarchive All and Move All to This Project, for its sessions and those of the folders below it. They skip the rest with a count, ask once for the destructive ones (in a notification), and refresh once. They act on sessions only: **Delete All Sessions…** moves the conversations to Familiar's trash and never deletes the folder or its files. Stop All also skips sessions that are working or have background tasks running; Kill All names that work in its confirmation. Stop, Kill and Restart of a single session act at once, without a question.
 
 A session whose folder was renamed or deleted cannot be resumed there; opening it offers **Move to This Project** or **Move to Folder…**, and the move recreates the old folder empty for `/cd` and removes it again. With `familiar.move.addPreviousFolder` on, a move also adds the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json`, so the session keeps access to its files.
 
-Familiar never opens a modal (operating-system) dialog: every question, including the confirmation of Delete, Kill and Move, is a VS Code notification with one action button. Closing it means no, and so does no answer within 60 seconds: a later click from the bell only says the question expired.
+Familiar never opens a modal (operating-system) dialog: every question, including the confirmation of Delete, Remove, Move and the batch actions, is a VS Code notification with one action button. Closing it means no, and so does no answer within 60 seconds: a later click from the bell only says the question expired.
 
 ### Archived
 
@@ -107,7 +107,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Rename… | Wakes the session under the same id and runs `/rename`; a working session is renamed once it is idle |
 | Move to Group…, Remove from Group, New Group…, Rename Group…, Delete Group | Organise Background sessions |
 | Archive, Unarchive | Move a session to or from Archived |
-| Stop, Kill, Restart on Current Version | Stop, force-stop (first checks that the process still belongs to the session), or restart on the current CLI version |
+| Stop, Kill, Restart on Current Version | Stop, force-stop (first checks that the process still belongs to the session), or restart on the current CLI version; each acts at once, without a question |
 | Remove from Background | Removes the agent-view row; the conversation stays in Projects |
 | Show Recent Output | Shows the latest output of a background session |
 | Copy Title, Copy Directory, Copy Session ID | Copy a session's title, its folder (or a folder row's real path), or its id |

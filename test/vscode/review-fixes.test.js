@@ -214,6 +214,7 @@ test('this window writes a heartbeat for the others and removes it on dispose', 
     const beat = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(beat.pid, process.pid);
     assert.equal(beat.startKey, 'own-key');
+    assert.equal(beat.intervalMs, 30000, 'the hidden poll interval, so the others keep this window alive for three of them');
     assert.ok(Math.abs(Date.now() - beat.at) < 10000);
     if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     run.dispose();

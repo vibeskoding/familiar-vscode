@@ -26,14 +26,12 @@ const MIB = 1024 * 1024;
 const RENAME_TIMEOUT_MS = 20000;
 const RECOVER_DELAY_MS = 12000;
 const WAIT_POLL_MS = 500;
-// A third of the registry's expiry: one missed beat does not make this window look closed to the others.
-const HEARTBEAT_MS = 5000;
 const PANEL_SEEN_KEY = 'familiar.panelSeen';
 // Default expansion per view with nodes: Projects folders start collapsed, groups and search results expanded.
 const EXPAND_DEFAULT = { projects: false, background: true, search: true };
 const PROJECTS_POLL_SECONDS = 30;
 // Same ceiling as core's search index (HARD_MAX_BYTES), so the setting never promises more than the index keeps.
-const INDEX_MB = { min: 8, max: 256, fallback: 64 };
+const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
 const POLL_LIMITS = { pollSeconds: { min: 2, fallback: 5 }, hiddenPollSeconds: { min: 10, fallback: 30 } };
 
@@ -148,6 +146,7 @@ function activate(context) {
       providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
     } finally {
       redraw();
+      await beat();
     }
   }
 
@@ -169,8 +168,9 @@ function activate(context) {
   }
 
   const secondsToMs = (s) => s * MS_PER_SECOND;
-  const agentsLoop = new Loop(life, pollAgents,
-    () => secondsToMs(pollSeconds(anyVisible() || chatTabs().length > 0 ? 'pollSeconds' : 'hiddenPollSeconds')));
+  /** Wait before the next agents poll: the visible rate while a view or a chat tab is open, else the hidden rate. */
+  const nextPollMs = () => secondsToMs(pollSeconds(anyVisible() || chatTabs().length > 0 ? 'pollSeconds' : 'hiddenPollSeconds'));
+  const agentsLoop = new Loop(life, pollAgents, nextPollMs);
   const projectsLoop = new Loop(life, scanProjects, () => (projectsWanted() ? secondsToMs(PROJECTS_POLL_SECONDS) : undefined));
   const tick = () => agentsLoop.trigger();
   /** Refresh the agents list, and the project scan when a view that shows it is visible. */
@@ -205,16 +205,18 @@ function activate(context) {
     return ownStartKey;
   };
 
-  /** Tell the other windows this one is alive, so a chat open here shows as "open in another window" there. */
+  /**
+   * Tell the other windows this one is alive, so a chat open here shows as "open in another window" there. Written with
+   * every agents poll, with the poll interval: the others treat the entry as live for three intervals (at least 15 s).
+   */
   async function beat() {
     try {
       const startKey = await ownKey();
-      if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey });
+      if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
     } catch {
       // A missed heartbeat only means other windows do not recognise this one until the next beat.
     }
   }
-  const heartbeat = new Loop(life, beat, () => HEARTBEAT_MS);
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
@@ -592,7 +594,6 @@ function activate(context) {
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); }),
     { dispose: teardown },
   );
-  heartbeat.trigger();
   refreshAll();
   consumePending();
   syncExpandContext();

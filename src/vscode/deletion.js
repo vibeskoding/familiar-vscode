@@ -126,6 +126,7 @@ class Deletion {
     try {
       return await trash.planDelete({
         configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)),
+        file: s.file,
       });
     } catch (e) {
       const why = e.code === 'EOUTSIDE' ? 'the projects folder is a link that leads outside the Claude config folder.' : cliMessage(e);

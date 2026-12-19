@@ -247,3 +247,18 @@ test('hidden views run only the agents poll; a visible Projects view starts the 
     projects.ProjectsSource.prototype.list = original;
   }
 });
+
+test('hidden mode arms only the agents poll and the recovery timer: no heartbeat timer', async () => {
+  await withTimers(async (timers, delays) => {
+    const run = activateExtension();
+    try {
+      await waitFor(() => errorsOf(run).length > 0, 'the first agents poll');
+      await delay(SETTLE_MS);
+      assert.equal(timers.live.size, 2, `armed: ${[...delays]}`);
+      assert.ok(delays.includes(30 * SECOND_MS), 'the hidden poll');
+      assert.equal(delays.filter((ms) => ms < 10 * SECOND_MS).length, 0, 'nothing faster than the hidden poll');
+    } finally {
+      run.cleanup();
+    }
+  });
+});

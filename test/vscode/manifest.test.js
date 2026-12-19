@@ -98,7 +98,7 @@ test('every setting the code reads is declared, and no ccrew setting remains', (
 
 test('familiar.searchIndexMaxMB is a bounded number', () => {
   const s = contributes.configuration.properties['familiar.searchIndexMaxMB'];
-  assert.deepEqual([s.type, s.default, s.minimum, s.maximum], ['number', 64, 8, 256]);
+  assert.deepEqual([s.type, s.default, s.minimum, s.maximum], ['number', 64, 8, 1024]);
 });
 
 test('the program path setting is machine-scoped and restricted in untrusted workspaces', () => {

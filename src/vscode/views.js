@@ -1,8 +1,15 @@
 'use strict';
 // Tree views of Familiar: Search (while a search is active), Projects (with Chat Panel on top), Background, Archived.
+const crypto = require('crypto');
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
+
+// Every node that can be expanded starts collapsed, in every view; Expand All is the user's choice and lasts for the window session.
+const DEFAULT_EXPANDED = false;
+const EPOCH_BYTES = 6;
+/** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
+const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
@@ -70,7 +77,7 @@ function allSessions(node) {
 
 /** A collapsible group or folder. */
 class NodeItem extends vscode.TreeItem {
-  constructor(id, label, description, children, context, icon, expanded = true) {
+  constructor(id, label, description, children, context, icon, expanded = DEFAULT_EXPANDED) {
     super(label, expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
     this.id = id;
     this.description = description;
@@ -108,18 +115,19 @@ class BaseProvider {
     this.generation = 0;
   }
 
-  /** Expand-all (true) or collapse-all (false) once chosen, else the node's default. */
-  expandedOr(fallback) {
+  /** Expand-all (true) or collapse-all (false) once chosen, else collapsed. */
+  expandedOr(fallback = DEFAULT_EXPANDED) {
     return this.expandMode === undefined ? fallback : this.expandMode;
   }
 
   /** Node id per expand generation, so VS Code applies a new collapsible state instead of the remembered one. */
   nodeId(id) {
-    return this.generation ? `${id}#${this.generation}` : id;
+    return `${id}#${this.epoch}.${this.generation}`;
   }
 
   /** Expand (true) or collapse (false) every node. */
   setExpanded(expanded) {
+    this.epoch = newEpoch();
     this.expandMode = expanded;
     this.generation += 1;
     this.changed();
@@ -154,7 +162,7 @@ class BaseProvider {
       if (single && g.workspace) return this.groupRows(g, section);
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, countText(g.count),
         () => this.groupRows(g, section),
-        folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
+        folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr());
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
       item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
       item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session) };
@@ -204,7 +212,7 @@ class ProjectsProvider extends BaseProvider {
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
       () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
-      this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr(true));
+      this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     return item;
   }
@@ -226,7 +234,7 @@ class ProjectsProvider extends BaseProvider {
     const sessions = allSessions(node);
     const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.children(node),
-      `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr(false));
+      `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr());
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
     item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
@@ -252,7 +260,7 @@ class BackgroundProvider extends BaseProvider {
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
         () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
-        g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr(true));
+        g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       return item;
     });
@@ -290,7 +298,7 @@ class SearchProvider extends BaseProvider {
       const item = new SessionItem(session, 'search', this.data.folders, { retry: this.retryOf(session) });
       item.id = this.nodeId(item.id);
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
-        : (this.expandedOr(true) ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+        : (this.expandedOr() ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
       item.description = [model.describe(session), count ? `${count} match${count === 1 ? '' : 'es'}` : 'title'].filter(Boolean).join(' · ');
       item.children = () => hits.map((h, i) => {
         const row = new vscode.TreeItem(h.sentence, vscode.TreeItemCollapsibleState.None);

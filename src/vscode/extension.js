@@ -38,8 +38,8 @@ const GROUP_FOLDER = 'folder';
 const GROUP_CUSTOM = 'custom';
 const CUSTOM_GROUPING_CONTEXT = 'familiar.grouping.custom';
 const GROUPING_MIGRATED_KEY = 'familiar.groupingMigrated';
-// Default expansion per view with nodes: Projects folders start collapsed, groups and search results expanded.
-const EXPAND_DEFAULT = { projects: false, background: true, search: true };
+// The views with Expand All and Collapse All commands; every node of every view starts collapsed (views.js: DEFAULT_EXPANDED).
+const EXPAND_VIEWS = ['projects', 'background', 'search'];
 const PROJECTS_POLL_SECONDS = 30;
 // Same ceiling as core's search index (HARD_MAX_BYTES), so the setting never promises more than the index keeps.
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
@@ -291,8 +291,7 @@ function activate(context) {
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
-  const syncExpandContext = () => Object.keys(EXPAND_DEFAULT)
-    .forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr(EXPAND_DEFAULT[v])));
+  const syncExpandContext = () => EXPAND_VIEWS.forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr()));
   // The Group/Ungroup menu items and the toggle button follow this key.
   const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
   /**
@@ -758,7 +757,7 @@ function activate(context) {
     'familiar.resetAlias': (arg) => setAlias(arg, ''),
     'familiar.groupByFolder.background': () => setGrouping(GROUP_FOLDER),
     'familiar.groupByCustom.background': () => setGrouping(GROUP_CUSTOM),
-    ...Object.fromEntries(Object.keys(EXPAND_DEFAULT).flatMap((v) => [
+    ...Object.fromEntries(EXPAND_VIEWS.flatMap((v) => [
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),

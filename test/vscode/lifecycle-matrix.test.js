@@ -606,7 +606,7 @@ test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of anothe
   }
 });
 
-test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a click on a saved session of another folder starts nothing and offers to move it', async () => {
+test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a click on a saved session of another folder starts nothing and asks where to open it', async () => {
   for (const value of [undefined, 'ask', 'nonsense']) {
     const settings = value === undefined ? {} : { 'familiar.otherFolderOpen': value };
     const w = openWindow({ settings, output: (args) => (args[0] === '--resume' ? 'claude attach cafe0123' : '') });
@@ -615,8 +615,8 @@ test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a c
       fs.mkdirSync(other, { recursive: true });
       await w.command('familiar.open', { session: savedRow(other) });
       await waitFor(() => otherFolderNotice(w).length === 1, `the notice for ${String(value)}`);
-      assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window. Move it here to continue it in the chat panel.`);
-      assert.deepEqual(otherFolderNotice(w)[0].items, MOVE_BUTTONS);
+      assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window: open its project, move it here, or attach it to a terminal?`);
+      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Attach to Terminal']);
       assert.deepEqual(w.starts(), [], `${String(value)}: no claude --resume --bg`);
       assert.deepEqual(w.state.terminals, [], `${String(value)}: no terminal`);
       assert.deepEqual(w.state.opened, [], `${String(value)}: the chat panel is not asked`);

@@ -355,7 +355,7 @@ test('Move to Folder… offers this window\'s folders, the other folders of the 
   }
 });
 
-test('Move to Folder… into another folder moves without opening a panel; into a folder of this window it opens the panel', async () => {
+test('Move to Folder… never opens the session: not for another folder, not for a folder of this window', async () => {
   const t = window({ quickPick: (list) => list.find((i) => i.folder === t.target) });
   try {
     const { a, b } = projects(t);
@@ -371,7 +371,8 @@ test('Move to Folder… into another folder moves without opening a panel; into 
     t.target = FOLDER;
     await t.command('familiar.moveToFolder', { session: { ...second } });
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(2))), true);
-    assert.deepEqual(t.run.fake.state.opened, [`vscode://anthropic.claude-code/open?session=${sid(2)}`]);
+    assert.deepEqual(t.run.fake.state.opened, [], 'a folder of this window: moved, still not opened');
+    assert.equal(t.run.fake.state.terminals.length, 0);
   } finally {
     t.cleanup();
   }

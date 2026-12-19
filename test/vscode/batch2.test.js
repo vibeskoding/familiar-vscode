@@ -1022,13 +1022,13 @@ test('a question nobody answers is no after its timeout, and a click after that 
   }
 });
 
-test('ask mode: a session of another folder that the panel refused before still starts nothing; it gets the move offer', async () => {
+test('ask mode: a session of another folder that the panel refused before still starts nothing; it gets the question', async () => {
   const t = window({ globalState: { [UNRESOLVABLE]: { [sid(1)]: Date.now() } } });
   try {
     const other = t.dir('refused-elsewhere');
     t.write(other, sid(1));
     await t.command('familiar.open', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
-    await waitFor(() => t.messages('info').some((m) => /belongs to .*Move it here/.test(m.message)), 'the offer');
+    await waitFor(() => t.messages('info').some((m) => /belongs to .*: open its project, move it here, or attach it to a terminal\?$/.test(m.message)), 'the question');
     assert.deepEqual(t.stub.calls.filter((a) => a[0] !== 'agents'), [], 'no claude call');
     assert.deepEqual(t.run.fake.state.terminals, [], 'no terminal');
   } finally {
@@ -1036,8 +1036,8 @@ test('ask mode: a session of another folder that the panel refused before still 
   }
 });
 
-test('a click on the offer acts on the session as listed now: when it moved meanwhile, nothing is moved and the user is told', async () => {
-  const t = window({ answers: ['Move to Folder…'] });
+test('a click on the question acts on the session as listed now: when it moved meanwhile, nothing is done and the user is told', async () => {
+  const t = window({ answers: ['Move to This Project'] });
   try {
     const was = t.dir('was-here');
     const now = t.dir('is-here-now');
@@ -1047,6 +1047,8 @@ test('a click on the offer acts on the session as listed now: when it moved mean
     await t.command('familiar.open', { session: { sessionId: sid(1), cwd: was, title: 'Moved meanwhile' } });
     await waitFor(() => t.messages('info').some((m) => /is in .*is-here-now now; open it again/.test(m.message)), 'the stale-offer notice');
     assert.deepEqual(t.stub.cdCalls(), []);
+    assert.deepEqual(t.run.fake.state.terminals, []);
+    assert.deepEqual(t.run.fake.state.opened, []);
   } finally {
     t.cleanup();
   }

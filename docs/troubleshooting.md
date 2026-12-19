@@ -21,7 +21,7 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 - Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
 - Or use **Attach to Terminal**.
-- For a session of another folder, run **Move to This Project** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## A move refuses or fails
 

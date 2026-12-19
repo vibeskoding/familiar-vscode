@@ -43,7 +43,7 @@ function restoreFailure(e) {
 }
 
 /**
- * The deletion flow. `deps`: agents (AgentsSource), configDir, cwdFor(s), runClaude(args, cwd), confirm(message, detail,
+ * The deletion flow. `deps`: life (Lifecycle, optional: ends an open question when the extension is disposed), agents (AgentsSource), configDir, cwdFor(s), runClaude(args, cwd), confirm(message, detail,
  * button), forget(s) (drop groups and archive marks), refresh().
  */
 class Deletion {
@@ -119,7 +119,7 @@ class Deletion {
     }
     const note = tasks.lossNote(await tasks.checkStop(running[0]));
     const detail = ['Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.', note].filter(Boolean).join('\n\n');
-    if (!await notify.confirm(message, detail, STOP)) return;
+    if (!await notify.confirm(message, detail, STOP, { life: this.deps.life })) return;
     try {
       await this.stopRunning(running);
       notify.info(`"${title}" is stopped. Run Delete Permanently again to delete it.`);

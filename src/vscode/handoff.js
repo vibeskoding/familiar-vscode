@@ -200,7 +200,7 @@ class Handoff {
   offerOtherFolder(s) {
     const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here, or attach it to a terminal?`;
     const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ATTACH_TO_TERMINAL];
-    return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs }).then((choice) => {
+    return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs, life: this.deps.life }).then((choice) => {
       if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
       const now = this.stillInFolder(s);
       if (!now) return undefined;
@@ -286,14 +286,14 @@ class Handoff {
     if (!askAlways) return true;
     const message = `"${model.labelOf(s)}" is running in the background.`;
     const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
-    return notify.confirm(message, detail, OPEN_IN_PANEL);
+    return notify.confirm(message, detail, OPEN_IN_PANEL, { life: this.deps.life });
   }
 
   /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
   async confirmStopBusy(s, pending) {
     const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
     const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
-    return notify.confirm(message, detail, STOP_AND_OPEN);
+    return notify.confirm(message, detail, STOP_AND_OPEN, { life: this.deps.life });
   }
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */

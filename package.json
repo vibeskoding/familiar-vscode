@@ -985,7 +985,7 @@
           "default": "ask",
           "enumDescriptions": [
             "Start nothing and ask in one notification with three buttons: Open Its Project (primary), Move to This Project and Attach to Terminal. Closing it, or no answer within 60 seconds, does nothing. The notification hides by itself after a few seconds and stays under the bell.",
-            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer the same two moves.",
+            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer Move to This Project and Move to Folder….",
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
             "Move the session into this project with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
           ],

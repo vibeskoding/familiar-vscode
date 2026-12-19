@@ -71,6 +71,41 @@ test('notify.choose: an answer in time is returned and no expired notice follows
   assert.deepEqual(fake.state.messages.map((m) => m.message), ['Which?']);
 }));
 
+test('notify.choose with a Lifecycle: the timer is tracked, cleared when answered, and ended by dispose without an expired notice', () => withNotify(async (notify, fake) => {
+  const { Lifecycle } = require('../../src/vscode/lifecycle');
+  const answered = new Lifecycle();
+  fake.state.answers.push('A');
+  assert.equal(await notify.choose('Which?', ['A'], { life: answered }), 'A');
+  assert.equal(answered.pending.size, 0, 'no timer left after an answer');
+
+  const disposed = new Lifecycle();
+  let click;
+  const shown = [];
+  fake.vscode.window.showWarningMessage = (message) => {
+    shown.push(message);
+    return new Promise((resolve) => { click = resolve; });
+  };
+  const waiting = notify.choose('Which?', ['A'], { life: disposed });
+  assert.equal(disposed.pending.size, 1, 'one armed timer');
+  disposed.dispose();
+  assert.equal(await waiting, undefined, 'no decision when the extension is disposed');
+  assert.equal(disposed.pending.size, 0);
+  click('A');
+  await delay(20);
+  assert.equal(shown.length, 1, 'no notice after dispose');
+
+  const already = new Lifecycle();
+  already.dispose();
+  assert.equal(await notify.confirm('Go?', 'detail', 'Go', { life: already }), false, 'a disposed extension asks nothing and decides nothing');
+}));
+
+test('notify.confirm normalises a missing or null detail to an empty one', () => withNotify(async (notify, fake) => {
+  fake.state.answers.push('Go', 'Go');
+  assert.equal(await notify.confirm('Go?', undefined, 'Go'), true);
+  assert.equal(await notify.confirm('Go?', null, 'Go'), true);
+  assert.deepEqual(fake.state.messages.map((m) => [m.message, m.detail]), [['Go?', ''], ['Go?', '']]);
+}));
+
 test('notify.choose and confirm share one default timeout of 60 s', () => withNotify((notify) => {
   assert.equal(notify.CONFIRM_TIMEOUT_MS, 60000);
 }));

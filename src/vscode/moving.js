@@ -186,7 +186,7 @@ class Moving {
     let message = single ? `Move "${single}" to ${where}?` : `Move ${plural(sessions.length, 'session')} to ${where}?`;
     if (single && running.length && ask !== 'always') message = `"${single}" is running in the background. Move it to ${where}?`;
     const button = running.length ? STOP_AND_MOVE : (first && here ? MOVE_HERE : MOVE);
-    if (!await notify.confirm(message, lines.join('\n'), button)) return false;
+    if (!await notify.confirm(message, lines.join('\n'), button, { life: this.deps.life })) return false;
     if (first) await globalState.update(CONFIRMED_KEY, true);
     return true;
   }

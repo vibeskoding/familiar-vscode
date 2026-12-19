@@ -456,7 +456,7 @@ function activate(context) {
   };
 
   /** A confirmation as a VS Code notification (never a modal dialog): true only when `button` was chosen. */
-  const confirm = (message, detail, button) => notify.confirm(message, detail, button);
+  const confirm = (message, detail, button) => notify.confirm(message, detail, button, { life });
 
   const askGroup = async (current) => {
     const groups = store.get().groups.filter((g) => g !== current);
@@ -555,6 +555,7 @@ function activate(context) {
   };
 
   const deletion = new Deletion({
+    life,
     agents,
     cwdFor,
     runClaude,

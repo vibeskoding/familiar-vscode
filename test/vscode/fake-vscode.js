@@ -223,6 +223,7 @@ function createFake(options = {}) {
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     TabInputWebview: FakeTabInputWebview,
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },

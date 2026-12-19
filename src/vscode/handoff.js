@@ -20,8 +20,9 @@ const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Attach to Terminal';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
-// Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose).
-const CONTINUE_PROMPT = 'continue';
+// Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
+// who sent it and why, so neither the assistant nor the user reading the transcript mistakes it for the user's own words.
+const CONTINUE_PROMPT = 'Familiar (VS Code extension): the chat tab closed while you were working, so this session now runs in the background. Continue where you left off.';
 
 /** True when the chat panel refused `s` (`unresolvable`: session id -> time of the refusal) after its last activity. */
 function panelRefused(unresolvable, s) {
@@ -37,7 +38,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
  */
 class Handoff {
   constructor(deps) {
@@ -47,6 +48,11 @@ class Handoff {
     this.handed = new Map();
     // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
     this.suppressed = new Map();
+  }
+
+  /** Any use of a session cancels its waiting Remove from Background (`deps.claim`), here, where the work starts, not per command. */
+  claim(s) {
+    return this.deps.claim ? this.deps.claim(s) : undefined;
   }
 
   async closeOwnTab(tab) {
@@ -200,7 +206,7 @@ class Handoff {
   offerOtherFolder(s) {
     const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here, or attach it to a terminal?`;
     const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ATTACH_TO_TERMINAL];
-    return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs }).then((choice) => {
+    return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs, life: this.deps.life }).then((choice) => {
       if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
       const now = this.stillInFolder(s);
       if (!now) return undefined;
@@ -215,6 +221,7 @@ class Handoff {
    * same question as Open instead (the panel resumes only sessions of this window's folder).
    */
   async openInChatPanel(s) {
+    await this.claim(s);
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
@@ -242,6 +249,7 @@ class Handoff {
    */
   async openInTerminal(s) {
     if (!requireTrust('Opening a session in a terminal')) return;
+    await this.claim(s);
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);
       return;
@@ -286,14 +294,14 @@ class Handoff {
     if (!askAlways) return true;
     const message = `"${model.labelOf(s)}" is running in the background.`;
     const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
-    return notify.confirm(message, detail, OPEN_IN_PANEL);
+    return notify.confirm(message, detail, OPEN_IN_PANEL, { life: this.deps.life });
   }
 
   /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
   async confirmStopBusy(s, pending) {
     const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
     const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
-    return notify.confirm(message, detail, STOP_AND_OPEN);
+    return notify.confirm(message, detail, STOP_AND_OPEN, { life: this.deps.life });
   }
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
@@ -312,6 +320,7 @@ class Handoff {
    */
   async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
+    await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     try {
@@ -322,7 +331,7 @@ class Handoff {
       if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
       const current = rows.find((x) => x.kind === 'background');
       if (rows.length && !current) return;
-      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status, waitingFor: current.waitingFor };
+      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, startedAt: current.startedAt, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s, { ownCdJob });
         if (!guard.ok) {
@@ -403,6 +412,7 @@ class Handoff {
    * when the Claude Code extension is missing.
    */
   async open(s) {
+    await this.claim(s);
     if (s.inPanel) {
       const tab = chatTabs().find((t) => t.label === s.name);
       if (tab) await focusTab(tab);

@@ -5,11 +5,18 @@ const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
 
-// Every node that can be expanded starts collapsed, in every view; Expand All is the user's choice and lasts for the window session.
+// Folders, Chat Panel and groups of Projects, Background and Archived always start collapsed, also after Reload Window; Expand All is the
+// user's choice and lasts for the window session. Search results are a fresh user action: they start expanded (SearchProvider).
 const DEFAULT_EXPANDED = false;
 const EPOCH_BYTES = 6;
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
+
+/** The tooltip row that says which window a chat-panel session is open in: for the Chat Panel group and for panel rows of Background. */
+function windowRow(session, section) {
+  const shown = section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow));
+  return shown ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [];
+}
 
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
@@ -26,7 +33,7 @@ class SessionItem extends vscode.TreeItem {
     this.groupRoot = root;
     this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
-    this.tooltip = tooltips.session(session, { extra: section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow)) ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
+    this.tooltip = tooltips.session(session, { extra: windowRow(session, section) });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
@@ -127,12 +134,13 @@ class BaseProvider {
     this.error = undefined;
     this.notice = undefined;
     this.expandMode = undefined;
+    this.defaultExpanded = DEFAULT_EXPANDED;
     this.epoch = newEpoch();
     this.generation = 0;
   }
 
-  /** Expand-all (true) or collapse-all (false) once chosen, else collapsed. */
-  expandedOr(fallback = DEFAULT_EXPANDED) {
+  /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
+  expandedOr(fallback = this.defaultExpanded) {
     return this.expandMode === undefined ? fallback : this.expandMode;
   }
 
@@ -215,8 +223,9 @@ class ProjectsProvider extends BaseProvider {
   roots() {
     if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
     this.aliases = this.data.store().alias;
-    // A background job waiting to be removed is no longer running as far as Familiar shows: its row is the saved conversation.
-    const byId = new Map(this.data.visible().filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
+    // Every listed row, also a job whose removal is waiting: until `claude rm` runs it is still a running job, and Open or Attach
+    // on its row must go through the hand-off guard instead of starting a second process on the conversation.
+    const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
     const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
     const roots = this.data.folders.map((root) => model.buildProjectTree(root, merged.filter((s) => model.isInside(s.cwd, [root])), this.data.compare()));
     const tree = roots.length === 1 ? this.children(roots[0]) : roots.map((r) => this.folderItem(r));
@@ -311,6 +320,7 @@ class SearchProvider extends BaseProvider {
   constructor(data) {
     super();
     this.data = data;
+    this.defaultExpanded = true;
     this.results = [];
   }
 

@@ -32,32 +32,59 @@ const SEVERITY_METHOD = { info: 'showInformationMessage', warn: 'showWarningMess
 const EXPIRED = 'That question expired, so nothing was done. Run the command again.';
 
 /**
+ * A wait of `ms` that ends the question: `{ over, cancel }`. `over` resolves when the time has passed or, with `life`
+ * (Lifecycle), when the extension is disposed, so a question never outlives it; `cancel()` clears the timer at once. Without
+ * `life` it is a plain timer. O(1).
+ */
+function deadline(ms, life) {
+  let cancel;
+  const over = new Promise((resolve) => {
+    if (!life) {
+      const timer = setTimeout(resolve, ms);
+      cancel = () => clearTimeout(timer);
+      return;
+    }
+    const entry = life.setTimeout(resolve, ms);
+    if (!entry) {
+      resolve();
+      return;
+    }
+    // Lifecycle.dispose() calls `wake` of an armed entry (as it does for a sleep); an answered question clears it first.
+    entry.wake = resolve;
+    cancel = () => {
+      entry.wake = undefined;
+      life.clearTimeout(entry);
+    };
+  });
+  return { over, cancel: cancel || (() => undefined) };
+}
+
+/**
  * A question with several action buttons, always as a VS Code notification and never as an operating-system dialog (Familiar
  * shows no modal at all). Resolves the label of the chosen button, or undefined when the notification was closed or nobody
  * answered within `timeoutMs` (60 s): no answer means no decision, and a click after that only says the question expired. The
- * timer is cleared as soon as the question is answered. VS Code renders the first button as the primary one and the others as
+ * timer is cleared as soon as the question is answered, and with `options.life` (Lifecycle) it also ends when the extension is
+ * disposed. VS Code renders the first button as the primary one and the others as
  * secondary (notificationsViewer.ts: `secondary: i > 0`), so list the preferred action first. `options.detail` (optional) goes
  * along as the dialog option (VS Code shows it only for modal messages; tests read it there). `options.severity`: `warn` (default) or `info`.
  * O(buttons) time and space.
  */
-async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detail: detailText, severity = 'warn' } = {}) {
+async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detail: detailText, severity = 'warn', life } = {}) {
   const options = detailText === undefined ? [] : [{ detail: detail(detailText) }];
   let expired = false;
-  let timer;
+  const wait = deadline(timeoutMs, life);
   const answer = Promise.resolve(vscode.window[SEVERITY_METHOD[severity]](message(question), ...options, ...buttons)).then((choice) => {
-    if (expired && buttons.includes(choice)) vscode.window.showInformationMessage(EXPIRED);
+    if (expired && !(life && life.disposed) && buttons.includes(choice)) vscode.window.showInformationMessage(EXPIRED);
     return choice;
   });
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      expired = true;
-      resolve(undefined);
-    }, timeoutMs);
+  const timeout = wait.over.then(() => {
+    expired = true;
+    return undefined;
   });
   try {
     return await Promise.race([answer, timeout]);
   } finally {
-    clearTimeout(timer);
+    wait.cancel();
   }
 }
 
@@ -66,10 +93,11 @@ async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detai
  * notification has no separate detail. Resolves true only when the button was chosen within `timeoutMs`; closing the
  * notification, or no answer in time, is no.
  */
-async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS } = {}) {
-  const lines = String(detailText === undefined || detailText === null ? '' : detailText).split('\n').map((l) => l.trim()).filter(Boolean);
+async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS, life } = {}) {
+  const detailString = String(detailText === undefined || detailText === null ? '' : detailText);
+  const lines = detailString.split('\n').map((l) => l.trim()).filter(Boolean);
   const folded = [question, ...lines.map(sentence)].join(' ');
-  return (await choose(folded, [button], { timeoutMs, detail: detailText === undefined || detailText === null ? '' : detailText })) === button;
+  return (await choose(folded, [button], { timeoutMs, detail: detailString, life })) === button;
 }
 
 module.exports = {

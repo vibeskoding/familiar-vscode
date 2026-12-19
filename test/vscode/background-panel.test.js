@@ -106,7 +106,7 @@ test('no inline or palette entry offers a dangerous action for a panel row: the 
 });
 
 test('Remove on a panel row (a stray command call) refuses and runs nothing', async () => {
-  const t = window({ restoreWindowMs: 60 });
+  const t = window({ restoreWindowMs: 500 });
   try {
     t.rows.push(panel(1));
     const { item } = (await shownRows(t))[0];
@@ -223,8 +223,8 @@ test('the batch actions of a folder group never touch its panel rows; a group of
   }
 });
 
-test('a session that is open in a panel and still has a pending removal is shown as the panel row', async () => {
-  const t = window({ restoreWindowMs: 5000 });
+test('a session that is open in a panel and still has a pending removal is shown as the panel row, and the removal never runs', async () => {
+  const t = window({ restoreWindowMs: 500 });
   try {
     t.rows.push(running(1));
     const row = (await shownRows(t))[0].item;
@@ -233,6 +233,8 @@ test('a session that is open in a panel and still has a pending removal is shown
     await t.command('familiar.refresh');
     const rows = await waitFor(async () => { const r = await rowsOf(t); return r.length === 1 && r; }, 'the panel row');
     assert.equal(rows[0].item.contextValue, 'background.panelHere', 'a removal of the background job never hides a chat open in a panel');
+    await waitFor(() => t.run.fake.state.status.some((x) => /is open in a chat panel again, so it stays in Background/.test(x)), 'the removal to be dropped at its deadline');
+    assert.deepEqual(t.stub.jobCalls(), [], 'no claude rm on a session that is open in a panel');
   } finally {
     t.cleanup();
   }

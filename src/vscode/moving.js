@@ -186,7 +186,7 @@ class Moving {
     let message = single ? `Move "${single}" to ${where}?` : `Move ${plural(sessions.length, 'session')} to ${where}?`;
     if (single && running.length && ask !== 'always') message = `"${single}" is running in the background. Move it to ${where}?`;
     const button = running.length ? STOP_AND_MOVE : (first && here ? MOVE_HERE : MOVE);
-    if (!await notify.confirm(message, lines.join('\n'), button)) return false;
+    if (!await notify.confirm(message, lines.join('\n'), button, { life: this.deps.life })) return false;
     if (first) await globalState.update(CONFIRMED_KEY, true);
     return true;
   }
@@ -293,6 +293,8 @@ class Moving {
       return;
     }
     if (!await this.confirm(movable, target, { ask, here, goneExplained })) return;
+    // The move is the work: a removal of these sessions that is still waiting is cancelled, whoever asked for the move.
+    if (this.deps.claim) for (const m of movable) await this.deps.claim(m.session);
     const mine = movable.filter((m) => !handoff.handing.has(m.session.sessionId));
     for (const m of mine) handoff.handing.add(m.session.sessionId);
     let results;

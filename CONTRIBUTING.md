@@ -16,7 +16,7 @@ npm run build
 
 `npm test` runs `node --test "test/**/*.test.js"`. `npm run build` bundles `src/` into `dist/extension.js` with esbuild.
 
-Tests of Remove from Background shorten its 60 s restore window with the environment variable `FAMILIAR_RESTORE_WINDOW_MS` (a positive integer of milliseconds below 60000; anything else is ignored, so it can only shorten the window). It is a test hook, not a setting.
+Tests of Remove from Background shorten its 60 s restore window with the environment variable `FAMILIAR_RESTORE_WINDOW_MS` (a plain decimal integer of milliseconds from 1 to 59999, raised to at least 500; anything else is ignored, so it can only shorten the window). It is read only when the extension does not run as a production install (`ExtensionMode` is not `Production`), so the end-to-end tests must run the extension from a development or test host. It is a test hook, not a setting.
 
 ## Debug
 

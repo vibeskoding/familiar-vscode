@@ -177,10 +177,11 @@ test('Move All of sessions that share a missing folder, or missing sibling folde
 });
 
 test('Stop and Remove of a job whose folder is gone run from the home folder instead of failing', async () => {
-  const t = setup({ answers: ['Remove'] });
+  const t = setup({ restoreWindowMs: 60 });
   try {
     t.rows.push(job(1, { cwd: t.gone, name: TITLE }));
     await t.command('familiar.remove', { session: { ...t.rows[0] } });
+    await waitFor(() => t.stub.calls.some((a) => a[0] === 'rm'), 'the removal after the restore window');
     const rm = t.stub.calls.find((a) => a[0] === 'rm');
     assert.deepEqual(rm, ['rm', 'ab12cd01']);
     assert.deepEqual(t.messages('error'), []);

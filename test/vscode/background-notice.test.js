@@ -1,5 +1,6 @@
 'use strict';
-// The notice when Claude Code itself moves a session from Background to a chat panel, and Familiar's memory of its own hand-offs.
+// The notice when Claude Code itself takes a session into a chat panel and that stopped background work (the row stays in
+// Background as a chat-panel row, so a move that stopped nothing needs no notice), and Familiar's memory of its own hand-offs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -8,6 +9,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { FakeTabInputWebview } = require('./fake-vscode');
 const { activateExtension, ensureJobStates, waitFor, refreshAndWait } = require('./harness');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
+const { sources } = require('../../src/core');
 
 const OTHER_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
 const JOB_ID = 'ab12cd34';
@@ -16,6 +18,9 @@ const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
 const CHAT_TAB = 'claudeVSCodePanel';
 const RECENT_LIST_PLUS_MS = 1200;
+const NOTICE = /is now open in the chat panel/;
+const PENDING_AGENT = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a1' } };
+const STOPPED = '; 1 background task it was running was stopped';
 
 test('Handoff remembers its own hand-offs until a later listing has reflected them', () => {
   const t = handoffs();
@@ -53,11 +58,17 @@ function windowWith(rows) {
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER], claudeInstalled: true });
   const provider = run.fake.state.views['familiar.background'].options.treeDataProvider;
   const polls = () => calls.filter((a) => a.join(' ') === AGENTS).length;
-  const notices = () => run.fake.state.messages.filter((m) => /moved from Background/.test(m.message));
+  const notices = () => run.fake.state.messages.filter((m) => NOTICE.test(m.message));
+  /** The session's transcript: one turn and an agent still running, so the move to a panel stops one task. */
+  const writePending = () => {
+    const file = sources.transcriptOf(SESSION_ID, FOLDER, run.configDir);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, [{ type: 'user', message: { role: 'user', content: 'hello' } }, PENDING_AGENT].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  };
   /** Refresh and wait for the poll that follows, whose result is then fully processed. */
   const poll = () => refreshAndWait(run, polls);
   return {
-    run, calls, provider, notices, poll,
+    run, calls, provider, notices, poll, writePending,
     jobCalls: () => calls.filter((a) => ['stop', 'rm'].includes(a[0])),
     cleanup() {
       host.run = original;
@@ -69,16 +80,17 @@ function windowWith(rows) {
 // The sessions of this window's only folder are top-level rows of the view (no folder node).
 const listedRows = (w) => waitFor(async () => (await w.provider.getChildren()).some((n) => n.session), 'the listed rows');
 
-test('a session that goes from Background to a chat panel of this window is announced once', async () => {
+test('a session that goes from Background to a chat panel of this window, and had work stopped by it, is announced once', async () => {
   const rows = [row()];
   const w = windowWith(rows);
   try {
-    await listedRows(w);
+    w.writePending();
+    await w.poll();
     assert.deepEqual(w.notices(), [], 'nothing while it stays in Background');
     rows.splice(0, rows.length, panelRow());
     await w.poll();
     assert.equal(w.notices().length, 1);
-    assert.equal(w.notices()[0].message, '"Chat" moved from Background to the chat panel of this window');
+    assert.equal(w.notices()[0].message, `"Chat" is now open in the chat panel of this window${STOPPED}`);
     assert.deepEqual(w.notices()[0].items, [], 'a plain notice: no button, not modal');
     assert.equal(w.notices()[0].detail, undefined);
     await w.poll();
@@ -90,14 +102,30 @@ test('a session that goes from Background to a chat panel of this window is anno
   }
 });
 
-test('the notice names another window when the chat panel is in another window', async () => {
+test('a move that stopped nothing needs no notice: the row stays in Background', async () => {
   const rows = [row()];
   const w = windowWith(rows);
   try {
     await listedRows(w);
+    rows.splice(0, rows.length, panelRow());
+    await w.poll();
+    assert.deepEqual(w.notices(), []);
+    const shown = (await w.provider.getChildren()).filter((n) => n.session);
+    assert.deepEqual(shown.map((n) => n.session.sessionId), [SESSION_ID], 'still listed, as a chat-panel row');
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('the notice names another window when the chat panel is in another window', async () => {
+  const rows = [row()];
+  const w = windowWith(rows);
+  try {
+    w.writePending();
+    await w.poll();
     rows.splice(0, rows.length, panelRow({ inPanel: undefined, inOtherWindow: true }));
     await w.poll();
-    assert.equal(w.notices()[0].message, '"Chat" moved from Background to the chat panel of another window');
+    assert.equal(w.notices()[0].message, `"Chat" is now open in the chat panel of another window${STOPPED}`);
   } finally {
     w.cleanup();
   }
@@ -152,7 +180,8 @@ test('back to Background and into a chat panel again is a new transition, announ
   const rows = [row()];
   const w = windowWith(rows);
   try {
-    await listedRows(w);
+    w.writePending();
+    await w.poll();
     rows.splice(0, rows.length, panelRow());
     await w.poll();
     await waitFor(() => w.notices().length === 1, 'the first notice');

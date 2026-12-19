@@ -34,7 +34,11 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 ## A session left Background
 
-Claude Code can stop a background session and resume it in a chat panel on its own. Familiar shows `"<name>" moved from Background to the chat panel…` once. The session is under **Chat Panel** in Projects, in this window or, when the notice says another window, in that window.
+Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row (blue bullet), and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
+
+## I removed a session from Background by mistake
+
+Press **Restore** in the notification `Removed "<title>" from Background.`; it works for 60 s and nothing was deleted before then. After that the job is removed; the conversation is still in Projects (and `claude --resume`).
 
 ## Delete Permanently refuses
 

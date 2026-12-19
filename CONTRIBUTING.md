@@ -16,6 +16,8 @@ npm run build
 
 `npm test` runs `node --test "test/**/*.test.js"`. `npm run build` bundles `src/` into `dist/extension.js` with esbuild.
 
+Tests of Remove from Background shorten its 60 s restore window with the environment variable `FAMILIAR_RESTORE_WINDOW_MS` (a positive integer of milliseconds below 60000; anything else is ignored, so it can only shorten the window). It is a test hook, not a setting.
+
 ## Debug
 
 Open the folder in VS Code and press **F5**. The launch configuration "Run Familiar (Extension Development Host)" (`.vscode/launch.json`) runs the task "familiar: build (dev)" and starts an Extension Development Host with Familiar loaded.

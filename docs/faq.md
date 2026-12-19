@@ -17,7 +17,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **How do I continue a session of another folder in this window's chat panel?** Click it and choose **Move to This Project** in the notification (the other buttons are **Open Its Project**, which opens the session in its own folder's window, and **Attach to Terminal**), or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. The **Move to This Project** and **Move to Folder…** commands, and dragging session rows onto a folder, only move: they do not open the session, and the lists refresh when the move is done.
 
-**A session vanished from Background. Is it lost?** No. Claude Code can resume a background session in a chat panel by itself; Familiar shows a notice when that happens. Look under **Chat Panel** in Projects.
+**A session vanished from Background. Is it lost?** No. If you used Remove from Background, press **Restore** in its notification within 60 s; later the conversation is still in Projects. Claude Code can also resume a background session in a chat panel by itself: the row then stays in Background as a chat-panel row and is listed under **Chat Panel** in Projects.
 
 **I closed a tab and the session is still running. Is that a bug?** No, that is the point. Turn it off with `familiar.keepOnClose`.
 

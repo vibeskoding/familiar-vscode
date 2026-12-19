@@ -14,7 +14,8 @@ const HOURS_PER_DAY = 24;
 const UNGROUPED = 'Ungrouped';
 
 // Bullets (owner decision 2026-12-19). Colour = state: blue = in a chat panel, yellow = needs input, spinning blue = working,
-// green = completed, bright red = stopped or failed, white = saved conversation. A session outside this window's folders
+// green = completed, bright red = stopped or failed, white = saved conversation, white with a state word = stopped by the
+// user (`interrupted`), grey = the original of a rewound or forked chat (`rewound`). A session outside this window's folders
 // is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
 const STATES = {
   panel: { label: 'In chat panel', icon: 'circle-filled', color: 'charts.blue' },
@@ -23,19 +24,24 @@ const STATES = {
   done: { label: 'Completed', icon: 'circle-filled', color: 'charts.green' },
   stopped: { label: 'Stopped or failed', icon: 'circle-filled', color: 'familiar.failed' },
   saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },
+  interrupted: { label: 'Interrupted by you', icon: 'circle-filled', color: 'foreground' },
+  rewound: { label: 'Rewound or forked', icon: 'circle-filled', color: 'disabledForeground' },
 };
 const RING = 'circle-outline';
 const TOOLTIP_VALUE_CHARS = 120;
 const ELLIPSIS = '…';
 
-const END_STATE = { done: 'done', failed: 'stopped', waiting: 'waiting' };
+const END_STATE = { done: 'done', failed: 'stopped', waiting: 'waiting', interrupted: 'interrupted' };
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+// The text of the record Claude Code writes when the user stops a turn (Esc), with or without a tool call in flight.
+const INTERRUPT_TEXTS = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]']);
+const SHORT_ID_CHARS = 8;
 
 /** State key of a session: open in a chat panel, a background state, or how a saved conversation ended. */
 function stateOf(s) {
   if (!s) return 'saved';
   if (s.inPanel || s.inOtherWindow) return 'panel';
-  if (s.kind !== 'background') return END_STATE[s.endState] || 'saved';
+  if (s.kind !== 'background') return s.rewoundTo ? 'rewound' : END_STATE[s.endState] || 'saved';
   if (s.status === 'waiting' || s.waitingFor || s.state === 'blocked') return 'waiting';
   if (s.state === 'working' || s.status === 'busy') return 'working';
   if (s.state === 'failed' || s.state === 'stopped') return 'stopped';
@@ -79,15 +85,23 @@ function lastTurn(text) {
   return undefined;
 }
 
+/** True for the user record of an interrupt: its whole text is one of the two interrupt markers. O(blocks). */
+function isInterrupt(record) {
+  const c = record.message && record.message.content;
+  const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text) : [];
+  return parts.length === 1 && typeof parts[0] === 'string' && INTERRUPT_TEXTS.has(parts[0].trim());
+}
+
 /**
  * How a saved conversation ended, from the tail of its transcript: `done` (Claude finished its turn), `waiting` (it
- * asked a question that was never answered) or `failed` (the turn never finished: an API error, a tool call without
- * its result, a prompt or tool result without a reply, or an interrupt). Undefined when no turn is found.
+ * asked a question that was never answered), `interrupted` (the user stopped the turn) or `failed` (the turn never
+ * finished: an API error, a tool call without its result, a prompt or tool result without a reply). Undefined when no
+ * turn is found.
  */
 function endStateOf(text) {
   const o = lastTurn(text);
   if (!o) return undefined;
-  if (o.type === 'user') return 'failed';
+  if (o.type === 'user') return isInterrupt(o) ? 'interrupted' : 'failed';
   if (o.isApiErrorMessage) return 'failed';
   const content = o.message && Array.isArray(o.message.content) ? o.message.content : [];
   const tools = content.filter((b) => b && b.type === 'tool_use');
@@ -167,6 +181,12 @@ function clip(value, max) {
   return line.length <= max ? line : `${text.cleanDisplay(line.slice(0, max - 1))}${ELLIPSIS}`;
 }
 
+/** The State line of a row's tooltip: the state's label; a rewound original also names the newer chat (its first 8 characters). */
+function stateTextOf(s) {
+  const state = stateOf(s);
+  return state === 'rewound' ? `Rewound or forked into a newer chat (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})` : STATES[state].label;
+}
+
 /**
  * What a row's tooltip shows, as data: `{ title, rows }` with `rows` = `[key, value]` pairs of clean single lines (at most
  * 120 characters each), in the order State, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary;
@@ -177,7 +197,7 @@ function tooltipRows(s, now = Date.now()) {
   const started = Number.isFinite(s.startedAt) ? localStamp(s.startedAt) : '';
   const process = s.pid ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
-    ['State', STATES[stateOf(s)].label], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
+    ['State', stateTextOf(s)], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
     ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
     ['Prompt', firstLine(s.firstPrompt)], ['Summary', s.summary],
   ];
@@ -187,10 +207,12 @@ function tooltipRows(s, now = Date.now()) {
   };
 }
 
-/** The state word shown in a row's description for the two states that need action (colour alone must not carry them), else ''. */
+const STATE_WORDS = { waiting: 'needs input', interrupted: 'interrupted', rewound: 'rewound' };
+
+/** The state word shown in a row's description for the states that colour alone must not carry (needs input, failed, interrupted, rewound), else ''. */
 function stateWord(s) {
   const state = stateOf(s);
-  if (state === 'waiting') return 'needs input';
+  if (STATE_WORDS[state]) return STATE_WORDS[state];
   return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
 }
 
@@ -215,7 +237,7 @@ function accessibleLabel(s, { folders = [], subpath = '', now = Date.now() } = {
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
-const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in chat panel', done: 'done', saved: 'saved' };
+const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in chat panel', done: 'done', interrupted: 'interrupted', saved: 'saved', rewound: 'rewound' };
 
 /** `[state noun, count]` per state present in `sessions`, most urgent state first (the order of the status sort). O(n). */
 function stateCounts(sessions) {
@@ -424,9 +446,9 @@ function byLastActive(a, b) {
 }
 
 // Status order: what needs you first. Same status: by name.
-const STATUS_ORDER = ['waiting', 'stopped', 'working', 'panel', 'done', 'saved'];
+const STATUS_ORDER = ['waiting', 'stopped', 'working', 'panel', 'done', 'interrupted', 'saved', 'rewound'];
 
-/** By status (needs input, failed, working, in chat panel, completed, saved), then by name. */
+/** By status (needs input, failed, working, in chat panel, completed, interrupted, saved, rewound), then by name. */
 function byStatus(a, b) {
   return (STATUS_ORDER.indexOf(stateOf(a)) - STATUS_ORDER.indexOf(stateOf(b))) || byName(a, b);
 }
@@ -437,8 +459,8 @@ const SORTS = {
   nameDesc: { label: 'Name Z → A', compare: (a, b) => byName(b, a) },
   timeDesc: { label: 'Last active, newest first', compare: byLastActive },
   timeAsc: { label: 'Last active, oldest first', compare: (a, b) => byLastActive(b, a) },
-  statusAsc: { label: 'Status: needs input → failed → working → in panel → completed → saved', compare: byStatus },
-  statusDesc: { label: 'Status: saved → completed → in panel → working → failed → needs input', compare: (a, b) => byStatus(b, a) },
+  statusAsc: { label: 'Status: needs input → failed → working → in panel → completed → interrupted → saved → rewound', compare: byStatus },
+  statusDesc: { label: 'Status: rewound → saved → interrupted → completed → in panel → working → failed → needs input', compare: (a, b) => byStatus(b, a) },
 };
 const SORT_ALIASES = { name: 'nameAsc', lastActive: 'timeDesc' };
 

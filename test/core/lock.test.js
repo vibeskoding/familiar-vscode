@@ -23,7 +23,7 @@ const lockFile = (dir, id = SID) => path.join(dir, id);
 const setAge = (file) => fs.utimesSync(file, T0 / 1000, T0 / 1000);
 
 test('the default folder is familiar-locks in the OS temp folder, and the stale age is 60 s', () => {
-  assert.equal(path.basename(defaultDir()), 'familiar-locks');
+  assert.match(path.basename(defaultDir()), /^familiar-locks-[A-Za-z0-9_-]+$/, 'one folder per user');
   assert.ok(path.isAbsolute(defaultDir()));
   assert.equal(LOCK_FOLDER, 'familiar-locks');
   assert.equal(STALE_MS, 60000);

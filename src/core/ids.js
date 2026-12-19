@@ -16,6 +16,17 @@ function isSessionId(s) {
   return typeof s === 'string' && SESSION_ID.test(s);
 }
 
+/** The distinct valid session ids of a JSON array in `payload` (untrusted text), at most `max`; anything else gives []. O(length). */
+function parseSessionIds(payload, max) {
+  let list;
+  try {
+    list = JSON.parse(payload);
+  } catch {
+    return [];
+  }
+  return Array.isArray(list) ? [...new Set(list.filter(isSessionId))].slice(0, max) : [];
+}
+
 /** True for a background job id: 6 to 64 hex digits (Claude Code uses 8). */
 function isJobId(s) {
   return typeof s === 'string' && JOB_ID.test(s);
@@ -72,4 +83,4 @@ function insensitive(p) {
   return folded;
 }
 
-module.exports = { isSessionId, isJobId, isAbsolutePath, isInside, isSafeRel, safeJoin, insensitive };
+module.exports = { isSessionId, parseSessionIds, isJobId, isAbsolutePath, isInside, isSafeRel, safeJoin, insensitive };

@@ -394,3 +394,69 @@ test('backgroundIds and movedToPanel: a background session that is now in a pane
   assert.deepEqual(m.movedToPanel(new Set(), now), []);
   assert.deepEqual(m.movedToPanel(before, []), []);
 });
+
+test('sameFolder: a trailing separator, sibling prefixes and Windows paths', () => {
+  assert.equal(m.sameFolder(P('/w/repo'), P('/w/repo') + path.sep), true);
+  assert.equal(m.sameFolder(P('/w/repo/sub'), P('/w/repo')), false);
+  assert.equal(m.sameFolder(P('/w/repo'), P('/w/repo/sub')), false);
+  assert.equal(m.sameFolder(P('/w/repo2'), P('/w/repo')), false, 'a sibling that shares a prefix');
+  assert.equal(m.sameFolder('c:\\W\\Repo', 'C:\\w\\repo\\', path.win32), true, 'case and trailing separator on Windows');
+  assert.equal(m.sameFolder('C:/w/repo', 'C:\\w\\repo', path.win32), true);
+  assert.equal(m.sameFolder('D:\\w\\repo', 'C:\\w\\repo', path.win32), false);
+  assert.equal(m.sameFolder(undefined, P('/w/repo')), false);
+  assert.equal(m.sameFolder('rel', 'rel'), false, 'relative paths are never a folder');
+});
+
+test('isRunningJob: a process id, or a working or blocked state without one, on a background row only', () => {
+  assert.equal(m.isRunningJob(bg({ pid: 5, state: 'done' })), true);
+  assert.equal(m.isRunningJob(bg({ state: 'working' })), true);
+  assert.equal(m.isRunningJob(bg({ state: 'blocked' })), true);
+  assert.equal(m.isRunningJob(bg({ state: 'done' })), false);
+  assert.equal(m.isRunningJob({ kind: 'interactive', pid: 5 }), false);
+  assert.equal(m.isRunningJob(undefined), false);
+});
+
+test('isArchived never archives a job that is working or blocked, even without a process id', () => {
+  const old = { updatedAt: NOW - 400 * DAY, startedAt: NOW - 400 * DAY };
+  assert.equal(m.isArchived(bg({ ...old, state: 'done' }), {}, 14, NOW), true);
+  assert.equal(m.isArchived(bg({ ...old, state: 'working' }), {}, 14, NOW), false);
+  assert.equal(m.isArchived(bg({ ...old, state: 'blocked' }), {}, 14, NOW), false);
+  assert.equal(m.isArchived(bg({ ...old, state: 'working', sessionId: 'x' }), { archived: { x: 1 } }, 14, NOW), true, 'a manual mark still archives');
+});
+
+test('stateWord: needs input and failed in words; other states none', () => {
+  assert.equal(m.stateWord(bg({ state: 'blocked' })), 'needs input');
+  assert.equal(m.stateWord(bg({ state: 'failed' })), 'failed');
+  assert.equal(m.stateWord({ sessionId: 's', endState: 'failed' }), 'failed');
+  assert.equal(m.stateWord({ sessionId: 's', endState: 'waiting' }), 'needs input');
+  for (const s of [bg({ state: 'working', pid: 1 }), bg({ state: 'done' }), bg({ state: 'stopped' }), { sessionId: 's' }, { inPanel: true }]) assert.equal(m.stateWord(s), '', JSON.stringify(s));
+});
+
+test('agoWords: minutes, hours and days in words, singular at one', () => {
+  assert.equal(m.agoWords(NOW - 1 * MIN, NOW), '1 minute');
+  assert.equal(m.agoWords(NOW - 5 * MIN, NOW), '5 minutes');
+  assert.equal(m.agoWords(NOW - 59 * MIN, NOW), '59 minutes');
+  assert.equal(m.agoWords(NOW - 60 * MIN, NOW), '1 hour');
+  assert.equal(m.agoWords(NOW - 23 * 60 * MIN, NOW), '23 hours');
+  assert.equal(m.agoWords(NOW - DAY, NOW), '1 day');
+  assert.equal(m.agoWords(NOW - 3 * DAY, NOW), '3 days');
+  assert.equal(m.agoWords(0, NOW), '');
+  assert.equal(m.agoWords(undefined, NOW), '');
+});
+
+test('accessibleLabel starts with the visible label and names state, process, folder relation, sub-folder and age', () => {
+  const s = bg({ name: 'Fix login bug', state: 'blocked', pid: 7, cwd: P('/x/y'), updatedAt: NOW - 5 * MIN });
+  assert.equal(m.accessibleLabel(s, { folders: [P('/w/repo')], subpath: 'src/api', now: NOW }), 'Fix login bug, needs input, process running, folder not open in this window, in src/api, last active 5 minutes ago');
+  assert.equal(m.accessibleLabel(bg({ name: 'A', state: 'done', cwd: P('/w/repo') }), { folders: [P('/w/repo')], now: NOW }), 'A, completed, no process, last active 5 minutes ago');
+  assert.match(m.accessibleLabel(bg({ name: 'B', state: 'done', cwd: P('/w') }), { folders: [P('/w/repo')], now: NOW }), /^B, completed, no process, parent folder of this window's folder, last active 5 minutes ago$/);
+  assert.equal(m.accessibleLabel({ sessionId: 's', name: 'C' }, { now: NOW }), 'C, saved conversation, no process');
+});
+
+test('tooltip values longer than 120 characters end in an ellipsis and stay 120 long', () => {
+  const rows = Object.fromEntries(m.tooltipRows({ sessionId: 's', name: 'x', summary: 'z'.repeat(500), firstPrompt: 'p'.repeat(121) }, NOW).rows);
+  assert.equal(rows.Summary.length, 120);
+  assert.ok(rows.Summary.endsWith('…'));
+  assert.equal(rows.Prompt.length, 120);
+  const exact = Object.fromEntries(m.tooltipRows({ sessionId: 's', name: 'x', firstPrompt: 'p'.repeat(120) }, NOW).rows);
+  assert.equal(exact.Prompt, 'p'.repeat(120), 'exactly 120: unchanged');
+});

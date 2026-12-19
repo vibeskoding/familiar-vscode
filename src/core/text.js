@@ -14,6 +14,14 @@ function cleanDisplay(text, max = MAX_DISPLAY_CHARS) {
   return (cut.length < line.length ? cut.replace(HIGH_SURROGATE, '') : cut).trim();
 }
 
+/**
+ * `value` for a notification or a dialog: one clean line (`cleanDisplay`) in which Markdown link syntax is broken, because
+ * a notification renders `[text](command:...)` as a link and a title, a folder name or an alias is not trusted text.
+ */
+function forNotice(value, max) {
+  return cleanDisplay(value, max).replace(/\]\(/g, '] (');
+}
+
 /** The first line of an error's message with token-like substrings redacted, for a notice or a log: at most 300 characters. */
 function sanitizeError(err) {
   const raw = err && typeof err === 'object' ? err.message : err;
@@ -21,4 +29,4 @@ function sanitizeError(err) {
   return cleanDisplay(first.replace(SECRETS, '[redacted]'), MAX_ERROR_CHARS);
 }
 
-module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, sanitizeError };
+module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, forNotice, sanitizeError };

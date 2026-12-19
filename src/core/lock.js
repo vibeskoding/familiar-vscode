@@ -10,6 +10,7 @@ const ids = require('./ids');
 const { isOwnFolder } = require('./util');
 
 const LOCK_FOLDER = 'familiar-locks';
+const UNSAFE_NAME_CHARS = /[^A-Za-z0-9_-]/g;
 // Longer than the 30 s the CLI is given to answer, so a lock never expires under a launch that is still running.
 const STALE_MS = 60000;
 const DIR_MODE = 0o700;
@@ -17,9 +18,14 @@ const FILE_MODE = 0o600;
 const TOKEN_BYTES = 8;
 const NO_RELEASE = async () => undefined;
 
-/** The folder that holds the locks: `<os.tmpdir()>/familiar-locks`. */
+/** Who owns the locks: the user id on POSIX, the user name (reduced to safe characters) on Windows. */
+function ownerOf() {
+  return typeof process.getuid === 'function' ? String(process.getuid()) : os.userInfo().username.replace(UNSAFE_NAME_CHARS, '_');
+}
+
+/** The folder that holds the locks: `<os.tmpdir()>/familiar-locks-<user id>`, one folder per user, so a shared /tmp has no common path. */
 function defaultDir() {
-  return path.join(os.tmpdir(), LOCK_FOLDER);
+  return path.join(os.tmpdir(), `${LOCK_FOLDER}-${ownerOf()}`);
 }
 
 /** Create the lock file exclusively; false when it exists. */

@@ -24,6 +24,7 @@ const STATES = {
 };
 const RING = 'circle-outline';
 const TOOLTIP_VALUE_CHARS = 120;
+const ELLIPSIS = '…';
 
 const END_STATE = { done: 'done', failed: 'stopped', waiting: 'waiting' };
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
@@ -158,6 +159,12 @@ function describe(s, now = Date.now()) {
   return ago ? `· ${ago}` : '';
 }
 
+/** `value` as one clean line of at most `max` characters; a longer one ends in an ellipsis. */
+function clip(value, max) {
+  const line = text.cleanDisplay(value, Infinity);
+  return line.length <= max ? line : `${text.cleanDisplay(line.slice(0, max - 1))}${ELLIPSIS}`;
+}
+
 /**
  * What a row's tooltip shows, as data: `{ title, rows }` with `rows` = `[key, value]` pairs of clean single lines (at most
  * 120 characters each), in the order State, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary;
@@ -174,8 +181,36 @@ function tooltipRows(s, now = Date.now()) {
   ];
   return {
     title: labelOf(s),
-    rows: rows.map(([k, v]) => [k, text.cleanDisplay(v, TOOLTIP_VALUE_CHARS)]).filter(([, v]) => v !== ''),
+    rows: rows.map(([k, v]) => [k, clip(v, TOOLTIP_VALUE_CHARS)]).filter(([, v]) => v !== ''),
   };
+}
+
+/** The state word shown in a row's description for the two states that need action (colour alone must not carry them), else ''. */
+function stateWord(s) {
+  const state = stateOf(s);
+  if (state === 'waiting') return 'needs input';
+  return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
+}
+
+/** `5 minutes`, `1 hour`, `3 days`: how long ago `ms` was, in words for a screen reader; '' when unknown. */
+function agoWords(ms, now = Date.now()) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const minutes = Math.max(0, Math.round((now - ms) / MS_PER_MINUTE));
+  const [n, unit] = minutes < MINUTES_PER_HOUR ? [minutes, 'minute'] : minutes < MINUTES_PER_HOUR * HOURS_PER_DAY ? [Math.floor(minutes / MINUTES_PER_HOUR), 'hour'] : [Math.floor(minutes / (MINUTES_PER_HOUR * HOURS_PER_DAY)), 'day'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * What a screen reader says for a session row: `<title>, <state>, <process>[, folder not open in this window | parent folder of
+ * this window's folder][, in <subpath>], last active <n> <unit> ago`. It starts with the visible label.
+ */
+function accessibleLabel(s, { folders = [], subpath = '', now = Date.now() } = {}) {
+  const relation = relationOf(s, folders);
+  const where = relation === 'outside' ? ['folder not open in this window'] : relation === 'overlap' ? ['parent folder of this window\'s folder'] : [];
+  const last = lastActive(s, now);
+  const ago = agoWords(last, now);
+  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), s.pid ? 'process running' : 'no process', ...where,
+    ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
 const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in chat panel', done: 'done', saved: 'saved' };
@@ -198,7 +233,12 @@ function canOpenInPanel(s, folders, p = path) {
   return folders.some((f) => ids.isInside(s.cwd, f, p) && ids.isInside(f, s.cwd, p));
 }
 
-/** True when `s` has a folder and an id but its folder is not exactly one of the open `folders`: Move to This Folder applies. */
+/** True when folders `a` and `b` are the same folder (a trailing separator and, for Windows paths, letter case do not matter). */
+function sameFolder(a, b, p = path) {
+  return ids.isInside(a, b, p) && ids.isInside(b, a, p);
+}
+
+/** True when `s` has a folder and an id but its folder is not exactly one of the open `folders`: Move to This Window's Folder applies. */
 function isElsewhere(s, folders, p = path) {
   return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
 }
@@ -214,6 +254,11 @@ function isLiveJob(s) {
 /** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */
 function runsElsewhere(row, pid) {
   return row.pid ? row.pid !== pid : isLiveJob(row);
+}
+
+/** True for a background row whose job is running: it has a process id, or its state says working or blocked. */
+function isRunningJob(s) {
+  return Boolean(s) && s.kind === 'background' && (Boolean(s.pid) || isLiveJob(s));
 }
 
 /** Session ids of the background rows of `sessions`. O(n). */
@@ -390,7 +435,7 @@ function comparator(sortBy) {
 function isArchived(s, store, days, now = Date.now()) {
   const key = keyOf(s);
   if (store.archived && store.archived[key]) return true;
-  if (!days || s.pid) return false;
+  if (!days || s.pid || isLiveJob(s)) return false;
   const limit = now - days * MS_PER_DAY;
   const unarchived = (store.unarchivedAt && store.unarchivedAt[key]) || 0;
   return recency(s) > 0 && recency(s) < limit && unarchived < limit;
@@ -451,7 +496,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltipRows, stateCounts, isInside, canOpenInPanel, isElsewhere, isLiveJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

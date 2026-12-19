@@ -50,3 +50,13 @@ test('the regexes stay linear on adversarial input', () => {
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   assert.ok(ms < 1000, `took ${ms} ms`);
 });
+
+test('forNotice: a clean line in which no Markdown link can form', () => {
+  const t = require('../../src/core/text');
+  assert.equal(t.forNotice('[open](command:workbench.action.reloadWindow)'), '[open] (command:workbench.action.reloadWindow)');
+  assert.equal(t.forNotice('a\u202eb\u001b[31m [x](https://e.example)'), 'ab[31m [x] (https://e.example)');
+  assert.equal(t.forNotice('plain title'), 'plain title');
+  assert.equal(t.forNotice(undefined), '');
+  assert.equal(t.forNotice('x'.repeat(300)).length, 200);
+  assert.doesNotMatch(t.forNotice('](]( ]('), /\]\(/);
+});

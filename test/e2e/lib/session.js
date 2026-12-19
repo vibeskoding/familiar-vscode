@@ -6,7 +6,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 const vscode = require('vscode');
 const { Cdp } = require('./cdp');
-const { waitFor } = require('./wait');
+const { bounded, waitFor } = require('./wait');
+const { trace } = require('./trace');
 const workbench = require('./workbench');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
@@ -14,6 +15,7 @@ const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
 const EXTENSION_ID = 'vibeskoding.familiar';
 const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
 // Settings the launcher sets on purpose (the fake CLI and a short poll); a reset leaves them alone.
+const OPEN_STEP_MS = 60000;
 const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds']);
 
 const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
@@ -32,13 +34,18 @@ const settingKeys = () => Object.keys(MANIFEST.contributes.configuration.propert
 
 /** Activates Familiar, opens its sidebar and connects to the rendered workbench. Called once, before the first test. */
 async function open() {
+  const note = (message) => trace(fixture.root, `suite: ${message}`);
+  note('open: looking for the extension');
   const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (!extension) throw new Error(`${EXTENSION_ID} is not loaded in the window under test`);
-  await extension.activate();
+  await bounded('Familiar to activate', extension.activate(), OPEN_STEP_MS);
+  note('open: Familiar activated');
   if (!fs.existsSync(CLAUDE_BACKUP)) fs.cpSync(fixture.configDir, CLAUDE_BACKUP, { recursive: true, preserveTimestamps: true });
-  await vscode.commands.executeCommand('workbench.view.extension.familiar');
-  cdp = await Cdp.connect(fixture.debugPort);
+  await bounded('the Familiar sidebar to open', vscode.commands.executeCommand('workbench.view.extension.familiar'), OPEN_STEP_MS);
+  note('open: sidebar shown, connecting to DevTools');
+  cdp = await bounded('the DevTools connection', Cdp.connect(fixture.debugPort), OPEN_STEP_MS);
   await workbench.prepare(cdp);
+  note('open: connected');
 }
 
 function close() {

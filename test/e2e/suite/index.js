@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { run: runTests } = require('node:test');
 const { REPEAT } = require('../lib/repeat');
+const { trace } = require('../lib/trace');
 
 const TOP_LEVEL = 0;
 // Only the main journeys are repeated by FAMILIAR_E2E_REPEAT (the flake check); every other file registers one describe.
@@ -16,6 +17,8 @@ const TOP_LEVEL = 0;
 // ran the tests is gone. test/e2e/reload-check.js drives a second window from the launcher instead.
 const REPEATED_FILE = 'familiar.e2e.js';
 const INDENT = '  ';
+// Bound of one test or hook (the longest, an unanswered notice that hides by itself, takes about 15 s): a hang fails it.
+const TEST_TIMEOUT_MS = 120000;
 
 /** One report line per finished test, indented by its depth; a failure adds its message. */
 function line({ name, nesting, details }, failed) {
@@ -32,11 +35,13 @@ async function run() {
   const report = path.join(fixture.root, 'results.txt');
   const failures = [];
   const expected = names.reduce((sum, name) => sum + (name === REPEATED_FILE ? REPEAT : 1), 0);
-  const stream = runTests({ files, concurrency: 1, isolation: 'none' });
+  trace(fixture.root, `suite: entry reached, ${names.length} file(s)`);
+  const stream = runTests({ files, concurrency: 1, isolation: 'none', timeout: TEST_TIMEOUT_MS });
   let finishedTopLevel = 0;
   const done = new Promise((resolve) => {
     const finish = (failed) => (data) => {
       console.log(line(data, failed));
+      if (data.nesting === TOP_LEVEL) trace(fixture.root, `suite: ${failed ? 'failed' : 'finished'} ${data.name}`);
       if (failed) {
         failures.push(data.name);
         fs.writeFileSync(report, failures.join('\n'));

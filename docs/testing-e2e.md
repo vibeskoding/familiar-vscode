@@ -154,8 +154,8 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 | Leg | VS Code | Blocks the run? | Why this leg |
 |---|---|---|---|
 | ubuntu-latest, under `xvfb-run -a` | pinned `1.151.1` | Yes | The build the selectors were written against; the only leg run by the author (without xvfb: headless Ozone locally) |
-| macos-latest | pinned `1.151.1` | No (`continue-on-error`) | Real window on macOS; not run before |
-| windows-latest | pinned `1.151.1` | No (`continue-on-error`) | Real window; the fake CLI goes through `claude.cmd`; not run before |
+| macos-latest | pinned `1.151.1` | Yes | Real window on macOS. The first hosted run hung with no test output; the launcher now passes a mock keychain and no GPU there (see below) |
+| windows-latest | pinned `1.151.1` | Yes | Real window; the fake CLI goes through `claude.cmd`; green on the first hosted run |
 | ubuntu-latest | `stable` | No | One extra leg, about 2 minutes: early warning that a VS Code upgrade will break a selector |
 
 Choices and their reasons:
@@ -165,11 +165,19 @@ Choices and their reasons:
   not tried: **[UNVERIFIED]** whether it would pass.
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.
-- **macOS and Windows do not block until they have run green on a hosted runner.** Only Linux has been run by the author; a
-  required check nobody has seen pass would block pull requests on a guess. When each has been green for a while, set `experimental: false` in the matrix.
+- **The three pinned legs block** (Familiar is verified on all three operating systems); only the moving `stable` leg does not.
+- **Hangs fail fast.** Every step has a bound: the E2E CI step 15 minutes, the whole run 12, the suite 5 (`FAMILIAR_E2E_SUITE_WATCHDOG_MS`
+  shortens it to see the report), the reload check 3, the VS Code download 8, each DevTools call and each activation step in the suite.
+  A hung suite prints `progress.log` (one line per stage), saves `hung-window.png`, asks the window to quit and exits 1; the run
+  folder is uploaded. The first hosted macOS run printed nothing after the extension host started and ended in the 25 minute
+  job timeout, which is what these bounds replace.
+- **macOS flags** (`--use-mock-keychain`, `--password-store=basic`, `--disable-gpu`, `--disable-renderer-backgrounding`,
+  `--disable-backgrounding-occluded-windows`): the fake home folder has no login keychain and nobody can answer a keychain prompt
+  on a runner; a window nobody looks at may be throttled. **Hypothesis, not confirmed:** the next hosted macOS run will confirm it
+  (green), or `progress.log` will name the stage that hangs.
 - **Cache** of `.vscode-test` per OS, architecture and version for the pinned legs (saved only after a green run).
 - **On failure** the run uploads `results.txt`, one screenshot per failed test, the calls the fake CLI received and the VS Code logs
-  (`.cache/e2e/run-*`, hidden folder, so `include-hidden-files`), 7 days. Not the VS Code profile or the VS Code build.
+  (`.cache/e2e/run-*`, hidden folder, so `include-hidden-files`), 7 days, together with `progress.log` and `hung-window.png`. Not the VS Code profile or the VS Code build.
 - Every third-party action is pinned to a full commit SHA with its version in a comment (`checkout` v7.0.1, `setup-node` v7.2.0, `cache` v6.1.0,
   `upload-artifact` v7.0.2), permissions stay `contents: read`, and the job has a 25 minute timeout.
 - Validated with `npx --yes @action-validator/cli .github/workflows/ci.yml` (0.6.0, 2026-12-19; a GPL-3.0 tool run through

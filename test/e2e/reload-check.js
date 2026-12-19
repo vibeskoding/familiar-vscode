@@ -59,12 +59,14 @@ function stop(child) {
  * Starts the window (`executable` with `args`, which must not name a test runner), checks the behaviour and ends the window.
  * Resolves the lines it reports; rejects with the first thing that did not hold.
  */
-async function reloadCheck({ executable, args, env, port }) {
+async function reloadCheck({ executable, args, env, port, note = () => undefined }) {
   const child = cp.spawn(executable, args, { env: { ...process.env, ...env }, stdio: 'ignore' });
   let cdp;
   try {
+    note('reload: connecting');
     cdp = await Cdp.connect(port);
     await sectionsShown(cdp);
+    note('reload: sidebar shown, opening nodes');
     for (const [title, folder] of SECTIONS) await workbench.expandRow(cdp, title, folder);
     for (const title of SECTION_TITLES) {
       if (!(await expandable(cdp, title)).some((r) => r.expanded === 'true')) throw new Error(`${title} has no open node before the reload`);
@@ -72,8 +74,10 @@ async function reloadCheck({ executable, args, env, port }) {
 
     // A reload keeps the DevTools connection (same page, new document), so the old document is told apart by a marker it carries.
     await cdp.evaluate(() => { window.familiarE2eBeforeReload = true; });
+    note('reload: nodes open, reloading');
     await palette(cdp, 'Developer: Reload Window');
     await waitFor('the window to reload', async () => (await cdp.evaluate(() => window.familiarE2eBeforeReload !== true)), { timeoutMs: RELOAD_TIMEOUT_MS });
+    note('reload: reloaded, reading the sections');
     await sectionsShown(cdp);
     for (const title of SECTION_TITLES) {
       await waitFor(`${title} with an expandable node`, async () => (await expandable(cdp, title)).length > 0);

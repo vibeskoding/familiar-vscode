@@ -33,4 +33,13 @@ function waitPast(ms, why) {
   return pause(ms);
 }
 
-module.exports = { waitFor, waitPast, pause, DEFAULT_TIMEOUT_MS };
+/** Settles with `promise`, or rejects after `ms` saying what `what` was still waiting for: nothing may hang without a bound. */
+function bounded(what, promise, ms) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms: ${what}`)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+module.exports = { waitFor, waitPast, bounded, pause, DEFAULT_TIMEOUT_MS };

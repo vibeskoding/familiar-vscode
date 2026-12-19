@@ -14,7 +14,10 @@ const net = require('net');
 const path = require('path');
 const { downloadAndUnzipVSCode, runTests } = require('@vscode/test-electron');
 const { buildFixture } = require('./fixtures/build');
+const { Cdp } = require('./lib/cdp');
+const { bounded } = require('./lib/wait');
 const { reloadCheck } = require('./reload-check');
+const { trace } = require('./lib/trace');
 const { PINNED_VSCODE } = require('./version');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -27,6 +30,17 @@ const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // sets FAMILIAR_E2E_HEADED=1 and runs under xvfb-run, as the VS Code documentation shows for extension tests.
 const LINUX_ARGS = ['--disable-gpu', '--no-sandbox'];
 const HEADLESS_ARG = '--ozone-platform=headless';
+// macOS: the fake home folder has no login keychain, and a runner has no one to answer a keychain prompt ("Code Safe Storage"),
+// so the mock keychain and the basic password store are used; no GPU, and no throttling of a window nobody looks at.
+const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
+// Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. A normal run takes about
+// 105 s in all (the suite about 80 s, the reload check about 20 s).
+// FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
+const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 5 * 60 * 1000;
+const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
+const RUN_WATCHDOG_MS = 12 * 60 * 1000;
+const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;
+const ABORT_STEP_MS = 10000;
 
 /** A free TCP port on the loopback interface (the Chrome DevTools port of the window under test). */
 function freePort() {
@@ -56,6 +70,7 @@ function launchArgs(fixture, port, logsPath) {
     '--skip-release-notes',
     '--disable-telemetry',
     ...(linux ? LINUX_ARGS : []),
+    ...(process.platform === 'darwin' ? MACOS_ARGS : []),
     ...(headless ? [HEADLESS_ARG] : []),
   ];
 }
@@ -78,13 +93,36 @@ function windowEnv(fixture) {
   };
 }
 
-/** The suite, inside one window: resolves true when every test passed. */
+/**
+ * Best effort when a window hangs: print the progress log, take a screenshot of the window over DevTools and ask the browser to
+ * quit, each step bounded, so the run folder (kept for the CI artifact) says where it stopped.
+ */
+async function abortWindow(root, port, why) {
+  console.error(`not ok ${why}`);
+  try {
+    console.error(`progress.log:\n${fs.readFileSync(path.join(root, 'progress.log'), 'utf8')}`);
+  } catch {
+    console.error('progress.log: none (the suite entry never ran)');
+  }
+  try {
+    const cdp = await bounded('connecting for the screenshot', Cdp.connect(port, ABORT_STEP_MS), ABORT_STEP_MS);
+    const { data } = await bounded('the screenshot', cdp.send('Page.captureScreenshot', { format: 'png' }), ABORT_STEP_MS);
+    fs.writeFileSync(path.join(root, 'hung-window.png'), Buffer.from(data, 'base64'));
+    await bounded('closing the browser', cdp.send('Browser.close'), ABORT_STEP_MS).catch(() => undefined);
+    cdp.close();
+  } catch (e) {
+    console.error(`no screenshot of the hung window: ${e.message}`);
+  }
+}
+
+/** The suite, inside one window: resolves true when every test passed, false when one failed, 'hung' when the window stopped answering. */
 async function runSuite(vscodeExecutablePath, root) {
   const fixture = buildFixture(root);
   const port = await freePort();
   const logsPath = path.join(fixture.userData, 'logs');
+  trace(root, 'launcher: starting the suite window');
   try {
-    await runTests({
+    await bounded(`the suite did not finish within ${SUITE_WATCHDOG_MS / 1000} s`, runTests({
       vscodeExecutablePath,
       extensionDevelopmentPath: [REPO, CHAT_PANEL_STUB],
       extensionTestsPath: path.join(__dirname, 'suite', 'index.js'),
@@ -94,10 +132,14 @@ async function runSuite(vscodeExecutablePath, root) {
         FAMILIAR_E2E_ONLY: process.env.FAMILIAR_E2E_ONLY || '',
         FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       },
-    });
+    }), SUITE_WATCHDOG_MS);
     return true;
   } catch (e) {
     console.error(`The suite failed: ${e.message}`);
+    if (/did not finish|timed out/.test(e.message)) {
+      await abortWindow(root, port, e.message);
+      return 'hung';
+    }
     return false;
   }
 }
@@ -112,11 +154,14 @@ async function runReloadCheck(vscodeExecutablePath, root) {
     `--extensionDevelopmentPath=${REPO}`,
     `--extensionDevelopmentPath=${CHAT_PANEL_STUB}`,
   ];
+  trace(path.dirname(root), 'launcher: starting the reload-check window');
   try {
-    for (const line of await reloadCheck({ executable: vscodeExecutablePath, args, env: windowEnv(fixture), port })) console.log(line);
+    const run = reloadCheck({ executable: vscodeExecutablePath, args, env: windowEnv(fixture), port, note: (m) => trace(path.dirname(root), m) });
+    for (const line of await bounded(`the reload check did not finish within ${RELOAD_WATCHDOG_MS / 1000} s`, run, RELOAD_WATCHDOG_MS)) console.log(line);
     return true;
   } catch (e) {
     console.error(`not ok Reload Window: ${e.message}`);
+    if (/did not finish/.test(e.message)) await abortWindow(path.dirname(root), port, e.message);
     return false;
   }
 }
@@ -125,14 +170,25 @@ async function main() {
   if (!fs.existsSync(path.join(REPO, 'dist', 'extension.js'))) throw new Error('dist/extension.js is missing: run `npm run build` first');
   fs.mkdirSync(E2E_CACHE, { recursive: true });
   const root = fs.mkdtempSync(path.join(E2E_CACHE, 'run-'));
-  const vscodeExecutablePath = await downloadAndUnzipVSCode({
+  // Last resort: nothing below may keep the run alive past this bound; the CI step has its own, a little longer.
+  setTimeout(() => {
+    console.error(`not ok the whole run did not finish within ${RUN_WATCHDOG_MS / 1000} s; kept ${root}`);
+    process.exit(1);
+  }, RUN_WATCHDOG_MS).unref();
+  trace(root, 'launcher: getting VS Code');
+  const vscodeExecutablePath = await bounded('downloading VS Code', downloadAndUnzipVSCode({
     version: process.env.FAMILIAR_E2E_VSCODE || PINNED_VSCODE,
     cachePath: path.join(REPO, '.vscode-test'),
-  });
+  }), DOWNLOAD_WATCHDOG_MS);
 
   // One window at a time: the second one starts after the first has ended.
   const only = process.env.FAMILIAR_E2E_ONLY;
   const suitePassed = only === 'reload' ? true : await runSuite(vscodeExecutablePath, root);
+  if (suitePassed === 'hung') {
+    // The window may still be open: no second window until someone has looked at the logs.
+    console.error(`End-to-end run failed (hung window); kept ${root} (progress.log, hung-window.png, logs).`);
+    process.exit(1);
+  }
   const reloadPassed = only && only !== 'reload' ? true : await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload'));
   if (!suitePassed || !reloadPassed) {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);

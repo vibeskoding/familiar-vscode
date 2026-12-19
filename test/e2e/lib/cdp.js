@@ -1,18 +1,20 @@
 'use strict';
 // A minimal Chrome DevTools Protocol client (Node's global fetch and WebSocket, no dependency) for the VS Code window
 // under test. The extension API cannot read what a tree view shows, so the tests read the rendered workbench instead.
-const { pause } = require('./wait');
+const { bounded, pause } = require('./wait');
 
 const CONNECT_TIMEOUT_MS = 30000;
 const RETRY_MS = 250;
 const CALL_TIMEOUT_MS = 15000;
+const HTTP_TIMEOUT_MS = 5000;
+const OPEN_TIMEOUT_MS = 10000;
 
 /** The workbench page of the window listening on `port`, waited for until `timeoutMs`. */
 async function findWorkbench(port, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })).json();
       const page = targets.find((t) => t.type === 'page' && /workbench/.test(t.url));
       if (page) return page;
     } catch {
@@ -38,10 +40,10 @@ class Cdp {
   static async connect(port, timeoutMs = CONNECT_TIMEOUT_MS) {
     const page = await findWorkbench(port, timeoutMs);
     const socket = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
+    await bounded('the DevTools socket to open', new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
       socket.addEventListener('error', () => reject(new Error('cannot open the DevTools socket')), { once: true });
-    });
+    }), OPEN_TIMEOUT_MS);
     return new Cdp(socket);
   }
 

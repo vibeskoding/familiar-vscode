@@ -242,3 +242,66 @@ test('canStopSafely: only the job a /cd just created, working but idle, is stopp
   assert.equal(tasks.canStopSafely(job(), 2, own).pendingCount, 2);
   assert.equal(tasks.canStopSafely(job(), 0, { ownCdJob: undefined }).ok, false);
 });
+
+const START = Date.UTC(2026, 11, 19, 12, 5, 46, 476);
+const stamped = (record, ms) => ({ ...record, timestamp: new Date(ms).toISOString() });
+const since = (file, startedAt) => tasks.pendingBackgroundWork(file, fs, { since: startedAt });
+
+test('B1: only launches of the current process count; before, at and after the start, with the 2 s tolerance', async () => {
+  const at = (offset, id) => stamped(agentLaunch(id), START + offset);
+  const count = (...offsets) => since(transcript(offsets.map((o, i) => at(o, `a${i}`))), START);
+  assert.equal(await count(-3 * 3600000), 0, 'launched hours before the process started: it died with the old process');
+  assert.equal(await count(-2001), 0, 'just outside the tolerance');
+  assert.equal(await count(-2000), 1, 'exactly at the tolerance edge');
+  assert.equal(await count(-1), 1, 'a moment before the start: clock skew');
+  assert.equal(await count(0), 1, 'at the start');
+  assert.equal(await count(1), 1, 'just after');
+  assert.equal(await count(3600000), 1, 'long after');
+  assert.equal(await count(-3 * 3600000, -2001, -1, 0, 5000), 3, 'mixed: the real case, three old tasks then new ones');
+});
+
+test('B1: the real case: three launches of a chat-panel process, then a new job; the count is 0 for the new process and 3 for the old', async () => {
+  const lines = [
+    stamped(agentLaunch('a1'), Date.UTC(2026, 11, 19, 10, 32)), stamped(shellLaunch('b2'), Date.UTC(2026, 11, 19, 11, 9)), stamped(agentLaunch('a3'), Date.UTC(2026, 11, 19, 11, 19)),
+    stamped(chat('after the move'), START),
+  ];
+  const file = transcript(lines);
+  assert.equal(await since(file, START), 0);
+  assert.equal(await since(file, Date.UTC(2026, 11, 19, 9, 0)), 3, 'the process that launched them');
+});
+
+test('B1: unknown start or unreadable timestamp keeps the old, conservative count', async () => {
+  const file = transcript([stamped(agentLaunch('a1'), START - 3600000), agentLaunch('a2'), { ...agentLaunch('a3'), timestamp: 'not a date' }, { ...agentLaunch('a4'), timestamp: 12345 }]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 4, 'no since');
+  assert.equal(await since(file, undefined), 4);
+  assert.equal(await since(file, NaN), 4);
+  assert.equal(await since(file, null), 4);
+  assert.equal(await since(file, START), 3, 'only the launch with a good old timestamp drops; missing, invalid and non-string stay counted');
+});
+
+test('B1: a finished task is not counted whatever its time; a notification never revives an old launch', async () => {
+  const file = transcript([
+    stamped(agentLaunch('a1'), START + 1000), stamped(delivered('a1', 'completed'), START + 2000), stamped(agentLaunch('a2'), START + 3000),
+    stamped(agentLaunch('old'), START - 3600000), stamped(delivered('old', 'killed'), START - 3000000),
+  ]);
+  assert.equal(await since(file, START), 1);
+});
+
+test('B1: pendingFor and PendingTracker pass the row startedAt on, and a changed startedAt forces a reread', async () => {
+  const configDir = h.tempDir('test-tasks-');
+  const cwd = path.join(configDir, 'work', 'proj');
+  h.writeJsonl(sources.transcriptOf(SID, cwd, configDir), [stamped(agentLaunch('a1'), START - 3600000), stamped(agentLaunch('a2'), START + 5000)]);
+  assert.equal(await tasks.pendingFor({ sessionId: SID, cwd, startedAt: START }, { configDir }), 1);
+  assert.equal(await tasks.pendingFor({ sessionId: SID, cwd, startedAt: START - 7200000 }, { configDir }), 2);
+  assert.equal(await tasks.pendingFor({ sessionId: SID, cwd }, { configDir }), 2, 'no startedAt on the row');
+  let now = 1000000;
+  const calls = [];
+  const tracker = new tasks.PendingTracker({ clock: () => now, read: async (s) => { calls.push(s.startedAt); return calls.length; } });
+  const row = { sessionId: 'a', lastActivity: 1, startedAt: 10 };
+  await tracker.observe([row]);
+  await tracker.observe([{ ...row }]);
+  assert.deepEqual(calls, [10], 'same process, same transcript: no reread');
+  await tracker.observe([{ ...row, startedAt: 20 }]);
+  assert.deepEqual(calls, [10, 20], 'a new process rereads at once, without the 15 s wait');
+  assert.equal(tracker.count('a'), 2);
+});

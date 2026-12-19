@@ -322,7 +322,7 @@ class Handoff {
       if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
       const current = rows.find((x) => x.kind === 'background');
       if (rows.length && !current) return;
-      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status, waitingFor: current.waitingFor };
+      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, startedAt: current.startedAt, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s, { ownCdJob });
         if (!guard.ok) {

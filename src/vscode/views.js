@@ -12,6 +12,12 @@ const EPOCH_BYTES = 6;
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
+/** The tooltip row that says which window a chat-panel session is open in: for the Chat Panel group and for panel rows of Background. */
+function windowRow(session, section) {
+  const shown = section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow));
+  return shown ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [];
+}
+
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
  * `root` is that group's root (a drop on the row means the group the user sees). A needs-input or failed session says so in
@@ -27,7 +33,7 @@ class SessionItem extends vscode.TreeItem {
     this.groupRoot = root;
     this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
-    this.tooltip = tooltips.session(session, { extra: section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow)) ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
+    this.tooltip = tooltips.session(session, { extra: windowRow(session, section) });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };

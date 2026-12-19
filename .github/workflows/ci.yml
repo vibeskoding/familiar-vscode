@@ -157,7 +157,8 @@ jobs:
         run: npm run test:e2e
 
       # A failed run keeps its folder under .cache/e2e/run-*: result list, one screenshot per failed test, the VS Code
-      # logs and the calls the fake CLI received. Only those are uploaded, not the profile or the VS Code build.
+      # logs (suite window and reload-check window) and the calls the fake CLI and the chat panel stand-in received. Only
+      # those are uploaded, not the profile or the VS Code build.
       - name: Upload the logs and screenshots
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,7 +168,9 @@ jobs:
             .cache/e2e/run-*/results.txt
             .cache/e2e/run-*/*.png
             .cache/e2e/run-*/fake-claude-calls.jsonl
+            .cache/e2e/run-*/chat-panel-uris.txt
             .cache/e2e/run-*/user-data/logs/**
+            .cache/e2e/run-*/reload/user-data/logs/**
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7

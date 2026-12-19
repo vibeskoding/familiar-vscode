@@ -1,0 +1,114 @@
+'use strict';
+// Registry of the VS Code windows that run Familiar (no `vscode` import). Each window's extension host writes a heartbeat
+// `{ pid, startKey, at }`; a session whose process is a child of another window's registered host is "open in another
+// window". One small file per window under `<file>.d/`, so heartbeats of different windows never overwrite each other.
+// The files are untrusted input (any local process of the user can write them): shape, size, age and file name are checked.
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULT_TTL_MS = 15000;
+const FUTURE_SLACK_MS = 5000;
+const MAX_ENTRIES = 64;
+const MAX_FILE_BYTES = 4096;
+const MAX_START_KEY_CHARS = 100;
+const FILE_MODE = 0o600;
+const DIR_MODE = 0o700;
+const FILE_NAME = /^(\d{1,10})\.json$/;
+
+/** The entry `{ pid, startKey, at }`, or undefined when `e` is not a valid heartbeat at `now`. */
+function validWindow(e, now, ttlMs) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
+  if (!Number.isSafeInteger(e.pid) || e.pid < 2) return undefined;
+  if (typeof e.startKey !== 'string' || !e.startKey || e.startKey.length > MAX_START_KEY_CHARS) return undefined;
+  if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - ttlMs || e.at > now + FUTURE_SLACK_MS) return undefined;
+  return { pid: e.pid, startKey: e.startKey, at: e.at };
+}
+
+/** A heartbeat from its JSON text: the valid, unexpired entry, else undefined. Errors never carry the input. */
+function parseWindow(text, { now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
+  try {
+    return validWindow(JSON.parse(String(text)), now, ttlMs);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The valid, unexpired entries of a JSON array of heartbeats (at most 64 items; anything else gives []). O(text). */
+function parseWindows(text, { now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
+  let data;
+  try {
+    data = JSON.parse(String(text));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data) || data.length > MAX_ENTRIES) return [];
+  return data.map((e) => validWindow(e, now, ttlMs)).filter(Boolean);
+}
+
+/** The windows that run Familiar, as heartbeat files in `<file>.d/`. */
+class WindowRegistry {
+  constructor(file, { clock = Date.now, ttlMs = DEFAULT_TTL_MS } = {}) {
+    this.dir = `${file}.d`;
+    this.clock = clock;
+    this.ttlMs = ttlMs;
+  }
+
+  /** Record that the window whose extension host is `pid` (started at `startKey`) is alive now; also removes expired files. */
+  async beat(info) {
+    const { pid, startKey } = info || {};
+    const now = this.clock();
+    const entry = validWindow({ pid, startKey, at: now }, now, this.ttlMs);
+    if (!entry) throw new Error('Invalid window entry');
+    await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
+    const tmp = path.join(this.dir, `.${crypto.randomBytes(6).toString('hex')}.tmp`);
+    await fs.promises.writeFile(tmp, JSON.stringify(entry), { mode: FILE_MODE, flag: 'wx' });
+    try {
+      await fs.promises.rename(tmp, path.join(this.dir, `${entry.pid}.json`));
+    } catch (err) {
+      await fs.promises.rm(tmp, { force: true });
+      throw err;
+    }
+    await this.prune(now);
+  }
+
+  /** The valid, unexpired heartbeats of the other windows (not `selfPid`); no liveness check. At most 64 files are read. */
+  async others(selfPid) {
+    const now = this.clock();
+    const out = [];
+    for (const { pid, entry } of await this.entries(now)) if (entry && pid !== selfPid) out.push(entry);
+    return out;
+  }
+
+  /** Forget this window (on deactivate). */
+  async remove(pid) {
+    if (!Number.isSafeInteger(pid) || pid < 2) return;
+    await fs.promises.rm(path.join(this.dir, `${pid}.json`), { force: true });
+  }
+
+  /** `{ pid, entry }` for each heartbeat file (entry is undefined when invalid or expired): the file name must equal the pid inside. */
+  async entries(now) {
+    const names = (await fs.promises.readdir(this.dir).catch(() => [])).filter((n) => FILE_NAME.test(n)).slice(0, MAX_ENTRIES);
+    return Promise.all(names.map(async (name) => {
+      const pid = Number(FILE_NAME.exec(name)[1]);
+      try {
+        const file = path.join(this.dir, name);
+        const st = await fs.promises.lstat(file);
+        if (!st.isFile() || st.size > MAX_FILE_BYTES) return { pid, entry: undefined };
+        const entry = parseWindow(await fs.promises.readFile(file, 'utf8'), { now, ttlMs: this.ttlMs });
+        return { pid, entry: entry && entry.pid === pid ? entry : undefined };
+      } catch {
+        return { pid, entry: undefined };
+      }
+    }));
+  }
+
+  /** Delete heartbeat files that expired (a window that crashed leaves one behind). */
+  async prune(now) {
+    for (const { pid, entry } of await this.entries(now)) {
+      if (!entry) await fs.promises.rm(path.join(this.dir, `${pid}.json`), { force: true });
+    }
+  }
+}
+
+module.exports = { WindowRegistry, parseWindow, parseWindows, DEFAULT_TTL_MS };

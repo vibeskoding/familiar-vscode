@@ -34,14 +34,41 @@ function pickJob(job) {
   return { state: job.state, detail: job.detail, needs: job.needs, output: { result }, lastTerminalAt: job.lastTerminalAt, updatedAt: job.updatedAt };
 }
 
+/**
+ * The parsed state.json of background job `id` as `{ mtimeMs, job }`; undefined when the job folder is not a real
+ * folder, the file is not a plain file, is over 1 MiB, cannot be read or parsed. When `cachedMtimeMs` equals the file's
+ * mtime the file is not read and `job` is undefined. The object may hold credentials (`providerEnv`): callers keep only
+ * the fields they need and never log it. Errors never carry the file's text.
+ */
+async function readJobState(configDir, id, { cachedMtimeMs } = {}) {
+  if (!ids.isJobId(id)) return undefined;
+  try {
+    const dir = path.join(configDir, 'jobs', id);
+    const file = path.join(dir, 'state.json');
+    const [dst, st] = await Promise.all([fs.promises.lstat(dir), fs.promises.lstat(file)]);
+    if (!dst.isDirectory() || !st.isFile() || st.size > MAX_STATE_BYTES) return undefined;
+    if (cachedMtimeMs === st.mtimeMs) return { mtimeMs: st.mtimeMs, job: undefined };
+    const job = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+    return job && typeof job === 'object' && !Array.isArray(job) ? { mtimeMs: st.mtimeMs, job } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Every agent-view session (`claude agents --json --all`) with its summary and where its process lives. */
 class AgentsSource {
-  /** `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension). */
-  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run } = {}) {
+  /**
+   * `claudePath` is a function returning the program; `table` a host.ProcessTable (one per extension); `windows` a
+   * function (sync or async) returning the other windows' `{ pid, startKey }` heartbeats (windows.WindowRegistry.others).
+   */
+  constructor(claudePath, { table = new host.ProcessTable(), configDir = host.configDir(), runner = host.run, windows, clock = Date.now } = {}) {
     this.claudePath = claudePath;
     this.table = table;
     this.configDir = configDir;
     this.runner = runner;
+    this.windows = windows;
+    this.clock = clock;
+    this.last = undefined;
     this.jobs = new Map();
     this.flight = new SingleFlight();
   }
@@ -49,18 +76,32 @@ class AgentsSource {
   /**
    * Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another window's;
    * `startKey` identifies the process for a safe kill. One process-table snapshot per call.
-   * Concurrent calls share one run. O(sessions) time and memory plus one external command and one snapshot.
+   * Concurrent calls share one run; with `maxAgeMs` a result younger than that is returned as it is (the same array:
+   * read-only). O(sessions) time and memory plus one external command and one snapshot.
    */
-  list() {
+  list({ maxAgeMs = 0 } = {}) {
+    if (maxAgeMs > 0 && this.last && this.clock() - this.last.at < maxAgeMs) return Promise.resolve(this.last.rows);
     return this.flight.run('list', () => this.listNow());
   }
 
   async listNow() {
     const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
-    const table = await this.snapshotOf(raw);
-    const rows = model.dedupeBySession(raw.map((s) => this.mark(s, table)));
+    const [table, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
+    const rows = model.dedupeBySession(raw.map((s) => this.mark(s, table, others)));
     this.forgetJobsNotIn(rows);
-    return Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
+    const result = await Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
+    this.last = { at: this.clock(), rows: result };
+    return result;
+  }
+
+  /** Map pid -> startKey of the other windows' extension hosts; empty when none are given or they cannot be read. */
+  async otherWindows() {
+    try {
+      const list = typeof this.windows === 'function' ? await this.windows() : [];
+      return new Map((Array.isArray(list) ? list : []).filter((w) => w && Number.isSafeInteger(w.pid) && typeof w.startKey === 'string').map((w) => [w.pid, w.startKey]));
+    } catch {
+      return new Map();
+    }
   }
 
   /** The process table rows of the listed pids and their parents; empty when it cannot be read (nothing is marked). */
@@ -72,15 +113,20 @@ class AgentsSource {
     }
   }
 
-  /** Add `startKey`, and mark an interactive session whose process is a child of a VS Code extension host. */
-  mark(s, table) {
+  /**
+   * Add `startKey`, and mark an interactive session whose process is a child of this window's extension host
+   * (`inPanel`) or of another window's: a registered host with the same start key, else a process whose command line
+   * says `--type=extensionHost` (`inOtherWindow`). Only the direct parent is known.
+   */
+  mark(s, table, others = new Map()) {
     const row = Number.isSafeInteger(s.pid) ? table.get(s.pid) : undefined;
     if (!row) return s;
     const marked = { ...s, startKey: row.startKey };
     if (s.kind === 'background' || !s.sessionId) return marked;
     if (row.ppid === process.pid) return { ...marked, inPanel: true };
     const parent = table.get(row.ppid);
-    return parent && model.isExtensionHost(parent.command) ? { ...marked, inOtherWindow: true } : marked;
+    const registered = parent && others.get(row.ppid) === parent.startKey;
+    return parent && (registered || model.isExtensionHost(parent.command)) ? { ...marked, inOtherWindow: true } : marked;
   }
 
   /** Add `lastActivity` (the transcript's last write); `empty` when the session has no transcript (no message sent). */
@@ -97,21 +143,16 @@ class AgentsSource {
   /** Add `summary` and `updatedAt` from the job's state file, re-parsed only when it changed. */
   async enrich(s) {
     if (s.kind !== 'background' || !ids.isJobId(s.id)) return s;
-    const file = path.join(this.configDir, 'jobs', s.id, 'state.json');
-    try {
-      const st = await fs.promises.stat(file);
-      if (!st.isFile() || st.size > MAX_STATE_BYTES) return s;
-      let hit = this.jobs.get(s.id);
-      if (!hit || hit.mtimeMs !== st.mtimeMs) {
-        const job = pickJob(JSON.parse(await fs.promises.readFile(file, 'utf8')));
-        // lastTerminalAt reproduces the terminal agent view's order (checked on 20 sessions, 2026-12-19).
-        hit = { mtimeMs: st.mtimeMs, summary: model.summaryOf(job), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
-        this.jobs.set(s.id, hit);
-      }
-      return { ...s, summary: hit.summary, updatedAt: Number.isFinite(hit.updatedAt) ? hit.updatedAt : undefined };
-    } catch {
-      return s;
+    let hit = this.jobs.get(s.id);
+    const read = await readJobState(this.configDir, s.id, { cachedMtimeMs: hit && hit.mtimeMs });
+    if (!read) return s;
+    if (read.job) {
+      const job = pickJob(read.job);
+      // lastTerminalAt reproduces the terminal agent view's order (checked on 20 sessions, 2026-12-19).
+      hit = { mtimeMs: read.mtimeMs, summary: model.summaryOf(job), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
+      this.jobs.set(s.id, hit);
     }
+    return { ...s, summary: hit.summary, updatedAt: Number.isFinite(hit.updatedAt) ? hit.updatedAt : undefined };
   }
 
   /** Drop cached job summaries of jobs that are no longer listed. */
@@ -121,4 +162,4 @@ class AgentsSource {
   }
 }
 
-module.exports = { AgentsSource, hasConversation, transcriptOf };
+module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, MAX_STATE_BYTES };

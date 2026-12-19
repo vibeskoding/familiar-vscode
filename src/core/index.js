@@ -11,4 +11,5 @@ module.exports = {
   text: require('./text'),
   trash: require('./trash'),
   util: require('./util'),
+  windows: require('./windows'),
 };

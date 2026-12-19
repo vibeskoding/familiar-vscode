@@ -1,0 +1,104 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const windows = require('../../src/core/windows');
+const h = require('./helpers');
+
+test.after(h.cleanup);
+
+const NOW = Date.UTC(2026, 11, 19, 3, 0, 0);
+const entry = (extra = {}) => ({ pid: 4242, startKey: '8123456', at: NOW - 1000, ...extra });
+const parse = (value, opts) => windows.parseWindow(typeof value === 'string' ? value : JSON.stringify(value), { now: NOW, ...opts });
+
+test('parseWindow accepts a fresh heartbeat and nothing else', () => {
+  assert.deepEqual(parse(entry()), { pid: 4242, startKey: '8123456', at: NOW - 1000 });
+  assert.deepEqual(parse({ ...entry(), extra: 'dropped' }), { pid: 4242, startKey: '8123456', at: NOW - 1000 });
+  assert.equal(parse(entry({ startKey: 'Sat Dec 19 09:30:00 2026' })).startKey, 'Sat Dec 19 09:30:00 2026');
+  for (const bad of [entry({ pid: 1 }), entry({ pid: 0 }), entry({ pid: -5 }), entry({ pid: 1.5 }), entry({ pid: '4242' }), entry({ pid: undefined }),
+    entry({ startKey: '' }), entry({ startKey: 5 }), entry({ startKey: 'k'.repeat(101) }), entry({ startKey: undefined }),
+    entry({ at: 'now' }), entry({ at: null }), entry({ at: NaN }), entry({ at: undefined }), null, 'text', 5, [], [entry()]]) {
+    assert.equal(parse(bad), undefined, JSON.stringify(bad));
+  }
+  for (const text of ['', 'not json', '{', undefined, null]) assert.equal(windows.parseWindow(text, { now: NOW }), undefined, String(text));
+  assert.equal(parse(entry({ startKey: 'k'.repeat(100) })).startKey.length, 100, 'limit');
+});
+
+test('parseWindow: time window and limits (ttl, ttl +- 1, future slack)', () => {
+  assert.equal(parse(entry({ at: NOW - 15000 })), undefined, 'exactly ttl old is expired');
+  assert.ok(parse(entry({ at: NOW - 14999 })));
+  assert.ok(parse(entry({ at: NOW + 5000 })));
+  assert.equal(parse(entry({ at: NOW + 5001 })), undefined);
+  assert.ok(parse(entry({ at: NOW - 59999 }), { ttlMs: 60000 }));
+  assert.equal(parse(entry({ at: NOW - 60000 }), { ttlMs: 60000 }), undefined);
+  assert.doesNotThrow(() => windows.parseWindow('{"secret":"sk-ant-LEAK', { now: NOW }));
+});
+
+test('parseWindows: an array of at most 64 heartbeats; invalid items are dropped', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => entry({ pid: 100 + i }));
+  assert.equal(windows.parseWindows(JSON.stringify(many(64)), { now: NOW }).length, 64);
+  assert.deepEqual(windows.parseWindows(JSON.stringify(many(65)), { now: NOW }), []);
+  assert.deepEqual(windows.parseWindows(JSON.stringify([entry(), entry({ pid: 1 }), 'x']), { now: NOW }).map((e) => e.pid), [4242]);
+  for (const text of ['', '{}', 'null', 'garbage', undefined]) assert.deepEqual(windows.parseWindows(text, { now: NOW }), [], String(text));
+});
+
+const fresh = (opts = {}) => {
+  const dir = h.tempDir();
+  const clock = { now: NOW };
+  const file = path.join(dir, 'windows.json');
+  return { dir, file, clock, registry: new windows.WindowRegistry(file, { clock: () => clock.now, ...opts }) };
+};
+
+test('WindowRegistry: beat, others, remove; one private file per window', async () => {
+  const { registry, file } = fresh();
+  assert.deepEqual(await registry.others(1), [], 'no folder yet');
+  await registry.beat({ pid: 4242, startKey: 'A' });
+  await registry.beat({ pid: 5151, startKey: 'B' });
+  const all = await registry.others(1);
+  assert.deepEqual(all.map((e) => [e.pid, e.startKey, e.at]).sort(), [[4242, 'A', NOW], [5151, 'B', NOW]]);
+  assert.deepEqual((await registry.others(4242)).map((e) => e.pid), [5151], 'a window does not list itself');
+  assert.deepEqual(fs.readdirSync(`${file}.d`).sort(), ['4242.json', '5151.json'], 'no temp files are left behind');
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(`${file}.d`).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(`${file}.d`, '4242.json')).mode & 0o777, 0o600);
+  }
+  await registry.beat({ pid: 4242, startKey: 'A2' });
+  assert.equal((await registry.others(5151))[0].startKey, 'A2', 'a beat replaces the previous heartbeat');
+  await registry.remove(4242);
+  assert.deepEqual((await registry.others(1)).map((e) => e.pid), [5151]);
+  await registry.remove(4242);
+  await registry.remove(-1);
+  await registry.remove('x');
+  assert.deepEqual((await registry.others(1)).map((e) => e.pid), [5151]);
+});
+
+test('WindowRegistry: expired heartbeats are ignored and removed; concurrent beats of different windows do not lose each other', async () => {
+  const { registry, clock, file } = fresh();
+  await registry.beat({ pid: 4242, startKey: 'A' });
+  clock.now += 14999;
+  assert.equal((await registry.others(1)).length, 1);
+  clock.now += 2;
+  assert.deepEqual(await registry.others(1), [], 'older than the ttl');
+  assert.equal(fs.existsSync(path.join(`${file}.d`, '4242.json')), true, 'reading does not delete');
+  await registry.beat({ pid: 5151, startKey: 'B' });
+  assert.deepEqual(fs.readdirSync(`${file}.d`), ['5151.json'], 'a beat prunes the crashed window');
+  await Promise.all(Array.from({ length: 20 }, (_, i) => registry.beat({ pid: 1000 + i, startKey: `K${i}` })));
+  assert.equal((await registry.others(1)).length, 21, 'no lost update');
+});
+
+test('WindowRegistry: invalid beats throw; tampered files are ignored', async () => {
+  const { registry, file } = fresh();
+  for (const bad of [{ pid: 1, startKey: 'A' }, { pid: 0, startKey: 'A' }, { pid: 5.5, startKey: 'A' }, { pid: 4242, startKey: '' }, { pid: 4242 }, {}, undefined, null]) {
+    await assert.rejects(registry.beat(bad), /Invalid window entry/, JSON.stringify(bad));
+  }
+  await registry.beat({ pid: 4242, startKey: 'A' });
+  const dir = `${file}.d`;
+  fs.writeFileSync(path.join(dir, '7777.json'), JSON.stringify(entry({ pid: 8888, at: NOW })));
+  fs.writeFileSync(path.join(dir, '6666.json'), 'garbage');
+  fs.writeFileSync(path.join(dir, '5555.json'), JSON.stringify({ ...entry({ pid: 5555, at: NOW }), pad: 'x'.repeat(5000) }));
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  fs.writeFileSync(path.join(dir, '..hidden.json'), JSON.stringify(entry({ at: NOW })));
+  fs.mkdirSync(path.join(dir, '4444.json'));
+  assert.deepEqual((await registry.others(1)).map((e) => e.pid), [4242], 'wrong pid in the file, garbage, over 4 KiB, other names and folders are skipped');
+});

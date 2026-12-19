@@ -196,3 +196,83 @@ test('AgentsSource: lastActivity from the transcript; empty without one; invalid
   assert.equal(rows.find((r) => r.sessionId === '../x').empty, undefined);
   assert.equal(rows.find((r) => r.cwd === 'relative').empty, undefined);
 });
+
+test('AgentsSource: another window is recognised through the registry (same start key), with the command line as the fallback', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const sid = (n) => `${String(n).repeat(8)}-2222-4333-8444-555555555555`;
+  const agents = [
+    { kind: 'interactive', pid: 100, sessionId: sid(1), cwd },
+    { kind: 'interactive', pid: 200, sessionId: sid(2), cwd },
+    { kind: 'interactive', pid: 300, sessionId: sid(3), cwd },
+    { kind: 'interactive', pid: 400, sessionId: sid(4), cwd },
+    { kind: 'background', id: '99ee0aa8', pid: 500, sessionId: sid(5), cwd },
+  ];
+  const table = tableOf({
+    100: { ppid: 70, command: 'claude', startKey: 'K100' }, 70: { ppid: 1, command: 'Code Helper (Plugin) --type=utility', startKey: 'H70' },
+    200: { ppid: 71, command: 'claude', startKey: 'K200' }, 71: { ppid: 1, command: 'Code Helper (Plugin) --type=utility', startKey: 'H71-NEW' },
+    300: { ppid: 72, command: 'claude', startKey: 'K300' }, 72: { ppid: 1, command: 'node --type=extensionHost', startKey: 'H72' },
+    400: { ppid: 73, command: 'claude', startKey: 'K400' }, 73: { ppid: 1, command: 'pty host', startKey: 'H73' },
+    500: { ppid: 70, command: 'claude --bg', startKey: 'K500' },
+  });
+  const windows = async () => [{ pid: 70, startKey: 'H70' }, { pid: 71, startKey: 'H71-OLD' }, { pid: 73, startKey: 'WRONG' }, { pid: 'x', startKey: 1 }, null];
+  const src = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows });
+  const rows = await src.list();
+  const by = (n) => rows.find((r) => r.sessionId === sid(n));
+  assert.equal(by(1).inOtherWindow, true, 'parent is a registered host with the same start key');
+  assert.equal(by(2).inOtherWindow, undefined, 'registered pid, but another process now (start key differs)');
+  assert.equal(by(3).inOtherWindow, true, 'fallback: --type=extensionHost on the command line');
+  assert.equal(by(4).inOtherWindow, undefined, 'a terminal host (not registered, start key mismatch) is not a window');
+  assert.equal(by(5).inOtherWindow, undefined, 'background sessions are never marked');
+  const none = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents) });
+  assert.equal((await none.list()).find((r) => r.sessionId === sid(1)).inOtherWindow, undefined, 'without a registry nothing changes');
+  const broken = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows: async () => { throw new Error('unreadable'); } });
+  assert.equal((await broken.list()).find((r) => r.sessionId === sid(3)).inOtherWindow, true, 'a failing registry falls back to the command line');
+  const syncList = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows: () => [{ pid: 70, startKey: 'H70' }] });
+  assert.equal((await syncList.list()).find((r) => r.sessionId === sid(1)).inOtherWindow, true, 'a synchronous provider works too');
+});
+
+test('AgentsSource.list({ maxAgeMs }): a young result is returned as it is, an old one is listed again', async () => {
+  const cfg = h.tempDir();
+  const clock = { now: 1000 };
+  const { runner, calls } = fakeRunner([{ kind: 'interactive', sessionId: SID, cwd: path.join(h.REPO, 'w') }]);
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner, clock: () => clock.now });
+  const first = await src.list();
+  assert.equal(calls.length, 1);
+  clock.now += 999;
+  assert.equal(await src.list({ maxAgeMs: 1000 }), first, 'younger than 1 s: the same array');
+  assert.equal(calls.length, 1);
+  clock.now += 1;
+  const second = await src.list({ maxAgeMs: 1000 });
+  assert.notEqual(second, first, 'exactly 1 s old: listed again');
+  assert.equal(calls.length, 2);
+  await src.list({ maxAgeMs: 0 });
+  await src.list();
+  assert.equal(calls.length, 4, 'no maxAgeMs: always a fresh listing');
+  assert.equal(await new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner }).list({ maxAgeMs: 5000 }).then((r) => r.length), 1, 'nothing cached yet: lists');
+});
+
+test('readJobState: validated folder and file, size cap, unchanged-file shortcut, no input text in failures', async () => {
+  const cfg = h.tempDir();
+  const put = (id, body) => {
+    fs.mkdirSync(path.join(cfg, 'jobs', id), { recursive: true });
+    fs.writeFileSync(path.join(cfg, 'jobs', id, 'state.json'), body);
+  };
+  put('99ee0aa8', JSON.stringify({ state: 'done', providerEnv: { K: MARKER } }));
+  const read = await sources.readJobState(cfg, '99ee0aa8');
+  assert.equal(read.job.state, 'done');
+  assert.equal(typeof read.mtimeMs, 'number');
+  const same = await sources.readJobState(cfg, '99ee0aa8', { cachedMtimeMs: read.mtimeMs });
+  assert.deepEqual(same, { mtimeMs: read.mtimeMs, job: undefined }, 'unchanged: not read again');
+  assert.equal((await sources.readJobState(cfg, '99ee0aa8', { cachedMtimeMs: read.mtimeMs - 1 })).job.state, 'done');
+  put('aaaaaaaa', 'x'.repeat(sources.MAX_STATE_BYTES + 1));
+  put('bbbbbbbb', 'x'.repeat(sources.MAX_STATE_BYTES));
+  put('cccccccc', '{"x": "sk-ant-FRAGMENT');
+  put('dddddddd', '[1,2]');
+  put('eeeeeeee', 'null');
+  for (const id of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc', 'dddddddd', 'eeeeeeee']) {
+    const got = await sources.readJobState(cfg, id);
+    assert.equal(got, undefined, id);
+  }
+  for (const bad of ['../x', '', undefined, 'zz', '99ee0aa8/..', 'ffffffff']) assert.equal(await sources.readJobState(cfg, bad), undefined, String(bad));
+});

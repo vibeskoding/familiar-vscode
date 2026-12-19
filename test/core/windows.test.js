@@ -87,6 +87,30 @@ test('WindowRegistry: expired heartbeats are ignored and removed; concurrent bea
   assert.equal((await registry.others(1)).length, 21, 'no lost update');
 });
 
+test('intervalMs: a window that polls slowly stays alive for 3 intervals; invalid intervals count as absent', async () => {
+  assert.deepEqual(parse(entry({ intervalMs: 20000, at: NOW - 59999 })), { pid: 4242, startKey: '8123456', at: NOW - 59999, intervalMs: 20000 });
+  assert.equal(parse(entry({ intervalMs: 20000, at: NOW - 60000 })), undefined, 'exactly 3 intervals old is expired');
+  assert.equal(parse(entry({ intervalMs: 2000, at: NOW - 14999 })).intervalMs, 2000, 'a fast poller still gets the 15 s floor');
+  assert.equal(parse(entry({ intervalMs: 2000, at: NOW - 15000 })), undefined);
+  assert.equal(parse(entry({ intervalMs: 20000, at: NOW + 5001 })), undefined, 'the future slack still applies');
+  for (const bad of [999, 3600001, 0, -5, NaN, Infinity, '5000', null, {}]) {
+    const got = parse(entry({ intervalMs: bad, at: NOW - 20000 }));
+    assert.equal(got, undefined, `${String(bad)} is ignored, so the plain 15 s lifetime applies`);
+    assert.equal(parse(entry({ intervalMs: bad })).intervalMs, undefined);
+  }
+  assert.equal(parse(entry({ intervalMs: 1000 })).intervalMs, 1000);
+  assert.equal(parse(entry({ intervalMs: 3600000 })).intervalMs, 3600000);
+  const { registry, clock } = fresh();
+  await registry.beat({ pid: 4242, startKey: 'A', intervalMs: 20000 });
+  await registry.beat({ pid: 5151, startKey: 'B', intervalMs: 'junk' });
+  clock.now += 40000;
+  assert.deepEqual((await registry.others(1)).map((e) => [e.pid, e.startKey, e.intervalMs]), [[4242, 'A', 20000]], 'the slow window lives, the one without a valid interval expired');
+  clock.now += 20001;
+  assert.deepEqual(await registry.others(1), []);
+  await registry.beat({ pid: 7000, startKey: 'C' });
+  assert.deepEqual(fs.readdirSync(`${path.join(registry.dir.slice(0, -2))}.d`), ['7000.json'], 'expired files are pruned by the next beat, each by its own lifetime');
+});
+
 test('WindowRegistry: invalid beats throw; tampered files are ignored', async () => {
   const { registry, file } = fresh();
   for (const bad of [{ pid: 1, startKey: 'A' }, { pid: 0, startKey: 'A' }, { pid: 5.5, startKey: 'A' }, { pid: 4242, startKey: '' }, { pid: 4242 }, {}, undefined, null]) {

@@ -12,17 +12,30 @@ const FUTURE_SLACK_MS = 5000;
 const MAX_ENTRIES = 64;
 const MAX_FILE_BYTES = 4096;
 const MAX_START_KEY_CHARS = 100;
+const MIN_INTERVAL_MS = 1000;
+const MAX_INTERVAL_MS = 3600000;
+const MISSED_BEATS = 3;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 const FILE_NAME = /^(\d{1,10})\.json$/;
 
-/** The entry `{ pid, startKey, at }`, or undefined when `e` is not a valid heartbeat at `now`. */
+/** The writer's poll interval when it is a finite number of 1 s to 1 h; anything else counts as absent. */
+function validInterval(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= MIN_INTERVAL_MS && value <= MAX_INTERVAL_MS ? value : undefined;
+}
+
+/**
+ * The entry `{ pid, startKey, at[, intervalMs] }`, or undefined when `e` is not a valid heartbeat at `now`. A heartbeat
+ * expires after `max(ttlMs, 3 x its own intervalMs)`: a window that polls rarely is not declared dead after a few seconds.
+ */
 function validWindow(e, now, ttlMs) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return undefined;
   if (!Number.isSafeInteger(e.pid) || e.pid < 2) return undefined;
   if (typeof e.startKey !== 'string' || !e.startKey || e.startKey.length > MAX_START_KEY_CHARS) return undefined;
-  if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - ttlMs || e.at > now + FUTURE_SLACK_MS) return undefined;
-  return { pid: e.pid, startKey: e.startKey, at: e.at };
+  const intervalMs = validInterval(e.intervalMs);
+  const lifetime = Math.max(ttlMs, MISSED_BEATS * (intervalMs || 0));
+  if (typeof e.at !== 'number' || !Number.isFinite(e.at) || e.at <= now - lifetime || e.at > now + FUTURE_SLACK_MS) return undefined;
+  return intervalMs === undefined ? { pid: e.pid, startKey: e.startKey, at: e.at } : { pid: e.pid, startKey: e.startKey, at: e.at, intervalMs };
 }
 
 /** A heartbeat from its JSON text: the valid, unexpired entry, else undefined. Errors never carry the input. */
@@ -54,11 +67,14 @@ class WindowRegistry {
     this.ttlMs = ttlMs;
   }
 
-  /** Record that the window whose extension host is `pid` (started at `startKey`) is alive now; also removes expired files. */
+  /**
+   * Record that the window whose extension host is `pid` (started at `startKey`) is alive now; also removes expired files.
+   * `intervalMs` is how often this window beats (it keeps the entry alive for 3 intervals, at least `ttlMs`).
+   */
   async beat(info) {
-    const { pid, startKey } = info || {};
+    const { pid, startKey, intervalMs } = info || {};
     const now = this.clock();
-    const entry = validWindow({ pid, startKey, at: now }, now, this.ttlMs);
+    const entry = validWindow({ pid, startKey, intervalMs, at: now }, now, this.ttlMs);
     if (!entry) throw new Error('Invalid window entry');
     await fs.promises.mkdir(this.dir, { recursive: true, mode: DIR_MODE });
     const tmp = path.join(this.dir, `.${crypto.randomBytes(6).toString('hex')}.tmp`);

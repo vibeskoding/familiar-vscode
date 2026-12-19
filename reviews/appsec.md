@@ -1,11 +1,14 @@
 # Secure code review: Familiar 0.1.0
 
 ```text
-Verdict: GO with conditions: no Critical or High finding; 2 Medium findings become follow-ups with owners and due dates
-Change: familiar f98b72e...287cd68 (branch release/0.1.0; 47 files, +9,298 / -542 lines over src/, test/, package.json, .github/workflows/, tools/release/)
+Verdict (round 2, final for 0.1.0): GO with conditions: no Critical, High or Medium finding open in code; M-2 stays open until the owner confirms two repository settings
+Change: familiar f98b72e...49ba6ca (round 1: f98b72e...287cd68; round 2 delta: 287cd68...49ba6ca, 43 files, +3,179 / -912 lines over src/, test/, .github/workflows/)
+Artifact: familiar-0.1.0.vsix sha256 4781a025b60f0ccb4783869e200a998950d561e49d3a456e1c630b143e4f4f1c (17 files)
 Reviewed: 2026-12-19 by application security engineer (appsec); authors: core-eng (src/core), vscode-eng (src/vscode, manifest, packaging)
-Covers: this exact range only. New commits need a delta review.
+Covers: this exact range and artifact only. New commits need a delta review.
 ```
+
+Round 2 (re-verification of the fixes and of the new surface) is in section 7. Sections 1 to 6 are the round 1 record. Their status cells were updated where round 2 changed them; the finding descriptions were left as written.
 
 - **Independence.** The reviewer wrote the security requirements (SR-1 to SR-26) but no code, tests or workflows in this range.
 - **Range note.** The brief named HEAD as 3c8aed3. While this review ran, HEAD moved to 287cd68, which adds only `test/smoke/smoke.test.js` (263 lines). `src/` is identical at both commits.
@@ -38,37 +41,38 @@ Covers: this exact range only. New commits need a delta review.
 
 ## 3. Security requirement status
 
-Applied: **21**. Partly applied: **5**. Not applied: **0**. Accepted residual: **1** (SR-8b).
+Round 1: applied **21**, partly applied **5**, not applied **0**, accepted residual **1** (SR-8b).
+Round 2: applied **26**, partly applied **0**. SR-8b is resolved: one file per request, claimed by an atomic rename. SR-26 is applied in code; its repository-settings part is tracked as M-2. The "Status" cells below are the round 2 values.
 
 | SR | Status | Evidence (file:line) | Gap |
 |---|---|---|---|
 | SR-1 absolute programs only | Applied | `src/core/host.js:31-34` (absolute PATH entries only), `:42-50`, `:104-115` (bare name refused with ENOENT), `:67-69` (System32 tools), `:21` (`/bin/ps`) | none |
 | SR-2 no shell, `.cmd` via node | Applied | `src/core/host.js:84-97` (entry passes `isSafeRel`), `:113` (`.bat` refused), `:142` (`shell: false`) | integrated terminal path: L-3 |
 | SR-3 argv boundaries | Applied | `src/core/model.js:209-243` (`--` before free text, `flagSafeName`, `requireSessionId`), `src/vscode/cli.js:20-22` | none |
-| SR-4 identifier validation | **Partly** | `src/core/ids.js:7-22`, `src/core/host.js:306-308`; job ids checked at `src/vscode/extension.js:365,389,583-589,821`, `src/vscode/deletion.js:44` | L-1: `extension.js:410,418,637` pass `s.id` unchecked |
+| SR-4 identifier validation | Applied (round 2; round 1: partly) | `src/core/ids.js:7-22`, `src/core/host.js:306-308`; job ids checked at `src/vscode/extension.js:365,389,583-589,821`, `src/vscode/deletion.js:44` | L-1: `extension.js:410,418,637` pass `s.id` unchecked |
 | SR-5 path containment | Applied | `src/core/ids.js:32-62`, `src/core/sources.js:15-18`, `src/core/trash.js:83-87` | none |
 | SR-6 trash move (amended: EXDEV copy without links) | Applied | `src/core/trash.js:192-206` (exclusive mkdir 0700), `:209-222`, `:254-263` (atomic manifest 0600), `:271-296` (running check, rollback); tests `test/core/trash.test.js:307,331,369` | none |
 | SR-7 restore | Applied | `src/core/trash.js:299-322` (schema, 1 MiB, 10,000 items), `:341-351` (conflict pre-check), `:358-380`; test `:290` | race window: L-5 |
 | SR-8 pending.json | Applied | `src/core/pending.js:20-46,56-64,83-99`, `src/vscode/requests.js:11-27`, `src/vscode/extension.js:544-551` | lost update: SR-8b |
-| SR-8b concurrent writers | **Accepted residual** | read-modify-write without a lock (`src/core/pending.js:67-81`) | Decision 2026-12-19 by the orchestrator: document for 0.1.0; impact is at most one dropped cross-window request (Low) |
+| SR-8b concurrent writers | Resolved (round 2; round 1: accepted residual) | read-modify-write without a lock (`src/core/pending.js:67-81`) | Decision 2026-12-19 by the orchestrator: document for 0.1.0; impact is at most one dropped cross-window request (Low) |
 | SR-9 kill identity (amended: pid + start key) | Applied | `src/core/sources.js:75-84` (start key from the listing snapshot), `src/core/host.js:311-322`, `src/vscode/extension.js:685`; tests `test/vscode/safety.test.js:27,53` | none |
 | SR-10 Windows CIM query | Applied | `src/core/host.js:22,295-299` (fixed script, `-NoProfile -NonInteractive`, 10 s, 8 MiB) | cost: L-6 |
-| SR-11 bounded reads | **Partly** | memory bounded: `src/core/util.js:43-65`, `src/core/search.js:123-223` (64 MiB default, 256 MiB ceiling, 4 MiB per file), `src/core/sources.js:103`, `src/core/projects.js:17-20` | M-1: each changed transcript is re-read from byte 0 (unbounded I/O and CPU); L-7 |
+| SR-11 bounded reads | Applied (round 2; round 1: partly) | memory bounded: `src/core/util.js:43-65`, `src/core/search.js:123-223` (64 MiB default, 256 MiB ceiling, 4 MiB per file), `src/core/sources.js:103`, `src/core/projects.js:17-20` | M-1: each changed transcript is re-read from byte 0 (unbounded I/O and CPU); L-7 |
 | SR-12 caches pruned | Applied | `src/core/projects.js:212-216`, `src/core/sources.js:118-121`, `src/core/search.js:152-165` | none |
 | SR-13 state.json allow-list | Applied | `src/core/sources.js:32-35,106`; parse errors swallowed without input (`:113`) | none |
 | SR-14 single-flight, clamped intervals | Applied | `src/core/util.js:23-36`, `src/core/sources.js:54-56`, `src/core/projects.js:140-143`, `src/vscode/lifecycle.js:56-114`, `src/vscode/extension.js:63-67` | none |
 | SR-15 workspace trust | Applied | `src/vscode/cli.js:86-100`, `src/vscode/extension.js:60,374,433,544-551,867`, `src/vscode/terminals.js:21`; tests `test/vscode/activate.test.js:172,189` | none |
 | SR-16 settings | Applied | `src/vscode/extension.js:48-53`, `src/vscode/cli.js:50-57`; tests `test/vscode/manifest.test.js:89,104` | none |
 | SR-17 URIs and markdown | Applied | `src/core/model.js:183-186`, `src/vscode/extension.js:77-82,352-353`; no `MarkdownString` in `src/` | walkthrough links also use `workbench.view.extension.familiar` (built-in, argument-free): accepted |
-| SR-18 destructive actions gated | **Partly** | modals at `src/vscode/extension.js:681-692,786-798`, `src/vscode/deletion.js:81`; pending.json cannot delete or kill (`src/vscode/requests.js:11-20`) | L-4: Stop has no modal; Open from pending.json or a notice can stop an idle background process (hand-off) |
+| SR-18 destructive actions gated | Applied (round 2; round 1: partly) | modals at `src/vscode/extension.js:681-692,786-798`, `src/vscode/deletion.js:81`; pending.json cannot delete or kill (`src/vscode/requests.js:11-20`) | L-4: Stop has no modal; Open from pending.json or a notice can stop an idle background process (hand-off) |
 | SR-19 sanitised errors | Applied | `src/core/text.js:18-22`, `src/vscode/cli.js:34-41`; every `showErrorMessage` uses `cliMessage` | status bar shows raw stdout: L-2 |
-| SR-20 display text | **Partly** | `src/core/text.js:11-15`; used for titles (`src/core/projects.js:114-116`), names in argv and the manifest title | L-2 |
+| SR-20 display text | Applied (round 2; round 1: partly) | `src/core/text.js:11-15`; used for titles (`src/core/projects.js:114-116`), names in argv and the manifest title | L-2 |
 | SR-21 no content in logs | Applied | no `console.*` or OutputChannel in `src/`; workspaceState keeps only ids, names, folders (`src/vscode/extension.js:291-296`) | none |
 | SR-22 disposal | Applied | `src/vscode/lifecycle.js:7-48`, `src/vscode/extension.js:845-850,868` | none |
 | SR-23 file modes, remote URIs | Applied | `src/core/pending.js:15-16,90-92`, `src/core/trash.js:24-25`, `src/vscode/extension.js:77-82` | none |
 | SR-24 exact cwd attribution | Applied | `src/core/projects.js:60-63,186`; delete uses the session's own id under its encoded folder (`src/core/trash.js:36-43`) | none |
 | SR-25 linear regex | Applied | no RegExp built from input; `test/core/text.test.js` adversarial input | none |
-| SR-26 release hygiene | **Partly** | tools from a lockfile with `--ignore-scripts` (`.github/workflows/release.yml:100,166`); VSIX allow-list (`.vscodeignore`) | L-8, L-9 |
+| SR-26 release hygiene | Applied in code (round 2; round 1: partly); settings: M-2 | tools from a lockfile with `--ignore-scripts` (`.github/workflows/release.yml:100,166`); VSIX allow-list (`.vscodeignore`) | L-8, L-9 |
 
 ## 4. Findings
 
@@ -104,7 +108,7 @@ Totals: Critical **0**, High **0**, Medium **2**, Low **9**.
 | Authentication, sessions, CSRF, cookies, SQL, XSS, XML, SSRF, open redirect, cryptography | Not applicable: no server, browser frontend, database, XML parsing, outbound fetch of user URLs or cryptographic code in this extension |
 | Shipped VSIX identity | Not part of this verdict (condition C-1) |
 
-## 6. Verdict and conditions
+## 6. Verdict and conditions (round 1, superseded by section 7)
 
 **GO with conditions** for f98b72e...287cd68. There is no Critical or High finding, and every in-scope area was assessed.
 
@@ -115,4 +119,58 @@ Totals: Critical **0**, High **0**, Medium **2**, Low **9**.
 | C-3 | M-1 follow-up: tail-only and incremental indexing | core-eng | 2027-01-31, or before 0.2.0, whichever comes first |
 | C-4 | Low findings L-1 to L-9 are notes; L-1 and L-9 are one-line fixes and worth doing before the repository goes public | core-eng (L-5, L-6, L-7, L-9), vscode-eng (L-1, L-3, L-4, L-8), both (L-2) | at the owners' discretion |
 
-The residual risk from SR-8b (pending.json lost update) was accepted on 2026-12-19 by orchestrator decision for 0.1.0.
+The residual risk from SR-8b (pending.json lost update) was accepted on 2026-12-19 by orchestrator decision for 0.1.0. Round 2 removed it (section 7).
+
+## 7. Round 2: re-verification (287cd68...49ba6ca)
+
+### 7.1 Method and evidence
+- **Range.** Delta `git diff 287cd68..49ba6ca` over `src/`, `test/` and `.github/`: 43 files, +3,179 / -912 lines, 20 commits. The working tree was clean apart from an untracked `reviews/qa.md`.
+- **Tests.** `node --test "test/**/*.test.js"` at 49ba6ca: **273 pass, 0 fail**.
+- **Artifact.** The VSIX at `.cache/20261219_pkg/familiar-0.1.0.vsix` has sha256 `4781a025…4f1c` (matches the orchestrator's value) and 17 files.
+  - Its `extension/dist/extension.js` has sha256 `c4bdba55…3c7a`, identical to the worktree's `dist/extension.js`.
+  - That bundle was built at 2026-12-19 07:11 +07:00, after the last commit touching `src/` (0c81f69, 07:09 +07:00). The two commits after 0c81f69 do not touch `src/`, and the tree was clean.
+  - This closes C-1 for this build. It shows the bundle matches the built source; it is not a byte-for-byte reproducible rebuild.
+- **Scanners.** Still none installed; same limits as round 1.
+- **Later commits.** 4b88f31 and 0729365 landed after 49ba6ca. They change only `README.md`, `docs/privacy.md`, `reviews/` and `test/smoke/smoke.test.js`: no `src/`, workflow or manifest change. The VSIX hash was unchanged when re-checked after them.
+
+### 7.2 Finding status
+| # | Round 1 sev | Status | Evidence (file:line) |
+|---|---|---|---|
+| M-1 | Medium | **Fixed** | `src/core/search.js:218-231`: the first load reads only the last `4 x maxFileBytes`; growth on the same dev/ino reads from `scanOffset`; `isCancelled` is polled per line, and a cancelled load keeps nothing (`:194-215`) |
+| M-2 | Medium | **Fixed in code; open in settings** | `.github/workflows/release.yml:52,78` (full fetch, tag must be an ancestor of `origin/main`), `:145` (owner-settings note). The `marketplace` environment reviewers and the `v*` tag ruleset are GitHub settings, not verifiable from the repository; they count as absent until shown. Severity unchanged (R1 + I3 = Medium) |
+| L-1 | Low | Fixed | `src/vscode/extension.js:86-88` (`runJob` refuses a non-hex id before spawning), used at `:378,388-389` and `src/vscode/handoff.js:109,162,170`; deletion stops only rows that pass `onlyStoppable` (`src/vscode/deletion.js:32,107-115`) |
+| L-2 | Low | Fixed | `src/core/model.js:103,117-119,170,231`, `src/core/search.js:41`, `src/core/projects.js:69,93,132`, `src/core/trash.js:386` (manifest title cleaned and capped on read), `src/vscode/editor.js:31` (status bar), `src/vscode/extension.js:125` |
+| L-3 | Low | Fixed | `src/vscode/terminals.js:15,33-35`: terminals launch from `host.spawnPlan` (absolute file; `.cmd` -> node + JS entry; `.bat` refused) |
+| L-4 | Low | Fixed | Stop has a modal (`src/vscode/extension.js:505-510`). Requests and the "needs input" notice use `openWithoutStopping` (`src/vscode/handoff.js:247-250`; `src/vscode/extension.js:126,280-281`): a running background session is attached in a terminal, never stopped |
+| L-5 | Low | Fixed | `src/core/trash.js:235-288`: files move by `link` + `unlink` (EEXIST instead of replace); EXDEV uses an exclusive copy and on failure removes only what this call created; links are recreated exclusively; folders claim the target with an exclusive `mkdir`. Residual: in the EXDEV folder path, a file written into the just-claimed empty folder by another process between the `mkdir` and the copy would be removed on a copy failure. Negligible; no action |
+| L-6 | Low | Fixed | `src/core/host.js:245-247` (CIM filter built from `Number(pid)` only), `:255-326` (per-pid cache, one command at a time, `LC_ALL=C` for `ps`), `:362` (kill always asks the system afresh: `fresh: true`) |
+| L-7 | Low | Fixed | `src/core/projects.js:143-176`: one 50,000-file cap across the whole listing, newest first |
+| L-8 | Low | Fixed | `.github/workflows/ci.yml:55`, `.github/workflows/release.yml:104` (`npm ci --ignore-scripts`, then an explicit build) |
+| L-9 | Low | Fixed | Fixtures use synthetic names; a grep of `test/` for the round 1 names returns nothing |
+
+### 7.3 New surface
+| Surface | Checks found in code | Same-user forgery impact | Result |
+|---|---|---|---|
+| Window registry `windows.json.d/<pid>.json` (`src/core/windows.js`) | File name `^\d{1,10}\.json$` must equal the pid inside (`:20,105-120`); <= 4 KiB, regular file via `lstat` (`:112-113`); schema: pid >= 2, `startKey` <= 100 chars, finite `at` within the TTL and <= 5 s in the future, interval 1 s to 1 h (`:23-39`); <= 64 files read (`:107`); atomic write 0600, folder 0700 (`:79-87`); prune removes only `<digits>.json` (`:123-127`) | A forged heartbeat marks a session "open in another window" only if it names the session's real parent pid and that parent's real start key (`src/core/sources.js:126-129`). The only effect is fail-safe: the row moves to "Open in Chat", and rename and delete refuse (`src/vscode/deletion.js:16-29`). Forging cannot make a session look closed: the command-line check of the parent still applies | OK |
+| Per-request pending files `pending/<ms>-<hex>.json` (`src/core/pending.js`) | Name pattern (`:13`), <= 16 KiB regular file via `lstat` (`:79-80`), exactly one valid entry with the round 1 schema (`:24-35,41-56`), newest 64 files, newest 32 entries (`:75,92`), atomic write 0600 (`:100-108`), claim by atomic rename so only one window acts (`:113-128`) | Unchanged from round 1: only open, focus or new; `open` only for a session the current listing shows in a folder open here, and now never stops a process (L-4). The lost-update residual (SR-8b) is gone | OK, see N-1 |
+| Delete also moves `file-history/<sid>/` and `tasks/<sid>/`; refuses while the session runs anywhere | Fixed rel shapes for the new kinds (`src/core/trash.js:45-46,60-61`); same `safeJoin`, realpath and no-replace moves as the other kinds; `isRunningRow` counts a chat panel here, a chat panel in another window, or any pid (`src/vscode/deletion.js:16`) | A tampered manifest can name only these fixed shapes for its own session id | OK |
+
+### 7.4 New finding
+| # | Sev (R, I) | CWE | OWASP | Location | Source -> sink | Exploit scenario | Fix and negative test |
+|---|---|---|---|---|---|---|---|
+| N-1 | Low (R1: needs same-user write access to VS Code's global storage; I2: that user's files in another folder are deleted) | CWE-59 Improper Link Resolution Before File Access ('Link Following') | A01:2025 | `src/core/pending.js:131-141` (`prune` removes every regular file in `pending/` whose name is not a live request and that is older than 10 minutes), `:100` (`mkdir` with `recursive` accepts an existing symlink); the same pattern, limited to `<digits>.json` names, at `src/core/windows.js:79,123-127` | a `pending` folder replaced by a symlink -> `readdir` follows it -> `rm` on files in the link target | As a same-user process that cannot delete files in a folder directly (for example, an agent sandbox that can write VS Code's global storage but not `~/Documents`), I replace `pending/` with a symlink to `~/Documents`. The next `add` deletes every regular file there older than 10 minutes. | Before reading or pruning, `lstat` the folder and refuse unless it is a real directory, not a symlink, owned by the current user. Delete only Familiar's own leftovers by name (`.tmp-*`, `*.claim-*`, request-pattern names) instead of "any regular file". Apply the same `lstat` check in `WindowRegistry`. **Test:** make `pending` a symlink to a temp folder holding an old `notes.txt`; after `add`, `notes.txt` still exists and `add` reports the folder as unusable |
+
+Notes (no finding):
+- `readdir` of `pending/` and `windows.json.d/` loads every name before filtering. A same-user process can slow this but gains nothing.
+- The registry reads the first 64 matching names in directory order, not the newest. Junk files could hide a real window, but the command-line fallback keeps detection fail-safe.
+
+### 7.5 Verdict and conditions (round 2)
+**GO with conditions** for f98b72e...49ba6ca and the VSIX with sha256 `4781a025…4f1c`.
+- Open findings: Critical 0, High 0, Medium 1 (M-2, settings part only), Low 1 (N-1).
+- Every round 1 finding is fixed in code. Every in-scope area was assessed.
+
+| # | Condition | Owner | Due |
+|---|---|---|---|
+| C-1 | Done for this build (section 7.1). A tag on any other commit needs a delta review | orchestrator | done |
+| C-2 | M-2: the repository owner enables required reviewers on the `marketplace` environment and a `v*` tag ruleset, and shows evidence (a settings screenshot or API output) before the first tag push. The alternative is a recorded risk acceptance by the risk owner | repository owner | before the first tag push |
+| C-3 | N-1: refuse a symlinked `pending/` or `windows.json.d/` folder and prune by name only | core-eng | before 0.2.0 or 2027-01-31, whichever comes first |

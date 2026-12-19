@@ -1,6 +1,6 @@
 # Getting started
 
-This tutorial takes about 10 minutes. You will start a session, close its tab, watch it keep working, find it again and delete and restore one safely. It describes Familiar 0.1.0.
+This tutorial takes about 10 minutes. You will start a session, close its tab, watch it keep working, find it again and delete and restore one safely. It describes Familiar 0.1.1.
 
 ## Before you begin
 

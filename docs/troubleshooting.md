@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Describes Familiar 0.1.0.
+Describes Familiar 0.1.1.
 
 ## The `claude` CLI is not found
 
@@ -21,7 +21,17 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 - Run **Familiar: Open in Chat Panel (retry)** from the session's context menu.
 - Or use **Attach to Terminal**.
-- For a session of another folder, set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, run **Move to This Folder** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+
+## Move to This Folder refuses
+
+- "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.
+- "already has this session": this folder's project already holds a transcript with that id. Nothing was changed. Delete or move that one away first.
+- A running background session asks before it is stopped; declining leaves it as it was.
+
+## A session left Background
+
+Claude Code can stop a background session and resume it in a chat panel on its own. Familiar shows `"<name>" moved from Background to the chat panel…` once. The session is under **Open in Chat** in Projects, in this window or, when the notice says another window, in that window.
 
 ## Delete Permanently refuses
 

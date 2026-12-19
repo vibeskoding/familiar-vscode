@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
+### Added
+
+- **Move to This Folder** (`familiar.moveHere`, in the session context menu and the Command Palette) for a session whose folder is not exactly a folder of this window. It copies the transcript into this folder's project with the top-level `cwd` of each record updated (the old folder or a subfolder becomes this folder; every other byte stays), copies the session's side folder, moves the original to Familiar's trash (restorable with **Restore Deleted Session…**), removes the agent-view row and opens the session in this window's chat panel under the same id. It refuses while the session is open in a chat panel of any window and asks before it stops a running background session. With several folders open it asks which one.
+- `move` as a third value of `familiar.otherFolderOpen`: a click on another folder's session moves it here, after a one-time confirmation that names both folders. The default stays `currentWindow`.
+- A notice, once per transition, when Claude Code itself moves a session from Background into a chat panel (`"<name>" moved from Background to the chat panel of this window`, or `another window`), so the row leaving Background is explained. Familiar's own hand-offs are not announced.
+- 35 commands and 11 settings in total.
+
+### Fixed
+
+- Two copies of the extension reacting to the same chat-tab close could start the same conversation twice in the background. Starting a background session now takes a per-session lock shared by all processes (`familiar-locks/<session id>` in the operating system's temp folder, replaced after 60 seconds), released when the start settles.
+- A background job that the listing shows as working or blocked, but without a process id, now counts as running, so it is not started a second time.
+
+### Changed
+
+- The message of **Open in Chat Panel (retry)** for a session of another folder points to **Move to This Folder**.
+
 ## [0.1.0] - 2026-12-19
 
 First public release. Familiar evolved from a private prototype.
@@ -37,5 +55,6 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/vibeskoding/familiar-vscode/releases/tag/v0.1.0

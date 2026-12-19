@@ -48,7 +48,15 @@ The **Open in Chat** group at the top of Projects shows sessions that are open i
 
 **Background** lists every session of the agent view (`claude agents`), arranged in the groups you create, with *Ungrouped* last. Click a session to open it in the chat panel. A running background session is stopped first, because the panel cannot open a running one, and is then reopened under the same id.
 
-Closing a chat tab sends its session here. Turn that off with `familiar.keepOnClose`.
+Closing a chat tab sends its session here. Turn that off with `familiar.keepOnClose`. Only one process starts the background session after a close, even when two copies of the extension react to the same close.
+
+If Claude Code itself takes a session from Background into a chat panel (for example when you resume it from Claude Code's own session list), Familiar shows a short notice, `"<name>" moved from Background to the chat panel of this window`, and the session is listed under **Open in Chat**.
+
+### Sessions of another folder
+
+The chat panel only resumes sessions of the folder open in its window, so a session of another folder (or of a subfolder of the open one) opens in a terminal tab by default. To continue it in this window's chat panel instead, right-click it and choose **Move to This Folder**, or set `familiar.otherFolderOpen` to `move` so that a click does the same (it asks once, naming both folders).
+
+Familiar copies the conversation into this folder's project with its folder reference updated, keeps the session id, moves the original to the trash (**Restore Deleted Session…** brings it back) and opens the session in the chat panel. It refuses while the session is open in a chat panel, here or in another window (close it there first), and asks before it stops a running background session. If the window has several folders, it asks which one.
 
 
 ### Archived
@@ -79,12 +87,13 @@ Change the two Familiar colours with `workbench.colorCustomizations`.
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 34 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 35 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
 | Open | Opens the session in the chat panel (a terminal if the official extension is missing) |
 | Open in Chat Panel (retry) | Tries the chat panel again after a refusal |
+| Move to This Folder | For a session of another folder: copies its conversation into this window's folder, moves the original to the trash and opens it in the chat panel |
 | Attach to Terminal | Opens the session in a terminal tab |
 | Send to Background | Moves a session from a chat tab to Background |
 | New Session (This Project), New Session in Folder… | Starts a session here, or in any folder (with the Claude Code extension installed, another folder opens in its own window; otherwise a terminal opens in this window) |
@@ -118,7 +127,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.pollSeconds` | `5` | 2 or more | Seconds between refreshes while a Familiar view or a chat tab is open |
 | `familiar.hiddenPollSeconds` | `30` | 10 or more | Seconds between refreshes otherwise (keeps the badge and notices current) |
 | `familiar.claudePath` | empty | path; machine scope | Path of the `claude` CLI. Empty: `~/.local/bin/claude` if it exists, else `claude` on PATH |
-| `familiar.otherFolderOpen` | `currentWindow` | `currentWindow`, `folderWindow` | Where a session of a folder that is not open here opens: a terminal tab of this window, or the window of its folder |
+| `familiar.otherFolderOpen` | `currentWindow` | `currentWindow`, `folderWindow`, `move` | Where a session of a folder that is not open here opens: a terminal tab of this window, the window of its folder, or moved into this window's folder and opened in its chat panel |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
 
@@ -126,9 +135,9 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 
 | Question | Answer |
 |---|---|
-| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, delete, restore) and, through settings you can turn off, without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
+| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, move, delete, restore) and, through settings you can turn off, without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
 | What data? | Claude Code's local files on the workspace machine: `~/.claude/projects/**.jsonl` (transcripts, for titles and search) and `~/.claude/jobs/*/state.json` (state), under `~/.claude` or `CLAUDE_CONFIG_DIR` if set. Familiar never uses, stores or sends credentials. From job state files it keeps only status fields. |
-| How is it used and stored? | Titles and the search index are kept in memory only, capped by `familiar.searchIndexMaxMB`. Familiar stores its own state locally: groups and archive marks in VS Code global state, small request files (`pending/`) and one heartbeat file per window (`windows.json.d/`, process id and timestamps only) in its global storage folder, and in workspace state `familiar.panelSeen` (session id, name, folder, status and process id of this window's chats, to recover them after a reload). Deleted sessions move to the `trash` folder of Claude Code's config folder. |
+| How is it used and stored? | Titles and the search index are kept in memory only, capped by `familiar.searchIndexMaxMB`. Familiar stores its own state locally: groups and archive marks in VS Code global state, small request files (`pending/`) and one heartbeat file per window (`windows.json.d/`, process id and timestamps only) in its global storage folder, and in workspace state `familiar.panelSeen` (session id, name, folder, status and process id of this window's chats, to recover them after a reload). Deleted sessions, and the originals of moved ones, go to the `trash` folder of Claude Code's config folder. A moved session's transcript is copied under the target folder's project folder in Claude Code's config folder. While a background start is made, a small lock file per session (process id, time, a random token) lives in `familiar-locks/` in the operating system's temp folder and is removed when the start settles. |
 | Where is it sent? | Nowhere by Familiar. No telemetry and no network calls of its own. |
 | Personal data? | Transcripts can contain personal data. Familiar does not copy, anonymise or share it; it stays on your machine. |
 
@@ -157,7 +166,7 @@ Familiar launches these programs and no others:
 - Works locally and over Remote-SSH and WSL: Familiar runs where the workspace is.
 - **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, Stop, Kill, Remove from Background and Delete Permanently. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
 - **Virtual workspaces** are not supported.
-- The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` for other folders.
+- The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` and **Move to This Folder** for other folders.
 - Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back to less detail.
 
 ## Troubleshooting
@@ -165,7 +174,8 @@ Familiar launches these programs and no others:
 | Symptom | Try |
 |---|---|
 | "Claude Code CLI not found. Install Claude Code or set familiar.claudePath." | Install the CLI, or set `familiar.claudePath` |
-| Chat panel refuses a session | Run **Open in Chat Panel (retry)**, or **Attach to Terminal** |
+| Chat panel refuses a session | Run **Open in Chat Panel (retry)**, or **Attach to Terminal**; for a session of another folder use **Move to This Folder** |
+| A session left Background | Look under **Open in Chat** in Projects: Claude Code may have resumed it in a chat panel |
 | Nothing under Background | Check that `claude agents` works in a terminal |
 | Search uses too much memory | Lower `familiar.searchIndexMaxMB` |
 

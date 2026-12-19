@@ -1,6 +1,6 @@
 # Concepts
 
-Describes Familiar 0.1.0.
+Describes Familiar 0.1.1.
 
 ## Sessions
 
@@ -27,9 +27,22 @@ Colour is the state; the shape says whether a process exists. See the [bullet le
 
 The chat panel is tied to a VS Code window: when the tab closes, the process would normally end. A background session is hosted by Claude Code's supervisor, so it survives. The panel cannot open a session that is running in the background, so opening one stops its background process first and reopens it under the same id (`familiar.autoHandoff` does the same when a chat tab opens for a background session; a working session asks first).
 
-With `familiar.keepOnClose` on, closing a tab continues the session in Background. With `familiar.continueOnClose` on, an interrupted step goes on.
+With `familiar.keepOnClose` on, closing a tab continues the session in Background. With `familiar.continueOnClose` on, an interrupted step goes on. Before it starts the background process, Familiar takes a lock for the session in the operating system's temp folder (`familiar-locks/<session id>`), so a second extension host that reacts to the same close does not start a second copy. A lock older than 60 seconds is treated as left behind and replaced. A background job that the listing shows as working or blocked counts as running even when it reports no process id.
 
-A session of a folder that is not open here is handled by `familiar.otherFolderOpen`: a terminal tab in this window, or the window of that folder.
+Claude Code can also move a session from Background into a chat panel on its own. Familiar then shows a notice once, because the row leaves Background; the session is under **Open in Chat** in Projects.
+
+A session of a folder that is not open here is handled by `familiar.otherFolderOpen`: a terminal tab in this window, the window of that folder, or **Move to This Folder** (`move`).
+
+## Move to This Folder
+
+The chat panel only resumes a session whose project folder is the folder open in its window. **Move to This Folder** (right-click a session of another folder, or `familiar.otherFolderOpen` = `move`) brings the session over:
+
+1. It refuses while the session is open in a chat panel (here or in another window) or runs in a terminal. A running background session is stopped first, after you confirm.
+2. It streams the transcript, line by line, into the project folder of this window's folder (`projects/<folder path with every non-alphanumeric character as "-">/<session id>.jsonl`), changing only the top-level `cwd` of each record: the old folder, or a subfolder of it, becomes this folder; any other value, and any line that is not JSON, stays as it was. A copy of the session's side folder (sub-agent and tool-result files) follows. The file keeps its modification time, so the session keeps its place by last activity.
+3. It never replaces anything: when this folder already has that session, nothing changes. Only after the new copy is complete does the original move to Familiar's trash (**Restore Deleted Session…** brings it back), and the agent-view row, if any, is removed.
+4. It opens the session in the chat panel under the same id; a terminal tab takes over when the panel refuses it.
+
+With several folders open, it asks which one to move into.
 
 ## Groups
 

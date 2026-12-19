@@ -1,6 +1,6 @@
 # Privacy
 
-Describes Familiar 0.1.0. Familiar has **no telemetry** and makes **no network calls of its own**.
+Describes Familiar 0.1.1. Familiar has **no telemetry** and makes **no network calls of its own**.
 
 ## What Familiar reads
 
@@ -35,7 +35,9 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
-| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Permanently…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
+| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Permanently…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist. **Move to This Folder** puts the original transcript and its session folder there too |
+| `projects/<folder>/<session id>.jsonl` (and its session folder) in Claude Code's config folder | A copy of a moved session's transcript with each record's `cwd` pointing at the target folder; nothing else in the records changes | **Move to This Folder**, and a click with `familiar.otherFolderOpen` = `move` |
+| `familiar-locks/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
 | Claude Code's sessions, through the CLI | Rename, stop, restart, remove, background start | When you ask, and without a click through settings you can turn off: `familiar.keepOnClose` (background start on tab close), `familiar.autoHandoff` (stop and remove the background session when a chat tab opens for it), and recovery after a reload |
 
 Titles and the search index live in memory only (capped by `familiar.searchIndexMaxMB`) and are not written to disk.

@@ -130,9 +130,26 @@ function activate(context) {
   };
 
   let forceFresh = false;
+  let backgroundBefore = new Set();
+
+  /**
+   * Tell the user once when Claude Code itself (not Familiar) took a session from Background into a chat panel: the row
+   * vanishes from Background and would look lost. Compares the session ids of the rows shown in Background before with
+   * the panel rows now, O(n).
+   */
+  const noticeMovedToPanel = (startedAt) => {
+    const moved = model.movedToPanel(backgroundBefore, data.sessions).filter((s) => !handoff.isOwn(s.sessionId));
+    backgroundBefore = model.backgroundIds(data.background());
+    // A listing may be reused for up to RECENT_LIST_MS, so only hand-offs that ended before that are fully reflected.
+    handoff.settle(startedAt - RECENT_LIST_MS);
+    for (const s of moved) {
+      vscode.window.showInformationMessage(`"${model.labelOf(s)}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}`);
+    }
+  };
 
   /** The cheap poll: the agents list, which feeds the "needs input" badge and the Background view. */
   async function pollAgents() {
+    const startedAt = Date.now();
     try {
       // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
       const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
@@ -141,6 +158,7 @@ function activate(context) {
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       notify();
+      noticeMovedToPanel(startedAt);
       rememberPanel();
       first = false;
     } catch (e) {

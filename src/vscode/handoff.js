@@ -29,6 +29,8 @@ class Handoff {
   constructor(deps) {
     this.deps = deps;
     this.handing = new Set();
+    // Sessions Familiar itself handed over, by the time it finished: the poll that sees the result must not announce it as someone else's doing.
+    this.handed = new Map();
     // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
     this.suppressed = new Map();
   }
@@ -40,6 +42,22 @@ class Handoff {
 
   closedByUs(tab) {
     return (this.suppressed.get(tab.label) || 0) > Date.now();
+  }
+
+  /** The hand-off of `sessionId` is over: it stops being "in progress" and is remembered as Familiar's own until `settle`. */
+  finish(sessionId) {
+    this.handing.delete(sessionId);
+    this.handed.set(sessionId, Date.now());
+  }
+
+  /** True while Familiar is handing `sessionId` over, or did so since the last `settle`. */
+  isOwn(sessionId) {
+    return this.handing.has(sessionId) || this.handed.has(sessionId);
+  }
+
+  /** Forget the hand-offs that ended before `cutoff` (epoch ms): a listing taken after it already shows their result. O(handed). */
+  settle(cutoff) {
+    for (const [id, at] of this.handed) if (at < cutoff) this.handed.delete(id);
   }
 
   /** The current listing, reused when younger than RECENT_LIST_MS. */
@@ -175,7 +193,7 @@ class Handoff {
     } catch (e) {
       vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in the chat panel: ${cliMessage(e)}`);
     } finally {
-      this.handing.delete(s.sessionId);
+      this.finish(s.sessionId);
       tick();
     }
   }
@@ -198,7 +216,7 @@ class Handoff {
     } catch (e) {
       vscode.window.showErrorMessage(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
     } finally {
-      this.handing.delete(s.sessionId);
+      this.finish(s.sessionId);
       tick();
     }
   }

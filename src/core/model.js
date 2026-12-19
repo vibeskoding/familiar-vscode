@@ -181,6 +181,16 @@ function canOpenInPanel(s, folders, p = path) {
   return folders.some((f) => ids.isInside(s.cwd, f, p) && ids.isInside(f, s.cwd, p));
 }
 
+/** Session ids of the background rows of `sessions`. O(n). */
+function backgroundIds(sessions) {
+  return new Set(sessions.filter((s) => s.kind === 'background' && s.sessionId).map((s) => s.sessionId));
+}
+
+/** Rows of `sessions` now open in a chat panel (this or another window) whose session id was a background row in `before`. O(n). */
+function movedToPanel(before, sessions) {
+  return sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId && before.has(s.sessionId));
+}
+
 /** Documented URL that opens the chat panel, on session `sessionId` when it is a valid session UUID; else the plain URL. */
 function panelUri(scheme, sessionId) {
   const base = `${scheme}://anthropic.claude-code/open`;
@@ -406,7 +416,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltip, isInside, canOpenInPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltip, isInside, canOpenInPanel, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

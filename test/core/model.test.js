@@ -318,3 +318,21 @@ test('L-2: names, summaries and tooltip values are clean single lines', () => {
   assert.equal(summaryLine.length, 'summary: '.length + 300);
   assert.equal(tip.split('\n').length, tip.split('\n').filter((l) => /^[a-z ]+: /.test(l)).length, 'one line per field');
 });
+
+test('backgroundIds and movedToPanel: a background session that is now in a panel, once per listing pair', () => {
+  const rows = [bg({ sessionId: 'a' }), bg({ sessionId: 'b', pid: 1 }), { kind: 'interactive', sessionId: 'c', inPanel: true }, { kind: 'background', id: 'no-session' }];
+  assert.deepEqual([...m.backgroundIds(rows)].sort(), ['a', 'b']);
+  assert.deepEqual(m.backgroundIds([]), new Set());
+  const before = m.backgroundIds(rows);
+  const now = [
+    { kind: 'interactive', sessionId: 'a', inPanel: true },
+    { kind: 'interactive', sessionId: 'b', inOtherWindow: true },
+    { kind: 'interactive', sessionId: 'c', inPanel: true },
+    { kind: 'interactive', sessionId: 'd', pid: 5 },
+    bg({ sessionId: 'e' }),
+  ];
+  assert.deepEqual(m.movedToPanel(before, now).map((s) => s.sessionId), ['a', 'b'], 'c was never in Background; d and e are not in a panel');
+  assert.deepEqual(m.movedToPanel(m.backgroundIds(now), now), [], 'the next pair has nothing to report');
+  assert.deepEqual(m.movedToPanel(new Set(), now), []);
+  assert.deepEqual(m.movedToPanel(before, []), []);
+});

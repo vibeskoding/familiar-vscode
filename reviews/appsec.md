@@ -174,3 +174,10 @@ Notes (no finding):
 | C-1 | Done for this build (section 7.1). A tag on any other commit needs a delta review | orchestrator | done |
 | C-2 | M-2: the repository owner enables required reviewers on the `marketplace` environment and a `v*` tag ruleset, and shows evidence (a settings screenshot or API output) before the first tag push. The alternative is a recorded risk acceptance by the risk owner | repository owner | before the first tag push |
 | C-3 | N-1: refuse a symlinked `pending/` or `windows.json.d/` folder and prune by name only | core-eng | before 0.2.0 or 2027-01-31, whichever comes first |
+
+## Addendum 2026-12-19 (orchestrator, after this review)
+
+N-1 is fixed in 60d08e8: `PendingStore` and `WindowRegistry` lstat their folder and refuse a link, a non-folder or a
+folder owned by another user; prune removes only Familiar's own file-name shapes. Tests:
+`test/core/pending.test.js`, `test/core/windows.test.js` (a linked folder is refused; foreign files are never removed).
+Full suite at b1a1d68: 283/283 pass. The reviewer did not re-verify this fix; the open items are condition C-2 only.

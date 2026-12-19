@@ -97,3 +97,11 @@ Round 1 (2026-12-19, `919d684`): request changes. B1 and M1 to M5 were the must-
 - macOS `ps -o lstart` follows the locale: https://github.com/stablyai/orca/issues/27004, https://github.com/paperclipai/paperclip/issues/17327, https://github.com/paperclipai/paperclip/pull/17397 (accessed 2026-12-19; secondary sources).
 - Extension host as an Electron utility process: https://github.com/anthropics/claude-code/issues/101901, https://github.com/zowe/zowe-explorer-vscode/issues/4360 (accessed 2026-12-19; secondary sources). Local check: `ps -eo args` lists `--type=extensionHost` only on the VS Code Remote server processes.
 - Title placement: a count-only scan of one developer machine's transcripts found 2,530 files over 256 KiB, 89 over 4 MiB, and 2,377 with no title record in their last 4 MiB.
+
+## Addendum 2026-12-19 (orchestrator, after round 2)
+
+R1 and R4 are fixed in 161282f (a half-done link move is undone and reported as not moved; cached process rows are
+re-confirmed after 60 s and dropped when no longer requested), R2 and R3 in 660fbdd (one store read per render; a fresh
+agents listing right before a background start). Each fix has a test that fails when the fix is reverted (reported by the
+implementers and spot-checked by the orchestrator in the diffs). R5 (nit) stays open for 0.1.1. Full suite at b1a1d68:
+283/283 pass. The reviewer did not re-verify these fixes.

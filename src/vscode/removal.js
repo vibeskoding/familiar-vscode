@@ -159,7 +159,8 @@ class Removals {
       notify.error(`Could not remove "${entry.title}" from Background: Familiar could not save the removal, so nothing was changed.`);
       return;
     }
-    await this.deps.local.update(LOCAL_KEY, { ...this.written(), [entry.key]: entry.dueAt });
+    // Only the offer after a reload depends on this record: a failed write must not undo a removal that is saved.
+    await Promise.resolve(this.deps.local.update(LOCAL_KEY, { ...this.written(), [entry.key]: entry.dueAt })).catch(() => undefined);
     this.load();
     this.deps.redraw();
     this.offer(entry);
@@ -228,14 +229,18 @@ class Removals {
       return;
     }
     try {
-      await this.run(key, dueAt);
+      await this.run(key, dueAt, release);
     } finally {
       await release();
     }
   }
 
-  /** Under the lock: claim the entry, check the session against a fresh listing, and run `claude rm` for the jobs that pass. */
-  async run(key, dueAt) {
+  /**
+   * Under the lock: claim the entry and check the session against a fresh listing, then release the lock (the entry is gone, so
+   * another window finds nothing to run, and a hand-off or attach of the session is not held up by the rm calls) and run
+   * `claude rm` for the jobs that pass.
+   */
+  async run(key, dueAt, release) {
     const entry = this.read(key);
     if (!entry || entry.dueAt !== dueAt) {
       this.load();
@@ -250,6 +255,7 @@ class Removals {
     const verdict = this.lapsed(entry)
       ? { skip: `the removal of "${entry.title}" came too late to be safe, so it stays in Background` }
       : await this.check(entry);
+    await release();
     if (verdict.skip) {
       this.settling.delete(key);
       this.deps.status(verdict.skip);
@@ -282,7 +288,8 @@ class Removals {
     if (rows.some((r) => r.inPanel || r.inOtherWindow)) return { skip: `"${entry.title}" is open in a chat panel again, so it stays in Background` };
     const row = rows.find((r) => r.kind === 'background');
     if (!row) return { jobs: [] };
-    if (row.id !== entry.jobs[0] || row.pid !== entry.pid || row.startKey !== entry.startKey) {
+    // A process that simply ended since (no pid now) is safe to remove; only another live process or job means "in use again".
+    if (row.id !== entry.jobs[0] || (row.pid && (row.pid !== entry.pid || row.startKey !== entry.startKey))) {
       return { skip: `"${entry.title}" is in use again, so it stays in Background` };
     }
     const present = new Set([row.id, ...(row.hiddenJobs || [])]);

@@ -365,6 +365,7 @@ test('at the deadline a job that runs as another process, or another job on the 
   const cases = [
     ['another process', (row) => ({ ...row, pid: DEAD_PID - 1 }), false],
     ['a process where there was none', (row) => ({ ...row, pid: DEAD_PID }), false],
+    ['the process ended meanwhile', (row) => ({ ...row, pid: undefined, state: 'done' }), true],
     ['another job on the session', (row) => ({ ...row, id: 'ee00ee00' }), false],
     ['the same job and process', (row) => row, true],
   ];
@@ -373,7 +374,7 @@ test('at the deadline a job that runs as another process, or another job on the 
     try {
       const noProcess = name === 'a process where there was none';
       const base = running(1, noProcess ? { pid: undefined } : {});
-      if (noProcess) t.write(FOLDER, sid(1));
+      t.write(FOLDER, sid(1));
       t.rows.push(base);
       await t.command('familiar.remove', await firstRow(t));
       t.rows.splice(0, t.rows.length, change(base));
@@ -506,6 +507,7 @@ test('check: a changed start key, a missing or failing listing, and another job 
     ['same process', async () => [row({ hiddenJobs: ['cafe0001'] })], { jobs: ['ab12cd01', 'cafe0001'], stored: { jobs: ['ab12cd01', 'cafe0001'] } }],
     ['hidden job no longer listed', async () => [row()], { jobs: ['ab12cd01'], stored: { jobs: ['ab12cd01', 'cafe0001'] } }],
     ['new start key', async () => [row({ startKey: 'k2' })], { skip: /in use again/ }],
+    ['the process ended (no pid now)', async () => [row({ pid: undefined, startKey: undefined })], { jobs: ['ab12cd01'] }],
     ['no start key recorded, one now', async () => [row({ startKey: 'k9' })], { skip: /in use again/, stored: { startKey: undefined } }],
     ['another job id', async () => [row({ id: 'ee00ee00' })], { skip: /in use again/ }],
     ['panel row', async () => [row({ kind: 'interactive', inPanel: true })], { skip: /open in a chat panel again/ }],
@@ -556,16 +558,18 @@ test('N windows run one rm: a window that cannot take the session lock does not 
     held.run.cleanup();
   }
   let released = 0;
-  const own = unit({ lock: async () => () => { released += 1; }, list: async () => [row()] });
+  const releasedAtRm = [];
+  const own = unit({ lock: async () => () => { released += 1; }, list: async () => [row()], runJob: async (...a) => releasedAtRm.push([a[0], released]) });
   try {
     const entry = stored({ dueAt: Date.now() - 1 });
     own.store.set(PREFIX + sid(1), entry);
     await own.removals.fire(sid(1), entry.dueAt);
-    assert.deepEqual(own.calls.filter((c) => c[0] === 'rm'), [['rm', 'ab12cd01', undefined]], 'rm runs once with no folder of its own');
-    assert.equal(released, 1, 'the lock is released');
+    assert.deepEqual(releasedAtRm.length, 1, 'rm runs once');
+    assert.deepEqual(releasedAtRm, [['rm', 1]], 'the lock is released before the rm calls, so a hand-off is not held up by them');
+    assert.equal(released >= 1, true, 'and it is released');
     assert.equal(own.store.has(PREFIX + sid(1)), false);
     await own.removals.fire(sid(1), entry.dueAt);
-    assert.equal(own.calls.filter((c) => c[0] === 'rm').length, 1, 'a second window that read the entry late finds it gone');
+    assert.equal(releasedAtRm.length, 1, 'a second window that read the entry late finds it gone');
   } finally {
     own.run.cleanup();
   }

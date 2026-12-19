@@ -666,9 +666,12 @@ function activate(context) {
     },
     'familiar.remove': async (arg) => {
       const s = await pick(arg, bg);
-      if (!s || !await confirm(`Remove "${model.labelOf(s)}" from Background?`,
+      const jobs = s ? [s.id, ...(s.hiddenJobs || [])].filter(ids.isJobId) : [];
+      const count = jobs.length > 1 ? ` (${jobs.length} background jobs)` : '';
+      if (!s || !await confirm(`Remove "${model.labelOf(s)}"${count} from Background?`,
         'The conversation stays in Projects and claude --resume. Its worktree is deleted only when that is safe.', 'Remove')) return;
-      await actOnJob('rm', s, `removed "${model.labelOf(s)}"`);
+      await actOnJob('rm', s, `removed "${model.labelOf(s)}"${count}`);
+      for (const id of jobs.slice(1)) await runJob('rm', id, cwdFor(s)).catch(() => undefined);
     },
     'familiar.deletePermanently': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
@@ -759,7 +762,8 @@ function activate(context) {
     data.sessions = await agents.list().catch(() => data.sessions);
     if (life.disposed) return;
     recovered = true;
-    for (const s of seen) {
+    // Recovery is the same thing as continuing in Background on close: it follows the same setting.
+    for (const s of cfg().get('keepOnClose') && isTrusted() ? seen : []) {
       const live = data.sessions.some((x) => x.sessionId === s.sessionId && (x.inPanel || x.inOtherWindow || x.kind === 'background'));
       if (!live && s.cwd) handoff.toBackground({ ...s, pid: undefined }, s.name, s.status === 'busy');
     }

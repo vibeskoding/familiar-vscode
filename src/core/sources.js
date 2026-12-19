@@ -87,7 +87,8 @@ class AgentsSource {
   async listNow() {
     const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
     const [table, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
-    const rows = model.dedupeBySession(raw.map((s) => this.mark(s, table, others)));
+    const marked = raw.map((s) => this.mark(s, table, others));
+    const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
     this.last = { at: this.clock(), rows: result };

@@ -2,6 +2,10 @@
 
 Owner: QA. Date: 2026-12-19. Build under test: branch `wip/qa-lifecycle` rebased onto `main` at `ce1408c` (Move with /cd, drag-and-drop, batch actions, `stopJob`, hardened helpers), plus the test commits that add `test/vscode/lifecycle-matrix.test.js`, `test/vscode/lifecycle-batch.test.js`, `test/core/lifecycle-matrix.test.js` and one harness option. The first run of the matrix was on `1404150`; section 3 says what changed on `main`. Environment: Linux, Node v24.23.0 (CI runs Node 22 on Linux, macOS and Windows), fake `vscode` module, stub `claude` CLI, scratch folders under `.cache/`. The real `~/.claude`, the real CLI and the official Claude Code extension were never touched or read.
 
+## 0. Status after the fixes
+
+All defects D1 to D9 are fixed on `main` and the 14 failing tests pass (full suite: 551 tests, 0 failures). The decided answers are implemented and tested in `test/vscode/lifecycle-decisions.test.js` and `test/core/model.test.js`: Q1 (a notice says why a session of another folder opens in a terminal and offers Move to This Window's Folder), Q3 (an unconfirmed panel keeps the row and says so), Q4 (Remove takes every job of a conversation after one confirmation with the count), Q5 (a mark older than the transcript is cleared). LC-B03, LC-J02 and LC-J05 now follow the no-kill guard: a working session is never stopped by a click, a drop or Stop All. The tables below keep the state of the first run.
+
 ## 1. How to read this
 
 Purpose: catch session hand-off bugs before release. A session moves between six places; every row below is one way it can move, or fail to move.

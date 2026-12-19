@@ -460,3 +460,44 @@ test('tooltip values longer than 120 characters end in an ellipsis and stay 120 
   const exact = Object.fromEntries(m.tooltipRows({ sessionId: 's', name: 'x', firstPrompt: 'p'.repeat(120) }, NOW).rows);
   assert.equal(exact.Prompt, 'p'.repeat(120), 'exactly 120: unchanged');
 });
+
+test('an archive mark is cleared by use: a transcript newer than the mark (beyond the clock slack) un-archives the session', () => {
+  const mark = NOW - 10 * DAY;
+  const s = (lastActivity) => bg({ sessionId: 'm', lastActivity });
+  const store = { archived: { m: mark } };
+  assert.equal(m.isArchived(s(mark - DAY), store, 14, NOW), true, 'older than the mark');
+  assert.equal(m.isArchived(s(mark + 1000), store, 14, NOW), true, 'within the 2 s slack');
+  assert.equal(m.isArchived(s(mark + 2001), store, 14, NOW), false, 'used after it was archived');
+  assert.equal(m.isArchived(bg({ sessionId: 'm' }), store, 14, NOW), true, 'no transcript time: the mark stands');
+});
+
+test('dedupeBySession keeps the most recent of several stopped jobs; withHiddenJobs names the hidden ones', () => {
+  const a = { kind: 'background', id: 'aaaaaaaa', sessionId: 's', state: 'stopped', updatedAt: 1 };
+  const b = { kind: 'background', id: 'bbbbbbbb', sessionId: 's', state: 'done', updatedAt: 5 };
+  const c = { kind: 'background', id: 'cccccccc', sessionId: 's', state: 'done', updatedAt: 3 };
+  const other = { kind: 'background', id: 'dddddddd', sessionId: 't', state: 'done' };
+  const all = [a, b, c, other];
+  const kept = m.dedupeBySession(all);
+  assert.deepEqual(kept.map((r) => r.id), ['bbbbbbbb', 'dddddddd']);
+  assert.deepEqual(m.withHiddenJobs(all, kept).map((r) => r.hiddenJobs), [['aaaaaaaa', 'cccccccc'], undefined]);
+  assert.deepEqual(m.dedupeBySession([{ ...a, pid: 4 }, b, c]).map((r) => r.id), ['aaaaaaaa'], 'a running job hides the stopped ones');
+});
+
+test('panelChatWithLabel finds another chat open in a panel with the same title, never the session itself', () => {
+  const rows = [{ sessionId: 'x', name: 'T', inPanel: true }, { sessionId: 'y', name: 'T', inOtherWindow: true }, { sessionId: 'z', name: 'T' }];
+  assert.equal(m.panelChatWithLabel(rows, 'T', 'x').sessionId, 'y');
+  assert.equal(m.panelChatWithLabel(rows, 'T', 'q').sessionId, 'x');
+  assert.equal(m.panelChatWithLabel(rows, 'U', 'q'), undefined);
+  assert.equal(m.panelChatWithLabel([rows[2]], 'T', 'q'), undefined, 'a row that is not in a panel');
+});
+
+test('isLiveJob reads state, status and waitingFor, as the list does', () => {
+  for (const f of [{ state: 'working' }, { state: 'blocked' }, { status: 'busy' }, { status: 'waiting' }, { waitingFor: 'input' }]) assert.equal(m.isLiveJob(bg(f)), true, JSON.stringify(f));
+  for (const f of [{ state: 'done' }, { state: 'stopped' }, { state: 'failed' }, {}]) assert.equal(m.isLiveJob(bg(f)), false, JSON.stringify(f));
+});
+
+test('isArchived treats archiveAfterDays below 0 or not a number as never; a numeric string counts as its number', () => {
+  const old = bg({ sessionId: 'o', state: 'done', updatedAt: NOW - 400 * DAY });
+  for (const bad of [-1, NaN, 'abc', undefined, null, 0]) assert.equal(m.isArchived(old, {}, bad, NOW), false, String(bad));
+  assert.equal(m.isArchived(old, {}, '14', NOW), true);
+});

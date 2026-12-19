@@ -26,6 +26,7 @@ const PANEL_SEEN_KEY = 'familiar.panelSeen';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OPEN_IN_CHAT = 'Open in Chat';
 const OPEN_BUTTON = 'Open in Chat Panel';
+const STOP_AND_OPEN = 'Stop and open in panel';
 const PRECONDITION_MS = 800;
 const HAND_OFF_LATENCY_MS = 3000;
 
@@ -415,18 +416,20 @@ test('LC-B02 a click on an idle running background session stops it first, reope
   }
 });
 
-test('LC-B03 a working background session asks before it is stopped; declining stops nothing, confirming goes ahead', async () => {
+test('LC-B03 a working background session is never stopped by a click: it stays alive and attaches in a terminal; only "Stop and open in panel" stops it', async () => {
   const w = openWindow({ rows: [bgRow({ state: 'working' })] });
   try {
     w.panelAccepts();
     await w.command('familiar.open', { session: bgRow({ state: 'working' }) });
     const ask = w.messages('warning')[0];
-    assert.match(ask.message, /is working in the background/);
-    assert.match(ask.detail, /interrupted/);
+    assert.match(ask.message, /is running in the background: it is working right now/);
+    assert.deepEqual(ask.items, [STOP_AND_OPEN]);
+    assert.match(ask.detail, /interrupts the step in progress/);
     assert.deepEqual(w.stops(), [], 'declined');
     assert.deepEqual(w.removals(), []);
-    assert.deepEqual(w.state.opened, []);
-    w.state.answers.push(OPEN_BUTTON);
+    assert.deepEqual(w.state.opened, [], 'not handed to the chat panel');
+    await waitFor(() => w.state.terminals.length === 1, 'the session attached in a terminal, still alive');
+    w.state.answers.push(STOP_AND_OPEN);
     await w.command('familiar.open', { session: bgRow({ state: 'working' }) });
     assert.deepEqual(w.stops(), [['stop', JOB_ID]]);
     assert.deepEqual(w.removals(), [['rm', JOB_ID]]);

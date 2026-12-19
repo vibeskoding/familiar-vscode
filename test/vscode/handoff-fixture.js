@@ -24,7 +24,7 @@ function handoffs() {
   const lockDir = path.join(scratch, 'locks');
   const started = [];
   const rows = [];
-  const make = ({ runClaude } = {}) => new Handoff({
+  const make = ({ runClaude, deps = {} } = {}) => new Handoff({
     life: { disposed: false, sleep: () => delay(20) },
     agents: { list: async () => rows },
     data: { sessions: [] },
@@ -35,6 +35,7 @@ function handoffs() {
     inFolderWindow: async () => undefined,
     acquireLock: (id) => core.lock.acquire(id, { dir: lockDir }),
     tick() {},
+    ...deps,
   });
   return {
     make, core, fake, started, rows, lockDir, session: { sessionId: SESSION_ID, cwd, name: 'Chat', pid: 1234 },

@@ -27,13 +27,14 @@ async function drop(t, rows, target, view = 'background') {
   await controller.handleDrop(target, transfer);
 }
 
-test('LC-J02 one drop of running and stopped sessions asks once, stops each running process once, moves them all and reports once', async () => {
+test('LC-J02 one drop of running and stopped sessions asks once, stops each idle running process once, moves them, skips a working one and reports once', async () => {
   const t = window({ answers: ['Stop and Move'] });
   try {
     const a = t.dir('proj-a');
     const b = t.dir('proj-b');
     const target = t.dir('proj-t');
-    const rows = [running(1, a), running(2, a), job(3, { cwd: b })];
+    // A working session is never stopped by a drop (item F): it is skipped and counted; the idle running ones are stopped.
+    const rows = [running(1, a, { state: 'done' }), running(2, a, { state: 'done' }), job(3, { cwd: b }), running(4, a)];
     for (const r of rows) t.write(r.cwd, r.sessionId);
     t.rows.push(...rows);
     await ready(t);
@@ -43,7 +44,7 @@ test('LC-J02 one drop of running and stopped sessions asks once, stops each runn
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop').map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02'], 'each running process once, the stopped one never');
     assert.equal(t.stub.cdCalls().length, 3);
     assert.equal(infos(t).filter((m) => /Moved/.test(m.message)).length, 1, 'one summary');
-    assert.match(infos(t).at(-1).message, /^Moved 3 of 3 sessions/);
+    assert.match(infos(t).at(-1).message, /^Moved 3 of 4 sessions.* Skipped 1: 1 working or still running background tasks/);
   } finally {
     t.cleanup();
   }
@@ -103,7 +104,7 @@ test('LC-J05 Restricted Mode: a drop moves nothing and says why; Stop All still 
   try {
     const a = t.dir('proj-a');
     const target = t.dir('proj-t');
-    const rows = [running(1, a), running(2, a)];
+    const rows = [running(1, a, { state: 'done' }), running(2, a, { state: 'done' })];
     for (const r of rows) t.write(a, r.sessionId);
     t.rows.push(...rows);
     await ready(t);

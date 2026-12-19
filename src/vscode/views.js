@@ -14,7 +14,8 @@ class SessionItem extends vscode.TreeItem {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = model.iconOf(session, folders);
     this.session = session;
-    this.id = `${section}:${model.keyOf(session)}`;
+    // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
+    this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
     this.groupRoot = root;
     this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };

@@ -1,7 +1,7 @@
 'use strict';
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
-const { host, ids, model, sources, tasks } = require('../core');
+const { host, ids, model, sources, tasks, text } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
 
@@ -13,6 +13,9 @@ const VERIFY_POLL_MS = 500;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
+const MOVE_HERE = 'Move to This Window\'s Folder';
+// The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
+const UNCONFIRMED = 'unconfirmed';
 const CONTINUE_PROMPT = 'Your chat tab was closed while you were working. Continue the interrupted step from where it stopped.';
 
 /** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
@@ -84,7 +87,8 @@ class Handoff {
   }
 
   /**
-   * True once the chat panel shows `s` (its process, or a new tab with its title); false when the panel started a
+   * `{ ok: true }` once the chat panel shows `s` (its process, or a new tab with its title); `{ ok: true, unconfirmed: true }`
+   * when nothing showed it within the time limit (and nothing else started either); false when the panel started a
    * fresh conversation instead ("Couldn't open that session here, so this is a new one"). A resumed conversation can
    * come back under a new id, so the title counts as a match too.
    * Checks the tabs every VERIFY_POLL_MS and the listing at most once per RECENT_LIST_MS, for at most VERIFY_TIMEOUT_MS:
@@ -93,7 +97,7 @@ class Handoff {
   async verifyPanel(s, beforePids, beforeTabs) {
     const { life } = this.deps;
     const title = model.labelOf(s);
-    const end = Date.now() + VERIFY_TIMEOUT_MS;
+    const end = Date.now() + (this.deps.verifyTimeoutMs || VERIFY_TIMEOUT_MS);
     let strangers = [];
     while (!life.disposed && Date.now() < end) {
       await life.sleep(VERIFY_POLL_MS);
@@ -104,10 +108,10 @@ class Handoff {
       strangers = fresh;
     }
     const tab = chatTabs().find((t) => !beforeTabs.includes(t));
-    return strangers.length ? { ok: false, tab } : { ok: true };
+    return strangers.length ? { ok: false, tab } : { ok: true, unconfirmed: true };
   }
 
-  /** Open `sessionId` in the chat panel by its documented URL and check the panel really resumed it. */
+  /** Open `sessionId` in the chat panel by its documented URL and check the panel really resumed it: true, UNCONFIRMED (nothing showed it) or false. */
   async panelOpen(s) {
     if (!ids.isSessionId(s.sessionId)) return false;
     const beforePids = this.panelPids();
@@ -115,7 +119,7 @@ class Handoff {
     const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId)));
     if (!opened) return false;
     const check = await this.verifyPanel(s, beforePids, beforeTabs);
-    if (check.ok) return true;
+    if (check.ok) return check.unconfirmed ? UNCONFIRMED : true;
     if (check.tab) await this.closeOwnTab(check.tab);
     await this.markUnresolvable(s.sessionId);
     return false;
@@ -144,6 +148,19 @@ class Handoff {
       return;
     }
     let id = s.kind === 'background' ? s.id : undefined;
+    // Starting the background job is what must happen once: a second click, or another window, that arrives meanwhile does nothing.
+    let release;
+    const starts = !id;
+    if (starts) {
+      if (this.handing.has(s.sessionId)) return;
+      this.handing.add(s.sessionId);
+      release = await this.deps.acquireLock(s.sessionId).catch(() => undefined);
+      if (!release) {
+        this.finish(s.sessionId);
+        status(`"${text.forNotice(model.labelOf(s))}" is already being started by another window`);
+        return;
+      }
+    }
     try {
       if (!id) {
         const out = await this.deps.runClaude(backgroundArgs(s, s.name || s.title), s.cwd);
@@ -154,6 +171,8 @@ class Handoff {
     } catch (e) {
       vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in a terminal: ${cliMessage(e)}`);
     } finally {
+      if (release) await release();
+      if (starts) this.finish(s.sessionId);
       this.deps.tick();
     }
   }
@@ -191,6 +210,11 @@ class Handoff {
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     try {
+      // The listing the click or tab event was based on can be a second old: look again before anything is stopped or closed.
+      const listing = await this.deps.agents.list().catch(() => undefined);
+      const current = listing && listing.find((x) => x.sessionId === s.sessionId);
+      if (current && (current.inPanel || current.inOtherWindow || current.kind !== 'background')) return;
+      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status };
       if (s.pid) {
         const guard = await tasks.checkStop(s);
         if (!guard.ok) {
@@ -206,8 +230,13 @@ class Handoff {
           return;
         }
       }
-      for (const t of failedTab ? [failedTab] : chatTabs().filter((x) => x.label === s.name)) await this.closeOwnTab(t);
-      if (await this.panelOpen(s)) {
+      // A tab with this title may be another conversation's: only a tab no other chat of the panel carries is ours to close.
+      const owned = listing && model.panelChatWithLabel(listing, s.name, s.sessionId) ? [] : chatTabs().filter((x) => x.label === s.name);
+      for (const t of failedTab ? [failedTab] : owned) await this.closeOwnTab(t);
+      const opened = await this.panelOpen(s);
+      if (opened === UNCONFIRMED) {
+        vscode.window.showInformationMessage(`The chat panel did not show "${text.forNotice(model.labelOf(s))}" yet, so it stays in Background. Open it from there if the chat does not appear.`);
+      } else if (opened) {
         await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
@@ -241,7 +270,9 @@ class Handoff {
       if (life.disposed) return;
       // A fresh listing, never the cached one: a session reopened within the last second must not be started a second time.
       const now = await this.deps.agents.list();
-      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || chatTabs().some((t) => t.label === label)) return;
+      // A tab with this title only means "reopened" when no other chat open in the panel carries that title.
+      const reopened = chatTabs().some((t) => t.label === label) && !model.panelChatWithLabel(now, label, s.sessionId);
+      if (now.some((x) => x.sessionId === s.sessionId && model.runsElsewhere(x, s.pid)) || reopened) return;
       if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
       const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
       await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
@@ -298,7 +329,19 @@ class Handoff {
     const mode = cfg().get('otherFolderOpen');
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
     else if (mode === 'move') await this.deps.moveHere(s, { click: true });
-    else await this.openInTerminal(s);
+    else {
+      this.explainTerminal(s);
+      await this.openInTerminal(s);
+    }
+  }
+
+  /** Say why a session opens in a terminal (its folder is not open here) and offer to move it into this window's folder instead. */
+  explainTerminal(s) {
+    const message = `"${text.forNotice(model.labelOf(s))}" belongs to ${text.forNotice(s.cwd)}, which is not open in this window, so it opens in a terminal.`;
+    vscode.window.showInformationMessage(message, MOVE_HERE).then((choice) => {
+      if (choice === MOVE_HERE) return this.deps.moveHere(s, {});
+      return undefined;
+    });
   }
 
   /**

@@ -6,6 +6,8 @@ const text = require('./text');
 
 const MS_PER_MINUTE = 60000;
 const MS_PER_DAY = 86400000;
+// File times and the clock of this process can differ by a couple of seconds.
+const MARK_SLACK_MS = 2000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_SHOWN_AS_HOURS = 48;
 const HOURS_PER_DAY = 24;
@@ -243,17 +245,21 @@ function isElsewhere(s, folders, p = path) {
   return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
 }
 
-/** Job states in which a background session is alive even when the listing gives no process id. */
-const LIVE_JOB_STATES = new Set(['working', 'blocked']);
-
-/** True for a background row whose job state says it is working or blocked on input, with or without a pid. */
+/** True for a background row the list shows as working or waiting for input (`state`, `status` or `waitingFor`), with or without a pid. */
 function isLiveJob(s) {
-  return Boolean(s) && s.kind === 'background' && LIVE_JOB_STATES.has(s.state);
+  if (!s || s.kind !== 'background') return false;
+  const state = stateOf({ ...s, pid: undefined });
+  return state === 'working' || state === 'waiting';
 }
 
 /** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */
 function runsElsewhere(row, pid) {
   return row.pid ? row.pid !== pid : isLiveJob(row);
+}
+
+/** The row of a chat open in a chat panel (this or another window) under title `label` that is not session `sessionId`, if any. */
+function panelChatWithLabel(rows, label, sessionId) {
+  return rows.find((x) => (x.inPanel || x.inOtherWindow) && x.sessionId !== sessionId && x.name === label);
 }
 
 /** True for a background row whose job is running: it has a process id, or its state says working or blocked. */
@@ -283,10 +289,27 @@ function backgroundForTab(sessions, label, folders) {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-/** One row per conversation: an entry with a live process hides entries of the same session without one. */
+/**
+ * One row per conversation: a running process is never hidden, and it hides the entries of the same session without one;
+ * of several entries without a process only the most recently updated stays. O(n).
+ */
 function dedupeBySession(sessions) {
   const live = new Set(sessions.filter((s) => s.pid && s.sessionId).map((s) => s.sessionId));
-  return sessions.filter((s) => s.pid || !s.sessionId || !live.has(s.sessionId));
+  const best = new Map();
+  for (const s of sessions) {
+    if (s.pid || !s.sessionId || live.has(s.sessionId) || s.kind !== 'background') continue;
+    const kept = best.get(s.sessionId);
+    if (!kept || recency(s) > recency(kept)) best.set(s.sessionId, s);
+  }
+  return sessions.filter((s) => s.pid || !s.sessionId || (!live.has(s.sessionId) && (s.kind !== 'background' || best.get(s.sessionId) === s)));
+}
+
+/** `kept` (the result of `dedupeBySession(all)`) with, on each row that hides other jobs of its conversation, their job ids in `hiddenJobs`. O(n). */
+function withHiddenJobs(all, kept) {
+  const shown = new Set(kept);
+  const hidden = new Map();
+  for (const s of all) if (!shown.has(s) && s.sessionId && s.id) hidden.set(s.sessionId, [...(hidden.get(s.sessionId) || []), s.id]);
+  return kept.map((s) => (s.sessionId && hidden.has(s.sessionId) ? { ...s, hiddenJobs: hidden.get(s.sessionId) } : s));
 }
 
 /** argv for a new `claude --bg`; `--` keeps a prompt that starts with `-` from being read as a flag. */
@@ -434,9 +457,12 @@ function comparator(sortBy) {
  */
 function isArchived(s, store, days, now = Date.now()) {
   const key = keyOf(s);
-  if (store.archived && store.archived[key]) return true;
-  if (!days || s.pid || isLiveJob(s)) return false;
-  const limit = now - days * MS_PER_DAY;
+  const mark = store.archived && store.archived[key];
+  // A session used after it was archived by hand is back: its transcript is newer than the mark (by more than the clock slack).
+  if (mark && !(Number.isFinite(s.lastActivity) && s.lastActivity > mark + MARK_SLACK_MS)) return true;
+  const limit0 = Number(days);
+  if (!(limit0 > 0) || s.pid || isLiveJob(s)) return false;
+  const limit = now - limit0 * MS_PER_DAY;
   const unarchived = (store.unarchivedAt && store.unarchivedAt[key]) || 0;
   return recency(s) > 0 && recency(s) < limit && unarchived < limit;
 }
@@ -496,7 +522,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

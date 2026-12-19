@@ -17,9 +17,12 @@ class Tabs {
   /** A closed chat tab whose process ended moves its session to Background (keepOnClose). */
   async onChatClosed(tabs) {
     const { data, handoff } = this.deps;
-    const before = data.sessions.filter((s) => s.inPanel && !handoff.handing.has(s.sessionId));
-    if (!before.length) return;
+    const open = data.sessions.filter((s) => s.inPanel && !handoff.handing.has(s.sessionId));
     const labels = tabs.map((t) => t.label);
+    // Only the chats whose tab closed are waited for; a chat that stays open must not hold the others back.
+    const named = open.filter((s) => labels.includes(s.name));
+    const before = named.length ? named : open;
+    if (!before.length) return;
     const exited = await Promise.all(before.map((s) => host.waitForExit(s.pid, CLOSE_EXIT_TIMEOUT_MS)));
     const gone = before.filter((_, i) => exited[i]);
     for (const s of gone) {
@@ -34,7 +37,8 @@ class Tabs {
     data.sessions = await handoff.recentSessions().catch(() => data.sessions);
     for (const t of tabs) {
       const s = model.backgroundForTab(data.sessions, t.label, folders());
-      if (s) await handoff.handToPanel(s, t, { confirm: renamed.has(t) });
+      // A tab whose title another chat already running in the panel carries is that chat's, not this background session's.
+      if (s && !model.panelChatWithLabel(data.sessions, t.label, s.sessionId)) await handoff.handToPanel(s, t, { confirm: renamed.has(t) });
     }
     tick();
   }

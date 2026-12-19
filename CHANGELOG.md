@@ -26,6 +26,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A background job that the listing shows as working or blocked, but without a process id, now counts as running (it is not started a second time, is stopped before a move, and is never archived by age).
 - The folder of a move is checked before it goes into `/cd <folder>` for every entry point (this window's folder, Move to Folder…, drop, Move All): it must be an absolute path to an existing real directory without control, bidirectional-override or line-separator characters, and its real path (symlinks resolved) is what `/cd` gets, so a crafted folder name cannot add text to the prompt.
 - Every title, folder name, alias and summary shown in a row, a tooltip, a dialog or a notification is cleaned of control characters and bidi overrides, and cannot form a Markdown link.
+- After a window reload, chats that were open are no longer moved to Background when `familiar.keepOnClose` is off.
+- Two quick clicks on a session of another folder no longer start two background jobs: starting one is guarded in the window and across windows.
+- Two chats with the same title are told apart by their session id where it is known: closing one still continues it, a new tab is not mistaken for a running background session of that title, and opening a background session never closes another chat's tab.
+- Opening a background session looks at a fresh listing before anything is stopped, so a session Claude Code has just taken into its panel is left alone.
+- Two stopped jobs of one conversation show as one row (the most recent); two running jobs get distinct row ids; a job the list shows as busy or waiting counts as running even without a `state`.
+- `familiar.archiveAfterDays` below 0 or not a number no longer archives everything (it means never), and closing one tab no longer waits for other open chats before continuing it in Background.
+- A session archived by hand and used again (its transcript is newer than the mark) comes back from Archived.
+- Remove from Background on a conversation with several jobs shows the count in its one confirmation and removes every job.
+- When the chat panel takes a session's URL but never shows the chat, the row stays in Background and a notice says so; a session of another folder that opens in a terminal now says why and offers **Move to This Window's Folder**.
 - No flow of Familiar ends work in flight any more: a session that is working, or whose transcript tail (last 4 MiB) shows background agents or shell commands still running, is not stopped by opening it in the chat panel (it attaches in a terminal; "Stop and open in panel" is the explicit way), is skipped and counted by Move and Stop All, is named in the confirmation of Stop, Kill, Kill All, Restart and Delete's Stop button, and Rename waits for it; the notice that Claude Code took a session into a panel says how many background tasks that stopped.
 
 ### Changed

@@ -184,3 +184,87 @@ test('the index prebuild stops when no view is visible and starts again on the n
     hook.uninstall();
   }
 });
+
+const fs = require('fs');
+
+/** Replace the process table with fixed rows: a chat process 5001 whose parent 6001 is some other extension host. */
+function stubTable() {
+  const { host } = require('../../src/core');
+  const original = host.ProcessTable.prototype.snapshot;
+  host.ProcessTable.prototype.snapshot = async () => new Map([
+    [process.pid, { pid: process.pid, ppid: 1, startKey: 'own-key', command: 'node' }],
+    [5001, { pid: 5001, ppid: 6001, startKey: 'chat-key', command: 'claude' }],
+    [6001, { pid: 6001, ppid: 1, startKey: 'host-key', command: 'node' }],
+  ]);
+  return { restore: () => { host.ProcessTable.prototype.snapshot = original; } };
+}
+
+const openInChat = async (run) => {
+  const roots = await run.fake.state.views['familiar.projects'].options.treeDataProvider.getChildren();
+  return roots.some((r) => r.label === 'Open in Chat');
+};
+
+test('this window writes a heartbeat for the others and removes it on dispose', async () => {
+  const table = stubTable();
+  const stub = stubRun(() => []);
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath } });
+  const file = path.join(run.scratch, 'global-storage', 'windows.json.d', `${process.pid}.json`);
+  try {
+    await waitFor(() => fs.existsSync(file), 'the heartbeat file');
+    const beat = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(beat.pid, process.pid);
+    assert.equal(beat.startKey, 'own-key');
+    assert.ok(Math.abs(Date.now() - beat.at) < 10000);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    run.dispose();
+    await waitFor(() => !fs.existsSync(file), 'the heartbeat file to go');
+  } finally {
+    stub.restore();
+    table.restore();
+    run.cleanup();
+  }
+});
+
+test('a chat whose parent is another window\'s registered host shows as open in that window', async () => {
+  const table = stubTable();
+  const chat = { kind: 'interactive', pid: 5001, sessionId: SESSION_ID, cwd: FOLDER, name: 'Elsewhere' };
+  const stub = stubRun(() => [chat]);
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER] });
+  try {
+    await waitFor(() => stub.calls.length > 0, 'the first listing');
+    await delay(SETTLE_MS);
+    assert.equal(await openInChat(run), false, 'an unregistered parent is just a terminal process');
+    const dir = path.join(run.scratch, 'global-storage', 'windows.json.d');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '6001.json'), JSON.stringify({ pid: 6001, startKey: 'host-key', at: Date.now() }));
+    await run.fake.vscode.commands.executeCommand('familiar.refresh');
+    await waitFor(() => openInChat(run), 'the Open in Chat group');
+    fs.writeFileSync(path.join(dir, '6001.json'), JSON.stringify({ pid: 6001, startKey: 'reused-pid', at: Date.now() }));
+    await run.fake.vscode.commands.executeCommand('familiar.refresh');
+    await waitFor(async () => !await openInChat(run), 'the group to go: a reused pid is not that window');
+  } finally {
+    stub.restore();
+    table.restore();
+    run.cleanup();
+  }
+});
+
+test('chat-tab events within a second reuse the latest listing instead of taking another process snapshot', async () => {
+  const stub = stubRun(() => [row({ name: 'Nobody' })]);
+  const { options } = windowWith('Unrelated');
+  const run = activateExtension(options);
+  try {
+    await waitFor(() => stub.calls.length > 0, 'the first listing');
+    const listings = () => stub.calls.filter((a) => a.join(' ') === AGENTS).length;
+    const before = listings();
+    for (let i = 0; i < 3; i += 1) {
+      const opened = { label: `Chat ${i}`, input: new FakeTabInputWebview(CHAT_TAB) };
+      run.fake.state.tabsChanged.fire({ opened: [opened], closed: [], changed: [] });
+    }
+    await delay(SETTLE_MS);
+    assert.equal(listings(), before, 'no new claude agents run, hence no new snapshot');
+  } finally {
+    stub.restore();
+    run.cleanup();
+  }
+});

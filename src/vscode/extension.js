@@ -7,7 +7,7 @@
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
 const path = require('path');
-const { host, ids, model, pending, projects, search, sources, text } = require('../core');
+const { host, ids, model, pending, projects, search, sources, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -18,7 +18,7 @@ const { Handoff, EXIT_TIMEOUT_MS } = require('./handoff');
 const { Tabs } = require('./tabs');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
-const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status } = require('./editor');
+const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliName, cliMessage, failureText, isMissing, isTrusted, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
@@ -26,6 +26,8 @@ const MIB = 1024 * 1024;
 const RENAME_TIMEOUT_MS = 20000;
 const RECOVER_DELAY_MS = 12000;
 const WAIT_POLL_MS = 500;
+// A third of the registry's expiry: one missed beat does not make this window look closed to the others.
+const HEARTBEAT_MS = 5000;
 const PANEL_SEEN_KEY = 'familiar.panelSeen';
 // Default expansion per view with nodes: Projects folders start collapsed, groups and search results expanded.
 const EXPAND_DEFAULT = { projects: false, background: true, search: true };
@@ -68,7 +70,9 @@ function activate(context) {
     program: claudePath,
     onError: (e) => (isMissing(e) ? health.tell() : vscode.window.showErrorMessage(cliMessage(e))),
   });
-  const agents = new AgentsSource(claudePath, { table: new host.ProcessTable(), configDir: host.configDir() });
+  const table = new host.ProcessTable();
+  const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
+  const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid) });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
   const runClaude = async (args, cwd) => {
     try {
@@ -125,10 +129,15 @@ function activate(context) {
     }
   };
 
+  let forceFresh = false;
+
   /** The cheap poll: the agents list, which feeds the "needs input" badge and the Background view. */
   async function pollAgents() {
     try {
-      data.sessions = await agents.list();
+      // A refresh within a second of the last listing reuses it: tab events and actions come in bursts, and a listing is a process snapshot.
+      const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
+      forceFresh = false;
+      data.sessions = await agents.list({ maxAgeMs });
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       notify();
@@ -171,6 +180,7 @@ function activate(context) {
   };
   /** An explicit Refresh also scans the projects while their views are hidden. */
   const refreshEverything = () => {
+    forceFresh = true;
     tick();
     projectsLoop.trigger();
   };
@@ -183,6 +193,28 @@ function activate(context) {
     if (projectsWanted()) projectsLoop.trigger();
     else projectsLoop.stop();
   };
+
+  // ---------- other windows ----------
+  /** This extension host's start key, read once: the other windows need it to tell this process from a reused pid. */
+  let ownStartKey;
+  const ownKey = async () => {
+    if (!ownStartKey) {
+      const row = (await table.snapshot([process.pid], { fresh: true })).get(process.pid);
+      ownStartKey = row && row.startKey;
+    }
+    return ownStartKey;
+  };
+
+  /** Tell the other windows this one is alive, so a chat open here shows as "open in another window" there. */
+  async function beat() {
+    try {
+      const startKey = await ownKey();
+      if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey });
+    } catch {
+      // A missed heartbeat only means other windows do not recognise this one until the next beat.
+    }
+  }
+  const heartbeat = new Loop(life, beat, () => HEARTBEAT_MS);
 
   // ---------- expand / collapse all ----------
   const setContext = (key, value) => vscode.commands.executeCommand('setContext', key, value);
@@ -536,6 +568,7 @@ function activate(context) {
 
   const teardown = () => {
     life.dispose();
+    registry.remove(process.pid).catch(() => undefined);
     searching.closeBox();
     terminals.dispose();
     Object.values(providers).forEach((p) => p.dispose());
@@ -559,6 +592,7 @@ function activate(context) {
     vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); }),
     { dispose: teardown },
   );
+  heartbeat.trigger();
   refreshAll();
   consumePending();
   syncExpandContext();

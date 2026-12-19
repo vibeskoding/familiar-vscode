@@ -93,6 +93,14 @@ class Cdp {
     await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
+  /** One left click at viewport point (`x`, `y`), as a mouse does: move, press, release. */
+  async click(x, y) {
+    const at = { x, y, button: 'left', clickCount: 1 };
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+  }
+
   close() {
     this.socket.close();
   }

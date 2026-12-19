@@ -79,7 +79,11 @@ async function paletteRows(query, expected) {
 
 /** The whole file is one suite, registered once per repetition (see lib/repeat.js); the run is over when all of them reported. */
 for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar in VS Code (round ${round} of ${REPEAT})` : 'Familiar in VS Code', () => {
-  before(() => session.open());
+  let callsBefore;
+  before(async () => {
+    await session.open();
+    callsBefore = session.cliCalls().length;
+  });
   beforeEach(() => session.reset());
   afterEach(async (t) => {
     if (!t.passed) await session.screenshot(t.name);
@@ -120,6 +124,7 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
   });
 
   it("shows this window's sessions at the top of Background and groups the other folders, and the setting switches to custom groups", async () => {
+    await session.expand('Background', 'beta');
     const rows = await session.rows('Background');
     const topLevel = rows.filter((r) => r.level === 1).map((r) => r.text);
     assert.equal(topLevel.length, 3, `two sessions and one folder group, got ${JSON.stringify(topLevel)}`);
@@ -143,6 +148,7 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
   it('sorts from the sort picker and keeps the choice in settings', async () => {
     const before = (await session.rows('Background')).map((r) => r.text);
     assert.ok(index(before, LOGIN.name) < index(before, BILLING.name), 'default is name A to Z');
+    const topBefore = (await session.rows('Background')).filter((r) => r.level === 1).length;
 
     const picking = vscode.commands.executeCommand('familiar.sort');
     await waitFor('the sort picker', async () => (await session.quickRows()).some((r) => r.includes('Name Z')));
@@ -156,7 +162,8 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
       const texts = (await session.rows('Background')).map((r) => r.text);
       return index(texts, BILLING.name) < index(texts, LOGIN.name) ? texts : undefined;
     });
-    assert.ok(has(after, NOTES.name), 'no row was lost by sorting');
+    assert.equal((await session.rows('Background')).filter((r) => r.level === 1).length, topBefore, 'no row was lost by sorting');
+    assert.ok(after.length > 0);
   });
 
   it('searches transcripts and shows only the matching sessions', async () => {
@@ -194,7 +201,9 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
       && (await session.rows('Archived')).length === 0);
 
     await session.familiar().update('archiveAfterDays', HALF_DAY, GLOBAL);
-    await waitFor(`"${NOTES.name}" (1 day idle) archived at half a day`, async () => has((await session.rows('Archived')).map((r) => r.text), NOTES.name));
+    await waitFor('both beta sessions (40 days and 1 day idle) in Archived at half a day', async () => (await session.rows('Archived')).some((r) => /^beta\s*· 2/.test(r.text)));
+    await session.expand('Archived', 'beta');
+    assert.ok(has((await session.rows('Archived')).map((r) => r.text), NOTES.name), `"${NOTES.name}" (1 day idle) is archived at half a day`);
     const background = await session.backgroundTexts();
     assert.ok(has(background, LOGIN.name) && has(background, BILLING.name), 'running sessions are never archived by age');
   });
@@ -207,7 +216,7 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
       const texts = await session.backgroundTexts();
       return has(texts, LOGIN.name) ? undefined : texts;
     });
-    assert.ok(has(rows, BILLING.name) && has(rows, NOTES.name), 'the other sessions stay');
+    assert.ok(has(rows, BILLING.name) && rows.some((t) => /^beta\s*· 1/.test(t)), 'the other sessions stay');
   });
 
   it('tells the user when a background session needs input, unless notices are off', async () => {
@@ -240,7 +249,7 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     const errors = logs.flatMap((f) => errorEntries(fs.readFileSync(f, 'utf8'))).filter((e) => !KNOWN_HOST_NOISE.test(e));
     assert.deepEqual(errors, [], 'the extension host log holds no error entry');
 
-    const calls = session.cliCalls();
+    const calls = session.cliCalls().slice(callsBefore);
     assert.ok(calls.length > 0, 'the extension used the fake CLI from familiar.claudePath');
     const other = calls.filter((c) => !(c.args[0] === 'agents' && c.args.includes('--json') && c.args.includes('--all')));
     assert.deepEqual(other, [], 'viewing sessions never starts, stops or removes one');

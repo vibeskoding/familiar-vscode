@@ -24,4 +24,13 @@ async function waitFor(what, probe, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   }
 }
 
-module.exports = { waitFor, pause, DEFAULT_TIMEOUT_MS };
+/**
+ * Returns once `ms` have passed. Only for an absence: nothing can show that a timer which would do something did not fire
+ * except outwaiting it, so the test says how long the timer is and why this waits that long. Never for something that appears.
+ */
+function waitPast(ms, why) {
+  if (!why) throw new Error('waitPast needs the reason for the wait');
+  return pause(ms);
+}
+
+module.exports = { waitFor, waitPast, pause, DEFAULT_TIMEOUT_MS };

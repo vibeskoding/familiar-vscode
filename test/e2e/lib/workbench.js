@@ -19,8 +19,8 @@ function paneTitles(cdp) {
 }
 
 /**
- * The rows of the tree under the section titled `title`, each `{ level, text, expanded }` (`text` is the row as drawn,
- * whitespace collapsed); `null` when no such section is on.
+ * The rows of the tree under the section titled `title`, each `{ level, text, label, expanded }` (`text` is the row as drawn,
+ * whitespace collapsed; `label` is what a screen reader says); `null` when no such section is on.
  */
 function paneRows(cdp, title) {
   return cdp.evaluate((wanted) => {
@@ -30,15 +30,69 @@ function paneRows(cdp, title) {
     return [...header.closest('.pane').querySelectorAll('.monaco-list-row')].map((row) => ({
       level: Number(row.getAttribute('aria-level') || 1),
       text: row.innerText.replace(/\s+/g, ' ').trim(),
+      label: row.getAttribute('aria-label') || '',
       expanded: row.getAttribute('aria-expanded'),
     }));
   }, title);
+}
+
+/**
+ * Where the row of section `title` whose text includes `text` is drawn: the centre of the row, or of its twistie when `twistie`
+ * is set; `null` when there is no such row.
+ */
+function rowPoint(cdp, title, text, twistie) {
+  return cdp.evaluate((wanted, needle, wantTwistie) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+    if (!header) return null;
+    const row = [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
+    if (!row) return null;
+    const box = (wantTwistie ? row.querySelector('.monaco-tl-twistie') || row : row).getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }, title, text, Boolean(twistie));
+}
+
+/** Clicks the row of section `title` whose text includes `text` (a single click runs the row's default action); false when absent. */
+async function clickRow(cdp, title, text, { twistie = false } = {}) {
+  const point = await rowPoint(cdp, title, text, twistie);
+  if (!point) return false;
+  await cdp.click(point.x, point.y);
+  return true;
 }
 
 /** The notices currently shown as toasts. */
 function toasts(cdp) {
   return cdp.evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
     .map((t) => t.innerText.replace(/\s+/g, ' ').trim()));
+}
+
+/**
+ * The notices currently shown as toasts that contain `text`, each `{ text, buttons: [{ label, primary }] }` with the buttons in
+ * the order they are drawn (VS Code draws the first one as the primary button and the others as secondary ones).
+ */
+function notices(cdp, text = '') {
+  return cdp.evaluate((needle) => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
+    .map((t) => ({
+      text: (t.querySelector('.notification-list-item-message') || t).innerText.replace(/\s+/g, ' ').trim(),
+      buttons: [...t.querySelectorAll('.notification-list-item-buttons-container .monaco-button')]
+        .map((b) => ({ label: b.innerText.trim(), primary: !b.classList.contains('secondary') })),
+    }))
+    .filter((n) => n.text.includes(needle)), text);
+}
+
+/** Clicks the button labelled `label` of the toast that contains `text`; false when there is no such button. */
+async function clickNoticeButton(cdp, text, label) {
+  const point = await cdp.evaluate((needle, wanted) => {
+    const toast = [...document.querySelectorAll('.notifications-toasts .notification-toast')]
+      .find((t) => (t.querySelector('.notification-list-item-message') || t).innerText.replace(/\s+/g, ' ').includes(needle));
+    const button = toast && [...toast.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].find((b) => b.innerText.trim() === wanted);
+    if (!button) return null;
+    const box = button.getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }, text, label);
+  if (!point) return false;
+  await cdp.click(point.x, point.y);
+  return true;
 }
 
 /** The entries of the open quick input (command palette or quick pick), as drawn. */
@@ -60,4 +114,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, paneRows, toasts, quickRows, quickInputFocused, press };
+module.exports = { prepare, paneTitles, paneRows, clickRow, notices, clickNoticeButton, toasts, quickRows, quickInputFocused, press };

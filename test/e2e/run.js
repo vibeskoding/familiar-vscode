@@ -16,6 +16,7 @@ const { PINNED_VSCODE } = require('./version');
 const REPO = path.resolve(__dirname, '..', '..');
 // Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
 const CHAT_PANEL_STUB = path.join(__dirname, 'fixtures', 'chat-panel-stub');
+const RESTORE_WINDOW_MS = 3000;
 const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // Linux: software rendering and no sandbox (the sandbox helper needs root-owned permissions the unpacked build lacks).
 // Chromium's headless Ozone platform then draws without a display server, so no X server (xvfb) is needed locally; CI
@@ -82,6 +83,8 @@ async function main() {
         FAKE_CLAUDE_STATE: fixture.stateFile,
         FAKE_CLAUDE_LOG: fixture.logFile,
         FAMILIAR_E2E_PANEL_LOG: fixture.panelLog,
+        // Shortens the window in which Remove from Background can still be undone (default 60 s; Familiar accepts only a shorter one).
+        FAMILIAR_RESTORE_WINDOW_MS: String(RESTORE_WINDOW_MS),
         FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       },
     });

@@ -8,6 +8,7 @@ const { Cdp } = require('./cdp');
 const { waitFor } = require('./wait');
 const workbench = require('./workbench');
 const { BACKGROUND } = require('../fixtures/data');
+const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
 
 const EXTENSION_ID = 'vibeskoding.familiar';
 const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
@@ -16,6 +17,11 @@ const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds']);
 
 const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
 const initialState = fs.readFileSync(fixture.stateFile, 'utf8');
+// The synthetic Claude folder as the fixture built it. A test that moves a session (the fake CLI's /cd moves a transcript) or
+// adds one changes the folder; reset() puts this copy back, with the original modification times (they decide what is archived).
+const CLAUDE_BACKUP = path.join(fixture.root, 'claude-initial');
+// Familiar's queue of requests for another window's folder (globalStorage of the extension, inside the run folder).
+const PENDING_FILE = path.join(fixture.userData, 'User', 'globalStorage', EXTENSION_ID, 'pending.json');
 let cdp;
 
 const familiar = () => vscode.workspace.getConfiguration('familiar');
@@ -26,6 +32,7 @@ async function open() {
   const extension = vscode.extensions.getExtension(EXTENSION_ID);
   if (!extension) throw new Error(`${EXTENSION_ID} is not loaded in the window under test`);
   await extension.activate();
+  if (!fs.existsSync(CLAUDE_BACKUP)) fs.cpSync(fixture.configDir, CLAUDE_BACKUP, { recursive: true, preserveTimestamps: true });
   await vscode.commands.executeCommand('workbench.view.extension.familiar');
   cdp = await Cdp.connect(fixture.debugPort);
   await workbench.prepare(cdp);
@@ -63,6 +70,75 @@ function cliCalls() {
   }
 }
 
+/** The URIs the chat panel stand-in received so far, one per entry (each is a request to open a session in the panel). */
+function panelRequests() {
+  try {
+    return fs.readFileSync(fixture.panelLog, 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** The requests Familiar queued for another window's folder (what Open Its Project leaves behind); empty when none. */
+function windowRequests() {
+  try {
+    const queue = JSON.parse(fs.readFileSync(PENDING_FILE, 'utf8'));
+    return Array.isArray(queue) ? queue : Object.values(queue).flat();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Lists one more background session in the fake CLI and writes its transcript (`options.extra`: extra records) and job state.
+ * `row` has the fields of fixtures/data.js BACKGROUND (`status`, a listing field, is also accepted). The session lives in the
+ * workspace folder unless `row.folder` says otherwise. Returns the listing row.
+ */
+function addBackground(row, { extra = [], now = Date.now() } = {}) {
+  const cwd = path.join(fixture.work, row.folder || 'alpha');
+  writeTranscript(fixture.configDir, { ...row, cwd, extra }, now);
+  writeJob(fixture.configDir, row, now);
+  const listed = { ...agentRow(row, cwd, now, process.pid), ...(row.status ? { status: row.status } : {}) };
+  changeSessions((all) => [...all, listed]);
+  return listed;
+}
+
+/** How many times Familiar has asked the fake CLI for the session list (every poll and refresh does). */
+const agentsCalls = () => cliCalls().filter((c) => c.args[0] === 'agents').length;
+
+/** Waits for `polls` more listings: whatever a click or command was going to do has had its chances to show. */
+async function settle(polls = 2) {
+  const seen = agentsCalls();
+  await vscode.commands.executeCommand('familiar.refresh');
+  await waitFor(`${polls} more listings`, () => agentsCalls() >= seen + polls);
+}
+
+/** Opens the folder row of `title` whose text includes `text` when it is closed (a version may draw groups closed or open). */
+async function expand(title, text) {
+  const isRow = (r) => r.text.includes(text) && r.expanded !== null;
+  const rows = await workbench.paneRows(cdp, title);
+  if (!rows || !rows.some(isRow)) throw new Error(`no folder row "${text}" in ${title}`);
+  if (rows.find(isRow).expanded === 'true') return;
+  await workbench.clickRow(cdp, title, text, { twistie: true });
+  await waitFor(`"${text}" open in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => isRow(r) && r.expanded === 'true'));
+}
+
+/**
+ * Runs `action` while the views do not poll: any list change it shows came from the action itself (the launcher polls every
+ * 2 s, which would hide a missing refresh). A poll that is already scheduled runs first, so the wait is for the next listing.
+ */
+async function withoutPolling(action) {
+  const quiet = 3600;
+  await familiar().update('pollSeconds', quiet, vscode.ConfigurationTarget.Global);
+  const seen = agentsCalls();
+  await waitFor('the poll that was already scheduled', () => agentsCalls() > seen);
+  try {
+    return await action();
+  } finally {
+    await familiar().update('pollSeconds', fixture.pollSeconds, vscode.ConfigurationTarget.Global);
+  }
+}
+
 /** Saves a screenshot of the window as `<run folder>/<name>.png`, the first thing to look at when a test fails. */
 async function screenshot(name) {
   const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -71,14 +147,17 @@ async function screenshot(name) {
 
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
 // Background as the default settings draw it in a window with one folder (0.1.2): that folder's sessions at the top
-// without a folder row, by name, then the other folders. Group rows read `<label><count> ...`, session rows hold the
-// session name.
-const DEFAULT_BACKGROUND = [LOGIN.name, BILLING.name, /^beta\s*· \d+$/, NOTES.name];
+// without a folder row, by name, then the other folders. Group rows read `<label>· <count>`, session rows hold the session
+// name. A folder group is open or closed depending on the version, so the sessions inside `beta` are not part of the check.
+const DEFAULT_BACKGROUND = [LOGIN.name, BILLING.name, /^beta\s*· \d+$/];
 const DEFAULT_SECTIONS = ['Projects', 'Background', 'Archived'];
 
-/** True when `texts` are exactly the rows of the default Background, in order. */
-const isDefaultBackground = (texts) => texts.length === DEFAULT_BACKGROUND.length
-  && texts.every((t, i) => (typeof DEFAULT_BACKGROUND[i] === 'string' ? t.includes(DEFAULT_BACKGROUND[i]) : DEFAULT_BACKGROUND[i].test(t)));
+/** True when the top-level rows are exactly those of the default Background, in order (rows inside a folder group are ignored). */
+const isDefaultBackground = (rows) => {
+  const top = rows.filter((r) => r.level === 1).map((r) => r.text);
+  return top.length === DEFAULT_BACKGROUND.length
+    && top.every((t, i) => (typeof DEFAULT_BACKGROUND[i] === 'string' ? t.includes(DEFAULT_BACKGROUND[i]) : DEFAULT_BACKGROUND[i].test(t)));
+};
 
 /**
  * Gives a test the starting state: fixture sessions, default settings, no search, no open quick input, no notice, and
@@ -87,24 +166,32 @@ const isDefaultBackground = (texts) => texts.length === DEFAULT_BACKGROUND.lengt
 async function reset() {
   await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
   await vscode.commands.executeCommand('notifications.clearAll');
+  for (const terminal of vscode.window.terminals) terminal.dispose();
+  for (const folder of ['projects', 'jobs']) fs.rmSync(path.join(fixture.configDir, folder), { recursive: true, force: true });
+  fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
+  fs.rmSync(PENDING_FILE, { force: true });
+  fs.rmSync(fixture.panelLog, { force: true });
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');
   await vscode.commands.executeCommand('workbench.view.extension.familiar');
   await vscode.commands.executeCommand('familiar.refresh');
   await waitFor('the default sections and Background', async () => {
-    const [texts, sections] = [await backgroundTexts(), await titles()];
-    if (isDefaultBackground(texts) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
-    throw new Error(`sections ${JSON.stringify(sections)}, Background rows ${JSON.stringify(texts)}`);
+    const [rows, sections] = [(await workbench.paneRows(cdp, 'Background')) || [], await titles()];
+    if (isDefaultBackground(rows) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
+    throw new Error(`sections ${JSON.stringify(sections)}, Background rows ${JSON.stringify(rows.map((r) => r.text))}`);
   });
 }
 
 module.exports = {
-  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, cliCalls, backgroundTexts,
+  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, expand, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,
   toasts: () => workbench.toasts(cdp),
+  notices: (text) => workbench.notices(cdp, text),
+  clickNoticeButton: (text, label) => workbench.clickNoticeButton(cdp, text, label),
+  clickRow: (title, text, options) => workbench.clickRow(cdp, title, text, options),
   quickRows: () => workbench.quickRows(cdp),
   /** Types into the quick input once it has the keyboard focus (a keystroke sent earlier would go to the sidebar). */
   async type(text) {
@@ -112,4 +199,13 @@ module.exports = {
     await cdp.insertText(text);
   },
   press: (key) => workbench.press(cdp, key),
+  /** Types `text` in the open quick pick, waits until its first entry shows `shown` (the text itself by default) and takes it with Enter. */
+  async choose(text, shown = text) {
+    await module.exports.type(text);
+    await waitFor(`the quick pick to list "${shown}" first`, async () => {
+      const [first] = await workbench.quickRows(cdp);
+      return first && first.includes(shown);
+    });
+    await workbench.press(cdp, 'Enter');
+  },
 };

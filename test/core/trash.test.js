@@ -39,6 +39,11 @@ function fixture({ cwd = path.join(h.REPO, 'work', 'repo') } = {}) {
     env: put(`session-env/${SID}/hook.sh`, 'echo'),
     otherTranscript: put(`projects/${enc}/${OTHER}.jsonl`, 'other session'),
     otherEnv: put(`session-env/${OTHER}/x`, 'x'),
+    fileHistory: put(`file-history/${SID}/abc123@v1`, 'older file text'),
+    tasks: put(`tasks/${SID}/1.json`, '{"id":1}'),
+    otherHistory: put(`file-history/${OTHER}/x@v1`, 'x'),
+    otherTasks: put(`tasks/${OTHER}/1.json`, '{}'),
+    sharedHistory: put('history.jsonl', '{"display":"a prompt of any session"}\n'),
     settings: put('settings.json', '{}'),
   };
   return { cfg, cwd, enc, files };
@@ -73,6 +78,8 @@ test('planDelete: transcript, session folder, matching jobs and session-env; not
     ['job', 'jobs/99ee0aa8'],
     ['job', 'jobs/aabbccdd'],
     ['sessionEnv', `session-env/${SID}`],
+    ['fileHistory', `file-history/${SID}`],
+    ['tasks', `tasks/${SID}`],
   ]);
   const byKind = Object.fromEntries(p.items.filter((i) => i.kind !== 'job').map((i) => [i.kind, i]));
   assert.equal(byKind.transcript.from, f.files.transcript);
@@ -134,7 +141,10 @@ test('executeDelete and restore round trip: items move under their rel path, man
   assert.equal(fs.existsSync(path.dirname(f.files.jobA)), false);
   assert.equal(fs.readFileSync(path.join(trashDir, 'projects', f.enc, `${SID}.jsonl`), 'utf8'), contents.transcript);
   assert.equal(fs.readFileSync(path.join(trashDir, 'jobs', '99ee0aa8', 'state.json'), 'utf8'), contents.jobA);
-  for (const keep of ['jobOther', 'jobBroken', 'jobBig', 'draft', 'pins', 'otherTranscript', 'otherEnv', 'settings']) assert.equal(fs.existsSync(f.files[keep]), true, `${keep} stays`);
+  assert.equal(fs.readFileSync(path.join(trashDir, 'file-history', SID, 'abc123@v1'), 'utf8'), 'older file text', 'm13: file history moved');
+  assert.equal(fs.readFileSync(path.join(trashDir, 'tasks', SID, '1.json'), 'utf8'), '{"id":1}', 'm13: task list moved');
+  assert.equal(fs.readFileSync(f.files.sharedHistory, 'utf8'), '{"display":"a prompt of any session"}\n', 'history.jsonl is shared and untouched');
+  for (const keep of ['jobOther', 'jobBroken', 'jobBig', 'draft', 'pins', 'otherTranscript', 'otherEnv', 'otherHistory', 'otherTasks', 'sharedHistory', 'settings']) assert.equal(fs.existsSync(f.files[keep]), true, `${keep} stays`);
   if (process.platform !== 'win32') {
     assert.equal(fs.statSync(trashDir).mode & 0o777, 0o700);
     assert.equal(fs.statSync(path.join(trashDir, 'manifest.json')).mode & 0o777, 0o600);
@@ -362,8 +372,20 @@ test('symlinks: the session folder itself being a link is moved as the link; a l
   await assert.rejects(plan(linkedProjects), { code: 'EOUTSIDE' });
 });
 
-/** `fs.promises` where `rename` is replaced by `rename`. */
-const withRename = (rename) => ({ ...fs.promises, rename });
+/** `fs.promises` where every way of moving an entry (rename, link, symlink, copy) goes through `move(from, to)`. */
+const withMoves = (move) => ({
+  ...fs.promises,
+  rename: (from, to) => move(from, to, () => fs.promises.rename(from, to)),
+  link: (from, to) => move(from, to, () => fs.promises.link(from, to)),
+  symlink: (target, to) => move(target, to, () => fs.promises.symlink(target, to)),
+  copyFile: (from, to, mode) => move(from, to, () => fs.promises.copyFile(from, to, mode)),
+});
+/** Like withMoves, but only rename and link are intercepted (copies and symlinks work): a file system boundary. */
+const withBoundary = (move) => ({
+  ...fs.promises,
+  rename: (from, to) => move(from, to, () => fs.promises.rename(from, to)),
+  link: (from, to) => move(from, to, () => fs.promises.link(from, to)),
+});
 const exdev = () => Object.assign(new Error('cross-device'), { code: 'EXDEV' });
 
 test('EXDEV: across file systems the items are copied without following links, then the source is removed', async (t) => {
@@ -377,10 +399,10 @@ test('EXDEV: across file systems the items are copied without following links, t
   } catch {
     t.diagnostic('no links on this system: the link case is skipped');
   }
-  const contents = Object.fromEntries(['transcript', 'sub', 'result', 'jobA', 'jobB', 'env'].map((k) => [k, fs.readFileSync(f.files[k], 'utf8')]));
+  const contents = Object.fromEntries(['transcript', 'sub', 'result', 'jobA', 'jobB', 'env', 'fileHistory', 'tasks'].map((k) => [k, fs.readFileSync(f.files[k], 'utf8')]));
   const renames = [];
-  const fsp = withRename(async (from, to) => {
-    if (from.endsWith('.tmp') || from.endsWith('manifest.json')) return fs.promises.rename(from, to);
+  const fsp = withBoundary(async (from, to, real) => {
+    if (from.endsWith('.tmp') || from.endsWith('manifest.json')) return real();
     renames.push([from, to]);
     throw exdev();
   });
@@ -399,7 +421,7 @@ test('EXDEV: across file systems the items are copied without following links, t
   }
   assert.equal((await trash.listTrash({ configDir: f.cfg })).length, 1);
   await trash.restore(trashDir, { configDir: f.cfg, fsp });
-  for (const k of ['transcript', 'sub', 'result', 'jobA', 'jobB', 'env']) assert.equal(fs.readFileSync(f.files[k], 'utf8'), contents[k], k);
+  for (const k of ['transcript', 'sub', 'result', 'jobA', 'jobB', 'env', 'fileHistory', 'tasks']) assert.equal(fs.readFileSync(f.files[k], 'utf8'), contents[k], k);
 });
 
 test('EXDEV: a copy that fails leaves the source in place and no half-copied target', async () => {
@@ -415,17 +437,17 @@ test('a failure part-way puts the earlier moves back and says which could not be
   const f = fixture();
   const p = await plan(f);
   const failOn = path.dirname(f.files.jobB);
-  const fsp = withRename(async (from, to) => {
+  const fsp = withMoves(async (from, to, real) => {
     if (from === failOn) throw Object.assign(new Error('boom'), { code: 'EIO' });
-    return fs.promises.rename(from, to);
+    return real();
   });
   const before = tree(f.cfg);
   await assert.rejects(trash.executeDelete(p, { now: NOW, isRunning: never, fsp }), (e) => e.code === 'EIO' && /Could not move jobs\/aabbccdd/.test(e.message) && /put back/.test(e.message) && e.stuck.length === 0);
   assert.deepEqual(tree(f.cfg), before, 'everything is where it was, no trash folder left');
-  const stubborn = withRename(async (from, to) => {
+  const stubborn = withMoves(async (from, to, real) => {
     if (from === failOn) throw Object.assign(new Error('boom'), { code: 'EIO' });
     if (to === f.files.transcript) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
-    return fs.promises.rename(from, to);
+    return real();
   });
   await assert.rejects(trash.executeDelete(p, { now: NOW, isRunning: never, fsp: stubborn }), (e) => {
     assert.deepEqual(e.stuck, [`projects/${f.enc}/${SID}.jsonl`]);
@@ -447,9 +469,9 @@ test('a manifest that cannot be written rolls the moves back', async () => {
 test('restore: a failure part-way moves the restored items back into the trash', async () => {
   const f = fixture();
   const { trashDir } = await deleteAt(f, NOW);
-  const fsp = withRename(async (from, to) => {
+  const fsp = withMoves(async (from, to, real) => {
     if (to === path.join(f.cfg, 'jobs', 'aabbccdd')) throw Object.assign(new Error('boom'), { code: 'EIO' });
-    return fs.promises.rename(from, to);
+    return real();
   });
   await assert.rejects(trash.restore(trashDir, { configDir: f.cfg, fsp }), (e) => e.code === 'EIO' && /put back/.test(e.message));
   assert.equal(fs.existsSync(f.files.transcript), false);
@@ -477,6 +499,8 @@ test('formatBytes and formatPlan: short lines, the rest as "and N more"', () => 
   const item = (kind, bytes, files, from = '/c/x') => ({ kind, bytes, files, from, rel: 'x' });
   const p = { items: [item('transcript', Math.round(1.2 * 1024 * 1024), 1), item('sessionDir', 3 * 1024, 12), item('job', 10, 1, '/c/jobs/99ee0aa8'), item('sessionEnv', 0, 1)] };
   assert.deepEqual(trash.formatPlan(p), ['transcript · 1.2 MB', 'session folder · 12 files · 3.0 KB', 'background job 99ee0aa8 · 10 B', 'session environment · 0 B']);
+  assert.deepEqual(trash.formatPlan({ items: [item('fileHistory', 4, 1), item('tasks', 2, 1)] }), ['file history · 4 B', 'task list · 2 B']);
+  assert.match(trash.HISTORY_NOTE, /history\.jsonl/);
   const many = { items: Array.from({ length: 20 }, () => item('job', 1, 1)) };
   const lines = trash.formatPlan(many);
   assert.equal(lines.length, 12);
@@ -487,4 +511,164 @@ test('formatBytes and formatPlan: short lines, the rest as "and N more"', () => 
   assert.deepEqual(trash.formatPlan(many, { maxLines: 1 }), ['and 20 more']);
   assert.deepEqual(trash.formatPlan(many, { maxLines: 0 }), ['and 20 more']);
   assert.deepEqual(trash.formatPlan({ items: [] }), []);
+});
+
+test('m9: every project folder that holds the session is planned, whatever cwd the caller passes; a listed file is validated', async () => {
+  const f = fixture();
+  const otherCwd = path.join(h.REPO, 'work', 'moved-elsewhere');
+  const otherEnc = model.encodeProjectDir(otherCwd);
+  const copy = path.join(f.cfg, 'projects', otherEnc, `${SID}.jsonl`);
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  fs.writeFileSync(copy, 'the same session started from another folder');
+  fs.mkdirSync(path.join(f.cfg, 'projects', otherEnc, SID), { recursive: true });
+  fs.writeFileSync(path.join(f.cfg, 'projects', otherEnc, SID, 'x'), 'x');
+  const unrelated = path.join(f.cfg, 'projects', otherEnc, `${OTHER}.jsonl`);
+  fs.writeFileSync(unrelated, 'another session');
+  const rels = (p) => p.items.filter((i) => i.kind === 'transcript' || i.kind === 'sessionDir').map((i) => i.rel).sort();
+  const expected = [`projects/${f.enc}/${SID}`, `projects/${f.enc}/${SID}.jsonl`, `projects/${otherEnc}/${SID}`, `projects/${otherEnc}/${SID}.jsonl`].sort();
+  assert.deepEqual(rels(await plan(f)), expected, 'the cwd of the caller is only a hint');
+  assert.deepEqual(rels(await plan(f, { cwd: path.join(h.REPO, 'work', 'wrong') })), expected, 'a wrong cwd still finds both');
+  assert.deepEqual(rels(await plan(f, { file: copy })), expected);
+  const { trashDir } = await trash.executeDelete(await plan(f), { now: NOW, isRunning: never });
+  assert.equal(fs.existsSync(copy), false);
+  assert.equal(fs.readFileSync(unrelated, 'utf8'), 'another session', 'other sessions in the same folder stay');
+  await trash.restore(trashDir, { configDir: f.cfg });
+  assert.equal(fs.readFileSync(copy, 'utf8'), 'the same session started from another folder');
+  for (const bad of [path.join(f.cfg, 'projects', f.enc, `${OTHER}.jsonl`), path.join(f.cfg, 'projects', f.enc, `${SID}.txt`), path.join(f.cfg, `${SID}.jsonl`), path.join(f.cfg, 'x', 'y', `${SID}.jsonl`),
+    path.join(h.tempDir(), 'projects', f.enc, `${SID}.jsonl`), 'relative.jsonl', '', null, 5]) {
+    await assert.rejects(plan(f, { file: bad }), /Not a transcript of this session/, String(bad));
+  }
+});
+
+test('m13: file history and task list of exactly that session id move, other ids and history.jsonl stay', async () => {
+  const f = fixture();
+  const p = await plan(f);
+  assert.deepEqual(p.items.filter((i) => i.kind === 'fileHistory' || i.kind === 'tasks').map((i) => [i.kind, i.rel, i.files]), [['fileHistory', `file-history/${SID}`, 1], ['tasks', `tasks/${SID}`, 1]]);
+  const none = await trash.planDelete({ configDir: f.cfg, sessionId: '99999999-9999-4999-8999-999999999999', cwd: f.cwd });
+  assert.deepEqual(none.items, []);
+  const { trashDir } = await trash.executeDelete(p, { now: NOW, isRunning: never });
+  assert.equal(fs.existsSync(path.join(f.cfg, 'file-history', SID)), false);
+  assert.equal(fs.existsSync(path.join(f.cfg, 'file-history', OTHER)), true);
+  assert.equal(fs.existsSync(f.files.sharedHistory), true);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(trashDir, 'manifest.json'), 'utf8')).items.some((i) => i.kind === 'tasks' && i.rel === `tasks/${SID}`));
+  const entry = (await trash.listTrash({ configDir: f.cfg }))[0];
+  assert.ok(entry.items.some((i) => i.kind === 'fileHistory'));
+  await trash.restore(entry, { configDir: f.cfg });
+  assert.equal(fs.readFileSync(f.files.fileHistory, 'utf8'), 'older file text');
+  assert.equal(fs.readFileSync(f.files.tasks, 'utf8'), '{"id":1}');
+  const manifestFile = path.join(trashDir, 'restored.json');
+  const good = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  fs.renameSync(manifestFile, path.join(trashDir, 'manifest.json'));
+  for (const items of [[{ kind: 'fileHistory', rel: `file-history/${OTHER}` }], [{ kind: 'tasks', rel: 'file-history/x' }], [{ kind: 'fileHistory', rel: 'history.jsonl' }], [{ kind: 'tasks', rel: `tasks/${SID}/../../x` }]]) {
+    fs.writeFileSync(path.join(trashDir, 'manifest.json'), JSON.stringify({ ...good, items }));
+    await assert.rejects(trash.restore(trashDir, { configDir: f.cfg }), /no valid manifest/, JSON.stringify(items));
+  }
+});
+
+test('L-2: a manifest title is cut to 200 clean characters on read', async () => {
+  const f = fixture();
+  const { trashDir } = await deleteAt(f, NOW);
+  const file = path.join(trashDir, 'manifest.json');
+  const good = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...good, title: `${'t'.repeat(900000)}\u202e` }));
+  const [entry] = await trash.listTrash({ configDir: f.cfg });
+  assert.equal(entry.title.length, 200);
+  assert.equal(entry.manifest.title.length, 200);
+  fs.writeFileSync(file, JSON.stringify({ ...good, title: 'a\u001b[31m\u202eb\nc' }));
+  assert.equal((await trash.listTrash({ configDir: f.cfg }))[0].title, 'a[31mb c');
+});
+
+test('n1: when more folders exist than the limit, the newest are the ones listed', async () => {
+  const f = fixture();
+  await deleteAt(f, NOW - 120000, 'oldest');
+  fs.writeFileSync(f.files.transcript, 'x');
+  await deleteAt(f, NOW - 60000, 'middle');
+  fs.writeFileSync(f.files.transcript, 'x');
+  await deleteAt(f, NOW, 'newest');
+  assert.deepEqual((await trash.listTrash({ configDir: f.cfg, limit: 2 })).map((e) => e.title), ['newest', 'middle']);
+  assert.deepEqual((await trash.listTrash({ configDir: f.cfg, limit: 1 })).map((e) => e.title), ['newest']);
+  assert.equal((await trash.listTrash({ configDir: f.cfg })).length, 3);
+});
+
+test('L-5 / m12: a move never replaces a target that appeared meanwhile and never removes what it did not create', async (t) => {
+  const dir = h.tempDir();
+  const target = path.join(dir, 'target.txt');
+  const source = path.join(dir, 'source.txt');
+  const reset = () => { fs.writeFileSync(source, 'SOURCE'); fs.writeFileSync(target, 'EXISTING'); };
+  const keeps = (label) => {
+    assert.equal(fs.readFileSync(target, 'utf8'), 'EXISTING', `${label}: the existing target is untouched`);
+    assert.equal(fs.readFileSync(source, 'utf8'), 'SOURCE', `${label}: the source stays`);
+  };
+  reset();
+  await assert.rejects(trash.moveEntry(source, target, fs.promises), { code: 'EEXIST' });
+  keeps('file');
+  reset();
+  const crossDevice = withBoundary(async () => { throw exdev(); });
+  await assert.rejects(trash.moveEntry(source, target, crossDevice), { code: 'EEXIST' });
+  keeps('file across file systems');
+  reset();
+  const noHardLinks = { ...fs.promises, link: async () => { throw Object.assign(new Error('not supported'), { code: 'EPERM' }); } };
+  await assert.rejects(trash.moveEntry(source, target, noHardLinks), { code: 'EEXIST' });
+  keeps('file system without hard links');
+  const folderFrom = path.join(dir, 'from-folder');
+  const folderTo = path.join(dir, 'to-folder');
+  fs.mkdirSync(folderFrom);
+  fs.writeFileSync(path.join(folderFrom, 'a'), 'A');
+  fs.mkdirSync(folderTo);
+  fs.writeFileSync(path.join(folderTo, 'keep'), 'KEEP');
+  await assert.rejects(trash.moveEntry(folderFrom, folderTo, fs.promises), { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(path.join(folderTo, 'keep'), 'utf8'), 'KEEP');
+  assert.equal(fs.readFileSync(path.join(folderFrom, 'a'), 'utf8'), 'A');
+  const emptyTarget = path.join(dir, 'empty-target');
+  fs.mkdirSync(emptyTarget);
+  await assert.rejects(trash.moveEntry(folderFrom, emptyTarget, crossDevice), { code: 'EEXIST' }, 'even an empty folder is not replaced');
+  assert.equal(fs.existsSync(emptyTarget), true);
+  assert.equal(fs.existsSync(path.join(folderFrom, 'a')), true);
+  const link = path.join(dir, 'link');
+  try {
+    fs.symlinkSync(dir, link, 'junction');
+    await assert.rejects(trash.moveEntry(link, target, fs.promises), { code: 'EEXIST' });
+    assert.equal(fs.readFileSync(target, 'utf8'), 'EXISTING');
+    assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+  } catch (err) {
+    if (err.code === 'EPERM') t.diagnostic('no links on this system: the link case is skipped');
+    else throw err;
+  }
+});
+
+test('L-5 / m12: moves into a free name work for files, links and folders; a failed copy removes only its own partial target', async (t) => {
+  const dir = h.tempDir();
+  const a = path.join(dir, 'a.txt');
+  fs.writeFileSync(a, 'A');
+  await trash.moveEntry(a, path.join(dir, 'b.txt'), fs.promises);
+  assert.equal(fs.readFileSync(path.join(dir, 'b.txt'), 'utf8'), 'A');
+  assert.equal(fs.existsSync(a), false);
+  const crossDevice = withBoundary(async () => { throw exdev(); });
+  await trash.moveEntry(path.join(dir, 'b.txt'), path.join(dir, 'c.txt'), crossDevice);
+  assert.equal(fs.readFileSync(path.join(dir, 'c.txt'), 'utf8'), 'A');
+  assert.equal(fs.existsSync(path.join(dir, 'b.txt')), false);
+  const folder = path.join(dir, 'folder');
+  fs.mkdirSync(path.join(folder, 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'sub', 'f'), 'F');
+  await trash.moveEntry(folder, path.join(dir, 'folder2'), crossDevice);
+  assert.equal(fs.readFileSync(path.join(dir, 'folder2', 'sub', 'f'), 'utf8'), 'F');
+  assert.equal(fs.existsSync(folder), false);
+  const failingCopy = { ...fs.promises, copyFile: async (from, to) => { fs.writeFileSync(to, 'PARTIAL'); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); }, link: async () => { throw exdev(); } };
+  fs.writeFileSync(a, 'A');
+  await assert.rejects(trash.moveEntry(a, path.join(dir, 'd.txt'), failingCopy), { code: 'ENOSPC' });
+  assert.equal(fs.existsSync(path.join(dir, 'd.txt')), false, 'the partial copy this call made is removed');
+  assert.equal(fs.readFileSync(a, 'utf8'), 'A');
+  const target = path.join(dir, 'real-link-target.txt');
+  fs.writeFileSync(target, 'T');
+  const link = path.join(dir, 'lnk');
+  try {
+    fs.symlinkSync(target, link);
+  } catch {
+    t.diagnostic('no links on this system');
+    return;
+  }
+  await trash.moveEntry(link, path.join(dir, 'lnk2'), fs.promises);
+  assert.equal(fs.lstatSync(path.join(dir, 'lnk2')).isSymbolicLink(), true, 'moved as a link');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'T');
+  assert.equal(fs.existsSync(link), false);
 });

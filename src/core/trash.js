@@ -6,17 +6,21 @@ const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
 const model = require('./model');
+const sources = require('./sources');
 const text = require('./text');
 const { mapLimit } = require('./util');
 
-const KINDS = new Set(['transcript', 'sessionDir', 'job', 'sessionEnv']);
-const KIND_LABEL = { transcript: 'transcript', sessionDir: 'session folder', job: 'background job', sessionEnv: 'session environment' };
+const KINDS = new Set(['transcript', 'sessionDir', 'job', 'sessionEnv', 'fileHistory', 'tasks']);
+const KIND_LABEL = {
+  transcript: 'transcript', sessionDir: 'session folder', job: 'background job', sessionEnv: 'session environment', fileHistory: 'file history', tasks: 'task list',
+};
+const HISTORY_NOTE = 'The shared prompt history (history.jsonl) also holds other sessions and stays.';
 const TRASH_NAME = /^familiar-\d{8}T\d{6}Z(?:-\d+)?$/;
 const ENCODED_DIR = /^[A-Za-z0-9-]+$/;
-const MAX_STATE_BYTES = 1024 * 1024;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_ITEMS = 10000;
 const MAX_JOB_DIRS = 5000;
+const MAX_PROJECT_DIRS = 5000;
 const MAX_TRASH_DIRS = 10000;
 const MAX_WALK_FILES = 100000;
 const MAX_TITLE_CHARS = 200;
@@ -38,6 +42,8 @@ function segmentsOf(kind, { enc, sessionId, jobId }) {
     case 'transcript': return ['projects', enc, `${sessionId}.jsonl`];
     case 'sessionDir': return ['projects', enc, sessionId];
     case 'job': return ['jobs', jobId];
+    case 'fileHistory': return ['file-history', sessionId];
+    case 'tasks': return ['tasks', sessionId];
     default: return ['session-env', sessionId];
   }
 }
@@ -51,6 +57,8 @@ function relMatches(kind, rel, sessionId) {
     case 'sessionDir': return parts.length === 3 && parts[0] === 'projects' && ENCODED_DIR.test(parts[1]) && parts[2].toLowerCase() === sid;
     case 'job': return parts.length === 2 && parts[0] === 'jobs' && ids.isJobId(parts[1]);
     case 'sessionEnv': return parts.length === 2 && parts[0] === 'session-env' && parts[1].toLowerCase() === sid;
+    case 'fileHistory': return parts.length === 2 && parts[0] === 'file-history' && parts[1].toLowerCase() === sid;
+    case 'tasks': return parts.length === 2 && parts[0] === 'tasks' && parts[1].toLowerCase() === sid;
     default: return false;
   }
 }
@@ -113,23 +121,32 @@ async function measure(root, st) {
 
 /** Ids of the background jobs whose state.json names `sessionId`. Bounded: 5,000 job folders, 1 MiB per state file; unreadable ones are skipped. */
 async function jobsOfSession(configDir, sessionId) {
-  const jobsDir = path.join(configDir, 'jobs');
-  const names = (await fs.promises.readdir(jobsDir).catch(() => [])).filter(ids.isJobId).sort().slice(0, MAX_JOB_DIRS);
+  const names = (await fs.promises.readdir(path.join(configDir, 'jobs')).catch(() => [])).filter(ids.isJobId).sort().slice(0, MAX_JOB_DIRS);
   const sid = sessionId.toLowerCase();
   const same = (v) => typeof v === 'string' && v.toLowerCase() === sid;
   const hits = await mapLimit(names, CONCURRENCY, async (id) => {
-    try {
-      const dir = path.join(jobsDir, id);
-      const file = path.join(dir, 'state.json');
-      const [dst, st] = await Promise.all([fs.promises.lstat(dir), fs.promises.lstat(file)]);
-      if (!dst.isDirectory() || !st.isFile() || st.size > MAX_STATE_BYTES) return undefined;
-      const job = JSON.parse(await fs.promises.readFile(file, 'utf8'));
-      return job && (same(job.sessionId) || same(job.resumeSessionId)) ? id : undefined;
-    } catch {
-      return undefined;
-    }
+    const read = await sources.readJobState(configDir, id);
+    return read && read.job && (same(read.job.sessionId) || same(read.job.resumeSessionId)) ? id : undefined;
   });
   return hits.filter(Boolean);
+}
+
+/** Project folder names (encoded cwds) that may hold the session: the one for `cwd`, the one of `file`, and every folder found, at most 5,000. */
+async function projectFolders(configDir, enc, fileEnc) {
+  const found = (await fs.promises.readdir(path.join(configDir, 'projects')).catch(() => [])).filter((n) => ENCODED_DIR.test(n)).sort().slice(0, MAX_PROJECT_DIRS);
+  const known = new Set(found.map((n) => n.toLowerCase()));
+  const extra = [enc, fileEnc].filter((e) => e && !known.has(e.toLowerCase()));
+  return [...new Set([...extra, ...found])];
+}
+
+/** The project folder name of `file` when it is `<configDir>/projects/<folder>/<sessionId>.jsonl`; throws for any other path. */
+function folderOfListedFile(configDir, file, sessionId) {
+  const resolved = ids.isAbsolutePath(file) ? path.resolve(file) : '';
+  const folder = path.dirname(resolved);
+  const ok = resolved && path.dirname(folder) === path.join(configDir, 'projects') && ENCODED_DIR.test(path.basename(folder))
+    && path.basename(resolved).toLowerCase() === `${sessionId.toLowerCase()}.jsonl`;
+  if (!ok) throw new Error('Not a transcript of this session');
+  return path.basename(folder);
 }
 
 /** One plan item when the entry exists (lstat: a link counts as itself); undefined when it does not. */
@@ -148,24 +165,27 @@ async function describeItem(configDir, realConfig, kind, parts) {
 }
 
 /**
- * Dry run: what deleting `sessionId` (started in `cwd`) would move to the trash. Touches nothing. Items: the
- * transcript, the session folder, each job in `jobIds` plus each job whose state.json names the session, and the
- * session-env folder, whichever exist. Throws for an invalid id or folder, or a path that leaves `configDir`.
- * O(job folders + files in the session's folders), bounded.
+ * Dry run: what deleting `sessionId` (started in `cwd`) would move to the trash. Touches nothing. Items, whichever exist:
+ * every transcript and session folder of that id under `projects/*` (the folder for `cwd`, the folder of the listed
+ * `file`, and every other project folder), each job in `jobIds` plus each job whose state.json names the session, the
+ * session-env, file-history and tasks folders of that id. The shared prompt history stays (HISTORY_NOTE). Throws for an
+ * invalid id, folder or `file`, or a path that leaves `configDir`.
+ * O(project folders + job folders + files in the session's folders), each bounded (5,000 / 5,000 / 100,000).
  */
-async function planDelete({ configDir, sessionId, cwd, jobIds = [] }) {
+async function planDelete({ configDir, sessionId, cwd, jobIds = [], file }) {
   if (!ids.isAbsolutePath(configDir)) throw new Error('configDir must be an absolute path');
   if (!ids.isSessionId(sessionId)) throw new Error('Not a valid session id');
   if (!ids.isAbsolutePath(cwd)) throw new Error('cwd must be an absolute path');
   if (!Array.isArray(jobIds) || !jobIds.every(ids.isJobId)) throw new Error('Not a valid job id');
+  const fileEnc = file === undefined ? undefined : folderOfListedFile(configDir, file, sessionId);
   const realConfig = await fs.promises.realpath(configDir);
-  const enc = model.encodeProjectDir(cwd);
+  const folders = await projectFolders(configDir, model.encodeProjectDir(cwd), fileEnc);
   const jobs = [...new Set([...jobIds, ...await jobsOfSession(configDir, sessionId)])];
   const wanted = [
-    ['transcript', segmentsOf('transcript', { enc, sessionId })],
-    ['sessionDir', segmentsOf('sessionDir', { enc, sessionId })],
+    ...folders.map((enc) => ['transcript', segmentsOf('transcript', { enc, sessionId })]),
+    ...folders.map((enc) => ['sessionDir', segmentsOf('sessionDir', { enc, sessionId })]),
     ...jobs.map((jobId) => ['job', segmentsOf('job', { jobId })]),
-    ['sessionEnv', segmentsOf('sessionEnv', { sessionId })],
+    ...['sessionEnv', 'fileHistory', 'tasks'].map((kind) => [kind, segmentsOf(kind, { sessionId })]),
   ];
   const items = (await mapLimit(wanted, CONCURRENCY, ([kind, parts]) => describeItem(configDir, realConfig, kind, parts))).filter(Boolean);
   return { sessionId, cwd, items, trashRoot: path.join(configDir, 'trash') };
@@ -205,20 +225,77 @@ async function makeTrashDir(configDir, now, fsp) {
   throw new Error('Could not create a unique trash folder');
 }
 
-/** Move one entry (a file, folder or link, as itself). Across file systems (EXDEV): copy without following links, then remove the source. */
-async function moveEntry(from, to, fsp) {
+const EXCLUSIVE_COPY = fs.constants.COPYFILE_EXCL;
+
+function exists(fsp, p) {
+  return fsp.lstat(p).then(() => true, () => false);
+}
+
+/** Rename onto a name that must not exist yet (a small race remains where nothing better is available). */
+async function renameIfAbsent(from, to, fsp) {
+  if (await exists(fsp, to)) throw fail(`${path.basename(to)} already exists`, 'EEXIST');
+  await fsp.rename(from, to);
+}
+
+/** A file: hard link then unlink (the link fails when the target exists, where rename would replace it); across file systems an exclusive copy. */
+async function moveFile(from, to, fsp) {
   try {
-    await fsp.rename(from, to);
+    await fsp.link(from, to);
   } catch (err) {
-    if (err.code !== 'EXDEV') throw err;
+    if (err.code === 'EEXIST') throw err;
+    if (err.code !== 'EXDEV') return renameIfAbsent(from, to, fsp);
     try {
-      await fsp.cp(from, to, { recursive: true, errorOnExist: true, force: false, dereference: false, verbatimSymlinks: true });
+      await fsp.copyFile(from, to, EXCLUSIVE_COPY);
     } catch (copyErr) {
-      await fsp.rm(to, { recursive: true, force: true });
+      if (copyErr.code !== 'EEXIST') await fsp.rm(to, { force: true });
       throw copyErr;
     }
-    await fsp.rm(from, { recursive: true, force: true });
   }
+  await fsp.unlink(from);
+}
+
+/** A symbolic link moves as the link itself: a new link with the same text (exclusive), then the old one is removed. */
+async function moveLink(from, to, fsp) {
+  if (process.platform === 'win32') return renameIfAbsent(from, to, fsp);
+  await fsp.symlink(await fsp.readlink(from), to);
+  return fsp.unlink(from);
+}
+
+/** A folder: the target name is claimed with an exclusive mkdir (POSIX), then renamed over; across file systems copied into it, links as links. */
+async function moveFolder(from, to, fsp) {
+  const claimed = process.platform !== 'win32';
+  if (claimed) await fsp.mkdir(to);
+  try {
+    await fsp.rename(from, to);
+    return;
+  } catch (err) {
+    if (err.code !== 'EXDEV') {
+      if (claimed) await fsp.rmdir(to).catch(() => undefined);
+      throw err;
+    }
+  }
+  if (!claimed) await fsp.mkdir(to);
+  try {
+    for (const name of await fsp.readdir(from)) {
+      await fsp.cp(path.join(from, name), path.join(to, name), { recursive: true, errorOnExist: true, force: false, dereference: false, verbatimSymlinks: true });
+    }
+  } catch (err) {
+    await fsp.rm(to, { recursive: true, force: true });
+    throw err;
+  }
+  await fsp.rm(from, { recursive: true, force: true });
+}
+
+/**
+ * Move one entry (a file, folder or link, as itself) to a name that does not exist: never replaces a target, and only
+ * removes what this call created (a failed copy's partial target, the claimed empty folder). Throws EEXIST when the
+ * target appeared meanwhile.
+ */
+async function moveEntry(from, to, fsp) {
+  const st = await fsp.lstat(from);
+  if (st.isDirectory()) return moveFolder(from, to, fsp);
+  if (st.isSymbolicLink()) return moveLink(from, to, fsp);
+  return moveFile(from, to, fsp);
 }
 
 /** Put moved pairs back, newest first; returns the `rel` of every pair that could not be moved back. */
@@ -306,7 +383,7 @@ function validManifest(m) {
     if (!i || !KINDS.has(i.kind) || !ids.isSafeRel(i.rel) || !relMatches(i.kind, i.rel, m.sessionId)) return undefined;
     items.push({ kind: i.kind, rel: i.rel });
   }
-  return { version: 1, tool: 'familiar', createdAt: m.createdAt, sessionId: m.sessionId, cwd: m.cwd, title: m.title, items };
+  return { version: 1, tool: 'familiar', createdAt: m.createdAt, sessionId: m.sessionId, cwd: m.cwd, title: text.cleanDisplay(m.title, MAX_TITLE_CHARS), items };
 }
 
 /** The validated manifest of a trash folder, or undefined (missing, a link, over 1 MiB, malformed, not Familiar's). */
@@ -321,11 +398,11 @@ async function readManifest(dir, fsp = fs.promises) {
   }
 }
 
-/** Familiar's trash entries, newest first: `{ dir, name, sessionId, cwd, title, createdAt, deletedAt, items, manifest }`; folders with an invalid or missing manifest are skipped. */
-async function listTrash({ configDir }) {
+/** Familiar's trash entries, newest first: `{ dir, name, sessionId, cwd, title, createdAt, deletedAt, items, manifest }`; folders with an invalid or missing manifest are skipped. The newest `limit` (10,000) folders are looked at. */
+async function listTrash({ configDir, limit = MAX_TRASH_DIRS }) {
   if (!ids.isAbsolutePath(configDir)) throw new Error('configDir must be an absolute path');
   const root = path.join(configDir, 'trash');
-  const names = (await fs.promises.readdir(root).catch(() => [])).filter((n) => TRASH_NAME.test(n)).slice(0, MAX_TRASH_DIRS);
+  const names = (await fs.promises.readdir(root).catch(() => [])).filter((n) => TRASH_NAME.test(n)).sort().reverse().slice(0, limit);
   const entries = await mapLimit(names, CONCURRENCY, async (name) => {
     const dir = path.join(root, name);
     const st = await fs.promises.lstat(dir).catch(() => undefined);
@@ -402,4 +479,4 @@ function formatPlan(plan, { maxLines = 12 } = {}) {
   return [...lines.slice(0, limit - 1), `and ${lines.length - (limit - 1)} more`];
 }
 
-module.exports = { planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes };
+module.exports = { planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes, moveEntry, HISTORY_NOTE };

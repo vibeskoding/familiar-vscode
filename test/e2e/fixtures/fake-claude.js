@@ -26,6 +26,17 @@ const write = (state) => {
   fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state, null, 2));
   fs.renameSync(`${stateFile}.tmp`, stateFile);
 };
+/** `stop`: the job ends. A row marked `endsOnStop` (by the test that made it) owns a real process, which is ended too. */
+function stop(target) {
+  if (target.endsOnStop && target.pid) {
+    try {
+      process.kill(target.pid);
+    } catch {
+      // Already gone.
+    }
+  }
+  Object.assign(target, { pid: undefined, state: 'stopped' });
+}
 const find = (state, key) => state.sessions.find((s) => s.id === key || s.sessionId === key);
 
 function main() {
@@ -37,7 +48,7 @@ function main() {
   const state = read();
   const target = find(state, rest[0]);
   if (!target) return fail(`no such session: ${rest[0]}`);
-  if (verb === 'stop') Object.assign(target, { pid: undefined, state: 'stopped' });
+  if (verb === 'stop') stop(target);
   if (verb === 'rm') state.sessions = state.sessions.filter((s) => s !== target);
   if (verb !== 'attach') write(state);
   return process.stdout.write(`${verb} ${target.id} ok\n`);

@@ -1,8 +1,10 @@
 'use strict';
 // Readers and keys for the rendered VS Code workbench (DOM of the window under test, over DevTools). Each reader returns
 // plain data so a test asserts on what a user sees: pane titles, tree rows, notices, the quick input list.
+const { waitFor } = require('./wait');
+
 const WINDOW = { width: 1600, height: 1200 };
-const KEY_CODES = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38 };
+const KEY_CODES = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, F1: 112 };
 
 /** Gives the window a size that fits every Familiar section at once, so no row is virtualised away. */
 async function prepare(cdp) {
@@ -16,6 +18,18 @@ async function prepare(cdp) {
 function paneTitles(cdp) {
   return cdp.evaluate(() => [...document.querySelectorAll('.part.sidebar .pane-header')]
     .map((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim()));
+}
+
+/** Opens the section titled `title` when it is collapsed (a collapsed section draws no rows), by clicking its header. */
+async function openPane(cdp, title) {
+  const point = await cdp.evaluate((wanted) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+    if (!header || header.getAttribute('aria-expanded') === 'true') return null;
+    const box = (header.querySelector('.title') || header).getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }, title);
+  if (point) await cdp.click(point.x, point.y);
 }
 
 /**
@@ -60,6 +74,24 @@ async function clickRow(cdp, title, text, { twistie = false } = {}) {
   return true;
 }
 
+/**
+ * Opens the folder row of section `title` whose text includes `text` when it is closed (a version may draw groups closed or
+ * open), and waits until its sessions are drawn.
+ */
+async function expandRow(cdp, title, text) {
+  const isRow = (r) => r.text.includes(text) && r.expanded !== null;
+  const rows = await waitFor(`the folder row "${text}" in ${title}`, async () => {
+    const found = await paneRows(cdp, title);
+    return found && found.some(isRow) ? found : undefined;
+  });
+  if (rows.find(isRow).expanded !== 'true') await clickRow(cdp, title, text, { twistie: true });
+  await waitFor(`"${text}" open in ${title}, with its sessions drawn`, async () => {
+    const now = (await paneRows(cdp, title)) || [];
+    const at = now.findIndex(isRow);
+    return at >= 0 && now[at].expanded === 'true' && now[at + 1] !== undefined && now[at + 1].level > now[at].level;
+  });
+}
+
 /** The notices currently shown as toasts. */
 function toasts(cdp) {
   return cdp.evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
@@ -80,19 +112,20 @@ function notices(cdp, text = '') {
     .filter((n) => n.text.includes(needle)), text);
 }
 
-/** Clicks the button labelled `label` of the toast that contains `text`; false when there is no such button. */
-async function clickNoticeButton(cdp, text, label) {
-  const point = await cdp.evaluate((needle, wanted) => {
+/**
+ * Presses the button labelled `label` of the toast that contains `text`; false when there is no such button. The button is
+ * activated in the page (its own click handler), not with the mouse: toasts stack and slide, so a point read a moment ago can
+ * belong to another toast by the time the mouse arrives.
+ */
+function clickNoticeButton(cdp, text, label) {
+  return cdp.evaluate((needle, wanted) => {
     const toast = [...document.querySelectorAll('.notifications-toasts .notification-toast')]
       .find((t) => (t.querySelector('.notification-list-item-message') || t).innerText.replace(/\s+/g, ' ').includes(needle));
     const button = toast && [...toast.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].find((b) => b.innerText.trim() === wanted);
-    if (!button) return null;
-    const box = button.getBoundingClientRect();
-    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+    if (!button) return false;
+    button.click();
+    return true;
   }, text, label);
-  if (!point) return false;
-  await cdp.click(point.x, point.y);
-  return true;
 }
 
 /** The entries of the open quick input (command palette or quick pick), as drawn. */
@@ -104,14 +137,22 @@ function quickRows(cdp) {
   });
 }
 
+/** The placeholder of the open quick input's text box (the question a quick pick asks), '' when none is open. */
+function quickPlaceholder(cdp) {
+  return cdp.evaluate(() => {
+    const input = document.querySelector('.quick-input-widget .quick-input-box input');
+    return input && input.offsetParent !== null ? input.placeholder || '' : '';
+  });
+}
+
 /** True when the input of the open quick input or input box has the keyboard focus. */
 function quickInputFocused(cdp) {
   return cdp.evaluate(() => Boolean(document.activeElement && document.activeElement.matches('.quick-input-box input')));
 }
 
-/** Presses `key` (`Enter`, `Escape`, `ArrowDown`, `ArrowUp`) in the focused element. */
+/** Presses `key` (`Enter`, `Escape`, `ArrowDown`, `ArrowUp`, `F1`) in the focused element. */
 function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, paneRows, clickRow, notices, clickNoticeButton, toasts, quickRows, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickInputFocused, press };

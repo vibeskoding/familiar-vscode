@@ -29,6 +29,8 @@ class Cdp {
     this.nextId = 1;
     this.pending = new Map();
     socket.addEventListener('message', (event) => this.onMessage(JSON.parse(event.data)));
+    // Settles when the page goes away (a window reload closes its DevTools socket).
+    this.closed = new Promise((resolve) => socket.addEventListener('close', resolve, { once: true }));
     socket.addEventListener('close', () => this.rejectAll(new Error('DevTools connection closed')));
   }
 

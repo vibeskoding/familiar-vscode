@@ -1,8 +1,11 @@
 'use strict';
 // Launcher of the end-to-end tests: builds a fake machine (fake HOME, fake claude CLI, two project folders), downloads
-// a pinned VS Code once into .vscode-test/, and runs test/e2e/suite inside an Extension Development Host with Familiar loaded.
+// a pinned VS Code once into .vscode-test/, runs test/e2e/suite inside an Extension Development Host with Familiar loaded,
+// and then checks Reload Window in a second window (reload-check.js), one window at a time.
 // Usage: node test/e2e/run.js            (the npm script builds dist/extension.js first)
 // Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
+//      FAMILIAR_E2E_ONLY    run only the test files whose name contains this text (for example `states`) and not the reload
+//                           check; `reload` runs only the reload check
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
 // every test passes and kept when one fails.
@@ -11,6 +14,7 @@ const net = require('net');
 const path = require('path');
 const { downloadAndUnzipVSCode, runTests } = require('@vscode/test-electron');
 const { buildFixture } = require('./fixtures/build');
+const { reloadCheck } = require('./reload-check');
 const { PINNED_VSCODE } = require('./version');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -56,18 +60,29 @@ function launchArgs(fixture, port, logsPath) {
   ];
 }
 
-async function main() {
-  if (!fs.existsSync(path.join(REPO, 'dist', 'extension.js'))) throw new Error('dist/extension.js is missing: run `npm run build` first');
-  fs.mkdirSync(E2E_CACHE, { recursive: true });
-  const root = fs.mkdtempSync(path.join(E2E_CACHE, 'run-'));
+/**
+ * The environment of a window: the fake machine on every OS, the fake CLI and the test hooks. The home folder is set for
+ * every OS (os.homedir() reads HOME on macOS and Linux, USERPROFILE on Windows) and the Claude config folder is named
+ * outright, so nothing can reach the runner's or the developer's real home.
+ */
+function windowEnv(fixture) {
+  return {
+    HOME: fixture.home,
+    USERPROFILE: fixture.home,
+    CLAUDE_CONFIG_DIR: fixture.configDir,
+    FAKE_CLAUDE_STATE: fixture.stateFile,
+    FAKE_CLAUDE_LOG: fixture.logFile,
+    FAMILIAR_E2E_PANEL_LOG: fixture.panelLog,
+    // Shortens the window in which Remove from Background can still be undone (default 60 s; Familiar accepts only a shorter one).
+    FAMILIAR_RESTORE_WINDOW_MS: String(RESTORE_WINDOW_MS),
+  };
+}
+
+/** The suite, inside one window: resolves true when every test passed. */
+async function runSuite(vscodeExecutablePath, root) {
   const fixture = buildFixture(root);
   const port = await freePort();
   const logsPath = path.join(fixture.userData, 'logs');
-  const vscodeExecutablePath = await downloadAndUnzipVSCode({
-    version: process.env.FAMILIAR_E2E_VSCODE || PINNED_VSCODE,
-    cachePath: path.join(REPO, '.vscode-test'),
-  });
-
   try {
     await runTests({
       vscodeExecutablePath,
@@ -75,22 +90,53 @@ async function main() {
       extensionTestsPath: path.join(__dirname, 'suite', 'index.js'),
       launchArgs: launchArgs(fixture, port, logsPath),
       extensionTestsEnv: {
-        // The home folder on every OS (os.homedir() reads HOME on macOS and Linux, USERPROFILE on Windows), and the
-        // Claude config folder named outright, so nothing can reach the runner's or the developer's real ~/.claude.
-        HOME: fixture.home,
-        USERPROFILE: fixture.home,
-        CLAUDE_CONFIG_DIR: fixture.configDir,
-        FAKE_CLAUDE_STATE: fixture.stateFile,
-        FAKE_CLAUDE_LOG: fixture.logFile,
-        FAMILIAR_E2E_PANEL_LOG: fixture.panelLog,
-        // Shortens the window in which Remove from Background can still be undone (default 60 s; Familiar accepts only a shorter one).
-        FAMILIAR_RESTORE_WINDOW_MS: String(RESTORE_WINDOW_MS),
+        ...windowEnv(fixture),
+        FAMILIAR_E2E_ONLY: process.env.FAMILIAR_E2E_ONLY || '',
         FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       },
     });
+    return true;
   } catch (e) {
+    console.error(`The suite failed: ${e.message}`);
+    return false;
+  }
+}
+
+/** Reload Window in a second window without a test runner (see reload-check.js): resolves true when it holds. */
+async function runReloadCheck(vscodeExecutablePath, root) {
+  fs.mkdirSync(root, { recursive: true });
+  const fixture = buildFixture(root);
+  const port = await freePort();
+  const args = [
+    ...launchArgs(fixture, port, path.join(fixture.userData, 'logs')),
+    `--extensionDevelopmentPath=${REPO}`,
+    `--extensionDevelopmentPath=${CHAT_PANEL_STUB}`,
+  ];
+  try {
+    for (const line of await reloadCheck({ executable: vscodeExecutablePath, args, env: windowEnv(fixture), port })) console.log(line);
+    return true;
+  } catch (e) {
+    console.error(`not ok Reload Window: ${e.message}`);
+    return false;
+  }
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(REPO, 'dist', 'extension.js'))) throw new Error('dist/extension.js is missing: run `npm run build` first');
+  fs.mkdirSync(E2E_CACHE, { recursive: true });
+  const root = fs.mkdtempSync(path.join(E2E_CACHE, 'run-'));
+  const vscodeExecutablePath = await downloadAndUnzipVSCode({
+    version: process.env.FAMILIAR_E2E_VSCODE || PINNED_VSCODE,
+    cachePath: path.join(REPO, '.vscode-test'),
+  });
+
+  // One window at a time: the second one starts after the first has ended.
+  const only = process.env.FAMILIAR_E2E_ONLY;
+  const suitePassed = only === 'reload' ? true : await runSuite(vscodeExecutablePath, root);
+  const reloadPassed = only && only !== 'reload' ? true : await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload'));
+  if (!suitePassed || !reloadPassed) {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);
-    throw e;
+    process.exit(1);
   }
   fs.rmSync(root, { recursive: true, force: true });
 }

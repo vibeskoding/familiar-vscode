@@ -136,7 +136,6 @@ function buildFixture(root, { livePid = process.pid, now = Date.now() } = {}) {
     root, home, configDir, pollSeconds: FAKE_POLL_SECONDS, work, workspace, other, userData, extensions, stateFile, settingsFile, sessions, fakeClaude,
     logFile: path.join(root, 'fake-claude-calls.jsonl'),
     panelLog: path.join(root, 'chat-panel-uris.txt'),
-    reloadMarker: path.join(root, 'reload-phase'),
   };
 }
 

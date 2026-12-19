@@ -12,7 +12,7 @@ const { waitFor, waitPast } = require('../lib/wait');
 const NOTES = BACKGROUND[2];
 const RESTORE_WINDOW_MS = Number(process.env.FAMILIAR_RESTORE_WINDOW_MS);
 const AFTER_WINDOW_MS = 2000;
-const rmCalls = () => session.cliCalls().filter((c) => c.args[0] === 'rm');
+const rmCalls = () => session.callsSinceReset().filter((c) => c.args[0] === 'rm');
 const topLevel = async () => (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
 const betaIsListed = async () => (await topLevel()).some((t) => /^beta/.test(t));
 
@@ -32,6 +32,8 @@ describe('Remove from Background', () => {
   beforeEach(() => session.reset());
   afterEach(async (t) => {
     if (!t.passed) await session.screenshot(t.name);
+    // A removal that is still waiting would send its rm during the next test, after that test's reset.
+    await waitPast(RESTORE_WINDOW_MS + AFTER_WINDOW_MS, 'a removal started by this test has used or dropped its restore window');
   });
   after(() => session.close());
 

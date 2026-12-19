@@ -3,6 +3,7 @@
 // workbench (through DevTools), and a reset that gives every test the same starting state.
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 const vscode = require('vscode');
 const { Cdp } = require('./cdp');
 const { waitFor } = require('./wait');
@@ -23,6 +24,8 @@ const CLAUDE_BACKUP = path.join(fixture.root, 'claude-initial');
 // Familiar's queue of requests for another window's folder (globalStorage of the extension, inside the run folder).
 const PENDING_FILE = path.join(fixture.userData, 'User', 'globalStorage', EXTENSION_ID, 'pending.json');
 let cdp;
+let resetCalls = 0;
+const children = new Set();
 
 const familiar = () => vscode.workspace.getConfiguration('familiar');
 const settingKeys = () => Object.keys(MANIFEST.contributes.configuration.properties).map((k) => k.replace(/^familiar\./, ''));
@@ -39,6 +42,7 @@ async function open() {
 }
 
 function close() {
+  for (const child of children) child.kill();
   if (cdp) cdp.close();
   cdp = undefined;
 }
@@ -70,6 +74,20 @@ function cliCalls() {
   }
 }
 
+/** The calls the fake CLI has received since the last reset(): what the current test caused. */
+const callsSinceReset = () => cliCalls().slice(resetCalls);
+
+/**
+ * Starts an idle process that is a child of this extension host and returns its pid (reset() ends it). It stands in for the
+ * process of a background job or of a chat panel session: Familiar finds a chat panel's process as a child of its own host.
+ */
+function startProcess() {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  children.add(child);
+  child.once('exit', () => children.delete(child));
+  return child.pid;
+}
+
 /** The URIs the chat panel stand-in received so far, one per entry (each is a request to open a session in the panel). */
 function panelRequests() {
   try {
@@ -91,14 +109,16 @@ function windowRequests() {
 
 /**
  * Lists one more background session in the fake CLI and writes its transcript (`options.extra`: extra records) and job state.
- * `row` has the fields of fixtures/data.js BACKGROUND (`status`, a listing field, is also accepted). The session lives in the
+ * `row` has the fields of fixtures/data.js BACKGROUND (`status`, a listing field, is also accepted); a live row gets its own process. The session lives in the
  * workspace folder unless `row.folder` says otherwise. Returns the listing row.
  */
 function addBackground(row, { extra = [], now = Date.now() } = {}) {
   const cwd = path.join(fixture.work, row.folder || 'alpha');
   writeTranscript(fixture.configDir, { ...row, cwd, extra }, now);
   writeJob(fixture.configDir, row, now);
-  const listed = { ...agentRow(row, cwd, now, process.pid), ...(row.status ? { status: row.status } : {}) };
+  // A live row gets a process of its own that the fake `claude stop` ends (`endsOnStop` is read by the fake CLI only).
+  const live = row.alive ? { pid: startProcess(), endsOnStop: true } : {};
+  const listed = { ...agentRow(row, cwd, now, process.pid), ...live, ...(row.status ? { status: row.status } : {}) };
   changeSessions((all) => [...all, listed]);
   return listed;
 }
@@ -113,29 +133,34 @@ async function settle(polls = 2) {
   await waitFor(`${polls} more listings`, () => agentsCalls() >= seen + polls);
 }
 
-/** Opens the folder row of `title` whose text includes `text` when it is closed (a version may draw groups closed or open). */
-async function expand(title, text) {
-  const isRow = (r) => r.text.includes(text) && r.expanded !== null;
-  const rows = await workbench.paneRows(cdp, title);
-  if (!rows || !rows.some(isRow)) throw new Error(`no folder row "${text}" in ${title}`);
-  if (rows.find(isRow).expanded === 'true') return;
-  await workbench.clickRow(cdp, title, text, { twistie: true });
-  await waitFor(`"${text}" open in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => isRow(r) && r.expanded === 'true'));
+/** Opens the folder row of `title` whose text includes `text` when it is closed, and waits until its sessions are drawn. */
+const expand = (title, text) => workbench.expandRow(cdp, title, text);
+
+/** Waits until the row of `title` whose text includes `text` is drawn, then clicks it once (a click that is repeated could run a command twice). */
+async function openRow(title, text) {
+  await waitFor(`the row "${text}" in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => r.text.includes(text)));
+  if (!await workbench.clickRow(cdp, title, text)) throw new Error(`the row "${text}" of ${title} went away before the click`);
 }
 
 /**
  * Runs `action` while the views do not poll: any list change it shows came from the action itself (the launcher polls every
- * 2 s, which would hide a missing refresh). A poll that is already scheduled runs first, so the wait is for the next listing.
+ * 2 s, which would hide a missing refresh).
  */
 async function withoutPolling(action) {
   const quiet = 3600;
+  // A new setting only counts when the poll is armed again, which a refresh does.
+  const rearm = async () => {
+    const seen = agentsCalls();
+    await vscode.commands.executeCommand('familiar.refresh');
+    await waitFor('the listing that re-arms the poll', () => agentsCalls() > seen);
+  };
   await familiar().update('pollSeconds', quiet, vscode.ConfigurationTarget.Global);
-  const seen = agentsCalls();
-  await waitFor('the poll that was already scheduled', () => agentsCalls() > seen);
+  await rearm();
   try {
     return await action();
   } finally {
     await familiar().update('pollSeconds', fixture.pollSeconds, vscode.ConfigurationTarget.Global);
+    await rearm();
   }
 }
 
@@ -167,6 +192,7 @@ async function reset() {
   await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
   await vscode.commands.executeCommand('notifications.clearAll');
   for (const terminal of vscode.window.terminals) terminal.dispose();
+  for (const child of children) child.kill();
   for (const folder of ['projects', 'jobs']) fs.rmSync(path.join(fixture.configDir, folder), { recursive: true, force: true });
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
   fs.rmSync(PENDING_FILE, { force: true });
@@ -176,6 +202,7 @@ async function reset() {
   await vscode.commands.executeCommand('familiar.clearSearch');
   await vscode.commands.executeCommand('workbench.view.extension.familiar');
   await vscode.commands.executeCommand('familiar.refresh');
+  resetCalls = cliCalls().length;
   await waitFor('the default sections and Background', async () => {
     const [rows, sections] = [(await workbench.paneRows(cdp, 'Background')) || [], await titles()];
     if (isDefaultBackground(rows) && JSON.stringify(sections) === JSON.stringify(DEFAULT_SECTIONS)) return true;
@@ -184,7 +211,7 @@ async function reset() {
 }
 
 module.exports = {
-  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, expand, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, windowRequests, backgroundTexts,
+  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,
@@ -199,8 +226,9 @@ module.exports = {
     await cdp.insertText(text);
   },
   press: (key) => workbench.press(cdp, key),
-  /** Types `text` in the open quick pick, waits until its first entry shows `shown` (the text itself by default) and takes it with Enter. */
-  async choose(text, shown = text) {
+  /** Types `text` in the open quick pick (once its placeholder is `prompt`, when given), waits until its first entry shows `shown` (the text itself by default) and takes it with Enter. */
+  async choose(text, shown = text, { prompt } = {}) {
+    if (prompt) await waitFor(`the quick pick "${prompt}"`, async () => (await workbench.quickPlaceholder(cdp)) === prompt);
     await module.exports.type(text);
     await waitFor(`the quick pick to list "${shown}" first`, async () => {
       const [first] = await workbench.quickRows(cdp);

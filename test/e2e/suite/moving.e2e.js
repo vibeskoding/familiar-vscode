@@ -6,7 +6,6 @@
 // put there by the move's own refresh, not by the next poll.
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const path = require('path');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
@@ -14,7 +13,7 @@ const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
 
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
-const cdCalls = () => session.cliCalls().filter((c) => c.args[0] === '--resume' && c.args.at(-1).startsWith('/cd '));
+const cdCalls = () => session.callsSinceReset().filter((c) => c.args[0] === '--resume' && c.args.at(-1).startsWith('/cd '));
 const topLevel = async () => (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
 const has = (texts, name) => texts.some((t) => t.includes(name));
 
@@ -22,7 +21,7 @@ const has = (texts, name) => texts.some((t) => t.includes(name));
 function assertNotOpened() {
   assert.deepEqual(vscode.window.terminals.map((t) => t.name), [], 'no terminal');
   assert.deepEqual(session.panelRequests(), [], 'no chat panel URI');
-  assert.deepEqual(session.cliCalls().filter((c) => c.args[0] === 'attach'), [], 'no claude attach');
+  assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === 'attach'), [], 'no claude attach');
   assert.deepEqual(session.windowRequests(), [], 'no request for another window');
 }
 
@@ -55,18 +54,19 @@ describe('Moving a session', () => {
 
   it('Move to Folder… moves the session to the picked folder and does not open it; both lists show it without a refresh', async () => {
     await session.withoutPolling(async () => {
-      const docs = path.join(session.fixture.workspace, 'docs');
       const running = vscode.commands.executeCommand('familiar.moveToFolder');
       await session.choose(NOTES.name);
-      await session.choose('docs');
+      await session.choose('alpha', 'alpha', { prompt: 'Move the session into which folder?' });
       await running;
       await waitFor('the /cd call', () => cdCalls().length === 1);
-      assert.equal(cdCalls()[0].args.at(-1), `/cd ${fs.realpathSync.native(docs)}`, 'moves into the picked folder');
+      assert.equal(cdCalls()[0].args.at(-1), `/cd ${fs.realpathSync.native(session.fixture.workspace)}`, 'moves into the picked folder');
 
-      await waitFor('the beta group gone from Background', async () => !(await topLevel()).some((t) => /^beta/.test(t)));
-      const background = (await session.rows('Background')).map((r) => r.text);
-      assert.ok(has(background, NOTES.name) || background.some((t) => /^docs\s*· 1/.test(t)), `the session is in Background under docs: ${JSON.stringify(background)}`);
-      await waitFor('the docs folder of Projects with its second session', async () => (await session.rows('Projects')).some((r) => /^docs\s*· 2/.test(r.text)));
+      const background = await waitFor('the session in this project at the top of Background, the beta group gone', async () => {
+        const texts = await topLevel();
+        return texts.some((t) => t.includes(NOTES.name)) && !texts.some((t) => /^beta/.test(t)) ? texts : undefined;
+      });
+      assert.ok(has(background, LOGIN.name) && has(background, BILLING.name), 'the other sessions stay');
+      await waitFor('the session in Projects', async () => has((await session.rows('Projects')).map((r) => r.text), NOTES.name));
     });
     assertNotOpened();
   });

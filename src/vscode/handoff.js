@@ -1,6 +1,7 @@
 'use strict';
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
+const notify = require('./notify');
 const { host, ids, model, sources, tasks, text } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
@@ -127,7 +128,7 @@ class Handoff {
 
   /** A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. */
   async refuseEmpty(s) {
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await notify.info(
       `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
     if (choice === 'Remove') await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
     this.deps.tick();
@@ -144,7 +145,7 @@ class Handoff {
       return;
     }
     if (s.inPanel || s.inOtherWindow) {
-      vscode.window.showInformationMessage(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
+      notify.info(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
       return;
     }
     let id = s.kind === 'background' ? s.id : undefined;
@@ -169,7 +170,7 @@ class Handoff {
       if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
       this.deps.terminals.open(`attach:${id}`, `claude · ${model.labelOf(s)}`, ['attach', id], s.cwd);
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in a terminal: ${cliMessage(e)}`);
+      notify.error(`Could not open "${model.labelOf(s)}" in a terminal: ${cliMessage(e)}`);
     } finally {
       if (release) await release();
       if (starts) this.finish(s.sessionId);
@@ -182,19 +183,19 @@ class Handoff {
     if (!askAlways) return true;
     const message = `"${model.labelOf(s)}" is running in the background.`;
     const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
-    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, OPEN_IN_PANEL)) === OPEN_IN_PANEL;
+    return (await notify.warn(message, { modal: true, detail }, OPEN_IN_PANEL)) === OPEN_IN_PANEL;
   }
 
   /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
   async confirmStopBusy(s, pending) {
     const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
     const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
-    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, STOP_AND_OPEN)) === STOP_AND_OPEN;
+    return (await notify.warn(message, { modal: true, detail }, STOP_AND_OPEN)) === STOP_AND_OPEN;
   }
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
   async keepRunning(s, pending) {
-    vscode.window.showInformationMessage(tasks.keptNotice(model.labelOf(s), pending));
+    notify.info(tasks.keptNotice(model.labelOf(s), pending));
     await this.openInTerminal(s);
   }
 
@@ -212,10 +213,13 @@ class Handoff {
     try {
       // The listing the click or tab event was based on can be a second old: look again before anything is stopped or closed.
       const listing = await this.deps.agents.list().catch(() => undefined);
-      const current = listing && listing.find((x) => x.sessionId === s.sessionId);
-      if (current && (current.inPanel || current.inOtherWindow || current.kind !== 'background')) return;
-      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status };
-      if (s.pid) {
+      // Every row of the session counts: a panel row anywhere in the listing means it is already open.
+      const rows = listing ? listing.filter((x) => x.sessionId === s.sessionId) : [];
+      if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
+      const current = rows.find((x) => x.kind === 'background');
+      if (rows.length && !current) return;
+      if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status, waitingFor: current.waitingFor };
+      if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s);
         if (!guard.ok) {
           if (!await this.confirmStopBusy(s, guard.pendingCount)) {
@@ -226,7 +230,7 @@ class Handoff {
           return;
         }
         if (!await this.deps.stopJob(s)) {
-          vscode.window.showWarningMessage(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
+          notify.warn(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
           return;
         }
       }
@@ -235,7 +239,7 @@ class Handoff {
       for (const t of failedTab ? [failedTab] : owned) await this.closeOwnTab(t);
       const opened = await this.panelOpen(s);
       if (opened === UNCONFIRMED) {
-        vscode.window.showInformationMessage(`The chat panel did not show "${text.forNotice(model.labelOf(s))}" yet, so it stays in Background. Open it from there if the chat does not appear.`);
+        notify.info(`The chat panel did not show "${text.forNotice(model.labelOf(s))}" yet, so it stays in Background. Open it from there if the chat does not appear.`);
       } else if (opened) {
         await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
       } else {
@@ -243,7 +247,7 @@ class Handoff {
         await this.openInTerminal({ ...s, pid: undefined });
       }
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in the chat panel: ${cliMessage(e)}`);
+      notify.error(`Could not open "${model.labelOf(s)}" in the chat panel: ${cliMessage(e)}`);
     } finally {
       this.finish(s.sessionId);
       tick();
@@ -278,7 +282,7 @@ class Handoff {
       await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
       status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
+      notify.error(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
     } finally {
       if (release) await release();
       this.finish(s.sessionId);
@@ -338,7 +342,7 @@ class Handoff {
   /** Say why a session opens in a terminal (its folder is not open here) and offer to move it into this window's folder instead. */
   explainTerminal(s) {
     const message = `"${text.forNotice(model.labelOf(s))}" belongs to ${text.forNotice(s.cwd)}, which is not open in this window, so it opens in a terminal.`;
-    vscode.window.showInformationMessage(message, MOVE_HERE).then((choice) => {
+    notify.info(message, MOVE_HERE).then((choice) => {
       if (choice === MOVE_HERE) return this.deps.moveHere(s, {});
       return undefined;
     });
@@ -360,7 +364,7 @@ class Handoff {
     const wasBusy = s.status === 'busy';
     if (tab) await this.closeOwnTab(tab);
     if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
-      vscode.window.showWarningMessage(`Close the chat of "${model.labelOf(s)}" first (it is not in a tab).`);
+      notify.warn(`Close the chat of "${model.labelOf(s)}" first (it is not in a tab).`);
       return;
     }
     await this.toBackground(s, s.name || (tab && tab.label), wasBusy);

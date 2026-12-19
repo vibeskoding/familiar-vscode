@@ -6,6 +6,7 @@
 // first (a session whose process is alive would be forked under a new id). Familiar never rewrites a transcript.
 const path = require('path');
 const vscode = require('vscode');
+const notify = require('./notify');
 const { grouping, host, ids, model, target: folderTarget, tasks, text, util } = require('../core');
 const { RECENT_LIST_MS, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
 const { cliMessage, requireTrust } = require('./cli');
@@ -54,7 +55,7 @@ class Moving {
   async targetFolder() {
     const open = folders();
     if (!open.length) {
-      vscode.window.showInformationMessage('Open a folder first: a session moves into the folder of this window.');
+      notify.info('Open a folder first: a session moves into the folder of this window.');
       return undefined;
     }
     if (open.length === 1) return open[0];
@@ -94,7 +95,7 @@ class Moving {
       }
       return byId;
     } catch (e) {
-      vscode.window.showErrorMessage(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
+      notify.error(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
       return undefined;
     }
   }
@@ -165,7 +166,7 @@ class Moving {
     let message = single ? `Move "${single}" to ${where}?` : `Move ${plural(sessions.length, 'session')} to ${where}?`;
     if (single && running.length && ask !== 'always') message = `"${single}" is running in the background. Move it to ${where}?`;
     const button = running.length ? STOP_AND_MOVE : (first && here ? MOVE_HERE : MOVE);
-    if ((await vscode.window.showWarningMessage(message, { modal: true, detail: lines.join('\n') }, button)) !== button) return false;
+    if ((await notify.warn(message, { modal: true, detail: lines.join('\n') }, button)) !== button) return false;
     if (first) await globalState.update(CONFIRMED_KEY, true);
     return true;
   }
@@ -193,7 +194,7 @@ class Moving {
    * background job before goes back to a saved conversation (`claude rm` of the job /cd created); a session whose folder
    * waits for trust approval is left for the user to approve in a terminal.
    */
-  async moveOne(item, target) {
+  async moveOne(item, target, { keepJob = false } = {}) {
     const { session: s } = item;
     const title = titleOf(s);
     const fail = (kind, reason) => ({ session: s, status: kind === 'failed' ? 'failed' : 'skipped', kind, reason });
@@ -207,9 +208,14 @@ class Moving {
       if (row.state === 'blocked' && /dialog/i.test(String(row.waitingFor))) {
         return fail('failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`);
       }
-      const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : [row];
-      for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
-      return { session: s, status: 'moved' };
+      // A saved session goes back to saved: the job /cd started is stopped (and waited for), then removed. When the caller
+      // opens the session in the panel, it keeps the job: the hand-off stops it through the same stopJob and removes it.
+      const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
+      for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
+        if (r === row && model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
+        await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
+      }
+      return { session: s, status: 'moved', row };
     } catch (e) {
       return fail('failed', cliMessage(e));
     }
@@ -228,7 +234,7 @@ class Moving {
     if (!requireTrust('Moving a session')) return;
     const checked = await folderTarget.resolveTarget(requested);
     if (!checked.ok) {
-      vscode.window.showErrorMessage(`Cannot move to that folder: ${checked.reason}.`);
+      notify.error(`Cannot move to that folder: ${checked.reason}.`);
       return;
     }
     const target = checked.folder;
@@ -245,14 +251,14 @@ class Moving {
     for (const m of mine) handoff.handing.add(m.session.sessionId);
     let results;
     try {
-      results = await util.mapLimit(mine, CONCURRENCY, (m) => this.moveOne(m, target));
+      results = await util.mapLimit(mine, CONCURRENCY, (m) => this.moveOne(m, target, { keepJob: single && open }));
     } finally {
       for (const m of mine) handoff.finish(m.session.sessionId);
       this.deps.refresh();
     }
     this.report(results, skipped, target);
     const first = results[0];
-    if (single && open && first && first.status === 'moved') await this.openHere({ sessionId: first.session.sessionId, name: first.session.name, title: first.session.title, cwd: target });
+    if (single && open && first && first.status === 'moved') await this.openHere({ ...first.row, name: first.session.name || (first.session.title ? undefined : first.row.name), title: first.session.title, cwd: target });
   }
 
   /** Tell the user the outcome: one session in its own words, several as one summary with the skipped and failed counts. */
@@ -262,9 +268,9 @@ class Moving {
       const [only] = all;
       const title = titleOf(only.session);
       if (only.status === 'moved') status(`moved "${title}" to ${shown(path.basename(target))}`);
-      else if (only.status === 'failed') vscode.window.showErrorMessage(`Could not move "${title}": ${only.reason}`);
-      else if (only.kind === 'same') vscode.window.showInformationMessage(only.reason);
-      else vscode.window.showWarningMessage(only.reason);
+      else if (only.status === 'failed') notify.error(`Could not move "${title}": ${only.reason}`);
+      else if (only.kind === 'same') notify.info(only.reason);
+      else notify.warn(only.reason);
       return;
     }
     const moved = all.filter((r) => r.status === 'moved').length;
@@ -274,8 +280,8 @@ class Moving {
     if (left.length) parts.push(`Skipped ${left.length}: ${this.countByKind(left)}.`);
     if (failed.length) parts.push(`${failed.length} failed: ${failed[0].reason}`);
     const message = parts.join(' ');
-    if (failed.length) vscode.window.showWarningMessage(message);
-    else vscode.window.showInformationMessage(message);
+    if (failed.length) notify.warn(message);
+    else notify.info(message);
   }
 
   /** `2 open in a chat panel or a terminal, 1 already there` for skipped results. */
@@ -293,11 +299,11 @@ class Moving {
   async run(s, { click = false } = {}) {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
-      vscode.window.showErrorMessage(`"${text.forNotice(title)}" has no valid session id or folder, so it cannot be moved.`);
+      notify.error(`"${text.forNotice(title)}" has no valid session id or folder, so it cannot be moved.`);
       return;
     }
     if (model.canOpenInPanel(s, folders())) {
-      vscode.window.showInformationMessage(`"${text.forNotice(title)}" already belongs to a folder of this window; open it from the list.`);
+      notify.info(`"${text.forNotice(title)}" already belongs to a folder of this window; open it from the list.`);
       return;
     }
     const target = await this.targetFolder();
@@ -312,14 +318,14 @@ class Moving {
     await this.moveMany([s], target, { ask: 'running', here, open: here });
   }
 
-  /** Open the moved session in the chat panel, in a terminal when the panel refuses it or the Claude Code extension is missing. */
-  async openHere(moved) {
+  /**
+   * Open the moved session, whose job (the row `/cd` listed in the new folder) may be alive: in the chat panel through the
+   * hand-off, which stops that job first and removes it afterwards, or attached in a terminal when the Claude Code extension is missing.
+   */
+  async openHere(row) {
     const { handoff } = this.deps;
-    if (hasClaudeExtension()) {
-      if (await handoff.panelOpen(moved)) return;
-      status(`the chat panel could not open "${titleOf(moved)}"; opened in a terminal instead`);
-    }
-    await handoff.openInTerminal(moved);
+    if (hasClaudeExtension()) await handoff.handToPanel(row);
+    else await handoff.openInTerminal(row);
   }
 }
 

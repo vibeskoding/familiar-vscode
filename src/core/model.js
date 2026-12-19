@@ -294,14 +294,16 @@ function backgroundForTab(sessions, label, folders) {
  * of several entries without a process only the most recently updated stays. O(n).
  */
 function dedupeBySession(sessions) {
-  const live = new Set(sessions.filter((s) => s.pid && s.sessionId).map((s) => s.sessionId));
+  // Running means a process id or a working or waiting job: a job without a pid is not a dead one.
+  const runs = (s) => Boolean(s.pid) || isLiveJob(s);
+  const live = new Set(sessions.filter((s) => runs(s) && s.sessionId).map((s) => s.sessionId));
   const best = new Map();
   for (const s of sessions) {
-    if (s.pid || !s.sessionId || live.has(s.sessionId) || s.kind !== 'background') continue;
+    if (runs(s) || !s.sessionId || live.has(s.sessionId) || s.kind !== 'background') continue;
     const kept = best.get(s.sessionId);
     if (!kept || recency(s) > recency(kept)) best.set(s.sessionId, s);
   }
-  return sessions.filter((s) => s.pid || !s.sessionId || (!live.has(s.sessionId) && (s.kind !== 'background' || best.get(s.sessionId) === s)));
+  return sessions.filter((s) => runs(s) || !s.sessionId || (!live.has(s.sessionId) && (s.kind !== 'background' || best.get(s.sessionId) === s)));
 }
 
 /** `kept` (the result of `dedupeBySession(all)`) with, on each row that hides other jobs of its conversation, their job ids in `hiddenJobs`. O(n). */
@@ -451,6 +453,17 @@ function comparator(sortBy) {
   return SORTS[sortKey(sortBy)].compare;
 }
 
+/** True when session `s` was used after its archive `mark`: its transcript is newer than the mark by more than the clock slack. */
+function markCleared(s, mark) {
+  return Number.isFinite(s.lastActivity) && s.lastActivity > mark + MARK_SLACK_MS;
+}
+
+/** Keys of the archive marks of `store` that the use of their session has cleared (to be deleted). O(sessions). */
+function clearedArchiveMarks(sessions, store) {
+  const marks = store.archived || {};
+  return sessions.map(keyOf).filter((k, i) => marks[k] && markCleared(sessions[i], marks[k]));
+}
+
 /**
  * True when a background session belongs in Archived: archived by hand, or idle (no process) longer than `days`
  * and not unarchived within that window. `days` 0 turns the automatic part off.
@@ -458,8 +471,7 @@ function comparator(sortBy) {
 function isArchived(s, store, days, now = Date.now()) {
   const key = keyOf(s);
   const mark = store.archived && store.archived[key];
-  // A session used after it was archived by hand is back: its transcript is newer than the mark (by more than the clock slack).
-  if (mark && !(Number.isFinite(s.lastActivity) && s.lastActivity > mark + MARK_SLACK_MS)) return true;
+  if (mark && !markCleared(s, mark)) return true;
   const limit0 = Number(days);
   if (!(limit0 > 0) || s.pid || isLiveJob(s)) return false;
   const limit = now - limit0 * MS_PER_DAY;
@@ -524,5 +536,5 @@ module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
-  byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
+  byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

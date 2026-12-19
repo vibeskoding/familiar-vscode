@@ -2,6 +2,7 @@
 // Delete Permanently (move to Familiar's trash, restorable) and Restore Deleted Session.
 const path = require('path');
 const vscode = require('vscode');
+const notify = require('./notify');
 const { host, ids, model, tasks, text, trash, util } = require('../core');
 const { cliMessage } = require('./cli');
 
@@ -78,14 +79,14 @@ class Deletion {
   async run(s) {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
-      vscode.window.showErrorMessage(`"${title}" has no valid session id or folder, so it cannot be deleted.`);
+      notify.error(`"${title}" has no valid session id or folder, so it cannot be deleted.`);
       return;
     }
     let rows;
     try {
       rows = await this.liveRows(s.sessionId);
     } catch (e) {
-      vscode.window.showErrorMessage(`Cannot check whether "${title}" is running: ${cliMessage(e)}`);
+      notify.error(`Cannot check whether "${title}" is running: ${cliMessage(e)}`);
       return;
     }
     const running = rows.filter(isRunningRow);
@@ -107,18 +108,18 @@ class Deletion {
   async refuse(title, rows, running) {
     const message = blockReason(rows, title);
     if (!onlyStoppable(running)) {
-      vscode.window.showWarningMessage(message);
+      notify.warn(message);
       return;
     }
     const note = tasks.lossNote(await tasks.checkStop(running[0]));
     const detail = ['Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.', note].filter(Boolean).join('\n\n');
-    const choice = await vscode.window.showWarningMessage(message, { modal: true, detail }, STOP);
+    const choice = await notify.warn(message, { modal: true, detail }, STOP);
     if (choice !== STOP) return;
     try {
       await this.stopRunning(running);
-      vscode.window.showInformationMessage(`"${title}" is stopped. Run Delete Permanently again to delete it.`);
+      notify.info(`"${title}" is stopped. Run Delete Permanently again to delete it.`);
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not stop "${title}": ${cliMessage(e)}`);
+      notify.error(`Could not stop "${title}": ${cliMessage(e)}`);
     } finally {
       this.deps.refresh();
     }
@@ -137,7 +138,7 @@ class Deletion {
       return await this.planFor(s, rows);
     } catch (e) {
       const why = e.code === 'EOUTSIDE' ? 'the projects folder is a link that leads outside the Claude config folder.' : cliMessage(e);
-      vscode.window.showErrorMessage(`Cannot delete "${title}": ${why}`);
+      notify.error(`Cannot delete "${title}": ${why}`);
       return undefined;
     }
   }
@@ -161,7 +162,7 @@ class Deletion {
       const done = await this.deleteOne(s, rows, plan, title);
       this.offerRestore(s, title, done);
     } catch (e) {
-      vscode.window.showErrorMessage(`Delete failed: ${cliMessage(e)}`);
+      notify.error(`Delete failed: ${cliMessage(e)}`);
     } finally {
       this.deps.refresh();
     }
@@ -177,7 +178,7 @@ class Deletion {
     try {
       live = await this.deps.agents.list({ maxAgeMs: RECENT_LIST_MS });
     } catch (e) {
-      vscode.window.showErrorMessage(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
+      notify.error(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
       return;
     }
     const items = [];
@@ -192,7 +193,7 @@ class Deletion {
     skipped.invalid += items.length - planned.length;
     const skippedText = `skipped ${skipped.running + skipped.invalid}${skipped.running ? ` (${skipped.running} running)` : ''}`;
     if (!planned.length) {
-      vscode.window.showInformationMessage(`Nothing to delete in "${text.forNotice(label)}": ${skippedText}.`);
+      notify.info(`Nothing to delete in "${text.forNotice(label)}": ${skippedText}.`);
       return;
     }
     const files = planned.reduce((sum, i) => sum + i.plan.items.reduce((n, it) => n + it.files, 0), 0);
@@ -209,8 +210,8 @@ class Deletion {
     const failed = results.filter(Boolean);
     const done = results.length - failed.length;
     const message = `Deleted ${done} of ${sessions.length} sessions of "${text.forNotice(label)}"; ${skippedText}${failed.length ? `; ${failed.length} failed: ${failed[0]}` : ''}. Restore Deleted Session brings them back.`;
-    if (failed.length) vscode.window.showWarningMessage(message);
-    else vscode.window.showInformationMessage(message);
+    if (failed.length) notify.warn(message);
+    else notify.info(message);
   }
 
   /** The dry run without any message; undefined when the session cannot be planned. */
@@ -220,12 +221,12 @@ class Deletion {
 
   /** Notify with a Restore button; the entry is the newest trash entry of this session. */
   offerRestore(s, title, done) {
-    vscode.window.showInformationMessage(`Deleted "${title}". Restore it from Familiar: Restore Deleted Session.`, RESTORE)
+    notify.info(`Deleted "${title}". Restore it from Familiar: Restore Deleted Session.`, RESTORE)
       .then(async (choice) => {
         if (choice !== RESTORE) return;
         const entry = (await trash.listTrash({ configDir: host.configDir() })).find((e) => e.sessionId === s.sessionId);
         if (entry) await this.restore(entry);
-        else vscode.window.showErrorMessage(`Could not find "${title}" in the trash (${done && done.trashDir}).`);
+        else notify.error(`Could not find "${title}" in the trash (${done && done.trashDir}).`);
       });
   }
 
@@ -234,9 +235,9 @@ class Deletion {
     const title = entry.title || entry.sessionId;
     try {
       await trash.restore(entry, { configDir: host.configDir() });
-      vscode.window.showInformationMessage(`Restored "${title}".`);
+      notify.info(`Restored "${title}".`);
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not restore "${title}": ${restoreFailure(e)}`);
+      notify.error(`Could not restore "${title}": ${restoreFailure(e)}`);
     } finally {
       this.deps.refresh();
     }
@@ -246,7 +247,7 @@ class Deletion {
   async pickAndRestore() {
     const entries = await trash.listTrash({ configDir: host.configDir() });
     if (!entries.length) {
-      vscode.window.showInformationMessage('No deleted session to restore.');
+      notify.info('No deleted session to restore.');
       return;
     }
     const items = entries.map((entry) => ({

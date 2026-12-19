@@ -501,3 +501,18 @@ test('isArchived treats archiveAfterDays below 0 or not a number as never; a num
   for (const bad of [-1, NaN, 'abc', undefined, null, 0]) assert.equal(m.isArchived(old, {}, bad, NOW), false, String(bad));
   assert.equal(m.isArchived(old, {}, '14', NOW), true);
 });
+
+test('a job working or waiting without a process id is running: it hides stopped duplicates whatever their recency', () => {
+  const working = { kind: 'background', id: 'aaaaaaaa', sessionId: 's', state: 'working', updatedAt: 1 };
+  const stopped = { kind: 'background', id: 'bbbbbbbb', sessionId: 's', state: 'stopped', updatedAt: 9 };
+  assert.deepEqual(m.dedupeBySession([stopped, working]).map((r) => r.id), ['aaaaaaaa']);
+  const waiting = { kind: 'background', id: 'cccccccc', sessionId: 's', status: 'waiting', updatedAt: 1 };
+  assert.deepEqual(m.dedupeBySession([stopped, waiting]).map((r) => r.id), ['cccccccc']);
+});
+
+test('clearedArchiveMarks names the marks whose session was used after them', () => {
+  const store = { archived: { a: 1000, b: 1000, c: 1000 } };
+  const sessions = [{ sessionId: 'a', lastActivity: 1000 + 5000 }, { sessionId: 'b', lastActivity: 1000 }, { sessionId: 'c' }, { sessionId: 'd', lastActivity: 9e9 }];
+  assert.deepEqual(m.clearedArchiveMarks(sessions, store), ['a']);
+  assert.deepEqual(m.clearedArchiveMarks(sessions, {}), []);
+});

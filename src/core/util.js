@@ -49,6 +49,23 @@ async function isOwnFolder(dir) {
   }
 }
 
+/**
+ * Open `file` for reading and resolve its handle only when it is a regular file. Opened `O_NONBLOCK` and `O_NOFOLLOW` where the
+ * platform has them (a FIFO would otherwise block a thread of the pool forever, a symbolic link is not followed), then checked
+ * with fstat; anything else is closed and rejected with code `ENOTREG`. `fsApi` is `fs` or a stand-in with `promises.open`.
+ */
+async function openRegular(file, fsApi = fs) {
+  const { O_RDONLY, O_NONBLOCK = 0, O_NOFOLLOW = 0 } = fs.constants;
+  const handle = await fsApi.promises.open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+  try {
+    if (!(await handle.stat()).isFile()) throw Object.assign(new Error('Not a regular file'), { code: 'ENOTREG' });
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    throw err;
+  }
+  return handle;
+}
+
 /** At most `limit` calls of the returned function run at once, across every caller that shares it. */
 function createLimiter(limit) {
   let running = 0;
@@ -116,4 +133,4 @@ function decodeLine(parts) {
   return text.endsWith('\r') ? text.slice(0, -1) : text;
 }
 
-module.exports = { MAX_LINE_BYTES, mapLimit, createLimiter, SingleFlight, readLines, isOwnFolder };
+module.exports = { MAX_LINE_BYTES, openRegular, mapLimit, createLimiter, SingleFlight, readLines, isOwnFolder };

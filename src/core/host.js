@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const ids = require('./ids');
 const model = require('./model');
+const { openRegular } = require('./util');
 
 const EXEC_TIMEOUT_MS = 30000;
 const MAX_BUFFER_BYTES = 32 * 1024 * 1024;
@@ -389,17 +390,22 @@ async function killProcess(pid, startKey, { table = defaultTable, kill = process
   kill(pid, 'SIGKILL');
 }
 
-/** Bytes `[start, end)` of a file as text, clamped to the file size; '' for an empty range. */
+/** Bytes `[start, end)` of an open file as text, clamped to its size; '' for an empty range. */
+async function readFromHandle(handle, start, end) {
+  const { size } = await handle.stat();
+  const from = Math.max(0, Math.floor(start));
+  const length = Math.min(end, size) - from;
+  if (!(length > 0)) return '';
+  const buf = Buffer.alloc(length);
+  const { bytesRead } = await handle.read(buf, 0, length, from);
+  return buf.subarray(0, bytesRead).toString('utf8');
+}
+
+/** Bytes `[start, end)` of a regular file as text, clamped to the file size; '' for an empty range; a FIFO, device or link is refused (ENOTREG). */
 async function readRange(file, start, end) {
-  const handle = await fs.promises.open(file, 'r');
+  const handle = await openRegular(file);
   try {
-    const { size } = await handle.stat();
-    const from = Math.max(0, Math.floor(start));
-    const length = Math.min(end, size) - from;
-    if (!(length > 0)) return '';
-    const buf = Buffer.alloc(length);
-    const { bytesRead } = await handle.read(buf, 0, length, from);
-    return buf.subarray(0, bytesRead).toString('utf8');
+    return await readFromHandle(handle, start, end);
   } finally {
     await handle.close();
   }
@@ -410,10 +416,15 @@ function readHead(file, bytes = HEAD_BYTES) {
   return readRange(file, 0, bytes);
 }
 
-/** The last `bytes` of a file as text (the first line may be cut). */
+/** The last `bytes` of a regular file as text (the first line may be cut). */
 async function readTail(file, bytes) {
-  const { size } = await fs.promises.stat(file);
-  return readRange(file, size - bytes, size);
+  const handle = await openRegular(file);
+  try {
+    const { size } = await handle.stat();
+    return await readFromHandle(handle, size - bytes, size);
+  } finally {
+    await handle.close();
+  }
 }
 
 module.exports = {

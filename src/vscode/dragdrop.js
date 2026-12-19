@@ -4,6 +4,7 @@
 // drop on a group assigns the group instead. The dragged payload is only a list of session ids: whatever arrives (it may
 // come from another window or another program) is validated and looked up in this window's own lists.
 const vscode = require('vscode');
+const notify = require('./notify');
 const { ids, model, text } = require('../core');
 const { folders } = require('./editor');
 
@@ -60,7 +61,7 @@ class SessionDrops {
     }
     const folder = this.folderOf(target);
     if (!folder) {
-      vscode.window.showInformationMessage('Drop sessions onto a folder, or onto a session of that folder, to move them there.');
+      notify.info('Drop sessions onto a folder, or onto a session of that folder, to move them there.');
       return;
     }
     const moving = sessions.filter((s) => !(ids.isAbsolutePath(s.cwd) && model.sameFolder(s.cwd, folder)));
@@ -79,7 +80,7 @@ class SessionDrops {
     else return;
     const list = sessions.filter((s) => s.kind === 'background');
     if (!list.length) {
-      vscode.window.showInformationMessage('Only sessions of Background can be put in a group.');
+      notify.info('Only sessions of Background can be put in a group.');
       return;
     }
     await store.update((st) => {

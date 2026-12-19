@@ -2,7 +2,7 @@
 // Actions on a whole folder group (Background or Archived grouped by folder): each applies to the sessions it is meaningful
 // for, skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
 // The per-session work is the extension's own: `runJob` (claude stop / rm), `host.killProcess`, the Deletion flow and Moving.
-const vscode = require('vscode');
+const notify = require('./notify');
 const { host, ids, model, tasks, text, util } = require('../core');
 const { cwdFor } = require('./editor');
 const { cliMessage } = require('./cli');
@@ -49,7 +49,7 @@ class GroupActions {
     const skipped = total - list.length - held;
     if (!list.length) {
       const why = [skipped && spec.why, held && BUSY_WHY].filter(Boolean).join(', ');
-      vscode.window.showInformationMessage(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${why}).`);
+      notify.info(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${why}).`);
       return;
     }
     if (spec.detail && !await this.askOnce(spec, label, list, notes)) return;
@@ -65,8 +65,8 @@ class GroupActions {
     if (held) parts.push(`skipped ${held} (${BUSY_WHY})`);
     if (failures.length) parts.push(`${failures.length} failed: ${failures[0]}`);
     const message = `${parts.join('; ')}.`;
-    if (failures.length) vscode.window.showWarningMessage(message);
-    else vscode.window.showInformationMessage(message);
+    if (failures.length) notify.warn(message);
+    else notify.info(message);
   }
 
   /** The one modal of a destructive action: the folder, the count, the first titles (with the work in flight, if any), and what the action does. */
@@ -89,7 +89,8 @@ class GroupActions {
 
   kill(folder) {
     return this.apply(folder, {
-      verb: 'Kill', past: 'Killed', eligible: hasProcess, why: 'not running', guard: 'confirm',
+      // Kill needs a process id: a job listed as working without one cannot be killed here, and is counted as skipped.
+      verb: 'Kill', past: 'Killed', eligible: (s) => hasProcess(s) && Boolean(s.pid), why: 'not running', guard: 'confirm',
       detail: 'SIGKILL: each process ends at once, mid-step. The conversations saved so far are kept.',
       each: (s) => host.killProcess(s.pid, s.startKey),
     });

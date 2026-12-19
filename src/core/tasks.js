@@ -5,6 +5,7 @@
 const nodeFs = require('fs');
 const model = require('./model');
 const sources = require('./sources');
+const { openRegular } = require('./util');
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
@@ -92,7 +93,7 @@ function launchedId(line) {
 async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes = TAIL_BYTES } = {}) {
   let fh;
   try {
-    fh = await fsApi.promises.open(transcriptPath, 'r');
+    fh = await openRegular(transcriptPath, fsApi);
     const { size } = await fh.stat();
     if (size <= 0) return undefined;
     const launched = new Set();

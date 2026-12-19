@@ -41,7 +41,7 @@ function stubRun(rows, { configDir, cd, onCall } = {}) {
     rows.splice(0, rows.length, ...rows.filter((r) => r.sessionId !== id));
     counter += 1;
     const jobId = `ee00${String(counter).padStart(4, '0')}`;
-    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : 'done', waitingFor: cd === 'blocked' ? 'dialog open' : undefined });
+    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : 'done', waitingFor: cd === 'blocked' ? 'dialog open' : undefined, pid: cd === 'live' ? DEAD_PID : undefined });
     return `claude attach ${jobId}\n`;
   };
   host.run = async (file, args, opts = {}) => {
@@ -78,7 +78,7 @@ function window(options = {}) {
   let run;
   const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall });
   run = activateExtension({
-    settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted,
+    settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted, globalState: options.globalState,
     answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog,
   });
   const projects = path.join(run.configDir, 'projects');

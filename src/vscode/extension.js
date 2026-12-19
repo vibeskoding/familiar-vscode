@@ -7,6 +7,7 @@
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
 const vscode = require('vscode');
+const notify = require('./notify');
 const os = require('os');
 const path = require('path');
 const { grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
@@ -76,7 +77,7 @@ function activate(context) {
   const pendingStore = new pending.PendingStore(path.join(context.globalStorageUri.fsPath, 'pending.json'));
   const terminals = new Terminals({
     program: claudePath,
-    onError: (e) => (isMissing(e) ? health.tell() : vscode.window.showErrorMessage(cliMessage(e))),
+    onError: (e) => (isMissing(e) ? health.tell() : notify.error(cliMessage(e))),
   });
   const table = new host.ProcessTable();
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
@@ -141,7 +142,7 @@ function activate(context) {
   const projectsWanted = () => views.projects.visible || views.search.visible;
 
   // ---------- refresh ----------
-  const notify = () => {
+  const announceWaiting = () => {
     const snapshot = store.get();
     const now = data.background().filter((s) => model.stateOf(s) === 'waiting' && !data.archived(s, snapshot));
     const fresh = now.filter((s) => !waiting.has(model.keyOf(s)));
@@ -149,7 +150,7 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
+      notify.info(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
         .then((c) => { if (c === 'Open' && !life.disposed) handoff.openWithoutStopping(s); });
     }
   };
@@ -158,6 +159,13 @@ function activate(context) {
   let backgroundBefore = new Set();
   // What each running background session still had in flight when last read: the notice below needs it after the move.
   const pendingTracker = new tasks.PendingTracker({ configDir: host.configDir() });
+
+  /** A session archived by hand and used since is back in Background: its archive mark is deleted, so marks do not pile up. */
+  const dropClearedArchiveMarks = () => {
+    const state = store.get();
+    const cleared = model.clearedArchiveMarks(data.sessions, state);
+    if (cleared.length) store.update((st) => { for (const k of cleared) delete st.archived[k]; }).catch(() => undefined);
+  };
 
   /**
    * Tell the user once when Claude Code itself (not Familiar) took a session from Background into a chat panel: the row
@@ -170,7 +178,7 @@ function activate(context) {
     // A listing may be reused for up to RECENT_LIST_MS, so only hand-offs that ended before that are fully reflected.
     handoff.settle(startedAt - RECENT_LIST_MS);
     for (const s of moved) {
-      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}${tasks.stoppedSuffix(pendingTracker.count(s.sessionId))}`);
+      notify.info(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}${tasks.stoppedSuffix(pendingTracker.count(s.sessionId))}`);
     }
     pendingTracker.retain(backgroundBefore);
   };
@@ -185,10 +193,11 @@ function activate(context) {
       data.sessions = await agents.list({ maxAgeMs });
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
-      notify();
+      announceWaiting();
       noticeMovedToPanel(startedAt);
+      dropClearedArchiveMarks();
       rememberPanel();
-      // After the notice, so the count it reports is the one read before the move, and after the store snapshot of notify().
+      // After the notice, so the count it reports is the one read before the move, and after the store snapshot of announceWaiting().
       await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
       first = false;
     } catch (e) {
@@ -330,7 +339,7 @@ function activate(context) {
       await pendingStore.add({ ...action, folder });
       await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: true });
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not open the window of that folder: ${cliMessage(e)}`);
+      notify.error(`Could not open the window of that folder: ${cliMessage(e)}`);
     }
   };
 
@@ -375,7 +384,7 @@ function activate(context) {
     }
     const items = data.sessions.filter(filter).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
     if (!items.length) {
-      vscode.window.showInformationMessage('No matching session.');
+      notify.info('No matching session.');
       return undefined;
     }
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
@@ -387,7 +396,7 @@ function activate(context) {
       const out = (await runClaude(args, cwd)).trim();
       status(out ? `${done}: ${out.split('\n')[0]}` : done);
     } catch (e) {
-      vscode.window.showErrorMessage(`claude ${args[0]} failed: ${cliMessage(e)}`);
+      notify.error(`claude ${args[0]} failed: ${cliMessage(e)}`);
     } finally {
       tick();
     }
@@ -396,14 +405,14 @@ function activate(context) {
   /** `claude <verb> <job id>` for a background row; the id is validated first (it goes straight into argv). */
   const actOnJob = (verb, s, done) => {
     if (!ids.isJobId(s.id)) {
-      vscode.window.showErrorMessage(`"${model.labelOf(s)}" has no valid background id.`);
+      notify.error(`"${model.labelOf(s)}" has no valid background id.`);
       return undefined;
     }
     return act([verb, s.id], cwdFor(s), done);
   };
 
   const confirm = async (message, detail, button) =>
-    (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
+    (await notify.warn(message, { modal: true, detail }, button)) === button;
 
   /** `detail` of a confirmation that ends a process, plus what is still in flight (when the guard is not ok). */
   const withWorkNote = (detail, guard) => [detail, tasks.lossNote(guard)].filter(Boolean).join('\n\n');
@@ -456,7 +465,7 @@ function activate(context) {
     if (answer === undefined) return;
     const cleaned = grouping.cleanAlias(answer);
     if (cleaned.error) {
-      vscode.window.showWarningMessage(cleaned.error);
+      notify.warn(cleaned.error);
       return;
     }
     await setAlias(arg, cleaned.value);
@@ -495,7 +504,7 @@ function activate(context) {
   const renameViaCli = async (s, name) => {
     try {
       const saved = s.kind !== 'background';
-      if (s.pid) await stopJob(s);
+      if (model.isRunningJob(s)) await stopJob(s);
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
       // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
       const out = await runClaude(model.renameArgs(s.sessionId, name), s.cwd);
@@ -508,7 +517,7 @@ function activate(context) {
       }
       status(`renamed to "${name}"`);
     } catch (e) {
-      vscode.window.showErrorMessage(`Rename failed: ${cliMessage(e)}`);
+      notify.error(`Rename failed: ${cliMessage(e)}`);
     } finally {
       refreshAll();
     }
@@ -528,7 +537,7 @@ function activate(context) {
     if (!s) return;
     const blocked = renameBlock(s);
     if (blocked) {
-      vscode.window.showWarningMessage(blocked);
+      notify.warn(blocked);
       return;
     }
     if (s.inPanel) {
@@ -542,12 +551,12 @@ function activate(context) {
     const name = cliName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
     if (!name || name === model.labelOf(s)) return;
     if (model.stateOf(s) === 'working') {
-      vscode.window.showWarningMessage(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
+      notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
-    const guard = s.pid ? await tasks.checkStop(s) : undefined;
+    const guard = model.isRunningJob(s) ? await tasks.checkStop(s) : undefined;
     if (guard && !guard.ok) {
-      vscode.window.showWarningMessage(`"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
+      notify.warn(`"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
       return;
     }
     await renameViaCli(s, name);
@@ -563,7 +572,7 @@ function activate(context) {
       await host.killProcess(s.pid, s.startKey);
       status(`killed "${model.labelOf(s)}"`);
     } catch (e) {
-      vscode.window.showWarningMessage(`"${model.labelOf(s)}" was not killed: ${cliMessage(e)}`);
+      notify.warn(`"${model.labelOf(s)}" was not killed: ${cliMessage(e)}`);
     }
     tick();
   };
@@ -587,12 +596,12 @@ function activate(context) {
       if (!s) return;
       await handoff.markUnresolvable(s.sessionId, 0);
       if (!model.canOpenInPanel(s, folders())) {
-        vscode.window.showInformationMessage(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Window's Folder to continue it here.`);
+        notify.info(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Window's Folder to continue it here.`);
         return;
       }
       if (s.kind === 'background') await handoff.handToPanel(s);
       else if (!await handoff.panelOpen(s)) {
-        vscode.window.showWarningMessage(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
+        notify.warn(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
         await handoff.openInTerminal(s);
       }
     },

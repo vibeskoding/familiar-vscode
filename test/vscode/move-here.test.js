@@ -54,8 +54,8 @@ test('Move to This Window\'s Folder from the palette lists only sessions of othe
     await waitFor(async () => (await provider.getChildren()).some((n) => n.children), 'the listed rows');
     await t.command('familiar.moveHere');
     assert.deepEqual(t.picked, [TITLE], 'the session of this folder is not offered');
-    assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd01']], 'only the stale row goes; the job /cd made stays');
-    assert.equal(t.rows.find((r) => r.sessionId === sid(1)).cwd, FOLDER);
+    assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd01'], ['rm', 'ee000001']], 'the stale row goes; the job /cd made is removed once the panel shows the chat');
+    assert.equal(t.rows.find((r) => r.sessionId === sid(1)), undefined, 'the session is in the panel now');
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
     t.cleanup();
@@ -79,7 +79,7 @@ test('a running background session asks first: declining stops and moves nothing
     assert.deepEqual(t.stub.cdCalls(), []);
     t.run.fake.state.answers.push('Stop and Move');
     await t.command('familiar.moveHere', { session: running() });
-    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm'], 'stop first, then /cd, then the stale row goes');
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm', 'rm'], 'stop first, then /cd, the stale row goes, and the hand-off removes the job /cd made');
     assert.equal(t.stub.calls.findIndex((a) => a[0] === 'stop') < t.stub.calls.findIndex((a) => a[0] === '--resume'), true);
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
@@ -97,7 +97,7 @@ test('a job that is working but has no process id in the listing counts as runni
     assert.deepEqual(t.stub.cdCalls(), [], 'declined');
     t.run.fake.state.answers.push('Stop and Move');
     await t.command('familiar.moveHere', { session: running() });
-    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm']);
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm', 'rm']);
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
     t.cleanup();
@@ -170,7 +170,7 @@ test('when the chat panel refuses the moved session it opens in a terminal inste
     await t.command('familiar.moveHere', { session: t.session() });
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true, 'the move itself stands');
     await waitFor(() => t.run.fake.state.terminals.length > 0, 'the terminal');
-    assert.ok(t.run.fake.state.status.some((s) => /could not open "Fix the login bug"; opened in a terminal instead/.test(s)));
+    assert.ok(t.run.fake.state.status.some((s) => /could not open "Fix the login bug"; it stays in Background, attached in a terminal/.test(s)));
   } finally {
     t.cleanup();
   }
@@ -339,6 +339,28 @@ test('the context value of a row ends in .elsewhere exactly when its folder is n
     assert.equal(by.Elsewhere, 'background.bg.stopped.groupable.elsewhere');
     assert.equal(by.Here, 'background.bg.stopped.groupable');
     assert.equal(by.Below, 'background.bg.running.groupable.elsewhere', 'a subfolder is not the folder the panel resumes');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('D2: a job /cd leaves running is stopped before the chat panel opens it, and before it is removed for a saved session', async () => {
+  const t = setup({ cd: 'live' });
+  try {
+    await t.command('familiar.moveHere', { session: t.session() });
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm'], 'stop through stopJob, then the hand-off removes it');
+    const calls = t.stub.calls.map((a) => a[0]);
+    assert.ok(calls.indexOf('stop') < calls.indexOf('rm'));
+    assert.deepEqual(t.run.fake.state.opened, [PANEL_URL(sid(1))]);
+    t.write(t.elsewhere, sid(2));
+    const before = t.stub.jobCalls().length;
+    const picks = (items) => items.find((i) => i.browse);
+    t.run.fake.state.quickPick = picks;
+    const other = t.dir('third');
+    t.run.fake.state.openDialog = () => [{ fsPath: other }];
+    await t.command('familiar.moveToFolder', { session: t.session({ sessionId: sid(2) }) });
+    assert.deepEqual(t.stub.jobCalls().slice(before).map((c) => c[0]), ['stop', 'rm'], 'a move that does not open the session: stop, wait, then rm');
+    assert.deepEqual(t.run.fake.state.opened.length, 1, 'no panel for another folder');
   } finally {
     t.cleanup();
   }

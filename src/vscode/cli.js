@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const vscode = require('vscode');
+const notify = require('./notify');
 const { host, ids, model, text } = require('../core');
 
 const INSTALL_GUIDE_URL = 'https://code.claude.com/docs/en/setup';
@@ -77,7 +78,7 @@ class CliHealth {
 
   /** The missing-CLI notification with its two buttons, shown every time (for a user action that just failed). */
   tell() {
-    vscode.window.showErrorMessage(MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE).then((choice) => {
+    notify.error(MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE).then((choice) => {
       if (this.life.disposed) return;
       if (choice === OPEN_SETTINGS) vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.claudePath');
       if (choice === INSTALL_GUIDE) vscode.env.openExternal(vscode.Uri.parse(INSTALL_GUIDE_URL));
@@ -90,7 +91,7 @@ const isTrusted = () => vscode.workspace.isTrusted !== false;
 
 /** Explain Restricted Mode for `what` and offer the trust dialog; always returns false. */
 function explainRestricted(what) {
-  vscode.window.showInformationMessage(
+  notify.info(
     `${what} starts the claude CLI in a workspace folder, which Restricted Mode does not allow. Trust this workspace to use it.`,
     MANAGE_TRUST,
   ).then((choice) => {

@@ -324,7 +324,7 @@ class Moving {
    */
   async openHere(row) {
     const { handoff } = this.deps;
-    if (hasClaudeExtension()) await handoff.handToPanel(row);
+    if (hasClaudeExtension()) await handoff.handToPanel(row, undefined, { ownCdJob: row.id });
     else await handoff.openInTerminal(row);
   }
 }

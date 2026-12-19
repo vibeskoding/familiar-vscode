@@ -142,10 +142,15 @@ function keptReason(pending) {
  * while the session is working or `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0.
  * An unknown count of an idle session is ok (today's behaviour). `reason` says why when not ok, `pendingCount` is the
  * count when known. Pure, O(1); the caller reads `pending` once per session and asks the user before overriding.
+ * One exception, for exactly one job: `options.ownCdJob` is the id of the job Familiar's own `/cd` just created. A local slash
+ * command never ends a model turn, so that job is listed `working` while its status is `idle` (or missing); it is not busy then.
+ * Any other job, any other status and any pending background work keep the guard (a session that re-prompts itself between
+ * iterations is also working and idle, and stays protected).
  */
-function canStopSafely(session, pending) {
+function canStopSafely(session, pending, { ownCdJob } = {}) {
   const pendingCount = typeof pending === 'number' && Number.isSafeInteger(pending) && pending >= 0 ? pending : undefined;
-  const busy = model.stateOf(session) === 'working' || (pendingCount !== undefined && pendingCount > 0);
+  const ownIdle = Boolean(ownCdJob) && session.id === ownCdJob && (session.status === undefined || session.status === 'idle');
+  const busy = (model.stateOf(session) === 'working' && !ownIdle) || (pendingCount !== undefined && pendingCount > 0);
   return busy ? { ok: false, reason: keptReason(pendingCount), pendingCount } : { ok: true, reason: '', pendingCount };
 }
 
@@ -162,8 +167,8 @@ function stoppedSuffix(n) {
 }
 
 /** `canStopSafely` for `session` with one transcript read; a failing read is an unknown count. O(4 MiB). */
-async function checkStop(session, options) {
-  return canStopSafely(session, await pendingFor(session, options).catch(() => undefined));
+async function checkStop(session, options = {}) {
+  return canStopSafely(session, await pendingFor(session, options).catch(() => undefined), options);
 }
 
 /** The sentence a confirmation adds when stopping or killing would end work in flight; '' when the guard is ok. */

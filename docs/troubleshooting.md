@@ -44,6 +44,10 @@ The session's process still runs: in Background, in a chat panel of this or anot
 
 Familiar runs where the workspace is. The CLI, its login and `~/.claude` must exist on that machine (the remote host or the WSL distribution), not on your local one. Install and sign in to Claude Code there. Sessions of the local machine are not shown in a remote window.
 
+## A transcript is not read
+
+Familiar reads only regular transcript files, and does not follow a link for the transcript file itself: a `<session id>.jsonl` that is a symbolic link, a FIFO or a device is skipped (the session shows less detail, and Familiar will not stop it on the strength of that file). Symbolic links on the way, such as a symlinked `projects` folder or project folder, are fine.
+
 ## Windows
 
 - Familiar looks for `claude.exe` first, then `claude.cmd`. An npm `claude.cmd` launcher is run through `node.exe`; a `.bat` launcher is refused. If the launcher cannot be run, install the native `claude.exe` or set `familiar.claudePath` to a `.exe`.

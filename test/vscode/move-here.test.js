@@ -365,3 +365,63 @@ test('D2: a job /cd leaves running is stopped before the chat panel opens it, an
     t.cleanup();
   }
 });
+
+// ---------- the job /cd leaves listed working and idle ----------
+
+const taskLaunch = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'running' }] }, toolUseResult: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg-task-1' } };
+
+test('C1: the job /cd just created, listed working with status idle, is stopped and the session goes to the chat panel', async () => {
+  const t = setup({ cd: 'idle' });
+  try {
+    await t.command('familiar.moveHere', { session: t.session() });
+    assert.deepEqual(t.run.fake.state.opened, [PANEL_URL(sid(1))], 'in the panel, not kept running in Background');
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm']);
+    assert.deepEqual(t.messages('warning'), []);
+    assert.equal(t.run.fake.state.terminals.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('C1: a /cd job with background tasks still pending is not stopped: it is kept running and attached in a terminal', async () => {
+  const t = setup({ cd: 'idle' });
+  try {
+    // /cd moves the transcript: make the moved one end with a background task that never finished.
+    const original = fs.readFileSync(t.transcriptIn(t.elsewhere, sid(1)), 'utf8');
+    fs.writeFileSync(t.transcriptIn(t.elsewhere, sid(1)), `${original}${JSON.stringify(taskLaunch)}\n`);
+    await t.command('familiar.moveHere', { session: t.session() });
+    await waitFor(() => t.run.fake.state.terminals.length === 1, 'the terminal');
+    assert.deepEqual(t.run.fake.state.opened, []);
+    assert.deepEqual(t.stub.jobCalls(), [], 'nothing stopped, nothing removed');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('C1: a different working and idle job is still refused by a click', async () => {
+  const t = setup();
+  try {
+    const row = job(1, { cwd: FOLDER, pid: DEAD_PID, state: 'working', status: 'idle', name: TITLE });
+    t.rows.push(row);
+    t.write(FOLDER, sid(1));
+    await t.command('familiar.open', { session: row });
+    assert.deepEqual(t.messages('warning')[0].items, ['Stop and open in panel']);
+    assert.deepEqual(t.stub.jobCalls(), []);
+    assert.deepEqual(t.run.fake.state.opened, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('C1: a saved session moved without opening it stops the idle /cd job before it removes it', async () => {
+  const t = setup({ cd: 'idle' });
+  try {
+    t.run.fake.state.quickPick = (items) => items.find((i) => i.browse);
+    t.run.fake.state.openDialog = () => [{ fsPath: t.dir('third') }];
+    await t.command('familiar.moveToFolder', { session: t.session() });
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm']);
+    assert.deepEqual(t.run.fake.state.opened, []);
+  } finally {
+    t.cleanup();
+  }
+});

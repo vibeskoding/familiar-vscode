@@ -41,7 +41,7 @@ function stubRun(rows, { configDir, cd, onCall } = {}) {
     rows.splice(0, rows.length, ...rows.filter((r) => r.sessionId !== id));
     counter += 1;
     const jobId = `ee00${String(counter).padStart(4, '0')}`;
-    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : 'done', waitingFor: cd === 'blocked' ? 'dialog open' : undefined, pid: cd === 'live' ? DEAD_PID : undefined });
+    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : (cd === 'idle' ? 'working' : 'done'), status: cd === 'idle' ? 'idle' : undefined, waitingFor: cd === 'blocked' ? 'dialog open' : undefined, pid: cd === 'live' || cd === 'idle' ? DEAD_PID : undefined });
     return `claude attach ${jobId}\n`;
   };
   host.run = async (file, args, opts = {}) => {

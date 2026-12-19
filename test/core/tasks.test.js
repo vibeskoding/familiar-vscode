@@ -228,3 +228,17 @@ test('PendingTracker rereads only a changed transcript after the minimum interva
   await failing.observe([{ sessionId: 'x', lastActivity: 1 }]);
   assert.equal(failing.count('x'), undefined, 'a failing read is unknown, not an error');
 });
+
+test('canStopSafely: only the job a /cd just created, working but idle, is stoppable; every other case keeps the guard', () => {
+  const job = (over) => ({ kind: 'background', id: 'ee000001', state: 'working', status: 'idle', pid: 5, ...over });
+  const own = { ownCdJob: 'ee000001' };
+  assert.equal(tasks.canStopSafely(job(), 0, own).ok, true, 'the /cd job, idle');
+  assert.equal(tasks.canStopSafely(job(), undefined, own).ok, true, 'unknown pending count');
+  assert.equal(tasks.canStopSafely(job({ status: undefined }), 0, own).ok, true, 'no status');
+  assert.equal(tasks.canStopSafely(job(), 0).ok, false, 'a working and idle job without the option (a session that re-prompts itself)');
+  assert.equal(tasks.canStopSafely(job({ id: 'ab12cd34' }), 0, own).ok, false, 'a different job');
+  assert.equal(tasks.canStopSafely(job({ status: 'busy' }), 0, own).ok, false, 'not idle');
+  assert.equal(tasks.canStopSafely(job(), 2, own).ok, false, 'pending background tasks');
+  assert.equal(tasks.canStopSafely(job(), 2, own).pendingCount, 2);
+  assert.equal(tasks.canStopSafely(job(), 0, { ownCdJob: undefined }).ok, false);
+});

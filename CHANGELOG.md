@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - An archive mark that the use of its session has cleared is deleted instead of piling up.
 - Every notification and dialog goes through one function that cleans titles, folder names, paths and CLI messages (control and bidi characters, Markdown link syntax); a test fails if any code shows a message another way.
 - Transcript reads (the background-work check and the title and state scans) open only regular files, without blocking and without following links, so a FIFO planted in a project folder cannot hang a thread.
+- Move to This Window's Folder opens the session in the chat panel again: the job Claude Code's `/cd` leaves is listed working but idle, and the no-kill guard now treats exactly that job (created by Familiar's own `/cd`, status idle or missing, no pending background tasks) as stoppable. Every other working job keeps the guard.
 - Two quick clicks on a session of another folder no longer start two background jobs: starting one is guarded in the window and across windows.
 - Two chats with the same title are told apart by their session id where it is known: closing one still continues it, a new tab is not mistaken for a running background session of that title, and opening a background session never closes another chat's tab.
 - Opening a background session looks at a fresh listing before anything is stopped, so a session Claude Code has just taken into its panel is left alone.

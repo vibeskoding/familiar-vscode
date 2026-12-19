@@ -204,9 +204,10 @@ class Handoff {
    * row. A session that is working, or whose transcript shows background agents or commands still running, is never
    * stopped unless the user picks "Stop and open in panel": it is kept alive and attached in a terminal. An unknown
    * count (undefined) of an idle session changes nothing. `options.confirm` asks first even for an idle session (the
-   * trigger was a tab event, not a click).
+   * trigger was a tab event, not a click). `options.ownCdJob`: the id of the job Familiar's own /cd just created, which the
+   * guard treats as idle (see `tasks.canStopSafely`).
    */
-  async handToPanel(s, failedTab, { confirm = false } = {}) {
+  async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
@@ -220,7 +221,7 @@ class Handoff {
       if (rows.length && !current) return;
       if (current) s = { ...s, pid: current.pid, startKey: current.startKey, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {
-        const guard = await tasks.checkStop(s);
+        const guard = await tasks.checkStop(s, { ownCdJob });
         if (!guard.ok) {
           if (!await this.confirmStopBusy(s, guard.pendingCount)) {
             await this.keepRunning(s, guard.pendingCount);

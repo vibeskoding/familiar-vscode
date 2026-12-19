@@ -51,6 +51,17 @@ class FakeMarkdownString {
   }
 }
 
+/** vscode.DataTransferItem: a value that reads back as a string. */
+class FakeDataTransferItem {
+  constructor(value) {
+    this.value = value;
+  }
+
+  async asString() {
+    return String(this.value);
+  }
+}
+
 class FakeTabInputWebview {
   constructor(viewType) {
     this.viewType = viewType;
@@ -149,7 +160,7 @@ function makeWindow(state) {
     setStatusBarMessage: (text) => { state.status.push(text); return { dispose() {} }; },
     showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
     showInputBox: async () => state.input,
-    showOpenDialog: async () => undefined,
+    showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
     createTerminal: (options) => {
       const terminal = { options, show() {}, dispose() {} };
@@ -182,6 +193,7 @@ function createFake(options = {}) {
     workspaceSettings: { ...(options.workspaceSettings || {}) },
     answers: [...(options.answers || [])],
     quickPick: options.quickPick,
+    openDialog: options.openDialog,
     claudeInstalled: Boolean(options.claudeInstalled),
     input: options.input,
     trustGranted: new FakeEmitter(),
@@ -206,6 +218,7 @@ function createFake(options = {}) {
     Uri: FakeUri,
     EventEmitter: FakeEmitter,
     MarkdownString: FakeMarkdownString,
+    DataTransferItem: FakeDataTransferItem,
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
@@ -240,14 +253,14 @@ function installFake(fake) {
 }
 
 /** A context like the one VS Code passes to `activate`. */
-function createContext(storageDir) {
-  const memento = () => {
-    const map = new Map();
+function createContext(storageDir, seed = {}) {
+  const memento = (initial = {}) => {
+    const map = new Map(Object.entries(initial));
     return { get: (k) => map.get(k), keys: () => [...map.keys()], update: async (k, v) => { if (v === undefined) map.delete(k); else map.set(k, v); } };
   };
   return {
     subscriptions: [],
-    globalState: memento(),
+    globalState: memento(seed),
     workspaceState: memento(),
     globalStorageUri: FakeUri.file(storageDir),
     extension: { id: 'vibeskoding.familiar' },

@@ -2,7 +2,7 @@
 // Delete Permanently (move to Familiar's trash, restorable) and Restore Deleted Session.
 const path = require('path');
 const vscode = require('vscode');
-const { host, ids, model, trash } = require('../core');
+const { host, ids, model, text, trash, util } = require('../core');
 const { cliMessage } = require('./cli');
 
 const RESTORE = 'Restore';
@@ -11,6 +11,9 @@ const MAX_PLAN_LINES = 12;
 const MAX_CONFLICTS = 3;
 
 const STOP = 'Stop';
+const CONCURRENCY = 4;
+const MAX_TITLES_SHOWN = 8;
+const RECENT_LIST_MS = 1000;
 
 /** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
 const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || r.pid);
@@ -47,16 +50,15 @@ class Deletion {
     this.deps = deps;
   }
 
-  /** Live rows of one session from a fresh agents listing. */
-  async liveRows(sessionId) {
-    return (await this.deps.agents.list()).filter((r) => r.sessionId === sessionId);
+  /** Live rows of one session from an agents listing (a fresh one unless `maxAgeMs` allows a recent one). */
+  async liveRows(sessionId, maxAgeMs = 0) {
+    return (await this.deps.agents.list({ maxAgeMs })).filter((r) => r.sessionId === sessionId);
   }
 
   /** Stop the background processes of `running` and wait for them to end; the rows stay (only the user's Stop button calls this). */
   async stopRunning(running) {
     for (const r of running) {
-      await this.deps.runClaude(['stop', r.id], this.deps.cwdFor(r));
-      await host.waitForExit(r.pid, this.deps.exitTimeoutMs);
+      if (!await this.deps.stopJob(r)) throw new Error('the process did not stop');
     }
   }
 
@@ -68,8 +70,8 @@ class Deletion {
   }
 
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */
-  async isRunning(sessionId) {
-    return (await this.liveRows(sessionId)).some((r) => r.pid && host.alive(r.pid));
+  async isRunning(sessionId, maxAgeMs = 0) {
+    return (await this.liveRows(sessionId, maxAgeMs)).some((r) => r.pid && host.alive(r.pid));
   }
 
   /** Delete `s`: refuse while it runs anywhere, show the dry run, confirm, remove its stopped row, move the files, offer Restore. */
@@ -121,13 +123,17 @@ class Deletion {
     }
   }
 
+  /** The dry run of deleting `s` (throws when it cannot be planned). */
+  planFor(s, rows) {
+    return trash.planDelete({
+      configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)), file: s.file,
+    });
+  }
+
   /** The dry run, or undefined after telling the user why the session cannot be deleted. */
   async plan(s, rows, title) {
     try {
-      return await trash.planDelete({
-        configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)),
-        file: s.file,
-      });
+      return await this.planFor(s, rows);
     } catch (e) {
       const why = e.code === 'EOUTSIDE' ? 'the projects folder is a link that leads outside the Claude config folder.' : cliMessage(e);
       vscode.window.showErrorMessage(`Cannot delete "${title}": ${why}`);
@@ -141,17 +147,74 @@ class Deletion {
     return `${files} file(s) move to ${plan.trashRoot}, where Restore Deleted Session finds them:`;
   }
 
+  /** Remove the stopped rows, move the files, forget the groups and marks of `s`; throws when it cannot (the caller reports it). */
+  async deleteOne(s, rows, plan, title, maxAgeMs = 0) {
+    await this.removeRows(rows);
+    const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId, maxAgeMs), title });
+    this.deps.forget(s);
+    return done;
+  }
+
   async execute(s, rows, plan, title) {
     try {
-      await this.removeRows(rows);
-      const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId), title });
-      this.deps.forget(s);
+      const done = await this.deleteOne(s, rows, plan, title);
       this.offerRestore(s, title, done);
     } catch (e) {
       vscode.window.showErrorMessage(`Delete failed: ${cliMessage(e)}`);
     } finally {
       this.deps.refresh();
     }
+  }
+
+  /**
+   * Delete the sessions of a folder group: those whose process runs anywhere, or that cannot be planned, are skipped and
+   * counted; one modal names the folder and the count; at most four are moved at a time; one refresh and one message at the
+   * end. The per-session flow (`plan`, `deleteOne`, the trash) is the one `run` uses.
+   */
+  async runMany(sessions, label) {
+    let live;
+    try {
+      live = await this.deps.agents.list({ maxAgeMs: RECENT_LIST_MS });
+    } catch (e) {
+      vscode.window.showErrorMessage(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
+      return;
+    }
+    const items = [];
+    const skipped = { running: 0, invalid: 0 };
+    for (const s of sessions) {
+      const rows = live.filter((r) => r.sessionId === s.sessionId);
+      if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) skipped.invalid += 1;
+      else if (rows.some(isRunningRow)) skipped.running += 1;
+      else items.push({ s, rows, title: model.labelOf(s) });
+    }
+    const planned = (await util.mapLimit(items, CONCURRENCY, async (item) => ({ ...item, plan: await this.planQuietly(item) }))).filter((i) => i.plan);
+    skipped.invalid += items.length - planned.length;
+    const skippedText = `skipped ${skipped.running + skipped.invalid}${skipped.running ? ` (${skipped.running} running)` : ''}`;
+    if (!planned.length) {
+      vscode.window.showInformationMessage(`Nothing to delete in "${text.forNotice(label)}": ${skippedText}.`);
+      return;
+    }
+    const files = planned.reduce((sum, i) => sum + i.plan.items.reduce((n, it) => n + it.files, 0), 0);
+    const titles = planned.slice(0, MAX_TITLES_SHOWN).map((i) => `· ${text.forNotice(i.title)}`);
+    const more = planned.length > MAX_TITLES_SHOWN ? [`and ${planned.length - MAX_TITLES_SHOWN} more`] : [];
+    const detail = [`${files} file(s) move to ${planned[0].plan.trashRoot}, where Restore Deleted Session finds them:`, ...titles, ...more, trash.HISTORY_NOTE].join('\n');
+    if (!await this.deps.confirm(`Delete ${planned.length} session(s) of "${text.forNotice(label)}" permanently?`, detail, DELETE)) return;
+    let results;
+    try {
+      results = await util.mapLimit(planned, CONCURRENCY, (i) => this.deleteOne(i.s, i.rows, i.plan, i.title, RECENT_LIST_MS).then(() => undefined, (e) => cliMessage(e)));
+    } finally {
+      this.deps.refresh();
+    }
+    const failed = results.filter(Boolean);
+    const done = results.length - failed.length;
+    const message = `Deleted ${done} of ${sessions.length} sessions of "${text.forNotice(label)}"; ${skippedText}${failed.length ? `; ${failed.length} failed: ${failed[0]}` : ''}. Restore Deleted Session brings them back.`;
+    if (failed.length) vscode.window.showWarningMessage(message);
+    else vscode.window.showInformationMessage(message);
+  }
+
+  /** The dry run without any message; undefined when the session cannot be planned. */
+  planQuietly({ s, rows }) {
+    return this.planFor(s, rows).catch(() => undefined);
   }
 
   /** Notify with a Restore button; the entry is the newest trash entry of this session. */

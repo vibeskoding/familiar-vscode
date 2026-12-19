@@ -38,7 +38,7 @@ function setup(options = {}) {
     cwdFor: (s) => s.cwd,
     runClaude: async (args) => { calls.claude.push(args); return ''; },
     confirm: async (message, detail, button) => { calls.confirm.push({ message, detail, button }); return confirmAnswer; },
-    exitTimeoutMs: 500,
+    stopJob: async (r) => { calls.claude.push(['stop', r.id]); return true; },
     refresh: () => { calls.refresh += 1; },
     forget: (s) => calls.forgotten.push(s.sessionId),
   });

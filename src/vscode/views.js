@@ -4,14 +4,20 @@ const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
 
-/** One session row; `section` decides its context menu; `subpath` (the folder below its group's root) leads the description. */
+/**
+ * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
+ * `root` is that group's root (a drop on the row means the group the user sees). A needs-input or failed session says so in
+ * words, not by colour alone, and every row has a label for screen readers.
+ */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true, subpath = '' } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '', root } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = model.iconOf(session, folders);
     this.session = session;
     this.id = `${section}:${model.keyOf(session)}`;
-    this.description = [subpath, model.describe(session)].filter(Boolean).join(' ');
+    this.groupRoot = root;
+    this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+    this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
     this.tooltip = tooltips.session(session, { extra: section === 'active' ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders);
@@ -21,7 +27,7 @@ class SessionItem extends vscode.TreeItem {
 
 /**
  * Context value: `<section>.<kind>` plus flags the menus match on. A session that is saved or in the background and whose
- * folder is not exactly an open one ends in `.elsewhere` (the Move to This Folder menu entry matches it).
+ * folder is not exactly an open one ends in `.elsewhere` (the Move to This Window's Folder menu entry matches it).
  */
 function contextOf(s, section, folders) {
   if (section === 'archived') return 'archived';
@@ -36,8 +42,17 @@ function contextOf(s, section, folders) {
  * `.elsewhere` when the folder is not one of this window's, then `.aliased` when the user renamed it; menus match on these.
  */
 function folderGroupContext(section, group) {
-  if (group.unknown) return `folderGroup.${section}.unknown`;
-  return `folderGroup.${section}${group.workspace ? '' : '.elsewhere'}${group.aliased ? '.aliased' : ''}`;
+  const running = group.items.some((i) => model.isRunningJob(i.session)) ? '.running' : '';
+  if (group.unknown) return `folderGroup.${section}.unknown${running}`;
+  return `folderGroup.${section}${group.workspace ? '' : '.elsewhere'}${group.aliased ? '.aliased' : ''}${running}`;
+}
+
+/** What a screen reader says for a folder group: label, whose folder it is, the sessions per state, the real path. */
+function folderGroupLabel(group) {
+  const whose = group.unknown ? 'unknown folder' : group.workspace ? 'this window\'s folder' : 'other folder';
+  const counts = group.states.map(([noun, n]) => `${n} ${noun}`).join(', ');
+  const sessions = `${group.count} session${group.count === 1 ? '' : 's'}${counts ? `: ${counts}` : ''}`;
+  return [group.label, whose, sessions, group.path].filter(Boolean).join(', ');
 }
 
 /** Every session of a project tree node and of the folders below it. */
@@ -62,6 +77,15 @@ function errorRow(text) {
   const item = new vscode.TreeItem(text.split('\n')[0]);
   item.iconPath = new vscode.ThemeIcon('error');
   item.tooltip = text;
+  item.accessibilityInformation = { label: `Error: ${item.label}`, role: 'treeitem' };
+  return item;
+}
+
+/** The row shown before the first listing arrives, so an empty view is not mistaken for "nothing here". */
+function loadingRow(what) {
+  const item = new vscode.TreeItem(`Loading ${what}…`);
+  item.iconPath = new vscode.ThemeIcon('loading~spin');
+  item.accessibilityInformation = { label: `Loading ${what}`, role: 'treeitem' };
   return item;
 }
 
@@ -106,9 +130,10 @@ class BaseProvider {
     return this.data.folderGroups(sessions, aliases).map((g) => {
       const description = [String(g.count), g.description].filter(Boolean).join(' · ');
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, description,
-        () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath })),
+        () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root })),
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
+      item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
       item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session) };
       return item;
     });
@@ -172,7 +197,9 @@ class ProjectsProvider extends BaseProvider {
     const label = alias || text.cleanDisplay(node.name);
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, String(model.countSessions(node)), () => this.children(node),
       alias ? 'projects.folder.aliased' : 'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
-    item.tooltip = tooltips.folder({ label, path: node.path, states: model.stateCounts(allSessions(node)) });
+    const states = model.stateCounts(allSessions(node));
+    item.tooltip = tooltips.folder({ label, path: node.path, states });
+    item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
     item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions: [] };
     return item;
   }
@@ -187,13 +214,18 @@ class BackgroundProvider extends BaseProvider {
 
   /** One store snapshot per render: O(keys + sessions), not their product. */
   roots() {
+    if (!this.data.agentsLoaded) return [loadingRow('background sessions')];
     const store = this.data.store();
     const live = this.data.background().filter((s) => !this.data.archived(s, store));
     if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
-    return model.groupBackground(live, store, this.data.compare()).map((g) => new NodeItem(
-      this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
-      () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
-      g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr(true)));
+    return model.groupBackground(live, store, this.data.compare()).map((g) => {
+      const item = new NodeItem(
+        this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
+        () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
+        g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr(true));
+      item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
+      return item;
+    });
   }
 }
 
@@ -206,6 +238,7 @@ class ArchivedProvider extends BaseProvider {
 
   /** One store snapshot per render: O(keys + sessions), not their product. */
   roots() {
+    if (!this.data.agentsLoaded) return [loadingRow('archived sessions')];
     const store = this.data.store();
     const archived = this.data.background().filter((s) => this.data.archived(s, store));
     if (this.data.groupBy() === 'folder') return this.folderNodes(archived, 'archived', store.alias);

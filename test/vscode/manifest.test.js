@@ -28,9 +28,9 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 39 commands and 12 settings', () => {
-  assert.equal(commandIds.length, 39);
-  assert.equal(new Set(commandIds).size, 39, 'command ids are unique');
+test('the manifest has 48 commands and 12 settings', () => {
+  assert.equal(commandIds.length, 48);
+  assert.equal(new Set(commandIds).size, 48, 'command ids are unique');
   assert.equal(settingKeys.length, 12);
 });
 
@@ -133,7 +133,7 @@ test('welcome links are argument-free familiar commands only', () => {
   }
 });
 
-test('Move to This Folder: a context-menu entry for rows of another folder only, a palette entry, and the move value of otherFolderOpen', () => {
+test('Move to This Window\'s Folder: a context-menu entry for rows of another folder only, a palette entry, and the move value of otherFolderOpen', () => {
   assert.ok(commandIds.includes('familiar.moveHere'));
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.moveHere');
   assert.ok(entry, 'a context-menu entry');

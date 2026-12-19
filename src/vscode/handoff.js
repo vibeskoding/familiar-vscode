@@ -23,7 +23,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), acquireLock(sessionId), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), acquireLock(sessionId), stopJob(row), tick().
  */
 class Handoff {
   constructor(deps) {
@@ -177,8 +177,7 @@ class Handoff {
     try {
       if (s.pid) {
         if (!await this.confirmStop(s, confirm)) return;
-        await runJob('stop', s.id, cwdFor(s));
-        if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
+        if (!await this.deps.stopJob(s)) {
           vscode.window.showWarningMessage(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
           return;
         }

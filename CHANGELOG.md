@@ -10,20 +10,28 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- **Move to This Folder** (`familiar.moveHere`, in the session context menu and the Command Palette) for a session whose folder is not exactly a folder of this window. It copies the transcript into this folder's project with the top-level `cwd` of each record updated (the old folder or a subfolder becomes this folder; every other byte stays), copies the session's side folder, moves the original to Familiar's trash (restorable with **Restore Deleted Session…**), removes the agent-view row and opens the session in this window's chat panel under the same id. It refuses while the session is open in a chat panel of any window and asks before it stops a running background session. With several folders open it asks which one.
+- **Move to This Window's Folder** (`familiar.moveHere`), **Move to Folder…** (`familiar.moveToFolder`: this window's folders, the folders of your other sessions, or Browse…) and **drag and drop** of session rows onto a folder (Projects, Background, Archived) or onto a session row of that folder, with multi-select. The move is Claude Code's own `/cd`: Familiar stops a running process after you confirm, runs `claude --resume <id> --bg -- "/cd <folder>"` in the session's folder, waits until the session is listed in the new folder and returns a saved session to a saved conversation. It refuses sessions open in a chat panel, tells you when a folder needs trust approval, and never edits a transcript. A drop asks once (count, source folders, target), skips and counts what cannot move, runs at most four at a time and refreshes once. In custom grouping a drop on a group assigns the group.
 - `move` as a third value of `familiar.otherFolderOpen`: a click on another folder's session moves it here, after a one-time confirmation that names both folders. The default stays `currentWindow`.
-- A notice, once per transition, when Claude Code itself moves a session from Background into a chat panel (`"<name>" moved from Background to the chat panel of this window`, or `another window`), so the row leaving Background is explained. Familiar's own hand-offs are not announced.
-- 35 commands and 11 settings in total.
+- **Background and Archived grouped by folder** (the new default): the folder of this window first, then the others, ordered by the view's sort; a group shows its count and its parent folder; a session below the root shows its sub-folder; the group without a folder is last. The setting `familiar.background.groupBy` (`folder` or `custom`) and a button in the Background title switch to your own groups; people who already had groups keep them (a one-time migration sets `custom` for them).
+- **Rename Alias…** and **Reset Alias** on a folder group or a Projects folder: a label of your own (one line, at most 60 characters), shared by every window; the path stays in the description and the tooltip.
+- **Batch actions on a folder group**: Stop All Sessions, Kill All Sessions…, Archive All Sessions, Unarchive All Sessions, Remove All from Background / Archived, Delete All Sessions… and Move All to This Window's Folder. Each applies to the sessions it makes sense for, skips the rest with a count, asks once when destructive, runs at most four calls at a time and refreshes once.
+- A notice, once per transition, when Claude Code itself moves a session from Background into a chat panel (`"<name>" moved from Background to the chat panel of this window`, or `another window`). Familiar's own hand-offs are not announced.
+- Tidy tooltips for every row, as untrusted Markdown: a bold title and an aligned block (State, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary; empty fields left out), and for folders the alias or name, the real path and the sessions per state.
+- Accessibility: every session and folder row has a label for screen readers, a session that needs input or failed says so in words, and a loading row shows before the first listing.
+- 48 commands and 12 settings in total.
 
 ### Fixed
 
-- Two copies of the extension reacting to the same chat-tab close could start the same conversation twice in the background. Starting a background session now takes a per-session lock shared by all processes (`familiar-locks/<session id>` in the operating system's temp folder, replaced after 60 seconds), released when the start settles.
-- A background job that the listing shows as working or blocked, but without a process id, now counts as running, so it is not started a second time.
+- Two copies of the extension reacting to the same chat-tab close could start the same conversation twice in the background. Starting a background session now takes a per-session lock shared by all processes (`familiar-locks-<user id>/<session id>` in the operating system's temp folder, replaced after 60 seconds), released when the start settles.
+- A background job that the listing shows as working or blocked, but without a process id, now counts as running (it is not started a second time, is stopped before a move, and is never archived by age).
+- Every title, folder name, alias and summary shown in a row, a tooltip, a dialog or a notification is cleaned of control characters and bidi overrides, and cannot form a Markdown link.
 
 ### Changed
 
 - The default archive age is now 14 days: a background session without a running process that was idle longer moves to Archived. Set `familiar.archiveAfterDays` to `90` to keep the old behaviour; `0` still means never.
-- The message of **Open in Chat Panel (retry)** for a session of another folder points to **Move to This Folder**.
+- Background and Archived are grouped by folder by default instead of by your own groups (see above to switch back). New Group… switches to custom groups first.
+- Every flow that ends a background job's process for a hand-off (open in the chat panel, move, Stop All, delete, rename) goes through one `stopJob` function.
+- The message of **Open in Chat Panel (retry)** for a session of another folder points to **Move to This Window's Folder**.
 
 ## [0.1.0] - 2026-12-19
 

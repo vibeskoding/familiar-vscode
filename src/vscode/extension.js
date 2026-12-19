@@ -17,6 +17,9 @@ const { Store } = require('./store');
 const { Terminals } = require('./terminals');
 const { Deletion } = require('./deletion');
 const { Moving } = require('./moving');
+const { GroupActions } = require('./batch');
+const { SessionDrops } = require('./dragdrop');
+const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS } = require('./handoff');
 const { Tabs } = require('./tabs');
 const { Searching } = require('./searching');
@@ -33,6 +36,7 @@ const PANEL_SEEN_KEY = 'familiar.panelSeen';
 const GROUP_FOLDER = 'folder';
 const GROUP_CUSTOM = 'custom';
 const CUSTOM_GROUPING_CONTEXT = 'familiar.grouping.custom';
+const GROUPING_MIGRATED_KEY = 'familiar.groupingMigrated';
 // Default expansion per view with nodes: Projects folders start collapsed, groups and search results expanded.
 const EXPAND_DEFAULT = { projects: false, background: true, search: true };
 const PROJECTS_POLL_SECONDS = 30;
@@ -100,6 +104,7 @@ function activate(context) {
 
   const data = {
     sessions: [],
+    agentsLoaded: false,
     projects: [],
     projectsLoading: false,
     projectsLoaded: false,
@@ -122,8 +127,14 @@ function activate(context) {
     background: new BackgroundProvider(data),
     archived: new ArchivedProvider(data),
   };
+  // Session rows can be dragged onto a folder to move them there; Search has no folders to drop on.
+  const treeOptions = (k, p) => (k === 'search' ? { treeDataProvider: p } : {
+    treeDataProvider: p,
+    canSelectMany: true,
+    dragAndDropController: new SessionDrops({ view: k, data, store, groupBy: groupByMode, redraw: () => redraw(), get moving() { return moving; } }),
+  });
   const views = Object.fromEntries(Object.entries(providers).map(([k, p]) => [k,
-    vscode.window.createTreeView(`familiar.${k}`, { treeDataProvider: p })]));
+    vscode.window.createTreeView(`familiar.${k}`, treeOptions(k, p))]));
   const redraw = () => Object.values(providers).forEach((p) => p.changed());
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.
@@ -138,7 +149,7 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      vscode.window.showInformationMessage(`"${model.labelOf(s)}" needs input${s.summary ? `: ${text.cleanDisplay(s.summary)}` : ''}`, 'Open')
+      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
         .then((c) => { if (c === 'Open' && !life.disposed) handoff.openWithoutStopping(s); });
     }
   };
@@ -157,7 +168,7 @@ function activate(context) {
     // A listing may be reused for up to RECENT_LIST_MS, so only hand-offs that ended before that are fully reflected.
     handoff.settle(startedAt - RECENT_LIST_MS);
     for (const s of moved) {
-      vscode.window.showInformationMessage(`"${model.labelOf(s)}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}`);
+      vscode.window.showInformationMessage(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}`);
     }
   };
 
@@ -179,6 +190,7 @@ function activate(context) {
       health.observe(e);
       providers.background.error = providers.projects.notice = failureText(e, 'claude agents');
     } finally {
+      data.agentsLoaded = true;
       redraw();
       await beat();
     }
@@ -258,6 +270,18 @@ function activate(context) {
     .forEach((v) => setContext(`familiar.expanded.${v}`, providers[v].expandedOr(EXPAND_DEFAULT[v])));
   // The Group/Ungroup menu items and the toggle button follow this key.
   const syncGroupingContext = () => setContext(CUSTOM_GROUPING_CONTEXT, groupByMode() === GROUP_CUSTOM);
+  /**
+   * Once, on the first start of a version with folder grouping: someone who made their own groups before (and never chose a
+   * grouping) keeps seeing them, so their groups do not seem to have vanished.
+   */
+  const keepCustomGroups = async () => {
+    if (context.globalState.get(GROUPING_MIGRATED_KEY)) return;
+    await context.globalState.update(GROUPING_MIGRATED_KEY, true);
+    const chosen = cfg().inspect('background.groupBy');
+    const state = store.get();
+    const hadGroups = state.groups.length > 0 || Object.keys(state.assign).length > 0;
+    if (hadGroups && !(chosen && (chosen.globalValue !== undefined || chosen.workspaceValue !== undefined))) await setGrouping(GROUP_CUSTOM);
+  };
   const setGrouping = async (mode) => {
     await cfg().update('background.groupBy', mode, vscode.ConfigurationTarget.Global);
     syncGroupingContext();
@@ -305,8 +329,9 @@ function activate(context) {
     }
   };
 
+  const stopJob = createStopJob({ runJob, cwdFor, agents, life, timeoutMs: EXIT_TIMEOUT_MS });
   const handoff = new Handoff({
-    life, agents, data, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
+    life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
     moveHere: (s, options) => moving.run(s, options),
     acquireLock: (sessionId) => lock.acquire(sessionId),
   });
@@ -393,6 +418,9 @@ function activate(context) {
 
   const bg = (x) => x.kind === 'background';
 
+  /** The folder group (Background or Archived) behind a tree element, when it is one: the batch actions apply to its sessions. */
+  const groupOf = (arg) => (arg && arg.folder && arg.folder.sessions.length ? arg.folder : undefined);
+
   /** The folder behind a folder node (Projects, or a Background or Archived group), or undefined for any other element or a group without a folder. */
   const folderOf = (arg) => (arg && arg.folder && arg.folder.path ? arg.folder : undefined);
 
@@ -441,23 +469,25 @@ function activate(context) {
     cwdFor,
     runClaude,
     confirm,
-    exitTimeoutMs: EXIT_TIMEOUT_MS,
+    stopJob,
     refresh: refreshEverything,
     forget: (s) => store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; }),
   });
 
   const moving = new Moving({
-    agents, runJob, handoff, globalState: context.globalState, exitTimeoutMs: EXIT_TIMEOUT_MS, refresh: refreshEverything,
+    life, agents, runClaude, runJob, stopJob, handoff, globalState: context.globalState, refresh: refreshEverything,
+    knownFolders: () => data.folderGroups([...data.sessions, ...data.projects].filter((s) => s.cwd)).filter((g) => !g.unknown).map((g) => g.root),
+  });
+
+  const groupActions = new GroupActions({
+    confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
   /** Rename through the CLI: stop a running row, wake the conversation under `name`, drop the temporary row of a saved one. */
   const renameViaCli = async (s, name) => {
     try {
       const saved = s.kind !== 'background';
-      if (s.pid) {
-        await runJob('stop', s.id, cwdFor(s));
-        await host.waitForExit(s.pid, EXIT_TIMEOUT_MS);
-      }
+      if (s.pid) await stopJob(s);
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
       // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
       const out = await runClaude(model.renameArgs(s.sessionId, name), s.cwd);
@@ -542,7 +572,7 @@ function activate(context) {
       if (!s) return;
       await handoff.markUnresolvable(s.sessionId, 0);
       if (!model.canOpenInPanel(s, folders())) {
-        vscode.window.showInformationMessage(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Folder to continue it here.`);
+        vscode.window.showInformationMessage(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Window's Folder to continue it here.`);
         return;
       }
       if (s.kind === 'background') await handoff.handToPanel(s);
@@ -550,6 +580,19 @@ function activate(context) {
         vscode.window.showWarningMessage(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
         await handoff.openInTerminal(s);
       }
+    },
+    // The batch actions of a folder group: own commands with titles that name the sessions (never the folder on disk).
+    'familiar.group.stop': (arg) => groupOf(arg) && groupActions.stop(groupOf(arg)),
+    'familiar.group.kill': (arg) => groupOf(arg) && groupActions.kill(groupOf(arg)),
+    'familiar.group.archive': (arg) => groupOf(arg) && groupActions.archive(groupOf(arg)),
+    'familiar.group.unarchive': (arg) => groupOf(arg) && groupActions.unarchive(groupOf(arg)),
+    'familiar.group.remove': (arg) => groupOf(arg) && groupActions.remove(groupOf(arg)),
+    'familiar.group.removeArchived': (arg) => groupOf(arg) && groupActions.remove(groupOf(arg)),
+    'familiar.group.delete': (arg) => groupOf(arg) && groupActions.deletePermanently(groupOf(arg)),
+    'familiar.group.moveHere': (arg) => groupOf(arg) && groupActions.moveHere(groupOf(arg)),
+    'familiar.moveToFolder': async (arg) => {
+      const s = await pick(arg, (x) => x.sessionId && x.cwd && !x.inPanel && !x.inOtherWindow);
+      if (s) await moving.runToFolder(s);
     },
     'familiar.moveHere': async (arg) => {
       const s = await pick(arg, (x) => model.isElsewhere(x, folders()));
@@ -566,6 +609,10 @@ function activate(context) {
     },
     'familiar.ungroup': async (arg) => { const s = await pick(arg, bg); if (s) await setGroup(s, undefined); },
     'familiar.newGroup': async () => {
+      if (groupByMode() === GROUP_FOLDER) {
+        await setGrouping(GROUP_CUSTOM);
+        status('Background now uses custom groups.');
+      }
       const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
       if (name) await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
     },
@@ -687,6 +734,7 @@ function activate(context) {
   consumePending();
   syncExpandContext();
   syncGroupingContext();
+  keepCustomGroups().catch(() => undefined);
   setContext('familiar.searching', false);
   // After the chat panel restored its tabs: a chat that was open before the reload and is now nowhere moves to Background.
   life.setTimeout(async () => {

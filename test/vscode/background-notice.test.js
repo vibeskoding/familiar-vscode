@@ -71,7 +71,7 @@ function windowWith(rows) {
   };
 }
 
-const listedRows = (w) => waitFor(async () => (await w.provider.getChildren()).length > 0, 'the listed rows');
+const listedRows = (w) => waitFor(async () => (await w.provider.getChildren()).some((n) => n.children), 'the listed rows');
 
 test('a session that goes from Background to a chat panel of this window is announced once', async () => {
   const rows = [row()];

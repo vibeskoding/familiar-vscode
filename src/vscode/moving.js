@@ -1,14 +1,24 @@
 'use strict';
-// Move to This Folder: bring a session of another folder into this window's folder, so the chat panel can resume it.
+// Moving sessions to a folder: Move to This Window's Folder, Move to Folder…, a drop on a folder, and the batch action on a folder
+// group. One flow for all of them: refuse what cannot move, ask once, move with a small concurrency cap, refresh once.
+// The move itself is Claude Code's own /cd command (documented: "Move this session to a new working directory, keeping the
+// conversation"): `claude --resume <id> --bg -- "/cd <folder>"` run in the session's folder, with the session stopped
+// first (a session whose process is alive would be forked under a new id). Familiar never rewrites a transcript.
 const path = require('path');
 const vscode = require('vscode');
-const { host, ids, model, move } = require('../core');
-const { cwdFor, folders, hasClaudeExtension, status } = require('./editor');
-const { cliMessage } = require('./cli');
+const { grouping, host, ids, model, text, util } = require('../core');
+const { RECENT_LIST_MS, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
+const { cliMessage, requireTrust } = require('./cli');
 
 const CONFIRMED_KEY = 'familiar.moveConfirmed';
 const MOVE_HERE = 'Move Here';
+const MOVE = 'Move';
 const STOP_AND_MOVE = 'Stop and Move';
+const CONCURRENCY = 4;
+const MAX_SOURCES_SHOWN = 3;
+const MOVE_TIMEOUT_MS = 20000;
+const POLL_MS = 500;
+const BROWSE = '$(folder-opened) Browse…';
 
 /** Why `rows` (the live rows of one session) forbid a move, or undefined: it is open in a chat panel or runs in a terminal. */
 function blockReason(rows, title) {
@@ -18,17 +28,22 @@ function blockReason(rows, title) {
   return terminal ? `"${title}" is running in a terminal (pid ${terminal.pid}). Close it first, then move it.` : undefined;
 }
 
-/** Why a move failed, in words of the user; a clash and a restart of the session explain that nothing changed. */
-function failureText(e) {
-  if (e.code === 'EEXIST') return 'the target folder already has this session. Nothing was changed.';
-  if (e.code === 'ERUNNING') return 'the session started running again. Nothing was changed.';
-  if (e.code === 'ESAME') return 'both folders share one project folder in Claude Code.';
-  return cliMessage(e);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** A path in a dialog or notice: clean, and unable to form a Markdown link. */
+const shown = (p) => text.forNotice(p);
+/** A session's title in a dialog or notice, with the same treatment. */
+const titleOf = (s) => text.forNotice(model.labelOf(s));
+
+/** The source folders of `sessions` for a dialog: the first few, then "and N more". */
+function sourcesText(sessions) {
+  const unique = [...new Set(sessions.map((s) => s.cwd))];
+  const head = unique.slice(0, MAX_SOURCES_SHOWN).map(shown).join(', ');
+  return unique.length > MAX_SOURCES_SHOWN ? `${head} and ${unique.length - MAX_SOURCES_SHOWN} more` : head;
 }
 
 /**
- * The move flow. `deps`: agents (AgentsSource), runJob(verb, id, cwd), handoff (Handoff), globalState, exitTimeoutMs,
- * refresh().
+ * The move flow. `deps`: life, agents (AgentsSource), runClaude(args, cwd), runJob(verb, id, cwd), stopJob(row), handoff
+ * (Handoff), globalState, knownFolders() (folders of the sessions listed), refresh().
  */
 class Moving {
   constructor(deps) {
@@ -43,113 +58,234 @@ class Moving {
       return undefined;
     }
     if (open.length === 1) return open[0];
-    const items = open.map((folder) => ({ label: path.basename(folder), description: folder, folder }));
+    const items = open.map((folder) => ({ label: text.cleanDisplay(path.basename(folder)), description: text.cleanDisplay(folder), folder }));
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Move the session into which folder?' });
     return chosen && chosen.folder;
   }
 
+  /** Move to Folder…: this window's folders, the other folders of the listed sessions, and Browse…; undefined when cancelled. */
+  async pickFolder(s) {
+    const items = [];
+    const seen = new Set();
+    const add = (folder, description) => {
+      if (!ids.isAbsolutePath(folder)) return;
+      const key = grouping.rootKey(folder);
+      if (seen.has(key) || key === grouping.rootKey(s.cwd)) return;
+      seen.add(key);
+      items.push({ label: text.cleanDisplay(path.basename(folder) || folder), description: text.cleanDisplay(folder), detail: description, folder });
+    };
+    for (const f of folders()) add(f, 'Folder of this window');
+    for (const f of this.deps.knownFolders()) add(f, undefined);
+    items.push({ label: BROWSE, folder: undefined, browse: true });
+    const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Move the session into which folder?', matchOnDescription: true });
+    if (!chosen) return undefined;
+    if (!chosen.browse) return chosen.folder;
+    const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Move here' });
+    return picked && picked[0] && picked[0].fsPath;
+  }
+
+  /** Live rows by session id from one fresh agents listing; undefined (after telling the user) when it cannot be read. */
+  async liveRows(sessions, { maxAgeMs = 0 } = {}) {
+    try {
+      const wanted = new Set(sessions.map((s) => s.sessionId));
+      const byId = new Map();
+      for (const r of await this.deps.agents.list({ maxAgeMs })) {
+        if (wanted.has(r.sessionId)) byId.set(r.sessionId, [...(byId.get(r.sessionId) || []), r]);
+      }
+      return byId;
+    } catch (e) {
+      vscode.window.showErrorMessage(`Cannot check whether the sessions are running: ${cliMessage(e)}`);
+      return undefined;
+    }
+  }
+
   /**
-   * The one modal before a move, or true at once when nothing needs asking: a running background session always asks
-   * (its process is stopped); a click asks the first time only, and the answer is remembered once given.
+   * True while a process of the session is alive or its job shows as working, right before /cd (which would fork a live
+   * session). A listing that was already in flight when a stop finished can still show the old state, so a "running" answer is
+   * checked once more after a moment.
    */
-  async confirm(s, target, { running, click }) {
+  async isRunning(sessionId) {
+    const { agents, life } = this.deps;
+    const running = async () => (await agents.list()).some((r) => r.sessionId === sessionId && ((r.pid && host.alive(r.pid)) || model.isLiveJob(r)));
+    if (!await running()) return false;
+    await life.sleep(POLL_MS);
+    return running();
+  }
+
+  /** Sort `sessions` into those that can move to `target` and those that are skipped with a reason (`{ session, reason, kind }`). */
+  classify(sessions, target, byId) {
+    const { handoff } = this.deps;
+    const movable = [];
+    const skipped = [];
+    for (const s of sessions) {
+      const title = titleOf(s);
+      const rows = byId.get(s.sessionId) || [];
+      const blocked = blockReason(rows, title);
+      if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) skipped.push({ session: s, kind: 'invalid', reason: `"${title}" has no valid session id or folder, so it cannot be moved.` });
+      else if (model.sameFolder(s.cwd, target)) skipped.push({ session: s, kind: 'same', reason: `"${title}" is already in that folder.` });
+      else if (handoff.handing.has(s.sessionId)) skipped.push({ session: s, kind: 'busy', reason: `"${title}" is being opened or moved already.` });
+      else if (blocked) skipped.push({ session: s, kind: 'open', reason: blocked });
+      else movable.push({ session: s, rows, running: rows.filter((r) => model.isRunningJob(r) && ids.isJobId(r.id)) });
+    }
+    return { movable, skipped };
+  }
+
+  /**
+   * The one modal before a move, or true at once when nothing needs asking. `ask`: `always` (a drop or a batch), `click`
+   * (the first click only; the answer is remembered once given) or `running` (only when a background process is stopped).
+   */
+  async confirm(movable, target, { ask, here }) {
     const { globalState } = this.deps;
-    const first = click && !globalState.get(CONFIRMED_KEY);
-    if (!running && !first) return true;
-    const title = model.labelOf(s);
-    const lines = [`From: ${s.cwd}`, `To: ${target}`];
-    if (running) lines.push('', 'Its process is stopped first (a step in progress is interrupted).');
-    lines.push('', 'The conversation is copied into this folder with its folder reference updated, then the original goes to Familiar\'s trash, where Restore Deleted Session finds it.');
+    const running = movable.filter((m) => m.running.length);
+    const first = ask === 'click' && !globalState.get(CONFIRMED_KEY);
+    if (ask !== 'always' && !running.length && !first) return true;
+    const sessions = movable.map((m) => m.session);
+    const where = here ? 'this window\'s folder' : `"${shown(path.basename(target) || target)}"`;
+    const single = sessions.length === 1 ? titleOf(sessions[0]) : undefined;
+    const lines = [`From: ${sourcesText(sessions)}`, `To: ${shown(target)}`];
+    if (running.length) lines.push('', `${running.length === 1 ? 'Its process is' : `${running.length} running processes are`} stopped first (a step in progress is interrupted).`);
+    lines.push('', 'Claude Code\'s /cd moves each conversation to the folder and keeps its session id.');
     if (first) lines.push('This is asked once.');
-    const button = running ? STOP_AND_MOVE : MOVE_HERE;
-    const message = running ? `"${title}" is running in the background. Move it to this folder?` : `Move "${title}" to this folder?`;
+    let message = single ? `Move "${single}" to ${where}?` : `Move ${plural(sessions.length, 'session')} to ${where}?`;
+    if (single && running.length && ask !== 'always') message = `"${single}" is running in the background. Move it to ${where}?`;
+    const button = running.length ? STOP_AND_MOVE : (first && here ? MOVE_HERE : MOVE);
     if ((await vscode.window.showWarningMessage(message, { modal: true, detail: lines.join('\n') }, button)) !== button) return false;
     if (first) await globalState.update(CONFIRMED_KEY, true);
     return true;
   }
 
-  /** Live rows of one session from a fresh agents listing, or undefined after telling the user it could not be read. */
-  async liveRows(sessionId, title) {
-    try {
-      return (await this.deps.agents.list()).filter((r) => r.sessionId === sessionId);
-    } catch (e) {
-      vscode.window.showErrorMessage(`Cannot check whether "${title}" is running: ${cliMessage(e)}`);
-      return undefined;
-    }
-  }
-
-  /** True while any process of the session is alive; asked by `moveSession` right before it moves the original. */
-  async isRunning(sessionId) {
-    return (await this.deps.agents.list()).some((r) => r.sessionId === sessionId && r.pid && host.alive(r.pid));
-  }
-
-  /** Stop the running background rows and wait for their processes to end; false (after saying so) when one does not. */
-  async stopRunning(running, title) {
-    for (const r of running) {
-      await this.deps.runJob('stop', r.id, cwdFor(r));
-      if (!await host.waitForExit(r.pid, this.deps.exitTimeoutMs)) {
-        vscode.window.showWarningMessage(`"${title}" did not stop, so it was not moved.`);
-        return false;
-      }
-    }
+  /** Stop the running background rows of `item` (through the shared stopJob) and wait for them to end; false when one does not. */
+  async stopRunning(item) {
+    for (const r of item.running) if (!await this.deps.stopJob(r)) return false;
     return true;
   }
 
-  /**
-   * Move `s` into an open folder of this window and open it in the chat panel. Refuses while the session is open in a chat
-   * panel (here or in another window) or runs in a terminal; asks before it stops a running background session.
-   * `options.click`: the trigger was a click on a row (setting otherFolderOpen = move), so the first time asks to confirm.
-   */
-  async run(s, { click = false } = {}) {
-    const { handoff } = this.deps;
-    const title = model.labelOf(s);
-    if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
-      vscode.window.showErrorMessage(`"${title}" has no valid session id or folder, so it cannot be moved.`);
-      return;
-    }
-    if (model.canOpenInPanel(s, folders())) {
-      vscode.window.showInformationMessage(`"${title}" already belongs to a folder of this window; open it from the list.`);
-      return;
-    }
-    if (handoff.handing.has(s.sessionId)) {
-      vscode.window.showInformationMessage(`"${title}" is being opened or moved already.`);
-      return;
-    }
-    const target = await this.targetFolder();
-    const rows = target && await this.liveRows(s.sessionId, title);
-    if (!rows) return;
-    const blocked = blockReason(rows, title);
-    if (blocked) {
-      vscode.window.showWarningMessage(blocked);
-      return;
-    }
-    const running = rows.filter((r) => r.pid && r.kind === 'background' && ids.isJobId(r.id));
-    if (!await this.confirm(s, target, { running: running.length > 0, click })) return;
-    if (handoff.handing.has(s.sessionId)) return;
-    handoff.handing.add(s.sessionId);
-    try {
-      if (await this.stopRunning(running, title)) await this.execute(s, rows, target, title);
-    } finally {
-      handoff.finish(s.sessionId);
-      this.deps.refresh();
+  /** The listing row of `sessionId` once Claude Code shows it in folder `target` (checked at once, then every POLL_MS up to MOVE_TIMEOUT_MS), else undefined. */
+  async waitForTarget(sessionId, target) {
+    const { life, agents } = this.deps;
+    const end = Date.now() + MOVE_TIMEOUT_MS;
+    for (;;) {
+      const row = (await agents.list()).find((r) => r.sessionId === sessionId && ids.isAbsolutePath(r.cwd) && model.sameFolder(r.cwd, target));
+      if (row || life.disposed || Date.now() >= end) return row;
+      await life.sleep(POLL_MS);
     }
   }
 
-  /** The move itself, the removal of the old agent-view row, and the opening in the chat panel. */
-  async execute(s, rows, target, title) {
+  /**
+   * Move one session with /cd and resolve `{ session, status, ... }`, never throwing. The process is stopped first (the caller
+   * confirmed) and checked once more, because `--resume` on a live session forks a new id. A session that was not a
+   * background job before goes back to a saved conversation (`claude rm` of the job /cd created); a session whose folder
+   * waits for trust approval is left for the user to approve in a terminal.
+   */
+  async moveOne(item, target) {
+    const { session: s } = item;
+    const title = titleOf(s);
+    const fail = (kind, reason) => ({ session: s, status: kind === 'failed' ? 'failed' : 'skipped', kind, reason });
     try {
-      const done = await move.moveSession({
-        configDir: host.configDir(), sessionId: s.sessionId, from: s.cwd, to: target, title, isRunning: () => this.isRunning(s.sessionId),
-      });
-      for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-        await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
+      if (!await this.stopRunning(item)) return fail('stuck', `"${title}" did not stop, so it was not moved.`);
+      if (await this.isRunning(s.sessionId)) return fail('stuck', `"${title}" is running again, so it was not moved.`);
+      const wasBackground = item.rows.some((r) => r.kind === 'background');
+      await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
+      const row = await this.waitForTarget(s.sessionId, target);
+      if (!row) return fail('failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`);
+      if (row.state === 'blocked' && /dialog/i.test(String(row.waitingFor))) {
+        return fail('failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`);
       }
-      status(`moved "${title}" to ${path.basename(target)} (${done.rewritten} of ${done.lines} records updated)`);
+      const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : [row];
+      for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
+      return { session: s, status: 'moved' };
     } catch (e) {
-      vscode.window.showErrorMessage(`Could not move "${title}": ${failureText(e)}`);
+      return fail('failed', cliMessage(e));
+    }
+  }
+
+  /**
+   * Move `sessions` into folder `target` (absolute). Skips what cannot move (open in a chat panel here or in another window,
+   * running in a terminal, already there, being handled) and says how many; asks once as `options.ask` says; moves with at
+   * most four at a time; refreshes once at the end. One session reports in its own words, several in one summary.
+   * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel.
+   */
+  async moveMany(sessions, target, { ask = 'running', here = false, open = false } = {}) {
+    const { handoff } = this.deps;
+    if (!requireTrust('Moving a session')) return;
+    const single = sessions.length === 1;
+    const byId = await this.liveRows(sessions, { maxAgeMs: single ? 0 : RECENT_LIST_MS });
+    if (!byId) return;
+    const { movable, skipped } = this.classify(sessions, target, byId);
+    if (!movable.length) {
+      this.report([], skipped, target);
       return;
     }
-    await this.openHere({ sessionId: s.sessionId, name: s.name, title: s.title, cwd: target });
+    if (!await this.confirm(movable, target, { ask, here })) return;
+    const mine = movable.filter((m) => !handoff.handing.has(m.session.sessionId));
+    for (const m of mine) handoff.handing.add(m.session.sessionId);
+    let results;
+    try {
+      results = await util.mapLimit(mine, CONCURRENCY, (m) => this.moveOne(m, target));
+    } finally {
+      for (const m of mine) handoff.finish(m.session.sessionId);
+      this.deps.refresh();
+    }
+    this.report(results, skipped, target);
+    const first = results[0];
+    if (single && open && first && first.status === 'moved') await this.openHere({ sessionId: first.session.sessionId, name: first.session.name, title: first.session.title, cwd: target });
+  }
+
+  /** Tell the user the outcome: one session in its own words, several as one summary with the skipped and failed counts. */
+  report(results, skipped, target) {
+    const all = [...results, ...skipped.map((k) => ({ ...k, status: 'skipped' }))];
+    if (all.length === 1) {
+      const [only] = all;
+      const title = titleOf(only.session);
+      if (only.status === 'moved') status(`moved "${title}" to ${shown(path.basename(target))}`);
+      else if (only.status === 'failed') vscode.window.showErrorMessage(`Could not move "${title}": ${only.reason}`);
+      else if (only.kind === 'same') vscode.window.showInformationMessage(only.reason);
+      else vscode.window.showWarningMessage(only.reason);
+      return;
+    }
+    const moved = all.filter((r) => r.status === 'moved').length;
+    const failed = all.filter((r) => r.status === 'failed');
+    const left = all.filter((r) => r.status === 'skipped');
+    const parts = [`Moved ${moved} of ${plural(all.length, 'session')} to "${shown(path.basename(target) || target)}".`];
+    if (left.length) parts.push(`Skipped ${left.length}: ${this.countByKind(left)}.`);
+    if (failed.length) parts.push(`${failed.length} failed: ${failed[0].reason}`);
+    const message = parts.join(' ');
+    if (failed.length) vscode.window.showWarningMessage(message);
+    else vscode.window.showInformationMessage(message);
+  }
+
+  /** `2 open in a chat panel or a terminal, 1 already there` for skipped results. */
+  countByKind(left) {
+    const label = { open: 'open in a chat panel or a terminal', same: 'already there', busy: 'being handled', invalid: 'without a valid id or folder', stuck: 'still running or did not stop' };
+    const counts = new Map();
+    for (const r of left) counts.set(r.kind, (counts.get(r.kind) || 0) + 1);
+    return [...counts].map(([kind, n]) => `${n} ${label[kind]}`).join(', ');
+  }
+
+  /**
+   * Move to This Window's Folder: `s` into an open folder of this window, then open it in the chat panel. `options.click`: the trigger
+   * was a click on a row (setting otherFolderOpen = move), so the first time asks to confirm.
+   */
+  async run(s, { click = false } = {}) {
+    const title = model.labelOf(s);
+    if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
+      vscode.window.showErrorMessage(`"${text.forNotice(title)}" has no valid session id or folder, so it cannot be moved.`);
+      return;
+    }
+    if (model.canOpenInPanel(s, folders())) {
+      vscode.window.showInformationMessage(`"${text.forNotice(title)}" already belongs to a folder of this window; open it from the list.`);
+      return;
+    }
+    const target = await this.targetFolder();
+    if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open: true });
+  }
+
+  /** Move to Folder…: ask for a folder, move `s` there, and open it in the chat panel when that folder is one of this window's. */
+  async runToFolder(s) {
+    const target = await this.pickFolder(s);
+    if (!target) return;
+    const here = folders().some((f) => model.sameFolder(f, target));
+    await this.moveMany([s], target, { ask: 'running', here, open: here });
   }
 
   /** Open the moved session in the chat panel, in a terminal when the panel refuses it or the Claude Code extension is missing. */
@@ -157,10 +293,10 @@ class Moving {
     const { handoff } = this.deps;
     if (hasClaudeExtension()) {
       if (await handoff.panelOpen(moved)) return;
-      status(`the chat panel could not open "${model.labelOf(moved)}"; opened in a terminal instead`);
+      status(`the chat panel could not open "${titleOf(moved)}"; opened in a terminal instead`);
     }
     await handoff.openInTerminal(moved);
   }
 }
 
-module.exports = { Moving, blockReason, failureText, CONFIRMED_KEY };
+module.exports = { Moving, blockReason, CONFIRMED_KEY };

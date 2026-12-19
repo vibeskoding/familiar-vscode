@@ -21,13 +21,16 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 - Run **Familiar: Open in Chat Panel (retry)** from the session's context menu.
 - Or use **Attach to Terminal**.
-- For a session of another folder, run **Move to This Folder** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, run **Move to This Window's Folder** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
-## Move to This Folder refuses
+## A move refuses or fails
 
 - "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.
-- "already has this session": this folder's project already holds a transcript with that id. Nothing was changed. Delete or move that one away first.
+- "is running in a terminal": close the terminal session, then move it.
 - A running background session asks before it is stopped; declining leaves it as it was.
+- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Attach to Terminal** and approve.
+- "/cd failed": Claude Code refused (for example the target already has that session). Its message is shown; nothing was changed.
+- "did not move within 20 s": Claude Code did not list the session in the new folder in time. Check `claude agents` in a terminal.
 
 ## A session left Background
 

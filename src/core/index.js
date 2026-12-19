@@ -6,7 +6,6 @@ module.exports = {
   ids: require('./ids'),
   lock: require('./lock'),
   model: require('./model'),
-  move: require('./move'),
   pending: require('./pending'),
   projects: require('./projects'),
   search: require('./search'),

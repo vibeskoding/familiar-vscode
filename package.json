@@ -167,7 +167,12 @@
       },
       {
         "command": "familiar.moveHere",
-        "title": "Move to This Folder",
+        "title": "Move to This Window's Folder",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.moveToFolder",
+        "title": "Move to Folder…",
         "category": "Familiar"
       },
       {
@@ -360,6 +365,46 @@
         "title": "Open in Chat Panel (retry)",
         "category": "Familiar",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "familiar.group.stop",
+        "title": "Stop All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.kill",
+        "title": "Kill All Sessions…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.archive",
+        "title": "Archive All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.unarchive",
+        "title": "Unarchive All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.remove",
+        "title": "Remove All from Background",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.removeArchived",
+        "title": "Remove All from Archived",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.delete",
+        "title": "Delete All Sessions…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.moveHere",
+        "title": "Move All to This Window's Folder",
+        "category": "Familiar"
       }
     ],
     "menus": {
@@ -527,6 +572,11 @@
           "group": "1_open@5"
         },
         {
+          "command": "familiar.moveToFolder",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved)/ || viewItem == archived",
+          "group": "1_open@6"
+        },
+        {
           "command": "familiar.attach",
           "when": "viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted",
           "group": "1_open@2"
@@ -608,12 +658,12 @@
         },
         {
           "command": "familiar.renameAlias",
-          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?|projects\\.folder(\\.aliased)?)$/",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?(\\.running)?|projects\\.folder(\\.aliased)?)$/",
           "group": "1_alias@1"
         },
         {
           "command": "familiar.resetAlias",
-          "when": "viewItem =~ /^(folderGroup\\..*|projects\\.folder)\\.aliased$/",
+          "when": "viewItem =~ /^(folderGroup\\..*|projects\\.folder)\\.aliased(\\.running)?$/",
           "group": "1_alias@2"
         },
         {
@@ -625,6 +675,46 @@
           "command": "familiar.deleteGroup",
           "when": "view == familiar.background && viewItem == background.group",
           "group": "1_group@2"
+        },
+        {
+          "command": "familiar.group.stop",
+          "when": "viewItem =~ /^folderGroup\\.background.*\\.running$/",
+          "group": "3_run@1"
+        },
+        {
+          "command": "familiar.group.kill",
+          "when": "viewItem =~ /^folderGroup\\.background.*\\.running$/",
+          "group": "3_run@2"
+        },
+        {
+          "command": "familiar.group.archive",
+          "when": "viewItem =~ /^folderGroup\\.background/",
+          "group": "2_edit@4"
+        },
+        {
+          "command": "familiar.group.unarchive",
+          "when": "viewItem =~ /^folderGroup\\.archived/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "familiar.group.moveHere",
+          "when": "viewItem =~ /^folderGroup\\.\\w+\\.elsewhere/",
+          "group": "1_open@5"
+        },
+        {
+          "command": "familiar.group.remove",
+          "when": "viewItem =~ /^folderGroup\\.background/",
+          "group": "4_delete@1"
+        },
+        {
+          "command": "familiar.group.removeArchived",
+          "when": "viewItem =~ /^folderGroup\\.archived/",
+          "group": "4_delete@1"
+        },
+        {
+          "command": "familiar.group.delete",
+          "when": "viewItem =~ /^folderGroup\\./",
+          "group": "4_delete@2"
         }
       ],
       "editor/title": [
@@ -717,6 +807,38 @@
         {
           "command": "familiar.openAgentView",
           "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.group.stop",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.kill",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.archive",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.unarchive",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.remove",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.removeArchived",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.delete",
+          "when": "false"
+        },
+        {
+          "command": "familiar.group.moveHere",
+          "when": "false"
         }
       ]
     },
@@ -778,9 +900,9 @@
           "enumDescriptions": [
             "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches).",
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
-            "Move the session into this window's folder and resume it in this window's chat panel. The original goes to Familiar's trash, where Restore Deleted Session finds it. Asks once."
+            "Move the session into this window's folder with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
           ],
-          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Folder does the same move on demand from the right-click menu."
+          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Window's Folder does the same move on demand from the right-click menu."
         },
         "familiar.background.groupBy": {
           "type": "string",

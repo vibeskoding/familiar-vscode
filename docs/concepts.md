@@ -31,22 +31,26 @@ With `familiar.keepOnClose` on, closing a tab continues the session in Backgroun
 
 Claude Code can also move a session from Background into a chat panel on its own. Familiar then shows a notice once, because the row leaves Background; the session is under **Open in Chat** in Projects.
 
-A session of a folder that is not open here is handled by `familiar.otherFolderOpen`: a terminal tab in this window, the window of that folder, or **Move to This Folder** (`move`).
+A session of a folder that is not open here is handled by `familiar.otherFolderOpen`: a terminal tab in this window, the window of that folder, or moved into this window's folder (`move`).
 
-## Move to This Folder
+## Moving a session to a folder
 
-The chat panel only resumes a session whose project folder is the folder open in its window. **Move to This Folder** (right-click a session of another folder, or `familiar.otherFolderOpen` = `move`) brings the session over:
+The chat panel only resumes a session whose project folder is the folder open in its window. **Move to This Window's Folder** (right-click a session of another folder, or `familiar.otherFolderOpen` = `move`), **Move to Folder…** and drag and drop (drop session rows on a folder, or on a session row of that folder) bring a session to the folder you mean. The move is Claude Code's own `/cd` command, which keeps the conversation and the session id:
 
-1. It refuses while the session is open in a chat panel (here or in another window) or runs in a terminal. A running background session is stopped first, after you confirm.
-2. It streams the transcript, line by line, into the project folder of this window's folder (`projects/<folder path with every non-alphanumeric character as "-">/<session id>.jsonl`), changing only the top-level `cwd` of each record: the old folder, or a subfolder of it, becomes this folder; any other value, and any line that is not JSON, stays as it was. A copy of the session's side folder (sub-agent and tool-result files) follows. The file keeps its modification time, so the session keeps its place by last activity.
-3. It never replaces anything: when this folder already has that session, nothing changes. Only after the new copy is complete does the original move to Familiar's trash (**Restore Deleted Session…** brings it back), and the agent-view row, if any, is removed.
-4. It opens the session in the chat panel under the same id; a terminal tab takes over when the panel refuses it.
+1. Familiar refuses while the session is open in a chat panel (here or in another window) or runs in a terminal. A running background session, including one the listing shows as working without a process id, is stopped first, after you confirm: a session whose process is still alive would be forked under a new id.
+2. It runs `claude --resume <id> --bg -- "/cd <folder>"` in the session's folder and waits (at most 20 seconds) until Claude Code lists the session in the new folder.
+3. A session that was not a background job goes back to being a saved conversation (Familiar removes the job `/cd` created). A folder that waits for trust approval is left to you: attach to the session and approve.
+4. Moving to a folder of this window opens the session in the chat panel (a single move); a drop or a batch does not open panels.
 
-With several folders open, it asks which one to move into.
+A drop or a batch asks once, naming the count, the source folders and the target; skips what cannot move (open in a chat panel or a terminal) and says how many; moves at most four at a time; and refreshes once. In `custom` grouping mode a drop on a group assigns the group instead of moving.
 
 ## Groups
 
-Groups only organise the Background section. Create, rename and delete them from the section title or the context menu. Deleting a group does not delete its sessions. Groups and archive marks live in VS Code global state, shared by every window of that machine.
+Background and Archived group their sessions by **folder** (`familiar.background.groupBy` = `folder`, the default): the folder of this window first, then the other folders, ordered by the view's sort; the group without a folder, **Unknown folder**, is last. A session's project root is the deepest folder of this window that contains it, else the nearest ancestor with a `.git` entry, else the folder itself. A group shows its count and its parent folder (home as `~`, long paths shortened), and a session below the root shows its sub-folder first. **Rename Alias…** gives a folder (also in Projects) a label of your own; the path stays in the tooltip. Aliases live in VS Code global state, shared by every window.
+
+Switch to your own groups with the button in the Background title (`custom`): create, rename and delete them from the title or the context menu, and move sessions with **Move to Group…**. Deleting a group does not delete its sessions. If you made groups before this version, Familiar keeps showing them. Groups, aliases and archive marks live in VS Code global state, shared by every window of that machine.
+
+On a folder group, **Stop All Sessions**, **Kill All Sessions…**, **Archive All Sessions**, **Unarchive All Sessions**, **Remove All…**, **Delete All Sessions…** and **Move All to This Window's Folder** apply to the sessions in the group they make sense for and skip the rest with a count.
 
 ## Archive
 

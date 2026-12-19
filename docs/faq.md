@@ -15,7 +15,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Why did my session leave the chat panel when I clicked it in Background?** The panel cannot open a running session, so Familiar stops the background process and reopens it in the panel under the same id.
 
-**How do I continue a session of another folder in this window's chat panel?** Right-click it and choose **Move to This Folder**, or set `familiar.otherFolderOpen` to `move` so a click does it. The conversation is copied into this folder with its folder reference updated, the original goes to the trash (**Restore Deleted Session…** undoes it), and the session opens in the panel under the same id.
+**How do I continue a session of another folder in this window's chat panel?** Right-click it and choose **Move to This Window's Folder**, or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. **Move to Folder…** and dragging session rows onto a folder move to any folder.
 
 **A session vanished from Background. Is it lost?** No. Claude Code can resume a background session in a chat panel by itself; Familiar shows a notice when that happens. Look under **Open in Chat** in Projects.
 

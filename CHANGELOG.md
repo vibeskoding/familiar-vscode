@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **Batch actions on a Projects folder**: Stop All Sessions, Kill All Sessions…, Archive All Sessions, Remove All from Background, Delete All Sessions… and the new Move All to Folder… act on the sessions of the folder and of the folders below it. Delete All Sessions… says in its question that the folder and its files stay; only the conversations move to Familiar's trash.
+- **Move All to Folder…** on every folder group and Projects folder: pick any folder, confirm once, move every session there with `/cd`.
+- `ask`, the new default of `familiar.otherFolderOpen`: a click on a session of another folder starts nothing and shows a notification with **Move to This Project** and **Move to Folder…** (it hides after a few seconds and stays under the bell). `currentWindow` keeps the old behaviour (a terminal tab) and offers the same two moves.
+- `familiar.move.addPreviousFolder` (off by default, user settings only): after a move, the previous folder is added to `permissions.additionalDirectories` in the target's `.claude/settings.local.json`, so the session keeps access to its files.
+- **Copy Title** and **Copy Directory** on every session row (Copy Directory also on folder rows: the real path, not the alias).
+- In a window with one folder, Background and Archived show that folder's sessions at the top without a folder row; their batch actions are in the section's `…` menu under **This Project's Sessions**.
+- 51 commands and 13 settings in total.
+
+### Changed
+
+- Familiar never opens a modal (operating-system) dialog: every question, including the confirmations of Delete, Kill, Stop, Restart, Remove and Move, is a VS Code notification with one action button; its details are part of the message.
+- **Move to This Window's Folder** is now **Move to This Project** (and **Move All to This Project**); **Open in Chat Panel (retry)** is now **Retry in Chat Panel** and shows only for a session the chat panel refused.
+- The **Open in Chat** group of Projects is now **Chat Panel**, with Familiar's mark in orange.
+- Parent rows (folder groups, Projects folders, Chat Panel, custom groups) show `· <count>`; the folder path moved to the tooltip.
+- Order in two levels: folders keep a fixed order (this window's first, then by name) and only sessions follow **Sort Sessions…**. In Background and Archived this project's sessions come first, above the folder rows; in Projects the sub-folders come first and the folder's own sessions after them (so they never read as part of the Chat Panel group). Before, Background ordered its folder groups by the sort.
+- Tooltips use the hover's own font and size: one `Key: value` line per field instead of a monospace code block, and the folder path as plain text. Familiar wraps every tooltip line itself at 60 cells (a CJK character or an emoji counts two; a path breaks after a separator, a run without spaces anywhere, never inside an emoji, a flag or an accented letter; a line starting with `=`, `<` or `|` is escaped so it stays text), a title takes at most two lines, a field three, a sentence four (an error six), and a cut ends in an ellipsis: a long value can no longer make a tooltip wide or tall.
+- The prompt that continues a session whose chat tab closed mid-step is now just `continue`.
+
+### Fixed
+
+- A session whose folder was renamed or deleted was reported as "Claude Code CLI not found" when it was opened or moved: starting the CLI in a folder that does not exist fails with the same error code as a missing program. A missing folder is now its own error. Opening such a session offers to move it (one notification), and the move recreates the old folder empty for Claude Code's `/cd`, then removes it again (only while it is still empty). Moves out of missing folders run one at a time, so no move removes a folder another one still uses. A path that is a file now, a network path, or one with nothing below the root of the file system (a drive that is not mounted) is never recreated. Stop, Remove and the other job commands of such a session run from the home folder, and closing the chat of such a session says the folder is missing.
+- Delete Permanently runs `claude rm` only for a job whose state says it has no worktree of its own (`claude rm` deletes that worktree); for any other job, or one whose state cannot be read, the job folder goes to the trash with the conversation and no folder is deleted.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

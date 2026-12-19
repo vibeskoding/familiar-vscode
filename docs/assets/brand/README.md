@@ -35,7 +35,8 @@ Render with `resvg <in.svg> <out.png> -w <width>`; the height follows the viewBo
 | `moon-shade` | `#A9AFEA` | Moon, outer gradient stop |
 | `moon` | `#C9CDF6` | Moon halo, prompt text |
 | `moon-light` | `#DDE0FC` | Moon, inner gradient stop |
-| `phosphor` | `#5CF5A6` | Cursor eyes and the prompt cursor; the only accent |
+| `phosphor` | `#5CF5A6` | Cursor eyes and the prompt cursor; the only accent of the brand assets |
+| `ui-orange` | `#FF9A1F` (dark themes), `#E86A00` (light themes) | In-product UI only: the Chat Panel group icon (`media/chat-panel-*.svg`) and the `familiar.otherFolder` bullet. ΔE76 from Anthropic's terracotta `#D97757` is about 40 and 35, so it is clearly a different colour (trademark rules in `CLAUDE.md`) |
 | `text` | `#EEF0FF` | Headline on dark |
 | `text-muted` | `#A3A9D9` | Secondary text on dark |
 

@@ -44,6 +44,9 @@ const failureText = (err, what) => (isMissing(err) || isTimeout(err) ? cliMessag
 /** Working directory for a CLI call that must not depend on a workspace folder (global listings). */
 const globalCwd = () => os.homedir();
 
+/** Working directory of a job command (`stop`, `rm`, ...), which names its job by id: `cwd`, or the home folder when it is gone. */
+const jobCwd = (cwd) => (cwd !== undefined && host.isDirectorySync(cwd) ? cwd : globalCwd());
+
 /**
  * A program path from a setting: empty means "use the default lookup" (undefined); anything else must be an absolute
  * path to an existing file, or the call fails with ENOENT (never a relative or PATH-searched name from a setting).
@@ -105,5 +108,5 @@ const requireTrust = (what) => isTrusted() || explainRestricted(what);
 
 module.exports = {
   INSTALL_GUIDE_URL, MISSING_TEXT, OPEN_SETTINGS, INSTALL_GUIDE,
-  cliName, cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, CliHealth, isTrusted, requireTrust,
+  cliName, cliMessage, failureText, programFromSetting, isMissing, isTimeout, globalCwd, jobCwd, CliHealth, isTrusted, requireTrust,
 };

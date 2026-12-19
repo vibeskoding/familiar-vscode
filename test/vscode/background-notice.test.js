@@ -65,7 +65,8 @@ function windowWith(rows) {
   };
 }
 
-const listedRows = (w) => waitFor(async () => (await w.provider.getChildren()).some((n) => n.children), 'the listed rows');
+// The sessions of this window's only folder are top-level rows of the view (no folder node).
+const listedRows = (w) => waitFor(async () => (await w.provider.getChildren()).some((n) => n.session), 'the listed rows');
 
 test('a session that goes from Background to a chat panel of this window is announced once', async () => {
   const rows = [row()];

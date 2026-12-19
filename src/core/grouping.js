@@ -135,16 +135,6 @@ function byLabel(a, b) {
   return collate(a.label, b.label) || collate(a.key, b.key);
 }
 
-/** Group order per sort mode: by name; by the newest session in the group; by the most urgent state in the group. */
-const GROUP_ORDER = {
-  nameAsc: byLabel,
-  nameDesc: (a, b) => byLabel(b, a),
-  timeDesc: (a, b) => (b.newest - a.newest) || byLabel(a, b),
-  timeAsc: (a, b) => (a.newest - b.newest) || byLabel(b, a),
-  statusAsc: (a, b) => (a.urgency - b.urgency) || byLabel(a, b),
-  statusDesc: (a, b) => (b.urgency - a.urgency) || byLabel(b, a),
-};
-
 /** The group a session falls in: key (folded to lower case for Windows paths), root, and whether a folder of this window. */
 function placeOf(s, folders, finder) {
   const found = finder.find(s.cwd, folders);
@@ -153,7 +143,7 @@ function placeOf(s, folders, finder) {
 }
 
 /** The descriptor of one group: what the tree shows, with the rows in `items` (`{ session, subpath }`) in the caller's order. */
-function describeGroup(place, sessions, { compare, home, p, now, aliases }) {
+function describeGroup(place, sessions, { compare, home, p, aliases }) {
   const sorted = [...sessions].sort(compare);
   const name = place.unknown ? UNKNOWN_LABEL : text.cleanDisplay(p.basename(place.root) || place.root);
   const alias = place.unknown ? '' : text.cleanDisplay(aliases[place.key]);
@@ -172,21 +162,19 @@ function describeGroup(place, sessions, { compare, home, p, now, aliases }) {
     count,
     // A folder name is untrusted text (control characters, bidi overrides): everything shown passes through cleanDisplay.
     items: sorted.map((session) => ({ session, subpath: place.unknown ? '' : text.cleanDisplay(subpathOf(session.cwd, place.root, p)) })),
-    newest: Math.max(...sorted.map((s) => model.lastActive(s, now))),
-    urgency: Math.min(...sorted.map((s) => model.STATUS_ORDER.indexOf(model.stateOf(s)))),
   };
 }
 
 /**
  * Groups `sessions` by the project root of each session's folder. Options: `folders` (this window's folders), `finder`
- * (a RootFinder), `sortBy` (the setting; also the order of the rows in a group via `compare`), `home` (the home folder,
- * shown as `~`), `aliases` (`rootKey` -> the label the user gave the folder), `now` (epoch ms, for "working now"). Group order: this window's folders first, then the others, then
- * "Unknown folder"; inside those, per sort mode: name = label then full path; time = the newest session; status = the most
- * urgent state (needs input, failed, working, in a panel, completed, saved). Two roots with the same folder name are two
- * groups, told apart by their description. O(n * depth) time for n sessions (one memoised root look-up each, no file
- * system access inside this window's folders) plus O(n log n) for the sorts; O(n) space.
+ * (a RootFinder), `compare` (the order of the rows inside a group: the view's sort), `home` (the home folder, shown as
+ * `~`), `aliases` (`rootKey` -> the label the user gave the folder). Two levels: the groups have a fixed order that the
+ * sort never changes (this window's folders first, then the others, then "Unknown folder"; inside those by label, then
+ * full path, numbers in natural order); only the rows inside a group follow the sort. Two roots with the same folder name
+ * are two groups, told apart by their description and path. O(n * depth) time for n sessions (one memoised root look-up
+ * each, no file system access inside this window's folders) plus O(n log n) for the sorts; O(n) space.
  */
-function folderGroups(sessions, { folders = [], finder, sortBy, compare = model.byName, home, aliases = {}, now = Date.now() } = {}) {
+function folderGroups(sessions, { folders = [], finder, compare = model.byName, home, aliases = {} } = {}) {
   const p = finder.p;
   const places = new Map();
   const members = new Map();
@@ -199,10 +187,9 @@ function folderGroups(sessions, { folders = [], finder, sortBy, compare = model.
     }
     members.get(id).push(s);
   }
-  const order = GROUP_ORDER[model.sortKey(sortBy)];
   const rank = (g) => (g.unknown ? RANK.unknown : g.workspace ? RANK.workspace : RANK.other);
-  return [...places].map(([id, place]) => describeGroup(place, members.get(id), { compare, home, p, now, aliases }))
-    .sort((a, b) => (rank(a) - rank(b)) || order(a, b));
+  return [...places].map(([id, place]) => describeGroup(place, members.get(id), { compare, home, p, aliases }))
+    .sort((a, b) => (rank(a) - rank(b)) || byLabel(a, b));
 }
 
 module.exports = { RootFinder, folderGroups, parentLabel, subpathOf, rootKey, cleanAlias, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS, MAX_ALIAS_CHARS };

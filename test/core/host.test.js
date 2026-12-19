@@ -141,6 +141,21 @@ test('run: errors carry ENOENT, ETIMEDOUT or the exit code; message is stderr on
   await assert.rejects(host.run(node, ['-e', 'process.stdout.write("y".repeat(5000))'], { maxBuffer: 100 }), (e) => e.code !== 'ETIMEDOUT');
 });
 
+test('run: a working folder that does not exist is ENOCWD (never read as a missing program), and nothing is spawned', async () => {
+  const gone = path.join(h.tempDir(), 'renamed-away');
+  const marker = path.join(h.tempDir(), 'spawned');
+  await assert.rejects(host.run(node, ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`], { cwd: gone }), (e) => (
+    e.code === 'ENOCWD' && e.folder === gone && host.isMissingFolder(e) && !host.isMissingProgram(e) && e.message.includes(gone)));
+  assert.equal(fs.existsSync(marker), false, 'the program never ran');
+  const file = path.join(h.tempDir(), 'a-file');
+  fs.writeFileSync(file, '');
+  await assert.rejects(host.run(node, ['-e', ''], { cwd: file }), { code: 'ENOCWD' }, 'a file is not a folder');
+  assert.equal(await host.run(node, ['-e', 'process.stdout.write("ok")']), 'ok', 'no cwd: the call runs as before');
+  assert.equal(host.isMissingFolder(Object.assign(new Error('x'), { code: 'ENOENT' })), false);
+  assert.equal(await host.isDirectory(h.tempDir()), true);
+  assert.equal(await host.isDirectory(gone), false);
+});
+
 test('isMissingProgram: true only for ENOENT', () => {
   assert.equal(host.isMissingProgram(Object.assign(new Error('x'), { code: 'ENOENT' })), true);
   for (const bad of [new Error('x'), Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), Object.assign(new Error('x'), { code: 2 }), null, undefined, 'ENOENT']) {

@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 48 commands and 12 settings', () => {
-  assert.equal(commandIds.length, 48);
-  assert.equal(new Set(commandIds).size, 48, 'command ids are unique');
-  assert.equal(settingKeys.length, 12);
+test('the manifest has 51 commands and 13 settings', () => {
+  assert.equal(commandIds.length, 51);
+  assert.equal(new Set(commandIds).size, 51, 'command ids are unique');
+  assert.equal(settingKeys.length, 13);
 });
 
 test('contributed commands equal the commands the extension registers', async () => {
@@ -73,9 +73,45 @@ test('when clauses are balanced and every menu command is contributed', () => {
     assert.equal(when.split('(').length, when.split(')').length, `${where} ${command}: parentheses balance in "${when}"`);
     assert.doesNotMatch(when, /(&&|\|\|)\s*$|^\s*(&&|\|\|)/, `${where} ${command}: dangling operator in "${when}"`);
   }
+  const submenuIds = contributes.submenus.map((m) => m.id);
   for (const entries of Object.values(contributes.menus)) {
-    for (const e of entries) assert.ok(commandIds.includes(e.command), `${e.command} is contributed`);
+    for (const e of entries) {
+      if (e.submenu) assert.ok(submenuIds.includes(e.submenu), `${e.submenu} is a declared submenu`);
+      else assert.ok(commandIds.includes(e.command), `${e.command} is contributed`);
+    }
   }
+});
+
+test('the two This Project\'s Sessions submenus are declared, shown in the view title of a single-folder window, and hold the batch actions', () => {
+  const submenus = Object.fromEntries(contributes.submenus.map((m) => [m.id, m]));
+  assert.deepEqual(Object.keys(submenus).sort(), ['familiar.archived.thisProject', 'familiar.background.thisProject']);
+  for (const m of Object.values(submenus)) assert.equal(m.label, "This Project's Sessions");
+  const inTitle = (id) => contributes.menus['view/title'].filter((e) => e.submenu === id).map((e) => e.when);
+  assert.deepEqual(inTitle('familiar.background.thisProject'), ['view == familiar.background && !familiar.grouping.custom && workspaceFolderCount == 1']);
+  assert.deepEqual(inTitle('familiar.archived.thisProject'), ['view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1']);
+  const commands = (id) => contributes.menus[id].map((e) => e.command);
+  assert.deepEqual(commands('familiar.background.thisProject'), ['familiar.group.stop', 'familiar.group.kill', 'familiar.group.archive', 'familiar.group.moveToFolder', 'familiar.group.remove', 'familiar.group.delete']);
+  assert.deepEqual(commands('familiar.archived.thisProject'), ['familiar.group.unarchive', 'familiar.group.removeArchived']);
+  for (const id of Object.keys(submenus)) for (const command of commands(id)) assert.ok(commandIds.includes(command), `${command} is contributed`);
+});
+
+test('Copy Title and Copy Directory: session rows of every view (archived included) and folder rows', () => {
+  const title = Object.fromEntries(contributes.commands.map((c) => [c.command, c.title]));
+  assert.equal(title['familiar.copyTitle'], 'Copy Title');
+  assert.equal(title['familiar.copyPath'], 'Copy Directory');
+  const regexOf = (when, from = 'viewItem =~ ') => new RegExp(when.split(' || ').find((part) => part.startsWith(from)).slice(from.length).replace(/^\/|\/$/g, ''));
+  const item = contributes.menus['view/item/context'];
+  const shown = (command, value) => item.filter((e) => e.command === command).some((e) => (
+    e.when.split(' || ').some((part) => (part.startsWith('viewItem =~ ') ? regexOf(part).test(value) : part === `viewItem == ${value}`))));
+  for (const value of ['active.panelHere', 'projects.panelOther', 'projects.saved', 'projects.saved.elsewhere.retry', 'background.bg.running', 'search.hit', 'archived']) {
+    assert.equal(shown('familiar.copyTitle', value), true, `copyTitle on ${value}`);
+    assert.equal(shown('familiar.copyPath', value), true, `copyPath on ${value}`);
+  }
+  for (const value of ['projects.folder', 'projects.folder.aliased.running', 'folderGroup.background', 'folderGroup.archived.elsewhere.aliased.running']) {
+    assert.equal(shown('familiar.copyPath', value), true, `copyPath on ${value}`);
+    assert.equal(shown('familiar.copyTitle', value), false, `no copyTitle on ${value}`);
+  }
+  for (const command of ['familiar.copyTitle', 'familiar.copyPath']) assert.equal(contributes.menus.commandPalette.some((e) => e.command === command && e.when === 'false'), false, `${command} is not hidden from the palette (or is not listed there)`);
 });
 
 test('every setting has a type and a description', () => {
@@ -133,24 +169,41 @@ test('welcome links are argument-free familiar commands only', () => {
   }
 });
 
-test('Move to This Window\'s Folder: a context-menu entry for rows of another folder only, a palette entry, and the move value of otherFolderOpen', () => {
+test('Move to This Project: a context-menu entry for rows of another folder only, a palette entry, and the otherFolderOpen setting', () => {
   assert.ok(commandIds.includes('familiar.moveHere'));
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.moveHere');
   assert.ok(entry, 'a context-menu entry');
+  assert.equal(contributes.commands.find((c) => c.command === 'familiar.moveHere').title, 'Move to This Project');
+  assert.equal(entry.when, 'viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.elsewhere(\\.retry)?$/');
   const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
-  for (const yes of ['projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'background.bg.stopped.groupable.elsewhere']) assert.ok(shown(yes), yes);
-  for (const no of ['projects.saved', 'background.bg.running.groupable', 'projects.panelHere', 'active.panelHere', 'projects.panelOther', 'archived', 'projects.folder', 'search.hit']) assert.equal(shown(no), false, no);
+  for (const yes of ['projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'background.bg.stopped.groupable.elsewhere', 'projects.saved.elsewhere.retry', 'background.bg.stopped.groupable.elsewhere.retry']) assert.ok(shown(yes), yes);
+  for (const no of ['projects.saved', 'projects.saved.retry', 'background.bg.running.groupable', 'projects.panelHere', 'active.panelHere', 'projects.panelOther', 'archived', 'projects.folder', 'search.hit', 'projects.saved.elsewhere.other']) assert.equal(shown(no), false, no);
   assert.equal(contributes.menus.commandPalette.some((e) => e.command === 'familiar.moveHere' && e.when === 'false'), false, 'not hidden from the palette');
   const setting = contributes.configuration.properties['familiar.otherFolderOpen'];
-  assert.deepEqual(setting.enum, ['currentWindow', 'folderWindow', 'move']);
+  assert.deepEqual(setting.enum, ['ask', 'currentWindow', 'folderWindow', 'move']);
   assert.equal(setting.enumDescriptions.length, setting.enum.length);
-  assert.equal(setting.default, 'currentWindow', 'the default is unchanged');
+  assert.equal(setting.default, 'ask', 'a click on a session of another folder asks by default');
+});
+
+test('Retry in Chat Panel is offered only on a row the chat panel refused (the .retry flag)', () => {
+  const command = contributes.commands.find((c) => c.command === 'familiar.openInChatPanel');
+  assert.equal(command.title, 'Retry in Chat Panel');
+  const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.openInChatPanel');
+  assert.equal(entry.when, 'viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/');
+  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
+  for (const yes of ['projects.saved.retry', 'projects.saved.elsewhere.retry', 'search.saved.retry', 'background.bg.stopped.groupable.retry', 'projects.bg.running.elsewhere.retry']) assert.ok(shown(yes), yes);
+  for (const no of ['projects.saved', 'projects.saved.elsewhere', 'background.bg.stopped.groupable', 'archived', 'archived.retry', 'projects.panelHere.retry', 'active.panelHere.retry', 'projects.folder', 'search.hit.retry']) assert.equal(shown(no), false, no);
+});
+
+test('familiar.move.addPreviousFolder is an application-scoped boolean, off by default', () => {
+  const s = contributes.configuration.properties['familiar.move.addPreviousFolder'];
+  assert.deepEqual([s.type, s.default, s.scope], ['boolean', false, 'application']);
 });
 
 test('Delete Permanently still matches a saved row that also carries the elsewhere flag', () => {
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.deletePermanently');
   const matches = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
-  for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere']) assert.ok(matches(yes), yes);
+  for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'projects.saved.retry', 'projects.saved.elsewhere.retry']) assert.ok(matches(yes), yes);
   for (const no of ['projects.panelHere', 'archived', 'projects.folder']) assert.equal(matches(no), false, no);
 });
 

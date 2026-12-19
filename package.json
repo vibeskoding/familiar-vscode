@@ -167,7 +167,7 @@
       },
       {
         "command": "familiar.moveHere",
-        "title": "Move to This Window's Folder",
+        "title": "Move to This Project",
         "category": "Familiar"
       },
       {
@@ -295,6 +295,16 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.copyTitle",
+        "title": "Copy Title",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.copyPath",
+        "title": "Copy Directory",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",
@@ -362,7 +372,7 @@
       },
       {
         "command": "familiar.openInChatPanel",
-        "title": "Open in Chat Panel (retry)",
+        "title": "Retry in Chat Panel",
         "category": "Familiar",
         "icon": "$(comment-discussion)"
       },
@@ -403,7 +413,12 @@
       },
       {
         "command": "familiar.group.moveHere",
-        "title": "Move All to This Window's Folder",
+        "title": "Move All to This Project",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.group.moveToFolder",
+        "title": "Move All to Folder…",
         "category": "Familiar"
       }
     ],
@@ -432,12 +447,12 @@
         {
           "command": "familiar.groupByFolder.background",
           "when": "view == familiar.background && familiar.grouping.custom",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "familiar.groupByCustom.background",
           "when": "view == familiar.background && !familiar.grouping.custom",
-          "group": "navigation@4"
+          "group": "navigation@5"
         },
         {
           "command": "familiar.openAgentView",
@@ -507,7 +522,7 @@
         {
           "command": "familiar.search",
           "when": "view == familiar.background",
-          "group": "navigation@6"
+          "group": "navigation@4"
         },
         {
           "command": "familiar.sort",
@@ -553,6 +568,16 @@
           "command": "familiar.restoreDeleted",
           "when": "view == familiar.background",
           "group": "9_trash@1"
+        },
+        {
+          "submenu": "familiar.background.thisProject",
+          "when": "view == familiar.background && !familiar.grouping.custom && workspaceFolderCount == 1",
+          "group": "8_project@1"
+        },
+        {
+          "submenu": "familiar.archived.thisProject",
+          "when": "view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1",
+          "group": "8_project@1"
         }
       ],
       "view/item/context": [
@@ -563,12 +588,12 @@
         },
         {
           "command": "familiar.openInChatPanel",
-          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved)/",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/",
           "group": "1_open@1"
         },
         {
           "command": "familiar.moveHere",
-          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.elsewhere$/",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.elsewhere(\\.retry)?$/",
           "group": "1_open@5"
         },
         {
@@ -633,13 +658,28 @@
         },
         {
           "command": "familiar.deletePermanently",
-          "when": "viewItem =~ /\\.(bg\\.|saved(\\.elsewhere)?$)/",
+          "when": "viewItem =~ /\\.(bg\\.|saved(\\.elsewhere)?(\\.retry)?$)/",
           "group": "4_delete@2"
         },
         {
           "command": "familiar.copyId",
           "when": "viewItem =~ /^(active|projects|background|search)\\./",
           "group": "5_copy@1"
+        },
+        {
+          "command": "familiar.copyTitle",
+          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem == archived",
+          "group": "5_copy@0"
+        },
+        {
+          "command": "familiar.copyPath",
+          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem == archived",
+          "group": "5_copy@2"
+        },
+        {
+          "command": "familiar.copyPath",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?(\\.running)?|projects\\.folder(\\.aliased)?(\\.running)?)$/",
+          "group": "5_copy@2"
         },
         {
           "command": "familiar.stop",
@@ -658,7 +698,7 @@
         },
         {
           "command": "familiar.renameAlias",
-          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?(\\.running)?|projects\\.folder(\\.aliased)?)$/",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?(\\.running)?|projects\\.folder(\\.aliased)?(\\.running)?)$/",
           "group": "1_alias@1"
         },
         {
@@ -678,17 +718,17 @@
         },
         {
           "command": "familiar.group.stop",
-          "when": "viewItem =~ /^folderGroup\\.background.*\\.running$/",
+          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder).*\\.running$/",
           "group": "3_run@1"
         },
         {
           "command": "familiar.group.kill",
-          "when": "viewItem =~ /^folderGroup\\.background.*\\.running$/",
+          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder).*\\.running$/",
           "group": "3_run@2"
         },
         {
           "command": "familiar.group.archive",
-          "when": "viewItem =~ /^folderGroup\\.background/",
+          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder)/",
           "group": "2_edit@4"
         },
         {
@@ -702,8 +742,13 @@
           "group": "1_open@5"
         },
         {
+          "command": "familiar.group.moveToFolder",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)(\\.elsewhere)?(\\.aliased)?(\\.running)?|projects\\.folder(\\.aliased)?(\\.running)?)$/",
+          "group": "1_open@6"
+        },
+        {
           "command": "familiar.group.remove",
-          "when": "viewItem =~ /^folderGroup\\.background/",
+          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder)/",
           "group": "4_delete@1"
         },
         {
@@ -713,7 +758,7 @@
         },
         {
           "command": "familiar.group.delete",
-          "when": "viewItem =~ /^folderGroup\\./",
+          "when": "viewItem =~ /^(folderGroup\\.|projects\\.folder)/",
           "group": "4_delete@2"
         }
       ],
@@ -839,6 +884,46 @@
         {
           "command": "familiar.group.moveHere",
           "when": "false"
+        },
+        {
+          "command": "familiar.group.moveToFolder",
+          "when": "false"
+        }
+      ],
+      "familiar.background.thisProject": [
+        {
+          "command": "familiar.group.stop",
+          "group": "1_run@1"
+        },
+        {
+          "command": "familiar.group.kill",
+          "group": "1_run@2"
+        },
+        {
+          "command": "familiar.group.archive",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "familiar.group.moveToFolder",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "familiar.group.remove",
+          "group": "3_delete@1"
+        },
+        {
+          "command": "familiar.group.delete",
+          "group": "3_delete@2"
+        }
+      ],
+      "familiar.archived.thisProject": [
+        {
+          "command": "familiar.group.unarchive",
+          "group": "1_open@1"
+        },
+        {
+          "command": "familiar.group.removeArchived",
+          "group": "3_delete@1"
         }
       ]
     },
@@ -892,17 +977,25 @@
         "familiar.otherFolderOpen": {
           "type": "string",
           "enum": [
+            "ask",
             "currentWindow",
             "folderWindow",
             "move"
           ],
-          "default": "currentWindow",
+          "default": "ask",
           "enumDescriptions": [
-            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches).",
+            "Start nothing and show a notification with Move to This Project and Move to Folder…. The notification hides by itself after a few seconds and stays under the bell.",
+            "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches), and offer the same two moves.",
             "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
-            "Move the session into this window's folder with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
+            "Move the session into this project with Claude Code's /cd (the session id stays the same) and resume it in this window's chat panel. Asks once."
           ],
-          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Window's Folder does the same move on demand from the right-click menu."
+          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Project does the same move on demand from the right-click menu."
+        },
+        "familiar.move.addPreviousFolder": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "After a session is moved, add its previous folder to `permissions.additionalDirectories` in the target project's `.claude/settings.local.json`, so the session (and every other session of that project) keeps access to the files there. Skipped when the previous folder no longer exists or is inside the target. User settings only."
         },
         "familiar.background.groupBy": {
           "type": "string",
@@ -1050,6 +1143,16 @@
             ]
           }
         ]
+      }
+    ],
+    "submenus": [
+      {
+        "id": "familiar.background.thisProject",
+        "label": "This Project's Sessions"
+      },
+      {
+        "id": "familiar.archived.thisProject",
+        "label": "This Project's Sessions"
       }
     ]
   },

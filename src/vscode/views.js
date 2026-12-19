@@ -1,5 +1,5 @@
 'use strict';
-// Tree views of Familiar: Search (while a search is active), Projects (with Open in Chat on top), Background, Archived.
+// Tree views of Familiar: Search (while a search is active), Projects (with Chat Panel on top), Background, Archived.
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
@@ -10,7 +10,7 @@ const tooltips = require('./tooltips');
  * words, not by colour alone, and every row has a label for screen readers.
  */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, { opens = true, subpath = '', root } = {}) {
+  constructor(session, section, folders, { opens = true, subpath = '', root, retry = false } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = model.iconOf(session, folders);
     this.session = session;
@@ -21,21 +21,22 @@ class SessionItem extends vscode.TreeItem {
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
     this.tooltip = tooltips.session(session, { extra: section === 'active' ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
-    this.contextValue = contextOf(session, section, folders);
+    this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
   }
 }
 
 /**
  * Context value: `<section>.<kind>` plus flags the menus match on. A session that is saved or in the background and whose
- * folder is not exactly an open one ends in `.elsewhere` (the Move to This Window's Folder menu entry matches it).
+ * folder is not exactly an open one adds `.elsewhere` (Move to This Project matches it); one the chat panel refused since
+ * its last activity ends in `.retry` (Retry in Chat Panel matches it).
  */
-function contextOf(s, section, folders) {
+function contextOf(s, section, folders, retry = false) {
   if (section === 'archived') return 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
   const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
-  return model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind;
+  return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}`;
 }
 
 /**
@@ -55,6 +56,12 @@ function folderGroupLabel(group) {
   const sessions = `${group.count} session${group.count === 1 ? '' : 's'}${counts ? `: ${counts}` : ''}`;
   return [group.label, whose, sessions, group.path].filter(Boolean).join(', ');
 }
+
+// An error row's tooltip holds the whole message (a CLI error is at most 300 characters): up to six wrapped lines.
+const ERROR_LINES = 6;
+
+/** The description of a parent row: `· <count>`, in the style of a session row's `· <age>`. */
+const countText = (n) => `· ${n}`;
 
 /** Every session of a project tree node and of the folders below it. */
 function allSessions(node) {
@@ -77,7 +84,7 @@ class NodeItem extends vscode.TreeItem {
 function errorRow(text) {
   const item = new vscode.TreeItem(text.split('\n')[0]);
   item.iconPath = new vscode.ThemeIcon('error');
-  item.tooltip = text;
+  item.tooltip = tooltips.sentence(text, { maxLines: ERROR_LINES });
   item.accessibilityInformation = { label: `Error: ${item.label}`, role: 'treeitem' };
   return item;
 }
@@ -122,16 +129,31 @@ class BaseProvider {
     this.emitter.fire();
   }
 
+  /** True when the chat panel refused `s` since its last activity (Retry in Chat Panel applies). */
+  retryOf(s) {
+    return Boolean(this.data.retryable && this.data.retryable(s));
+  }
+
+  /** The rows of folder group `g` in `section`: each shows its folder below the group's root first. */
+  groupRows(g, section) {
+    return g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, {
+      opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root, retry: section !== 'archived' && this.retryOf(session),
+    }));
+  }
+
   /**
    * One node per folder group of `sessions` (Background and Archived grouped by folder; `aliases` = the user's labels).
-   * A row shows its folder below the group's root first, so nothing is ambiguous; the description of a node is its count,
-   * then the folder that holds it. `node.folder` carries what the commands and drops need: the root and the group's sessions.
+   * A row shows its folder below the group's root first; the description of a node is `· <count>` (the path is in its
+   * tooltip). `node.folder` carries what the commands and drops need: the root and the group's sessions.
+   * In a window with one folder, that folder's own group has no node: its rows come first, at the top level (its batch
+   * actions are in the view title's "This Project's Sessions" submenu).
    */
   folderNodes(sessions, section, aliases) {
-    return this.data.folderGroups(sessions, aliases).map((g) => {
-      const description = [String(g.count), g.description].filter(Boolean).join(' · ');
-      const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, description,
-        () => g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, { opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root })),
+    const single = this.data.folders.length === 1;
+    return this.data.folderGroups(sessions, aliases).flatMap((g) => {
+      if (single && g.workspace) return this.groupRows(g, section);
+      const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, countText(g.count),
+        () => this.groupRows(g, section),
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr(true));
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
       item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
@@ -180,15 +202,19 @@ class ProjectsProvider extends BaseProvider {
   openGroup() {
     const open = this.data.sessions.filter((s) => s.inPanel || s.inOtherWindow).sort(this.data.compare());
     if (!open.length) return undefined;
-    const item = new NodeItem(this.nodeId('group:open'), 'Open in Chat', String(open.length),
+    const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
       () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
-      new vscode.ThemeIcon('comment-discussion'), this.expandedOr(true));
+      this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr(true));
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     return item;
   }
 
+  /**
+   * A folder's sub-folders first (by name; the sort never moves them), then its own sessions (in the view's sort), like the
+   * Explorer: sessions right under the Chat Panel group would read as part of it.
+   */
   children(node) {
-    return [...node.folders.map((f) => this.folderItem(f)), ...node.sessions.map((s) => new SessionItem(s, 'projects', this.data.folders))];
+    return [...node.folders.map((f) => this.folderItem(f)), ...node.sessions.map((s) => new SessionItem(s, 'projects', this.data.folders, { retry: this.retryOf(s) }))];
   }
 
   folderItem(node) {
@@ -196,12 +222,15 @@ class ProjectsProvider extends BaseProvider {
     const key = grouping.rootKey(node.path);
     const alias = text.cleanDisplay((this.aliases || {})[key]);
     const label = alias || text.cleanDisplay(node.name);
-    const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, String(model.countSessions(node)), () => this.children(node),
-      alias ? 'projects.folder.aliased' : 'projects.folder', new vscode.ThemeIcon('folder'), this.expandedOr(false));
-    const states = model.stateCounts(allSessions(node));
+    // The batch actions of a folder apply to every session in it and in the folders below it; never to the folder on disk.
+    const sessions = allSessions(node);
+    const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
+    const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.children(node),
+      `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr(false));
+    const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
     item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
-    item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions: [] };
+    item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions };
     return item;
   }
 }
@@ -221,8 +250,8 @@ class BackgroundProvider extends BaseProvider {
     if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
     return model.groupBackground(live, store, this.data.compare()).map((g) => {
       const item = new NodeItem(
-        this.nodeId(`group:${g.name}`), g.name, String(g.sessions.length),
-        () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders)),
+        this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
+        () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
         g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr(true));
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       return item;
@@ -258,7 +287,7 @@ class SearchProvider extends BaseProvider {
 
   roots() {
     return this.results.map(({ session, hits, count }) => {
-      const item = new SessionItem(session, 'search', this.data.folders);
+      const item = new SessionItem(session, 'search', this.data.folders, { retry: this.retryOf(session) });
       item.id = this.nodeId(item.id);
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
         : (this.expandedOr(true) ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
@@ -267,7 +296,7 @@ class SearchProvider extends BaseProvider {
         const row = new vscode.TreeItem(h.sentence, vscode.TreeItemCollapsibleState.None);
         row.id = this.nodeId(`hit:${model.keyOf(session)}:${i}`);
         row.iconPath = new vscode.ThemeIcon(h.role === 'you' ? 'account' : 'comment');
-        row.tooltip = `${h.role === 'you' ? 'You' : 'Assistant'}: ${h.sentence}`;
+        row.tooltip = tooltips.sentence(`${h.role === 'you' ? 'You' : 'Assistant'}: ${h.sentence}`);
         row.session = session;
         row.contextValue = 'search.hit';
         row.command = { command: 'familiar.open', title: 'Open', arguments: [row] };

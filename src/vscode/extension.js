@@ -1,8 +1,8 @@
 'use strict';
-// Familiar: every Claude Code session in one accordion (Projects with Open in Chat on top, Background, Archived).
+// Familiar: every Claude Code session in one accordion (Projects with Chat Panel on top, Background, Archived).
 // A click opens the session in the Claude Code chat panel (a terminal when that extension is missing). Closing a chat
 // tab keeps its session running in the background; opening it again hands it back to the panel. A session of another
-// folder can be moved into this window's folder, so the panel can resume it.
+// folder can be moved into this project (this window's folder), so the panel can resume it.
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
@@ -21,12 +21,12 @@ const { Moving } = require('./moving');
 const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
-const { Handoff, EXIT_TIMEOUT_MS } = require('./handoff');
+const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Tabs } = require('./tabs');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, isMissing, isTrusted, requireTrust } = require('./cli');
+const { CliHealth, cliName, cliMessage, failureText, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -93,9 +93,12 @@ function activate(context) {
       throw e;
     }
   };
-  /** `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. */
+  /**
+   * `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. The
+   * command names its job by id, so one whose folder is gone (renamed or deleted) runs from the home folder.
+   */
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
-    ? runClaude([verb, id], cwd)
+    ? runClaude([verb, id], jobCwd(cwd))
     : Promise.reject(new Error('the background session has no valid id')));
   const rootFinder = new grouping.RootFinder();
   /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */
@@ -117,10 +120,18 @@ function activate(context) {
     archived: (s, snapshot = store.get()) => model.isArchived(s, snapshot, cfg().get('archiveAfterDays')),
     compare: () => model.comparator(cfg().get('sortBy')),
     groupBy: () => groupByMode(),
-    // Background and Archived by folder: this window's folders first, then the others, by the view's sort order.
+    // Background and Archived by folder: the folder rows in a fixed order (this window's first, then by name); only the
+    // sessions inside them follow the view's sort.
     folderGroups: (sessions, aliases) => grouping.folderGroups(sessions, {
-      folders: folders(), finder: rootFinder, sortBy: cfg().get('sortBy'), compare: model.comparator(cfg().get('sortBy')), home: os.homedir(), aliases,
+      folders: folders(), finder: rootFinder, compare: model.comparator(cfg().get('sortBy')), home: os.homedir(), aliases,
     }),
+    // Retry in Chat Panel shows only for a session the chat panel refused since its last activity.
+    retryable: (s) => panelRefused(context.globalState.get(UNRESOLVABLE_KEY), s),
+    // The Chat Panel group of Projects carries Familiar's own mark in orange (one file per theme brightness).
+    chatPanelIcon: context.extensionPath ? {
+      light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
+      dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
+    } : undefined,
   };
   const providers = {
     search: new SearchProvider(data),
@@ -347,6 +358,7 @@ function activate(context) {
   const handoff = new Handoff({
     life, agents, data, stopJob, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
     moveHere: (s, options) => moving.run(s, options),
+    moveToFolder: (s, options) => moving.runToFolder(s, options),
     acquireLock: (sessionId) => lock.acquire(sessionId),
   });
   const tabs = new Tabs({ data, handoff, tick });
@@ -411,8 +423,8 @@ function activate(context) {
     return act([verb, s.id], cwdFor(s), done);
   };
 
-  const confirm = async (message, detail, button) =>
-    (await notify.warn(message, { modal: true, detail }, button)) === button;
+  /** A confirmation as a VS Code notification (never a modal dialog): true only when `button` was chosen. */
+  const confirm = (message, detail, button) => notify.confirm(message, detail, button);
 
   /** `detail` of a confirmation that ends a process, plus what is still in flight (when the guard is not ok). */
   const withWorkNote = (detail, guard) => [detail, tasks.lossNote(guard)].filter(Boolean).join('\n\n');
@@ -437,6 +449,35 @@ function activate(context) {
 
   /** The folder group (Background or Archived) behind a tree element, when it is one: the batch actions apply to its sessions. */
   const groupOf = (arg) => (arg && arg.folder && arg.folder.sessions.length ? arg.folder : undefined);
+
+  // The view a batch command acts in when the "This Project's Sessions" submenu of a view title runs it (with no argument).
+  const PROJECT_SECTION = {
+    stop: 'background', kill: 'background', archive: 'background', moveToFolder: 'background', remove: 'background', delete: 'background',
+    unarchive: 'archived', removeArchived: 'archived',
+  };
+
+  /**
+   * This project's sessions in Background or Archived, as the folder group the batch actions take: the group of the window's
+   * only folder, whose rows sit at the top of the view without a folder row. Undefined (after saying so) when there are none.
+   * O(sessions) plus the grouping.
+   */
+  const projectGroup = (section) => {
+    if (!section || folders().length !== 1) return undefined;
+    const snapshot = store.get();
+    const rows = data.background().filter((s) => (section === 'archived') === data.archived(s, snapshot));
+    const g = data.folderGroups(rows, snapshot.alias).find((x) => x.workspace);
+    if (!g) {
+      notify.info(`No session of this project is in ${section === 'archived' ? 'Archived' : 'Background'}.`);
+      return undefined;
+    }
+    return { section, path: g.root, key: g.key, label: g.label, unknown: false, sessions: g.items.map((i) => i.session) };
+  };
+
+  /** Run batch action `name` on the folder group of `arg`, or on this project's sessions when a view title's submenu ran it. */
+  const batch = (name, arg, run) => {
+    const folder = arg === undefined ? projectGroup(PROJECT_SECTION[name]) : groupOf(arg);
+    return folder ? run(folder) : undefined;
+  };
 
   /** The folder behind a folder node (Projects, or a Background or Archived group), or undefined for any other element or a group without a folder. */
   const folderOf = (arg) => (arg && arg.folder && arg.folder.path ? arg.folder : undefined);
@@ -593,27 +634,18 @@ function activate(context) {
     'familiar.open': async (arg) => { const s = await pick(arg); if (s) await handoff.open(s); },
     'familiar.openInChatPanel': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
-      if (!s) return;
-      await handoff.markUnresolvable(s.sessionId, 0);
-      if (!model.canOpenInPanel(s, folders())) {
-        notify.info(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Window's Folder to continue it here.`);
-        return;
-      }
-      if (s.kind === 'background') await handoff.handToPanel(s);
-      else if (!await handoff.panelOpen(s)) {
-        notify.warn(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
-        await handoff.openInTerminal(s);
-      }
+      if (s) await handoff.openInChatPanel(s);
     },
     // The batch actions of a folder group: own commands with titles that name the sessions (never the folder on disk).
-    'familiar.group.stop': (arg) => groupOf(arg) && groupActions.stop(groupOf(arg)),
-    'familiar.group.kill': (arg) => groupOf(arg) && groupActions.kill(groupOf(arg)),
-    'familiar.group.archive': (arg) => groupOf(arg) && groupActions.archive(groupOf(arg)),
-    'familiar.group.unarchive': (arg) => groupOf(arg) && groupActions.unarchive(groupOf(arg)),
-    'familiar.group.remove': (arg) => groupOf(arg) && groupActions.remove(groupOf(arg)),
-    'familiar.group.removeArchived': (arg) => groupOf(arg) && groupActions.remove(groupOf(arg)),
-    'familiar.group.delete': (arg) => groupOf(arg) && groupActions.deletePermanently(groupOf(arg)),
-    'familiar.group.moveHere': (arg) => groupOf(arg) && groupActions.moveHere(groupOf(arg)),
+    'familiar.group.stop': (arg) => batch('stop', arg, (f) => groupActions.stop(f)),
+    'familiar.group.kill': (arg) => batch('kill', arg, (f) => groupActions.kill(f)),
+    'familiar.group.archive': (arg) => batch('archive', arg, (f) => groupActions.archive(f)),
+    'familiar.group.unarchive': (arg) => batch('unarchive', arg, (f) => groupActions.unarchive(f)),
+    'familiar.group.remove': (arg) => batch('remove', arg, (f) => groupActions.remove(f)),
+    'familiar.group.removeArchived': (arg) => batch('removeArchived', arg, (f) => groupActions.remove(f)),
+    'familiar.group.delete': (arg) => batch('delete', arg, (f) => groupActions.deletePermanently(f)),
+    'familiar.group.moveHere': (arg) => batch('moveHere', arg, (f) => groupActions.moveHere(f)),
+    'familiar.group.moveToFolder': (arg) => batch('moveToFolder', arg, (f) => groupActions.moveToFolder(f)),
     'familiar.moveToFolder': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && x.cwd && !x.inPanel && !x.inOtherWindow);
       if (s) await moving.runToFolder(s);
@@ -709,6 +741,15 @@ function activate(context) {
     'familiar.copyId': async (arg) => {
       const s = await pick(arg);
       if (s) await vscode.env.clipboard.writeText(s.sessionId || s.id);
+    },
+    // Copy Title: the title a row shows. Copy Directory: a session's folder, or the real path of a folder row (not its alias).
+    'familiar.copyTitle': async (arg) => {
+      const s = await pick(arg);
+      if (s) await vscode.env.clipboard.writeText(model.labelOf(s));
+    },
+    'familiar.copyPath': async (arg) => {
+      const dir = folderOf(arg) ? folderOf(arg).path : (await pick(arg, (x) => ids.isAbsolutePath(x.cwd)) || {}).cwd;
+      if (dir) await vscode.env.clipboard.writeText(dir);
     },
     'familiar.search': () => searching.openBox(),
     'familiar.clearSearch': () => searching.run(''),

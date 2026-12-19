@@ -18,6 +18,7 @@ function handoffs() {
   const core = require(path.join(REPO, 'src', 'core'));
   const { Handoff } = require(path.join(REPO, 'src', 'vscode', 'handoff.js'));
   const cwd = path.join(scratch, 'project');
+  fs.mkdirSync(cwd, { recursive: true });
   const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', core.model.encodeProjectDir(cwd));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${SESSION_ID}.jsonl`), '{"type":"user","message":{"role":"user","content":"hello"}}\n');

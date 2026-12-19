@@ -60,3 +60,71 @@ test('forNotice: a clean line in which no Markdown link can form', () => {
   assert.equal(t.forNotice('x'.repeat(300)).length, 200);
   assert.doesNotMatch(t.forNotice('](]( ]('), /\]\(/);
 });
+
+// ---------- wrapLines: tooltips wrap their own lines (VS Code would not wrap escaped text) ----------
+
+const len = (s) => Array.from(s).length;
+
+test('wrapLines breaks at spaces and keeps every line within its width; the first line can be narrower', () => {
+  const lines = text.wrapLines('Please fix the login bug that happens when the user has a long name', { width: 20, firstWidth: 12 });
+  assert.ok(len(lines[0]) <= 12, lines[0]);
+  assert.ok(lines.slice(1).every((l) => len(l) <= 20), JSON.stringify(lines));
+  assert.equal(lines.join(' '), 'Please fix the login bug that happens when the user has a long name', 'no word is lost or split');
+});
+
+test('wrapLines: a run without spaces breaks after a path separator or punctuation, else anywhere', () => {
+  const path = '/home/someone/Developer/vibeskoding/familiar-vscode/.cache/test-vscode-abcdef/proj-a';
+  const lines = text.wrapLines(path, { width: 30 });
+  assert.equal(lines.join(''), path, 'nothing is added or lost');
+  assert.ok(lines.every((l) => len(l) <= 30));
+  assert.ok(lines.slice(0, -1).every((l) => /[/\-_.]$/.test(l)), `breaks after separators: ${JSON.stringify(lines)}`);
+  const hex = 'a'.repeat(95);
+  assert.deepEqual(text.wrapLines(hex, { width: 30 }).map(len), [30, 30, 30, 5], 'no break point: cut at the width');
+});
+
+test('wrapLines: at most maxLines lines; the last one ends in an ellipsis and still fits', () => {
+  const lines = text.wrapLines('word '.repeat(100), { width: 20, maxLines: 3 });
+  assert.equal(lines.length, 3);
+  assert.ok(lines[2].endsWith('…'));
+  assert.ok(lines.every((l) => len(l) <= 20));
+  const one = text.wrapLines('x'.repeat(100), { width: 10, firstWidth: 6, maxLines: 1 });
+  assert.deepEqual(one, ['xxxxx…'], 'a single line keeps the first width');
+  assert.deepEqual(text.wrapLines('fits exactly', { width: 12, maxLines: 1 }), ['fits exactly'], 'no ellipsis when nothing is cut (boundary)');
+  assert.deepEqual(text.wrapLines('fits exactly!', { width: 12, maxLines: 1 }), ['fits…'], 'one character over (boundary + 1)');
+});
+
+test('wrapLines measures cells: a CJK character or an emoji takes two; none is ever split', () => {
+  const emoji = text.wrapLines('😀'.repeat(25), { width: 10 });
+  assert.deepEqual(emoji.map((l) => Array.from(l).length), [5, 5, 5, 5, 5], 'five two-cell emoji per ten-cell line');
+  assert.ok(emoji.every((l) => text.displayWidth(l) <= 10 && !/[\ud800-\udbff]$/.test(l)), 'no lone surrogate');
+  const cjk = text.wrapLines('日本語のフォルダ名/プロジェクト', { width: 9 });
+  assert.ok(cjk.every((l) => text.displayWidth(l) <= 9), JSON.stringify(cjk));
+  assert.equal(cjk.join(''), '日本語のフォルダ名/プロジェクト');
+  assert.equal(text.displayWidth('ab日😀'), 6);
+});
+
+test('wrapLines keeps user-perceived characters whole: a letter with its combining accent, a flag', () => {
+  const accents = text.wrapLines('e\u0301'.repeat(12), { width: 5 });
+  assert.ok(accents.every((l) => !l.startsWith('\u0301')), 'no line starts with a bare accent');
+  assert.equal(accents.join(''), 'e\u0301'.repeat(12));
+  const flags = text.wrapLines('🇮🇩'.repeat(4), { width: 4 });
+  assert.deepEqual(flags, ['🇮🇩🇮🇩', '🇮🇩🇮🇩'], 'a flag is two cells and never split');
+});
+
+test('wrapLines prefers a path separator to other marks; linear time on a long run', () => {
+  const lines = text.wrapLines('/home/someone/Developer/vibeskoding/familiar-vscode/.cache/test', { width: 30 });
+  assert.equal(lines[1], 'vibeskoding/familiar-vscode/', 'broken after "/", not after the "." of ".cache"');
+  const started = Date.now();
+  const long = text.wrapLines('x'.repeat(200000), { width: 60 });
+  assert.equal(long.length, Math.ceil(200000 / 60));
+  assert.ok(Date.now() - started < 2000, 'no quadratic copying');
+});
+
+test('wrapLines cleans first and handles empty, null and tiny widths; a bad width is refused', () => {
+  assert.deepEqual(text.wrapLines('', { width: 10 }), []);
+  assert.deepEqual(text.wrapLines(undefined, { width: 10 }), []);
+  assert.deepEqual(text.wrapLines('a\u202e\u001bb   c\n\td', { width: 10 }), ['ab c d'], 'control and bidi characters go, whitespace collapses');
+  assert.deepEqual(text.wrapLines('a b c', { width: 1 }), ['a', 'b', 'c']);
+  assert.throws(() => text.wrapLines('x', { width: 0 }), /width/);
+  for (const maxLines of [0, NaN, -1]) assert.throws(() => text.wrapLines('x', { width: 10, maxLines }), /line count/, String(maxLines));
+});

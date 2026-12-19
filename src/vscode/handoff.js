@@ -2,7 +2,7 @@
 // Opening a session and moving it between the chat panel, the background and a terminal.
 const vscode = require('vscode');
 const notify = require('./notify');
-const { host, ids, model, sources, tasks, text } = require('../core');
+const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
 
@@ -14,10 +14,17 @@ const VERIFY_POLL_MS = 500;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
-const MOVE_HERE = 'Move to This Window\'s Folder';
+const MOVE_HERE = 'Move to This Project';
+const MOVE_TO_FOLDER = 'Move to Folder…';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
-const CONTINUE_PROMPT = 'Your chat tab was closed while you were working. Continue the interrupted step from where it stopped.';
+// Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose).
+const CONTINUE_PROMPT = 'continue';
+
+/** True when the chat panel refused `s` (`unresolvable`: session id -> time of the refusal) after its last activity. */
+function panelRefused(unresolvable, s) {
+  return Boolean(s && s.sessionId) && ((unresolvable || {})[s.sessionId] || 0) > (s.lastActivity || 0);
+}
 
 /** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
 function backgroundArgs(s, name, prompt) {
@@ -28,7 +35,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), acquireLock(sessionId), stopJob(row), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick().
  */
 class Handoff {
   constructor(deps) {
@@ -80,7 +87,7 @@ class Handoff {
 
   /** A failure is remembered only until the conversation changes again; then the chat panel gets another try. */
   panelFailedBefore(s) {
-    return (this.unresolvable()[s.sessionId] || 0) > (s.lastActivity || 0);
+    return panelRefused(this.unresolvable(), s);
   }
 
   panelPids() {
@@ -126,6 +133,75 @@ class Handoff {
     return false;
   }
 
+  /**
+   * True, after offering a move, when opening `s` would start it in its own folder and that folder no longer exists (it was
+   * renamed or deleted, or its drive is not mounted): a conversation continues only in its own folder, so moving it is the
+   * way on. A background job that is running is attached by its id and is not affected. One `stat`. The offer is a
+   * notification (it hides by itself after a few seconds and stays under the bell); nothing waits for it.
+   */
+  async folderGone(s) {
+    if (!ids.isAbsolutePath(s.cwd) || model.isRunningJob(s) || await host.isDirectory(s.cwd)) return false;
+    const title = model.labelOf(s);
+    const problem = folderTarget.cannotRecreate(s.cwd);
+    if (problem) {
+      // A move would have to recreate the folder for a moment, which cannot be done here: no move is offered.
+      notify.warn(`"${title}" cannot open: its folder ${s.cwd} is not available (${problem}). Make it available again, for example by mounting its drive.`);
+      return true;
+    }
+    this.offerMove(s, `"${title}" cannot open: its folder ${s.cwd} no longer exists. Move it to continue it; the move recreates that folder empty for a moment.`, { goneExplained: true });
+    return true;
+  }
+
+  /**
+   * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Move to Folder…).
+   * It is not awaited: it hides after a few seconds (VS Code's own timeout) and its buttons still work from the bell.
+   * `options` go to the move (e.g. `goneExplained`).
+   */
+  offerMove(s, message, options = {}) {
+    const buttons = [...(folders().length ? [MOVE_HERE] : []), MOVE_TO_FOLDER];
+    notify.info(message, ...buttons).then((choice) => {
+      if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
+      // The click may come from the bell long after the offer: act on the session as it is listed now.
+      const now = this.currentOf(s);
+      const sameCwd = now.cwd === s.cwd || (ids.isAbsolutePath(now.cwd) && ids.isAbsolutePath(s.cwd) && model.sameFolder(now.cwd, s.cwd));
+      if (!sameCwd) {
+        notify.info(`"${model.labelOf(now)}" is in ${now.cwd} now; open it again from the list.`);
+        return undefined;
+      }
+      return choice === MOVE_HERE ? this.deps.moveHere(now, options) : this.deps.moveToFolder(now, options);
+    }).catch((e) => notify.error(`Could not move "${model.labelOf(s)}": ${cliMessage(e)}`));
+  }
+
+  /** `s` as the latest listing knows it (agent view first, then the saved conversations), else `s` itself. O(sessions). */
+  currentOf(s) {
+    const { data } = this.deps;
+    const all = [...((data && data.sessions) || []), ...((data && data.projects) || [])];
+    return all.find((x) => x.sessionId && x.sessionId === s.sessionId) || s;
+  }
+
+  /** The offer for a session of a folder that is not open in this window (the chat panel resumes only this window's sessions). */
+  offerOtherFolder(s) {
+    this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window. Move it here to continue it in the chat panel.`);
+  }
+
+  /**
+   * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder gets the
+   * move offer instead (the panel resumes only sessions of this window's folder).
+   */
+  async openInChatPanel(s) {
+    if (await this.folderGone(s)) return;
+    await this.markUnresolvable(s.sessionId, 0);
+    if (!model.canOpenInPanel(s, folders())) {
+      this.offerOtherFolder(s);
+      return;
+    }
+    if (s.kind === 'background') await this.handToPanel(s);
+    else if (!await this.panelOpen(s)) {
+      notify.warn(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
+      await this.openInTerminal(s);
+    }
+  }
+
   /** A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. */
   async refuseEmpty(s) {
     const choice = await notify.info(
@@ -148,6 +224,7 @@ class Handoff {
       notify.info(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
       return;
     }
+    if (await this.folderGone(s)) return;
     let id = s.kind === 'background' ? s.id : undefined;
     // Starting the background job is what must happen once: a second click, or another window, that arrives meanwhile does nothing.
     let release;
@@ -183,14 +260,14 @@ class Handoff {
     if (!askAlways) return true;
     const message = `"${model.labelOf(s)}" is running in the background.`;
     const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
-    return (await notify.warn(message, { modal: true, detail }, OPEN_IN_PANEL)) === OPEN_IN_PANEL;
+    return notify.confirm(message, detail, OPEN_IN_PANEL);
   }
 
   /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
   async confirmStopBusy(s, pending) {
     const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
     const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
-    return (await notify.warn(message, { modal: true, detail }, STOP_AND_OPEN)) === STOP_AND_OPEN;
+    return notify.confirm(message, detail, STOP_AND_OPEN);
   }
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
@@ -293,8 +370,8 @@ class Handoff {
 
   /**
    * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
-   * open here, so another folder's session opens in a terminal tab of this window, in that folder's window, or moves into
-   * this window's folder (setting otherFolderOpen); a terminal also takes one the panel failed on before, and every session
+   * open here, so another folder's session goes as familiar.otherFolderOpen says (by default a notification offers the
+   * move and nothing starts); a terminal takes a session of this window the panel failed on before, and every session
    * when the Claude Code extension is missing.
    */
   async open(s) {
@@ -311,12 +388,15 @@ class Handoff {
       await this.refuseEmpty(s);
       return;
     }
-    if (!hasClaudeExtension() || this.panelFailedBefore(s)) {
-      await this.openInTerminal(s);
+    if (await this.folderGone(s)) return;
+    // Another folder's session follows familiar.otherFolderOpen first (by default it starts nothing): the terminal fallback
+    // for a refused session is only for this window's sessions; without the Claude Code extension everything opens there.
+    if (hasClaudeExtension() && !model.canOpenInPanel(s, folders())) {
+      await this.openOtherFolder(s);
       return;
     }
-    if (!model.canOpenInPanel(s, folders())) {
-      await this.openOtherFolder(s);
+    if (!hasClaudeExtension() || this.panelFailedBefore(s)) {
+      await this.openInTerminal(s);
       return;
     }
     if (s.kind === 'background') {
@@ -329,24 +409,21 @@ class Handoff {
     }
   }
 
-  /** A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says. */
+  /**
+   * A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says: `ask` (the default, and any
+   * unknown value) starts nothing and offers the move in a notification; `currentWindow` opens it in a terminal of this
+   * window and offers the move too; `folderWindow` opens it in its folder's window; `move` moves it here at once.
+   */
   async openOtherFolder(s) {
     const mode = cfg().get('otherFolderOpen');
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
     else if (mode === 'move') await this.deps.moveHere(s, { click: true });
-    else {
-      this.explainTerminal(s);
+    else if (mode === 'currentWindow') {
+      this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in a terminal.`);
       await this.openInTerminal(s);
+    } else {
+      this.offerOtherFolder(s);
     }
-  }
-
-  /** Say why a session opens in a terminal (its folder is not open here) and offer to move it into this window's folder instead. */
-  explainTerminal(s) {
-    const message = `"${text.forNotice(model.labelOf(s))}" belongs to ${text.forNotice(s.cwd)}, which is not open in this window, so it opens in a terminal.`;
-    notify.info(message, MOVE_HERE).then((choice) => {
-      if (choice === MOVE_HERE) return this.deps.moveHere(s, {});
-      return undefined;
-    });
   }
 
   /**
@@ -372,4 +449,4 @@ class Handoff {
   }
 }
 
-module.exports = { Handoff, backgroundArgs, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };
+module.exports = { Handoff, backgroundArgs, panelRefused, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };

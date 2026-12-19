@@ -9,6 +9,7 @@ module.exports = {
   pending: require('./pending'),
   projects: require('./projects'),
   search: require('./search'),
+  settings: require('./settings'),
   sources: require('./sources'),
   target: require('./target'),
   tasks: require('./tasks'),

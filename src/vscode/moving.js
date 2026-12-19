@@ -1,14 +1,16 @@
 'use strict';
-// Moving sessions to a folder: Move to This Window's Folder, Move to Folder…, a drop on a folder, and the batch action on a folder
+// Moving sessions to a folder: Move to This Project, Move to Folder…, a drop on a folder, and the batch action on a folder
 // group. One flow for all of them: refuse what cannot move, ask once, move with a small concurrency cap, refresh once.
 // The move itself is Claude Code's own /cd command (documented: "Move this session to a new working directory, keeping the
 // conversation"): `claude --resume <id> --bg -- "/cd <folder>"` run in the session's folder, with the session stopped
 // first (a session whose process is alive would be forked under a new id). Familiar never rewrites a transcript.
+// A session whose folder was renamed or deleted still moves: its folder is recreated empty for the /cd and removed again,
+// and such moves run one at a time, so no move removes a stand-in folder another one still uses.
 const path = require('path');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { grouping, host, ids, model, target: folderTarget, tasks, text, util } = require('../core');
-const { RECENT_LIST_MS, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
+const { grouping, host, ids, model, settings, target: folderTarget, tasks, text, util } = require('../core');
+const { RECENT_LIST_MS, cfg, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
 const { cliMessage, requireTrust } = require('./cli');
 
 const CONFIRMED_KEY = 'familiar.moveConfirmed';
@@ -19,6 +21,7 @@ const CONCURRENCY = 4;
 const MAX_SOURCES_SHOWN = 3;
 const MOVE_TIMEOUT_MS = 20000;
 const POLL_MS = 500;
+const GIT_TIMEOUT_MS = 5000;
 const BROWSE = '$(folder-opened) Browse…';
 
 /** Why `rows` (the live rows of one session) forbid a move, or undefined: it is open in a chat panel or runs in a terminal. */
@@ -64,14 +67,17 @@ class Moving {
     return chosen && chosen.folder;
   }
 
-  /** Move to Folder…: this window's folders, the other folders of the listed sessions, and Browse…; undefined when cancelled. */
-  async pickFolder(s) {
+  /**
+   * Move to Folder…: this window's folders, the other folders of the listed sessions, and Browse…; undefined when cancelled.
+   * `current`: the folder the sessions are in now (left out of the list), or undefined.
+   */
+  async pickFolder(current) {
     const items = [];
     const seen = new Set();
     const add = (folder, description) => {
       if (!ids.isAbsolutePath(folder)) return;
       const key = grouping.rootKey(folder);
-      if (seen.has(key) || key === grouping.rootKey(s.cwd)) return;
+      if (seen.has(key) || (current && key === grouping.rootKey(current))) return;
       seen.add(key);
       items.push({ label: text.cleanDisplay(path.basename(folder) || folder), description: text.cleanDisplay(folder), detail: description, folder });
     };
@@ -126,7 +132,7 @@ class Moving {
       else if (model.sameFolder(s.cwd, target)) skipped.push({ session: s, kind: 'same', reason: `"${title}" is already in that folder.` });
       else if (handoff.handing.has(s.sessionId)) skipped.push({ session: s, kind: 'busy', reason: `"${title}" is being opened or moved already.` });
       else if (blocked) skipped.push({ session: s, kind: 'open', reason: blocked });
-      else movable.push({ session: s, rows, running: rows.filter((r) => model.isRunningJob(r) && ids.isJobId(r.id)) });
+      else movable.push({ session: s, rows, running: rows.filter((r) => model.isRunningJob(r) && ids.isJobId(r.id)), gone: !host.isDirectorySync(s.cwd) });
     }
     return { movable, skipped };
   }
@@ -148,25 +154,27 @@ class Moving {
   }
 
   /**
-   * The one modal before a move, or true at once when nothing needs asking. `ask`: `always` (a drop or a batch), `click`
+   * The one question before a move (a notification), or true at once when nothing needs asking. `ask`: `always` (a drop or a batch), `click`
    * (the first click only; the answer is remembered once given) or `running` (only when a background process is stopped).
    */
-  async confirm(movable, target, { ask, here }) {
+  async confirm(movable, target, { ask, here, goneExplained = false }) {
     const { globalState } = this.deps;
     const running = movable.filter((m) => m.running.length);
+    const gone = goneExplained ? [] : movable.filter((m) => m.gone);
     const first = ask === 'click' && !globalState.get(CONFIRMED_KEY);
-    if (ask !== 'always' && !running.length && !first) return true;
+    if (ask !== 'always' && !running.length && !gone.length && !first) return true;
     const sessions = movable.map((m) => m.session);
-    const where = here ? 'this window\'s folder' : `"${shown(path.basename(target) || target)}"`;
+    const where = here ? 'this project' : `"${shown(path.basename(target) || target)}"`;
     const single = sessions.length === 1 ? titleOf(sessions[0]) : undefined;
     const lines = [`From: ${sourcesText(sessions)}`, `To: ${shown(target)}`];
     if (running.length) lines.push('', `${running.length === 1 ? 'Its process is' : `${running.length} running processes are`} stopped first (a step in progress is interrupted).`);
+    if (gone.length) lines.push('', `${gone.length === 1 && single ? 'Its folder no longer exists' : `The folder of ${plural(gone.length, 'session')} no longer exists`} (renamed or deleted). It is recreated empty for the move and removed again afterwards.`);
     lines.push('', 'Claude Code\'s /cd moves each conversation to the folder and keeps its session id.');
     if (first) lines.push('This is asked once.');
     let message = single ? `Move "${single}" to ${where}?` : `Move ${plural(sessions.length, 'session')} to ${where}?`;
     if (single && running.length && ask !== 'always') message = `"${single}" is running in the background. Move it to ${where}?`;
     const button = running.length ? STOP_AND_MOVE : (first && here ? MOVE_HERE : MOVE);
-    if ((await notify.warn(message, { modal: true, detail: lines.join('\n') }, button)) !== button) return false;
+    if (!await notify.confirm(message, lines.join('\n'), button)) return false;
     if (first) await globalState.update(CONFIRMED_KEY, true);
     return true;
   }
@@ -201,35 +209,51 @@ class Moving {
     try {
       if (!await this.stopRunning(item)) return fail('stuck', `"${title}" did not stop, so it was not moved.`);
       if (await this.isRunning(s.sessionId)) return fail('stuck', `"${title}" is running again, so it was not moved.`);
-      const wasBackground = item.rows.some((r) => r.kind === 'background');
-      await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
-      const row = await this.waitForTarget(s.sessionId, target);
-      if (!row) return fail('failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`);
-      if (row.state === 'blocked' && /dialog/i.test(String(row.waitingFor))) {
-        return fail('failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`);
-      }
-      // A saved session goes back to saved: the job /cd started is stopped (and waited for), then removed. When the caller
-      // opens the session in the panel, it keeps the job: the hand-off stops it through the same stopJob and removes it.
-      const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
-      for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-        if (r === row && model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
-        await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
-      }
-      return { session: s, status: 'moved', row };
+      // The conversation resumes only in its own folder; a missing one stands in, empty, until /cd has moved the session out
+      // and the jobs it leaves behind are stopped and removed (a process still in the folder could keep it from going away).
+      const { result, left } = await folderTarget.withFolder(cwdFor(s), () => this.cdAndTidy(item, target, { keepJob }));
+      if (result.fail) return fail(...result.fail);
+      return { session: s, status: 'moved', row: result.row, left: left ? s.cwd : undefined };
     } catch (e) {
       return fail('failed', cliMessage(e));
     }
   }
 
   /**
+   * Run /cd for `item` and wait until Claude Code lists the session in `target`; then tidy up. Resolves `{ row }` or
+   * `{ fail: [kind, reason] }`. A saved session goes back to saved: the job /cd started is stopped (and waited for), then
+   * removed. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
+   * same stopJob and removes it.
+   */
+  async cdAndTidy(item, target, { keepJob }) {
+    const { session: s } = item;
+    const title = titleOf(s);
+    const wasBackground = item.rows.some((r) => r.kind === 'background');
+    await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
+    const row = await this.waitForTarget(s.sessionId, target);
+    if (!row) return { fail: ['failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`] };
+    if (row.state === 'blocked' && /dialog/i.test(String(row.waitingFor))) {
+      return { fail: ['failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`] };
+    }
+    const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
+    for (const r of stale.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
+      if (r === row && model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
+      await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
+    }
+    return { row };
+  }
+
+  /**
    * Move `sessions` into folder `target` (absolute). Skips what cannot move (open in a chat panel here or in another window,
    * running in a terminal, already there, being handled) and says how many; asks once as `options.ask` says; moves with at
    * most four at a time; refreshes once at the end. One session reports in its own words, several in one summary.
-   * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel.
+   * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel;
+   * `options.goneExplained`: the caller's own dialog already said the folder is gone, so that alone does not ask again.
+   * Sessions whose folder is gone move one at a time (they may share the stand-in folder), the others up to four at a time.
    * `requested` is checked first (an existing real folder, no control or bidi characters) and its real path is what /cd gets:
    * every entry point (this window's folder, Move to Folder…, a drop, Move All) comes through here.
    */
-  async moveMany(sessions, requested, { ask = 'running', here = false, open = false } = {}) {
+  async moveMany(sessions, requested, { ask = 'running', here = false, open = false, goneExplained = false } = {}) {
     const { handoff } = this.deps;
     if (!requireTrust('Moving a session')) return;
     const checked = await folderTarget.resolveTarget(requested);
@@ -246,19 +270,60 @@ class Moving {
       this.report([], skipped, target);
       return;
     }
-    if (!await this.confirm(movable, target, { ask, here })) return;
+    if (!await this.confirm(movable, target, { ask, here, goneExplained })) return;
     const mine = movable.filter((m) => !handoff.handing.has(m.session.sessionId));
     for (const m of mine) handoff.handing.add(m.session.sessionId);
     let results;
     try {
-      results = await util.mapLimit(mine, CONCURRENCY, (m) => this.moveOne(m, target, { keepJob: single && open }));
+      const one = (m) => this.moveOne(m, target, { keepJob: single && open });
+      results = [
+        ...await util.mapLimit(mine.filter((m) => !m.gone), CONCURRENCY, one),
+        ...await util.mapLimit(mine.filter((m) => m.gone), 1, one),
+      ];
     } finally {
       for (const m of mine) handoff.finish(m.session.sessionId);
       this.deps.refresh();
     }
     this.report(results, skipped, target);
+    await this.keepPreviousFolders(results, target);
     const first = results[0];
     if (single && open && first && first.status === 'moved') await this.openHere({ ...first.row, name: first.session.name || (first.session.title ? undefined : first.row.name), title: first.session.title, cwd: target });
+  }
+
+  /**
+   * Setting `familiar.move.addPreviousFolder` (user settings only, since it writes a project file): after a move, the
+   * previous folders that still exist go to `permissions.additionalDirectories` of the target's `.claude/settings.local.json`,
+   * so the sessions keep access to their files (core skips folders inside the target, folders that contain it, the home
+   * folder and file-system roots). One write per move command; the user is told which folders were added, and when the
+   * file is new and git does not ignore it. O(moved).
+   */
+  async keepPreviousFolders(results, target) {
+    const setting = cfg().inspect('move.addPreviousFolder');
+    if (!setting || setting.globalValue !== true) return;
+    const previous = [...new Set(results.filter((r) => r.status === 'moved').map((r) => r.session.cwd))].filter((dir) => host.isDirectorySync(dir));
+    if (!previous.length) return;
+    try {
+      const { file, added, created } = await settings.addAdditionalDirectories(target, previous);
+      if (!added.length) return;
+      const tracked = created && await this.gitWouldTrack(file, target);
+      notify.info([
+        `Added ${added.map(shown).join(', ')} to the working folders of this project in ${shown(file)}.`,
+        ...(tracked ? ['That file is new and git does not ignore it: add it to .gitignore if it should not be committed.'] : []),
+      ].join(' '));
+    } catch (e) {
+      notify.warn(`The previous folder was not added to the project's Claude Code settings: ${cliMessage(e)}`);
+    }
+  }
+
+  /** True when `file` is in a git work tree and git would not ignore it (`git check-ignore` exits 1); false otherwise or when git is missing. */
+  async gitWouldTrack(file, cwd) {
+    try {
+      // No fsmonitor hook and no index read: the target can be any folder, and its .git/config is not ours to run.
+      await host.run(host.resolveProgram(undefined, 'git'), ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--no-index', '--', file], { cwd, timeoutMs: GIT_TIMEOUT_MS });
+      return false;
+    } catch (e) {
+      return e.code === 1;
+    }
   }
 
   /** Tell the user the outcome: one session in its own words, several as one summary with the skipped and failed counts. */
@@ -267,7 +332,8 @@ class Moving {
     if (all.length === 1) {
       const [only] = all;
       const title = titleOf(only.session);
-      if (only.status === 'moved') status(`moved "${title}" to ${shown(path.basename(target))}`);
+      if (only.status === 'moved' && only.left) notify.info(`Moved "${title}" to ${shown(path.basename(target))}. Its old folder, recreated for the move, could not be removed again (it is not empty or still in use): ${shown(only.left)}`);
+      else if (only.status === 'moved') status(`moved "${title}" to ${shown(path.basename(target))}`);
       else if (only.status === 'failed') notify.error(`Could not move "${title}": ${only.reason}`);
       else if (only.kind === 'same') notify.info(only.reason);
       else notify.warn(only.reason);
@@ -279,6 +345,8 @@ class Moving {
     const parts = [`Moved ${moved} of ${plural(all.length, 'session')} to "${shown(path.basename(target) || target)}".`];
     if (left.length) parts.push(`Skipped ${left.length}: ${this.countByKind(left)}.`);
     if (failed.length) parts.push(`${failed.length} failed: ${failed[0].reason}`);
+    const kept = [...new Set(all.map((r) => r.left).filter(Boolean))];
+    if (kept.length) parts.push(`${plural(kept.length, 'old folder')} recreated for the move could not be removed again (not empty or still in use): ${shown(kept[0])}${kept.length > 1 ? ' and more' : ''}.`);
     const message = parts.join(' ');
     if (failed.length) notify.warn(message);
     else notify.info(message);
@@ -293,10 +361,10 @@ class Moving {
   }
 
   /**
-   * Move to This Window's Folder: `s` into an open folder of this window, then open it in the chat panel. `options.click`: the trigger
+   * Move to This Project: `s` into an open folder of this window, then open it in the chat panel. `options.click`: the trigger
    * was a click on a row (setting otherFolderOpen = move), so the first time asks to confirm.
    */
-  async run(s, { click = false } = {}) {
+  async run(s, { click = false, goneExplained = false } = {}) {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
       notify.error(`"${text.forNotice(title)}" has no valid session id or folder, so it cannot be moved.`);
@@ -307,15 +375,15 @@ class Moving {
       return;
     }
     const target = await this.targetFolder();
-    if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open: true });
+    if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open: true, goneExplained });
   }
 
   /** Move to Folder…: ask for a folder, move `s` there, and open it in the chat panel when that folder is one of this window's. */
-  async runToFolder(s) {
-    const target = await this.pickFolder(s);
+  async runToFolder(s, { goneExplained = false } = {}) {
+    const target = await this.pickFolder(s.cwd);
     if (!target) return;
     const here = folders().some((f) => model.sameFolder(f, target));
-    await this.moveMany([s], target, { ask: 'running', here, open: here });
+    await this.moveMany([s], target, { ask: 'running', here, open: here, goneExplained });
   }
 
   /**

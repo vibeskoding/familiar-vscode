@@ -125,7 +125,7 @@ function makeMessenger(state, level) {
   return (message, ...rest) => {
     const items = rest.filter((r) => typeof r === 'string');
     const options = rest.find((r) => r && typeof r === 'object');
-    state.messages.push({ level, message, items, detail: options && options.detail });
+    state.messages.push({ level, message, items, detail: options && options.detail, modal: Boolean(options && options.modal) });
     const answer = state.answers.find((a) => items.includes(a));
     if (answer) state.answers.splice(state.answers.indexOf(answer), 1);
     return Promise.resolve(answer);
@@ -263,6 +263,7 @@ function createContext(storageDir, seed = {}) {
     globalState: memento(seed),
     workspaceState: memento(),
     globalStorageUri: FakeUri.file(storageDir),
+    extensionPath: REPO,
     extension: { id: 'vibeskoding.familiar' },
   };
 }

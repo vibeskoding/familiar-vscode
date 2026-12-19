@@ -14,8 +14,11 @@ test('the README says how many commands the manifest contributes', () => {
   assert.match(read('README.md'), new RegExp(`Familiar adds ${commands} commands`));
 });
 
-test('the changelog entry of this version gives the manifest\'s counts', () => {
-  const entry = read('CHANGELOG.md').split(/^## \[/m).find((part) => part.startsWith(`${MANIFEST.version}]`));
+test('the changelog gives the manifest\'s counts: in Unreleased when it states them, else in the entry of this version', () => {
+  const parts = read('CHANGELOG.md').split(/^## \[/m);
+  const counts = /\d+ commands and \d+ settings in total/;
+  const unreleased = parts.find((part) => part.startsWith('Unreleased]'));
+  const entry = unreleased && counts.test(unreleased) ? unreleased : parts.find((part) => part.startsWith(`${MANIFEST.version}]`));
   assert.ok(entry, `an entry for ${MANIFEST.version}`);
   assert.match(entry, new RegExp(`${commands} commands and ${settings} settings in total`));
 });

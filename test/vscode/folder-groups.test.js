@@ -3,11 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { activateExtension, waitFor } = require('./harness');
 const { grouping } = require('../../src/core');
+
+/** A tooltip's Markdown with Familiar's own line wrapping undone (a long path is split over lines at its separators). */
+const unwrapped = (md) => md.value.split('  \n').join('');
 
 const DEAD_PID = 2147483646;
 const FOLDER = path.join(__dirname);
@@ -29,7 +31,7 @@ const job = (n, over = {}) => ({ kind: 'background', id: `ab12cd${String(n).padS
 function setup(options = {}) {
   const rows = [];
   const stub = stubRun(() => rows);
-  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: [FOLDER], globalState: options.globalState });
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], globalState: options.globalState });
   // Every project folder has its own fake .git, so a root never depends on the checkout this test runs in.
   const projectA = path.join(run.scratch, 'proj-a');
   const solo = path.join(run.scratch, 'solo');
@@ -58,19 +60,20 @@ const fill = (t) => t.rows.push(
   job(6, { cwd: undefined }),
 );
 
-test('Background groups by folder by default: this window first, repository roots next, the group without a folder last', async () => {
+test('Background groups by folder by default: this window\'s sessions first as top-level rows (no folder node), then repository roots, the group without a folder last', async () => {
   const t = setup();
   try {
     fill(t);
-    const roots = await t.settled('background', 4);
-    assert.deepEqual(roots.map((n) => n.label), [path.basename(FOLDER), 'proj-a', 'solo', 'Unknown folder']);
-    assert.deepEqual(roots.map((n) => n.contextValue), ['folderGroup.background.running', 'folderGroup.background.elsewhere.running', 'folderGroup.background.elsewhere.running', 'folderGroup.background.unknown.running'], 'every group here has a running job');
-    assert.deepEqual(roots.map((n) => n.iconPath.id), ['root-folder', 'folder', 'folder', 'folder']);
-    const home = os.homedir();
-    assert.equal(roots[0].description, ['2', grouping.parentLabel(FOLDER, { home })].join(' · '), 'the count, then the folder that holds it');
-    assert.equal(roots[1].description, ['2', grouping.parentLabel(t.projectA, { home })].join(' · '));
-    assert.equal(roots[3].description, '1', 'no folder, no path');
-    assert.equal(roots[0].collapsibleState, 2, 'expanded');
+    const roots = await t.settled('background', 5);
+    assert.deepEqual(roots.map((n) => n.label), ['Chat 1', 'Chat 2', 'proj-a', 'solo', 'Unknown folder'], 'one folder in the window: its group has no node');
+    assert.deepEqual(roots.slice(0, 2).map((n) => n.contextValue), ['background.bg.running.groupable', 'background.bg.running.groupable.elsewhere'], 'elsewhere = not exactly an open folder: Chat 2 is in a sub-folder');
+    assert.ok(roots.slice(0, 2).every((n) => n.session && n.groupRoot === FOLDER && n.command.command === 'familiar.open'), 'each row keeps its group root');
+    const nodes = roots.slice(2);
+    assert.deepEqual(nodes.map((n) => n.contextValue), ['folderGroup.background.elsewhere.running', 'folderGroup.background.elsewhere.running', 'folderGroup.background.unknown.running'], 'every group here has a running job');
+    assert.deepEqual(nodes.map((n) => n.iconPath.id), ['folder', 'folder', 'folder']);
+    assert.deepEqual(nodes.map((n) => n.description), ['· 2', '· 1', '· 1'], 'the count only: no parent path');
+    assert.ok(unwrapped(nodes[0].tooltip).includes(new t.run.fake.vscode.MarkdownString().appendText(t.projectA).value), 'the path stays in the tooltip');
+    assert.equal(nodes[0].collapsibleState, 2, 'expanded');
   } finally {
     t.cleanup();
   }
@@ -80,12 +83,12 @@ test('a session below its group\'s root shows that folder first in its descripti
   const t = setup();
   try {
     fill(t);
-    const roots = await t.settled('background', 4);
-    const here = roots[0].children();
+    const roots = await t.settled('background', 5);
+    const here = roots.slice(0, 2);
     const byName = Object.fromEntries(here.map((i) => [i.session.name, i.description]));
     assert.match(byName['Chat 1'], /^· \d+m$/, 'at the root: just the age');
     assert.match(byName['Chat 2'], new RegExp(`^${path.join('sub', 'deep').replace(/\\/g, '\\\\')} · \\d+m$`), 'below the root: the folder below it');
-    const project = roots[1].children();
+    const project = roots[2].children();
     assert.deepEqual(project.map((i) => i.session.name), ['Chat 3', 'Chat 4']);
     assert.match(project[1].description, /^pkg · \d+m$/);
   } finally {
@@ -93,13 +96,33 @@ test('a session below its group\'s root shows that folder first in its descripti
   }
 });
 
+test('folder rows keep one fixed order whatever familiar.sortBy says; only the session rows follow the sort', async () => {
+  const orders = new Map();
+  for (const sortBy of ['nameAsc', 'nameDesc', 'timeDesc', 'timeAsc', 'statusAsc', 'statusDesc']) {
+    const t = setup({ settings: { 'familiar.sortBy': sortBy } });
+    try {
+      fill(t);
+      const roots = await t.settled('background', 5);
+      assert.deepEqual(roots.slice(2).map((n) => n.label), ['proj-a', 'solo', 'Unknown folder'], `${sortBy}: other folders by label, Unknown last`);
+      assert.deepEqual(roots.slice(0, 2).map((n) => n.groupRoot), [FOLDER, FOLDER], `${sortBy}: this window's sessions stay on top`);
+      orders.set(sortBy, roots.slice(0, 2).map((n) => n.session.name));
+    } finally {
+      t.cleanup();
+    }
+  }
+  assert.deepEqual(orders.get('nameAsc'), ['Chat 1', 'Chat 2']);
+  assert.deepEqual(orders.get('nameDesc'), ['Chat 2', 'Chat 1'], 'the session rows do follow the sort');
+});
+
 test('the setting is read as custom only when it says custom; any other value is the folder grouping', async () => {
   for (const value of ['folder', 'nonsense', '', undefined, 5]) {
     const t = setup({ settings: { 'familiar.background.groupBy': value } });
     try {
       fill(t);
-      const roots = await t.settled('background', 4);
-      assert.equal(roots[0].contextValue, 'folderGroup.background.running', String(value));
+      const roots = await t.settled('background', 5);
+      assert.equal(roots[0].contextValue, 'background.bg.running.groupable', String(value));
+      assert.equal(roots[2].contextValue, 'folderGroup.background.elsewhere.running', String(value));
+      assert.ok(roots.every((n) => n.contextValue !== 'background.group'), `${String(value)}: no custom group`);
     } finally {
       t.cleanup();
     }
@@ -113,7 +136,7 @@ test('custom mode keeps the manual groups as before: stored groups, then Ungroup
     await t.run.context.globalState.update('familiar.groups', ['billing']);
     await t.run.context.globalState.update(`familiar.assign.${sid(1)}`, 'billing');
     const roots = await t.settled('background', 2);
-    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['billing', 'background.group', '1'], ['Ungrouped', 'background.ungrouped', '5']]);
+    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['billing', 'background.group', '· 1'], ['Ungrouped', 'background.ungrouped', '· 5']]);
     assert.equal(roots[1].children().length, 5);
   } finally {
     t.cleanup();
@@ -124,7 +147,7 @@ test('the toggle buttons switch the setting and the context key, and the tree fo
   const t = setup();
   try {
     fill(t);
-    await t.settled('background', 4);
+    await t.settled('background', 5);
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], false, 'folder mode at start');
     await t.command('familiar.groupByCustom.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'custom');
@@ -133,7 +156,7 @@ test('the toggle buttons switch the setting and the context key, and the tree fo
     await t.command('familiar.groupByFolder.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'folder');
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], false);
-    assert.equal((await t.view('background').getChildren()).length, 4);
+    assert.equal((await t.view('background').getChildren()).length, 5, 'two top-level rows and three folder nodes again');
   } finally {
     t.cleanup();
   }
@@ -145,7 +168,7 @@ test('Archived is grouped by folder in folder mode and stays one flat list in cu
     t.rows.push(job(1, { cwd: t.projectA, state: 'done' }), job(2, { cwd: path.join(t.projectA, 'pkg'), state: 'done' }));
     for (const n of [1, 2]) await t.run.context.globalState.update(`familiar.archived.${sid(n)}`, Date.now());
     const roots = await t.settled('archived', 1);
-    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description.startsWith('2')]), [['proj-a', 'folderGroup.archived.elsewhere.running', true]]);
+    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['proj-a', 'folderGroup.archived.elsewhere.running', '· 2']]);
     const rows = roots[0].children();
     assert.deepEqual(rows.map((r) => r.contextValue), ['archived', 'archived']);
     assert.equal(rows[0].command, undefined, 'archived rows do not open on a click');
@@ -182,14 +205,15 @@ test('one render reads the store once in folder mode too', async () => {
 
 // The store key is the normalised root path (lower case on Windows), as the extension builds it.
 const ALIAS_KEY = (root) => `familiar.alias.${grouping.rootKey(root)}`;
-const labelsOf = async (t, name) => (await t.view(name).getChildren()).map((n) => n.label);
+/** Labels of the folder nodes of a view (top-level session rows of this window's folder are not folder nodes). */
+const labelsOf = async (t, name) => (await t.view(name).getChildren()).filter((n) => n.folder).map((n) => n.label);
 const groupNamed = async (t, name, label) => (await t.view(name).getChildren()).find((n) => n.label === label);
 
 test('Rename Alias… sets the label only: prefilled with the current label, the real path stays in the description and the tooltip', async () => {
   const t = setup();
   try {
     fill(t);
-    await t.settled('background', 4);
+    await t.settled('background', 5);
     let seen;
     t.run.fake.vscode.window.showInputBox = async (options) => { seen = options; return '  Billing  '; };
     await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', await groupNamed(t, 'background', 'proj-a'));
@@ -199,10 +223,11 @@ test('Rename Alias… sets the label only: prefilled with the current label, the
     assert.equal(t.run.context.globalState.get(ALIAS_KEY(t.projectA)), 'Billing', 'trimmed, keyed by the root path');
     const node = await groupNamed(t, 'background', 'Billing');
     assert.equal(node.contextValue, 'folderGroup.background.elsewhere.aliased.running');
-    assert.equal(node.description, ['2', grouping.parentLabel(t.projectA, { home: os.homedir() })].join(' · '), 'the dim path is the real one');
-    assert.ok(node.tooltip.value.includes(`\`${t.projectA}\``), 'the real path, in code');
+    assert.equal(node.description, '· 2', 'the count only; the real path is in the tooltip');
+    assert.ok(unwrapped(node.tooltip).includes(new t.run.fake.vscode.MarkdownString().appendText(t.projectA).value), 'the real path, as escaped text');
+    assert.doesNotMatch(node.tooltip.value, /`/, 'no code span: the hover keeps its own font');
     assert.match(node.tooltip.value, /^\*\*Billing\*\*/, 'the alias in bold');
-    assert.deepEqual(await labelsOf(t, 'background'), [path.basename(FOLDER), 'Billing', 'solo', 'Unknown folder'], 'sorted by the alias');
+    assert.deepEqual(await labelsOf(t, 'background'), ['Billing', 'solo', 'Unknown folder'], 'sorted by the alias');
     seen = undefined;
     await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
     assert.equal(seen.value, 'Billing', 'the alias is the current label next time');
@@ -215,7 +240,7 @@ test('an empty answer or Reset Alias shows the folder name again; Escape, a long
   const t = setup();
   try {
     fill(t);
-    await t.settled('background', 4);
+    await t.settled('background', 5);
     await t.run.context.globalState.update(ALIAS_KEY(t.projectA), 'Billing');
     const ask = (answer) => { t.run.fake.vscode.window.showInputBox = async () => answer; };
     const rename = async () => t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', await groupNamed(t, 'background', 'Billing'));
@@ -272,9 +297,9 @@ test('a folder node of Projects can carry an alias too', async () => {
     t.run.fake.vscode.window.showInputBox = async () => 'Subs';
     await t.run.fake.vscode.commands.executeCommand('familiar.renameAlias', node);
     const renamed = (await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'Subs');
-    assert.equal(renamed.contextValue, 'projects.folder.aliased');
-    assert.ok(renamed.tooltip.value.includes(`\`${sub}\``), 'the tooltip keeps the real path');
-    assert.equal(renamed.description, '1');
+    assert.match(renamed.contextValue, /^projects\.folder\.aliased(\.running)?$/);
+    assert.ok(unwrapped(renamed.tooltip).includes(new t.run.fake.vscode.MarkdownString().appendText(sub).value), 'the tooltip keeps the real path');
+    assert.equal(renamed.description, '· 1');
     await t.run.fake.vscode.commands.executeCommand('familiar.resetAlias', renamed);
     assert.ok((await view.options.treeDataProvider.getChildren()).find((n) => n.label === 'sub-folder'));
   } finally {
@@ -295,14 +320,31 @@ test('rows and folder groups carry a label for screen readers that starts with t
     t.rows.push(job(1, { cwd: FOLDER, state: 'blocked', pid: 2147483646 }), job(2, { cwd: t.projectA, state: 'failed', pid: 2147483646 }), job(3, { cwd: t.projectA, state: 'working', pid: 2147483646 }));
     await t.command('familiar.refresh');
     const roots = await t.settled('background', 2);
-    const here = roots.find((n) => n.label === path.basename(FOLDER));
-    assert.equal(here.accessibilityInformation.label, `${path.basename(FOLDER)}, this window's folder, 1 session: 1 needs input, ${FOLDER}`);
+    assert.equal(roots.some((n) => n.label === path.basename(FOLDER)), false, 'this window\'s folder has no node in a one-folder window');
     const other = roots.find((n) => n.label === 'proj-a');
-    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 stopped, 1 working, ${t.projectA}`.replace('1 stopped', '1 stopped'));
-    const row = here.children()[0];
+    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 stopped, 1 working, ${t.projectA}`);
+    const row = roots[0];
+    assert.equal(row.session.name, 'Chat 1', 'the top-level row of this window\'s folder comes first');
     assert.equal(row.accessibilityInformation.role, 'treeitem');
     assert.match(row.accessibilityInformation.label, /^Chat 1, needs input, process running/);
     assert.ok(row.accessibilityInformation.label.startsWith(row.label), 'starts with the visible label');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('in a window with two folders this window\'s folder keeps its node, which a screen reader announces as this window\'s folder', async () => {
+  const sibling = path.join(__dirname, '..', 'core');
+  const t = setup({ folders: [FOLDER, sibling] });
+  try {
+    t.rows.push(job(1, { cwd: FOLDER, state: 'blocked', pid: 2147483646 }), job(2, { cwd: t.projectA, state: 'working', pid: 2147483646 }));
+    await t.command('familiar.refresh');
+    const roots = await t.settled('background', 2);
+    assert.deepEqual(roots.map((n) => n.label), [path.basename(FOLDER), 'proj-a'], 'every group keeps its node');
+    assert.equal(roots[0].description, '· 1');
+    assert.equal(roots[0].iconPath.id, 'root-folder');
+    assert.equal(roots[0].accessibilityInformation.label, `${path.basename(FOLDER)}, this window's folder, 1 session: 1 needs input, ${FOLDER}`);
+    assert.equal(roots[0].children()[0].session.name, 'Chat 1');
   } finally {
     t.cleanup();
   }
@@ -313,8 +355,8 @@ test('a session that needs input or failed says so in words in its description, 
   try {
     const pid = 2147483646;
     t.rows.push(job(1, { cwd: FOLDER, pid, state: 'blocked', updatedAt: Date.now() - 5 * 60000 }), job(2, { cwd: FOLDER, pid, state: 'failed', updatedAt: Date.now() - 2 * 3600000 }), job(3, { cwd: FOLDER, pid, state: 'done', updatedAt: Date.now() - 3 * 3600000 }));
-    const roots = await t.settled('background', 1);
-    const by = Object.fromEntries(roots[0].children().map((r) => [r.session.name, r.description]));
+    const roots = await t.settled('background', 3);
+    const by = Object.fromEntries(roots.map((r) => [r.session.name, r.description]));
     assert.match(by['Chat 1'], /^needs input · \d+m$/);
     assert.match(by['Chat 2'], /^failed · \d+h$/);
     assert.match(by['Chat 3'], /^· \d+h$/, 'a quiet state has no word');

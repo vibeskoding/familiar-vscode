@@ -97,3 +97,19 @@ test('a lock held by another process blocks the start and stays; a stale one is 
     t.cleanup();
   }
 });
+
+test('a closed chat whose folder is gone is reported as a missing folder, never as a missing CLI, and the lock is released', async () => {
+  const t = handoffs();
+  try {
+    fs.rmdirSync(t.session.cwd);
+    const handoff = t.make({ runClaude: (args, cwd) => t.core.host.run(process.execPath, ['-e', ''], { cwd }) });
+    await handoff.toBackground({ ...t.session, pid: undefined }, 'Chat', true);
+    const errors = t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /^Could not keep "Chat" in Background: the folder .* no longer exists$/);
+    assert.doesNotMatch(errors[0], /CLI not found/);
+    assert.deepEqual(t.locks(), []);
+  } finally {
+    t.cleanup();
+  }
+});

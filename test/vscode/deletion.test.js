@@ -184,9 +184,25 @@ test('confirmed delete moves the files, forgets the row and offers Restore; pres
 test('a stopped background row is removed from the agent view, never stopped, when the session is deleted', async () => {
   const t = setup();
   try {
+    // Its state says it runs in the session's folder (no worktree of its own), so claude rm cannot delete a folder.
+    fs.mkdirSync(path.join(t.configDir, 'jobs', JOB_ID), { recursive: true });
+    fs.writeFileSync(path.join(t.configDir, 'jobs', JOB_ID, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd }]);
     await t.deletion.run(t.session);
     assert.deepEqual(t.calls.claude, [['rm', JOB_ID]]);
+    assert.equal(t.exists(t.transcript), false);
+    assert.equal(fs.existsSync(path.join(t.configDir, 'jobs', JOB_ID)), false, 'the job folder went to the trash');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a stopped background row without a readable state is not given to claude rm (it could own a worktree); its files still go', async () => {
+  const t = setup();
+  try {
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, cwd: t.cwd }]);
+    await t.deletion.run(t.session);
+    assert.deepEqual(t.calls.claude, []);
     assert.equal(t.exists(t.transcript), false);
   } finally {
     t.cleanup();

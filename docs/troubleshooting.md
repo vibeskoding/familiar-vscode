@@ -19,9 +19,9 @@ Run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no 
 
 The panel only resumes sessions of the folder open in its window, and cannot open a running session.
 
-- Run **Familiar: Open in Chat Panel (retry)** from the session's context menu.
+- Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
 - Or use **Attach to Terminal**.
-- For a session of another folder, run **Move to This Window's Folder** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, run **Move to This Project** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## A move refuses or fails
 
@@ -34,7 +34,7 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 ## A session left Background
 
-Claude Code can stop a background session and resume it in a chat panel on its own. Familiar shows `"<name>" moved from Background to the chat panel…` once. The session is under **Open in Chat** in Projects, in this window or, when the notice says another window, in that window.
+Claude Code can stop a background session and resume it in a chat panel on its own. Familiar shows `"<name>" moved from Background to the chat panel…` once. The session is under **Chat Panel** in Projects, in this window or, when the notice says another window, in that window.
 
 ## Delete Permanently refuses
 

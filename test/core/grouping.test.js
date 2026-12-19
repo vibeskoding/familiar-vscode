@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
+const model = require('../../src/core/model');
 const { RootFinder, folderGroups, parentLabel, subpathOf, rootKey, cleanAlias, UNKNOWN_LABEL, MAX_DEPTH, CACHE_TTL_MS, MAX_ALIAS_CHARS } = require('../../src/core/grouping');
 
 const posix = path.posix;
@@ -214,8 +215,8 @@ test('two roots with the same folder name stay two groups, told apart by their d
   assert.deepEqual(groups.map((g) => [g.label, g.description, g.count]), [['app', '/a/x', 2], ['app', '/b/y', 1]]);
   assert.deepEqual(groups.map((g) => g.root), ['/a/x/app', '/b/y/app'], 'same label: by full path');
   assert.equal(new Set(groups.map((g) => g.key)).size, 2, 'distinct keys');
-  const desc = folderGroups(sessions, { folders: [], finder, now: NOW, sortBy: 'nameDesc' });
-  assert.deepEqual(desc.map((g) => g.root), ['/b/y/app', '/a/x/app']);
+  const reversed = folderGroups(sessions, { folders: [], finder, compare: (a, b) => b.sessionId.localeCompare(a.sessionId) });
+  assert.deepEqual(reversed.map((g) => g.root), ['/a/x/app', '/b/y/app'], 'the sort of the rows never moves the groups');
 });
 
 test('Windows roots that differ only in letter case are one group, shown with the first spelling', () => {
@@ -246,7 +247,7 @@ test('a folder name with control characters or bidi overrides is shown clean: la
   assert.equal(groups[2].description, '/ab[31m/n');
 });
 
-// ---------- order per sort mode ----------
+// ---------- group order: fixed, the sort never moves a folder ----------
 
 /** Groups: repo (this window, the oldest, completed), alpha, beta, gamma and the unknown one. */
 function orderFixture() {
@@ -259,29 +260,26 @@ function orderFixture() {
     row({ sessionId: 'u', cwd: undefined, state: 'blocked', lastActivity: NOW - 5 * MIN }),
   ];
 }
-const labelsFor = (sortBy) => groupsOf(orderFixture(), { sortBy }).map((g) => g.label);
 
-test('group order by name: label then path; this window first and the unknown group last in both directions', () => {
-  assert.deepEqual(labelsFor('nameAsc'), ['repo', 'alpha', 'beta', 'gamma', UNKNOWN_LABEL]);
-  assert.deepEqual(labelsFor('nameDesc'), ['repo', 'gamma', 'beta', 'alpha', UNKNOWN_LABEL]);
-  assert.deepEqual(labelsFor(undefined), ['repo', 'alpha', 'beta', 'gamma', UNKNOWN_LABEL], 'an unknown setting value falls back to name');
+test('group order is fixed for every sort mode: this window first, the others by label, the unknown group last', () => {
+  const fixed = ['repo', 'alpha', 'beta', 'gamma', UNKNOWN_LABEL];
+  for (const sortBy of ['nameAsc', 'nameDesc', 'timeDesc', 'timeAsc', 'statusAsc', 'statusDesc', undefined]) {
+    const compare = model.comparator(sortBy);
+    assert.deepEqual(groupsOf(orderFixture(), { compare }).map((g) => g.label), fixed, String(sortBy));
+  }
 });
 
-test('group order by time: the newest session of the group decides; a working session is "now"', () => {
-  assert.deepEqual(labelsFor('timeDesc'), ['repo', 'gamma', 'alpha', 'beta', UNKNOWN_LABEL], 'gamma is working: newest');
-  assert.deepEqual(labelsFor('timeAsc'), ['repo', 'beta', 'alpha', 'gamma', UNKNOWN_LABEL]);
+test('only the rows inside a group follow the sort', () => {
+  const ids = (compare) => groupsOf(orderFixture(), { compare }).find((g) => g.label === 'beta').items.map((i) => i.session.sessionId);
+  assert.deepEqual(ids(model.comparator('timeDesc')), ['b', 'b2'], 'newest first');
+  assert.deepEqual(ids(model.comparator('timeAsc')), ['b2', 'b'], 'oldest first');
 });
 
-test('group order by status: the most urgent state in the group decides (needs input, failed, working, in a panel, completed, saved)', () => {
-  assert.deepEqual(labelsFor('statusAsc'), ['repo', 'beta', 'alpha', 'gamma', UNKNOWN_LABEL], 'beta needs input; alpha failed; gamma working');
-  assert.deepEqual(labelsFor('statusDesc'), ['repo', 'gamma', 'alpha', 'beta', UNKNOWN_LABEL]);
-});
-
-test('groups of equal urgency or time fall back to name; a panel row ranks between working and completed', () => {
-  const tie = [row({ sessionId: '1', cwd: '/n/zeta', state: 'done' }), row({ sessionId: '2', cwd: '/n/eta', state: 'done' })];
-  assert.deepEqual(groupsOf(tie, { sortBy: 'statusAsc' }).map((g) => g.label), ['eta', 'zeta']);
-  const panel = [row({ sessionId: '1', cwd: '/n/done', state: 'done' }), row({ sessionId: '2', cwd: '/n/panel', kind: 'interactive', inPanel: true }), row({ sessionId: '3', cwd: '/n/work', state: 'working' })];
-  assert.deepEqual(groupsOf(panel, { sortBy: 'statusAsc' }).map((g) => g.label), ['work', 'panel', 'done']);
+test('groups with the same label are ordered by their full path; numbers in natural order', () => {
+  const same = [row({ sessionId: '1', cwd: '/z/app' }), row({ sessionId: '2', cwd: '/a/app' })];
+  assert.deepEqual(groupsOf(same).map((g) => g.path), ['/a/app', '/z/app']);
+  const numbered = [row({ sessionId: '1', cwd: '/n/item10' }), row({ sessionId: '2', cwd: '/n/item9' })];
+  assert.deepEqual(groupsOf(numbered).map((g) => g.label), ['item9', 'item10']);
 });
 
 test('no sessions, no groups', () => {

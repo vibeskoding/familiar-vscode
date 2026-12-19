@@ -37,28 +37,32 @@ The official Claude Code VS Code extension is optional. Without it, Familiar ope
 
 ## Feature tour
 
-### Projects and Open in Chat
+### Projects and Chat Panel
 
-**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Claude Code chat panel.
+**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Claude Code chat panel. Sub-folders come first, in order of name, then the folder's own sessions; the sort order (**Sort Sessions…**) applies to sessions only.
 
-The **Open in Chat** group at the top of Projects shows sessions that are open in a chat panel right now, in any VS Code window on this machine. Click one to focus its tab.
+The **Chat Panel** group at the top of Projects (Familiar's mark, in orange) shows sessions that are open in a chat panel right now, in any VS Code window on this machine. Click one to focus its tab. A parent row shows `· <count>`; its path is in the tooltip.
 
 
 ### Background
 
-**Background** lists every session of the agent view (`claude agents`), grouped by folder, like Projects: the folder of this window first, then the others (a project's root is the folder of this window that contains the session, else the nearest folder with a `.git`, else the session's own folder). A group shows its count and the folder that holds it; a session inside a sub-folder shows that sub-folder first. Give a folder your own label with **Rename Alias…**; its path stays in the tooltip. The button in the section title switches to your own groups (`familiar.background.groupBy` = `custom`, with *Ungrouped* last); people who already had groups keep them. Click a session to open it in the chat panel. The panel cannot open a running background session, so an idle one is stopped first and reopened under the same id; a session that is working, or still has background agents or shell commands running, is never stopped by a click: it opens in a terminal and stays alive, and **Stop and open in panel** in the dialog is the explicit way to stop it.
+**Background** lists every session of the agent view (`claude agents`), grouped by folder, like Projects: the folder of this window first, then the others by name (the sort order moves sessions, never folders) (a project's root is the folder of this window that contains the session, else the nearest folder with a `.git`, else the session's own folder). In a window with one folder, the sessions of that folder have no folder row: they come first, at the top of Background (and Archived), and their batch actions are under **This Project's Sessions** in the section's `…` menu. A group shows `· <count>`; its path is in the tooltip; a session inside a sub-folder shows that sub-folder first. Give a folder your own label with **Rename Alias…**; its path stays in the tooltip. The button in the section title switches to your own groups (`familiar.background.groupBy` = `custom`, with *Ungrouped* last); people who already had groups keep them. Click a session to open it in the chat panel. The panel cannot open a running background session, so an idle one is stopped first and reopened under the same id; a session that is working, or still has background agents or shell commands running, is never stopped by a click: it opens in a terminal and stays alive, and **Stop and open in panel** in the notification is the explicit way to stop it.
 
 Closing a chat tab sends its session here. Turn that off with `familiar.keepOnClose`. Only one process starts the background session after a close, even when two copies of the extension react to the same close.
 
-If Claude Code itself takes a session from Background into a chat panel (for example when you resume it from Claude Code's own session list), Familiar shows a short notice, `"<name>" moved from Background to the chat panel of this window`, and the session is listed under **Open in Chat**.
+If Claude Code itself takes a session from Background into a chat panel (for example when you resume it from Claude Code's own session list), Familiar shows a short notice, `"<name>" moved from Background to the chat panel of this window`, and the session is listed under **Chat Panel**.
 
 ### Sessions of another folder
 
-The chat panel only resumes sessions of the folder open in its window, so a session of another folder (or of a subfolder of the open one) opens in a terminal tab by default. To continue it in this window's chat panel instead, right-click it and choose **Move to This Window's Folder**, or set `familiar.otherFolderOpen` to `move` so that a click does the same (it asks once, naming both folders). **Move to Folder…** moves a session to any folder you pick (this window's folders, the folders of your other sessions, or Browse…), and you can **drag** session rows onto a folder in Projects, Background or Archived, or onto a session row of that folder.
+The chat panel only resumes sessions of the folder open in its window. A click on a session of another folder (or of a subfolder of the open one) starts nothing; a notification offers **Move to This Project** and **Move to Folder…** (it hides after a few seconds and stays under the bell). `familiar.otherFolderOpen` changes that: `currentWindow` opens it in a terminal tab and offers the same moves, `folderWindow` opens its folder's window, `move` moves it here at once (it asks once, naming both folders). **Move to Folder…** moves a session to any folder you pick (this window's folders, the folders of your other sessions, or Browse…), and you can **drag** session rows onto a folder in Projects, Background or Archived, or onto a session row of that folder.
 
 The move is Claude Code's own `/cd` command: Familiar stops the session's process, runs `claude --resume <id> --bg -- "/cd <folder>"` in the session's folder, and Claude Code moves the conversation and keeps its session id. Familiar never edits a transcript. It refuses while the session is open in a chat panel, here or in another window (close it there first), asks once before it stops an idle running background session, skips (and counts) a session that is working or has background tasks running, and skips and counts what cannot move. The target folder must be an existing real directory; its real path is what `/cd` gets. If Claude Code asks you to approve the new folder, Familiar says so: attach to the session and approve.
 
-On a folder group, **Stop All**, **Kill All**, **Archive All**, **Unarchive All**, **Remove All**, **Delete All Sessions…** and **Move All to This Window's Folder** act on the group's sessions that they apply to, skip the rest with a count, ask once for the destructive ones, and refresh once. Stop All also skips sessions that are working or have background tasks running; Kill All and the single Stop, Kill and Restart name that work in their confirmation.
+On a folder group, **Stop All**, **Kill All**, **Archive All**, **Unarchive All**, **Remove All**, **Delete All Sessions…**, **Move All to This Project** and **Move All to Folder…** act on the group's sessions that they apply to; a folder in Projects has the same actions except Unarchive All and Move All to This Project, for its sessions and those of the folders below it. They skip the rest with a count, ask once for the destructive ones (in a notification), and refresh once. They act on sessions only: **Delete All Sessions…** moves the conversations to Familiar's trash and never deletes the folder or its files. Stop All also skips sessions that are working or have background tasks running; Kill All and the single Stop, Kill and Restart name that work in their confirmation.
+
+A session whose folder was renamed or deleted cannot be resumed there; opening it offers **Move to This Project** or **Move to Folder…**, and the move recreates the old folder empty for `/cd` and removes it again. With `familiar.move.addPreviousFolder` on, a move also adds the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json`, so the session keeps access to its files.
+
+Familiar never opens a modal (operating-system) dialog: every question, including the confirmation of Delete, Kill and Move, is a VS Code notification with one action button. Closing it means no, and so does no answer within 60 seconds: a later click from the bell only says the question expired.
 
 ### Archived
 
@@ -88,13 +92,13 @@ Change the two Familiar colours with `workbench.colorCustomizations`.
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 48 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 51 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
 | Open | Opens the session in the chat panel (a terminal if the official extension is missing) |
-| Open in Chat Panel (retry) | Tries the chat panel again after a refusal |
-| Move to This Window's Folder | For a session of another folder: moves it into this window's folder with Claude Code's `/cd` and opens it in the chat panel |
+| Retry in Chat Panel | Shown only after the chat panel refused a session: tries the panel again (Open goes to a terminal after a refusal) |
+| Move to This Project | For a session of another folder: moves it into this window's folder with Claude Code's `/cd` and opens it in the chat panel |
 | Move to Folder… | Moves a session to a folder you pick; dragging session rows onto a folder does the same |
 | Rename Alias…, Reset Alias | Give a folder group a label of your own, or take it away |
 | Attach to Terminal | Opens the session in a terminal tab |
@@ -106,7 +110,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Stop, Kill, Restart on Current Version | Stop, force-stop (first checks that the process still belongs to the session), or restart on the current CLI version |
 | Remove from Background | Removes the agent-view row; the conversation stays in Projects |
 | Show Recent Output | Shows the latest output of a background session |
-| Copy Session ID | Copies the id |
+| Copy Title, Copy Directory, Copy Session ID | Copy a session's title, its folder (or a folder row's real path), or its id |
 | Delete Permanently… | Refuses while the session runs; otherwise shows what will move, then moves the conversation to the trash |
 | Restore Deleted Session… | Brings a deleted conversation back |
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
@@ -130,7 +134,8 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.pollSeconds` | `5` | 2 or more | Seconds between refreshes while a Familiar view or a chat tab is open |
 | `familiar.hiddenPollSeconds` | `30` | 10 or more | Seconds between refreshes otherwise (keeps the badge and notices current) |
 | `familiar.claudePath` | empty | path; machine scope | Path of the `claude` CLI. Empty: `~/.local/bin/claude` if it exists, else `claude` on PATH |
-| `familiar.otherFolderOpen` | `currentWindow` | `currentWindow`, `folderWindow`, `move` | Where a session of a folder that is not open here opens: a terminal tab of this window, the window of its folder, or moved into this window's folder and opened in its chat panel |
+| `familiar.otherFolderOpen` | `ask` | `ask`, `currentWindow`, `folderWindow`, `move` | What a click on a session of a folder that is not open here does: a notification offering Move to This Project and Move to Folder…, a terminal tab of this window (with the same offer), the window of its folder, or a move into this window's folder |
+| `familiar.move.addPreviousFolder` | `false` | true / false; user settings only | After a move, add the previous folder to `permissions.additionalDirectories` in the target's `.claude/settings.local.json` (applies to every session of that project) |
 | `familiar.background.groupBy` | `folder` | `folder`, `custom` | How Background (and Archived) group their sessions: by folder, or in your own groups |
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
@@ -170,7 +175,7 @@ Familiar launches these programs and no others:
 - Works locally and over Remote-SSH and WSL: Familiar runs where the workspace is.
 - **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, Stop, Kill, Remove from Background and Delete Permanently. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
 - **Virtual workspaces** are not supported.
-- The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` and **Move to This Window's Folder** for other folders.
+- The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` and **Move to This Project** for other folders.
 - Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back to less detail.
 
 ## Troubleshooting
@@ -178,8 +183,8 @@ Familiar launches these programs and no others:
 | Symptom | Try |
 |---|---|
 | "Claude Code CLI not found. Install Claude Code or set familiar.claudePath." | Install the CLI, or set `familiar.claudePath` |
-| Chat panel refuses a session | Run **Open in Chat Panel (retry)**, or **Attach to Terminal**; for a session of another folder use **Move to This Window's Folder** |
-| A session left Background | Look under **Open in Chat** in Projects: Claude Code may have resumed it in a chat panel |
+| Chat panel refuses a session | Run **Retry in Chat Panel**, or **Attach to Terminal**; for a session of another folder use **Move to This Project** |
+| A session left Background | Look under **Chat Panel** in Projects: Claude Code may have resumed it in a chat panel |
 | Nothing under Background | Check that `claude agents` works in a terminal |
 | Search uses too much memory | Lower `familiar.searchIndexMaxMB` |
 

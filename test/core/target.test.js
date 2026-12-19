@@ -77,3 +77,102 @@ test('resolveTarget refuses a link whose real path has a line break, and works w
   assert.deepEqual(await target.resolveTarget('C:\\Users\\me\n', { fsApi: win, p: path.win32 }), { ok: false, reason: CONTROL });
   assert.deepEqual(await target.resolveTarget('\\relative', { fsApi: win, p: path.win32 }), { ok: false, reason: 'its path is not absolute' });
 });
+
+test('withFolder: an existing folder is used as it is, nothing is created or removed', async () => {
+  const dir = h.tempDir();
+  const out = await target.withFolder(dir, async () => 'ran');
+  assert.deepEqual(out, { result: 'ran', recreated: false, left: false });
+  assert.equal(fs.existsSync(dir), true);
+});
+
+test('withFolder: a missing folder and its missing parents exist only during the call; parents that existed stay', async () => {
+  const base = h.tempDir();
+  const dir = path.join(base, 'renamed', 'project');
+  let during;
+  const out = await target.withFolder(dir, async () => {
+    during = fs.statSync(dir).isDirectory();
+    return 42;
+  });
+  assert.equal(during, true);
+  assert.deepEqual(out, { result: 42, recreated: true, left: false });
+  assert.equal(fs.existsSync(path.join(base, 'renamed')), false, 'the created parent is removed too');
+  assert.equal(fs.existsSync(base), true, 'what existed before stays');
+});
+
+test('withFolder: content written into the recreated folder is never removed: the folder stays and `left` says so', async () => {
+  const base = h.tempDir();
+  const dir = path.join(base, 'p', 'q');
+  const out = await target.withFolder(dir, async () => fs.writeFileSync(path.join(dir, 'keep.txt'), 'x'));
+  assert.equal(out.left, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'keep.txt'), 'utf8'), 'x');
+});
+
+test('withFolder: a failing call still removes the recreated folder and rethrows; a bad path is refused before anything is created', async () => {
+  const base = h.tempDir();
+  const dir = path.join(base, 'x', 'y');
+  await assert.rejects(target.withFolder(dir, async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(fs.existsSync(path.join(base, 'x')), false);
+  await assert.rejects(target.withFolder(`${base}/z\n/cd /etc`, async () => assert.fail('must not run')), /cannot use the folder/);
+  await assert.rejects(target.withFolder('relative/dir', async () => assert.fail('must not run')), /not absolute/);
+  assert.deepEqual(fs.readdirSync(base), [], 'nothing was created');
+});
+
+test('withFolder: refuses a path that is a file now, a folder with nothing of its path below the root, and a network path', async () => {
+  const base = h.tempDir();
+  const file = path.join(base, 'was-a-folder');
+  fs.writeFileSync(file, '');
+  await assert.rejects(target.withFolder(file, async () => assert.fail('must not run')), /is not a folder any more/);
+  await assert.rejects(target.withFolder(path.join(file, 'below'), async () => assert.fail('must not run')), /is not a folder/);
+  // A drive that is not mounted: its root does not exist (a stub file system where nothing exists).
+  const nothing = { ...fs, statSync: () => { throw Object.assign(new Error('no'), { code: 'ENOENT' }); }, promises: { ...fs.promises, mkdir: async () => assert.fail('must not create') } };
+  await assert.rejects(target.withFolder('D:\\work\\proj', async () => assert.fail('must not run'), { fsApi: nothing, p: path.win32 }), /drive D:\\ is not available/);
+  const win = (value) => target.standInProblem(value, { fsApi: { ...fs, statSync: () => ({ isDirectory: () => true }) }, p: path.win32 });
+  assert.equal(win('\\\\server\\share\\proj'), 'it is on a network path');
+  assert.equal(win('//server/share/proj'), 'it is on a network path');
+  assert.equal(win('\\\\?\\UNC\\server\\share\\proj'), 'it is on a network path');
+  assert.equal(win('\\\\?\\C:\\work\\proj'), undefined, 'the local long-path form is not a network path');
+  assert.equal(win('C:\\proj'), undefined, 'a folder right below an existing drive root can stand in');
+  assert.equal(target.standInProblem(path.join(base, 'a', 'b')), undefined);
+  assert.equal(target.cannotRecreate(file), `${file} is not a folder any more`);
+  assert.equal(target.cannotRecreate('relative/dir'), 'its path is not absolute');
+});
+
+test('withFolder: a recreated folder that cannot be removed (busy) is reported as left, never forced', async () => {
+  const base = h.tempDir();
+  const dir = path.join(base, 'busy');
+  const busy = { ...fs, statSync: fs.statSync, promises: { ...fs.promises, rmdir: async () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }); } } };
+  const out = await target.withFolder(dir, async () => 'ok', { fsApi: busy });
+  assert.deepEqual(out, { result: 'ok', recreated: true, left: true });
+  assert.equal(fs.existsSync(dir), true);
+});
+
+test('withFolder: stand-ins run one at a time across callers, so sibling folders under one missing parent never pull it away', async () => {
+  const base = h.tempDir();
+  const parent = path.join(base, 'gone');
+  const seen = [];
+  let active = 0;
+  let most = 0;
+  const use = (name) => target.withFolder(path.join(parent, name), async () => {
+    active += 1;
+    most = Math.max(most, active);
+    await new Promise((r) => setTimeout(r, 20));
+    seen.push(fs.existsSync(path.join(parent, name)));
+    active -= 1;
+  });
+  const failing = target.withFolder(path.join(parent, 'x'), async () => { throw new Error('boom'); });
+  await Promise.all([use('b'), use('c'), use('b'), assert.rejects(failing, /boom/)]);
+  assert.deepEqual(seen, [true, true, true]);
+  assert.equal(most, 1);
+  assert.equal(fs.existsSync(parent), false, 'nothing is left behind');
+});
+
+test('withFolder removes only the levels it created, even when mkdir reports the first one in another spelling (Windows)', async () => {
+  const base = h.tempDir();
+  const dir = path.join(base, 'x', 'y');
+  // On Windows the path mkdir returns need not equal the joined path character for character.
+  const respelling = { ...fs, statSync: fs.statSync, promises: { ...fs.promises, mkdir: async (...args) => String(await fs.promises.mkdir(...args)).toUpperCase() } };
+  const out = await target.withFolder(dir, async () => fs.existsSync(dir), { fsApi: respelling });
+  assert.deepEqual(out, { result: true, recreated: true, left: false });
+  assert.equal(fs.existsSync(path.join(base, 'x')), false, 'the created levels are gone');
+  assert.equal(fs.existsSync(base), true, 'the empty parent that existed before stays');
+});

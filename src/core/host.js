@@ -137,12 +137,37 @@ function runError(err, stderr, timeoutMs, file) {
   return out;
 }
 
+/** The error of a call whose working folder is gone (a renamed or deleted project): code 'ENOCWD', the folder in `.folder`. */
+function missingFolderError(folder) {
+  return Object.assign(new Error(`the folder ${folder} no longer exists`), { code: 'ENOCWD', folder });
+}
+
+/** True when `dir` is an existing directory (not a file). One synchronous `stat`, for checks on a hot path that must not yield. */
+function isDirectorySync(dir) {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** True when `dir` is an existing directory. One `stat`. */
+async function isDirectory(dir) {
+  try {
+    return (await fs.promises.stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Run a program without a shell; resolves stdout. Always has a timeout (child is killed). Rejects with an Error whose
- * `.code` is 'ENOENT' (program missing), 'ETIMEDOUT', 'ESHIM' (see spawnPlan) or the exit code.
+ * `.code` is 'ENOENT' (program missing), 'ENOCWD' (the working folder is gone: spawning there would also say ENOENT,
+ * which must not read as a missing program), 'ETIMEDOUT', 'ESHIM' (see spawnPlan) or the exit code.
  * O(output) time and memory, bounded by `maxBuffer`.
  */
 async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env } = {}) {
+  if (cwd !== undefined && !await isDirectory(cwd)) throw missingFolderError(cwd);
   const plan = await spawnPlan(file, args);
   const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
@@ -156,6 +181,11 @@ async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = M
 /** True when `err` says the program does not exist. */
 function isMissingProgram(err) {
   return Boolean(err) && err.code === 'ENOENT';
+}
+
+/** True when `err` says the working folder of the call does not exist (see `run`). */
+function isMissingFolder(err) {
+  return Boolean(err) && err.code === 'ENOCWD';
 }
 
 /** True while process `pid` exists. */
@@ -428,6 +458,6 @@ async function readTail(file, bytes) {
 }
 
 module.exports = {
-  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, ProcessTable, parseProcStat, parsePsOutput,
+  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
   parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
 };

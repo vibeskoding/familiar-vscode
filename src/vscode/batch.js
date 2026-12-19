@@ -1,6 +1,6 @@
 'use strict';
-// Actions on a whole folder group (Background or Archived grouped by folder): each applies to the sessions it is meaningful
-// for, skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
+// Actions on a whole folder group (Background or Archived grouped by folder, or a folder of Projects with the folders below it):
+// each applies to the sessions it is meaningful for, never to the folder on disk; skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
 // The per-session work is the extension's own: `runJob` (claude stop / rm), `host.killProcess`, the Deletion flow and Moving.
 const notify = require('./notify');
 const { host, ids, model, tasks, text, util } = require('../core');
@@ -27,7 +27,7 @@ class GroupActions {
    * Run one action over `folder.sessions` (`{ label, sessions }` of a folder node). `spec`: `verb`/`past` (words), `eligible`
    * (session -> bool), `why` (the reason the others are skipped, e.g. `not running`), `detail` (what a confirmation adds; none = no confirmation),
    * `each` (one session) or `bulk` (all at once), and `guard` for actions that end a process: `skip` leaves out the sessions
-   * that are working or have background tasks (counted as skipped), `confirm` keeps them and names their work in the one modal.
+   * that are working or have background tasks (counted as skipped), `confirm` keeps them and names their work in the one question.
    * One transcript read per running session, at most four at a time. Resolves nothing; the user is told the outcome in one message.
    */
   async apply(folder, spec) {
@@ -69,7 +69,7 @@ class GroupActions {
     else notify.info(message);
   }
 
-  /** The one modal of a destructive action: the folder, the count, the first titles (with the work in flight, if any), and what the action does. */
+  /** The one question (a notification) of a destructive action: the folder, the count, the first titles (with the work in flight, if any), and what the action does. */
   askOnce(spec, label, list, notes = new Map()) {
     const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}${notes.has(s) ? ` (${notes.get(s)})` : ''}`);
     const more = list.length > MAX_TITLES_SHOWN ? [`and ${list.length - MAX_TITLES_SHOWN} more`] : [];
@@ -127,15 +127,21 @@ class GroupActions {
     });
   }
 
-  /** Delete Permanently for every session of the folder: the Deletion flow skips the running ones and asks once. */
+  /** Delete Permanently for every session of the folder: the Deletion flow skips the running ones and asks once; the folder stays. */
   deletePermanently(folder) {
-    return this.deps.deletion.runMany(folder.sessions, folder.label);
+    return this.deps.deletion.runMany(folder.sessions, folder.label, { folder: folder.path });
   }
 
-  /** Move All to This Window's Folder for the sessions of another folder: pick the folder (if several), ask once, move. */
+  /** Move All to This Project for the sessions of another folder: pick the folder (if several), ask once, move. */
   async moveHere(folder) {
     const target = await this.deps.moving.targetFolder();
     if (target) await this.deps.moving.moveMany(folder.sessions, target, { ask: 'always', here: true });
+  }
+
+  /** Move All to Folder…: pick any folder (this window's, another session's, or Browse…), ask once, move every session there. */
+  async moveToFolder(folder) {
+    const target = await this.deps.moving.pickFolder(folder.path);
+    if (target) await this.deps.moving.moveMany(folder.sessions, target, { ask: 'always' });
   }
 }
 

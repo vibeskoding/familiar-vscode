@@ -29,4 +29,118 @@ function sanitizeError(err) {
   return cleanDisplay(first.replace(SECRETS, '[redacted]'), MAX_ERROR_CHARS);
 }
 
-module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, forNotice, sanitizeError };
+// Where a run without spaces may break: after a path separator or a joining punctuation mark.
+const SOFT_BREAK = /[/\\\-_.,;:=&?@+|]/;
+const PATH_SEPARATOR = /[/\\]/;
+const ELLIPSIS = '…';
+// A soft break is used only when it keeps at least this share of the room filled; otherwise the run is cut at the room.
+const MIN_SOFT_FILL = 0.5;
+// Characters drawn two cells wide: East Asian wide and full-width forms, and emoji.
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const GRAPHEMES = typeof Intl === 'object' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('und', { granularity: 'grapheme' }) : undefined;
+
+/** The user-perceived characters of `s` (grapheme clusters: an accent stays on its letter, a flag or joined emoji stays whole). */
+const graphemesOf = (s) => (GRAPHEMES ? Array.from(GRAPHEMES.segment(s), (x) => x.segment) : Array.from(s));
+
+/** Cells one grapheme takes on screen: 2 for a wide one (CJK, emoji), else 1. */
+const cellsOf = (g) => (WIDE.test(g) ? 2 : 1);
+
+/** Cells `s` takes on screen. O(length). */
+const displayWidth = (s) => graphemesOf(String(s)).reduce((n, g) => n + cellsOf(g), 0);
+
+/**
+ * How many graphemes of `g` from `pos` fit in `free` cells (`w` = their cells): up to the last path separator, else the
+ * last other soft break, when that fills at least half; else as many as fit; always at least one, so every call makes
+ * progress. O(free).
+ */
+function headCount(g, w, pos, free) {
+  let k = 0;
+  let used = 0;
+  while (pos + k < g.length && used + w[pos + k] <= free) {
+    used += w[pos + k];
+    k += 1;
+  }
+  if (pos + k >= g.length) return Math.max(k, 1);
+  // A path separator is the best place to break, then any other joining mark.
+  for (const mark of [PATH_SEPARATOR, SOFT_BREAK]) {
+    for (let i = k; i > Math.floor(k * MIN_SOFT_FILL); i -= 1) {
+      if (mark.test(g[pos + i - 1])) return i;
+    }
+  }
+  return Math.max(k, 1);
+}
+
+/** `line` cut to at most `max - 1` cells, then an ellipsis. */
+function withEllipsis(line, max) {
+  let used = 0;
+  let out = '';
+  for (const g of graphemesOf(line)) {
+    if (used + cellsOf(g) > max - 1) break;
+    used += cellsOf(g);
+    out += g;
+  }
+  return `${out.trimEnd()}${ELLIPSIS}`;
+}
+
+/**
+ * `value` as lines of at most `width` cells (a wide CJK character or an emoji takes two), the first at most `firstWidth`
+ * (room left after a label): cleaned to one line first, broken at spaces; a run without spaces that does not fit breaks
+ * after a path separator or punctuation, else anywhere between two user-perceived characters (never inside an emoji, a
+ * flag or a letter with its accent). At most `maxLines` lines; when the text goes on, the last line ends in an ellipsis.
+ * Returns [] for empty text. O(length of value): every grapheme is measured and copied once.
+ */
+function wrapLines(value, { width, firstWidth = width, maxLines = Infinity } = {}) {
+  if (!(width >= 1) || !(firstWidth >= 1) || !(maxLines >= 1)) throw new Error('wrapLines needs a width and a line count of at least 1');
+  const words = cleanDisplay(value, Infinity).split(' ').filter(Boolean);
+  const lines = [];
+  let line = [];
+  let used = 0;
+  let cut = false;
+  const room = () => (lines.length ? width : firstWidth);
+  const flush = () => {
+    lines.push(line.join(''));
+    line = [];
+    used = 0;
+  };
+  const add = (gap, part, cells) => {
+    if (gap) line.push(' ');
+    line.push(...part);
+    used += gap + cells;
+  };
+  for (let n = 0; n < words.length && !cut; n += 1) {
+    const g = graphemesOf(words[n]);
+    const w = g.map(cellsOf);
+    let rest = w.reduce((a, b) => a + b, 0);
+    let pos = 0;
+    while (pos < g.length) {
+      if (lines.length >= maxLines) {
+        cut = true;
+        break;
+      }
+      const gap = line.length ? 1 : 0;
+      const free = room() - used - gap;
+      if (rest <= free) {
+        add(gap, g.slice(pos), rest);
+        pos = g.length;
+      } else if (line.length && (rest <= room() || free < Math.ceil(room() * MIN_SOFT_FILL))) {
+        flush();
+      } else {
+        const take = headCount(g, w, pos, Math.max(free, 1));
+        let cells = 0;
+        for (let i = pos; i < pos + take; i += 1) cells += w[i];
+        add(gap, g.slice(pos, pos + take), cells);
+        rest -= cells;
+        pos += take;
+        flush();
+      }
+    }
+  }
+  if (line.length) {
+    if (lines.length < maxLines) flush();
+    else cut = true;
+  }
+  if (cut && lines.length) lines[lines.length - 1] = withEllipsis(lines[lines.length - 1], lines.length === 1 ? firstWidth : width);
+  return lines;
+}
+
+module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, forNotice, sanitizeError, wrapLines, displayWidth };

@@ -15,9 +15,9 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Why did my session leave the chat panel when I clicked it in Background?** The panel cannot open a running session, so Familiar stops an idle background process and reopens it in the panel under the same id. A session that is working or still has background agents or commands running is never stopped by a click: it opens in a terminal, and "Stop and open in panel" is the explicit choice.
 
-**How do I continue a session of another folder in this window's chat panel?** Right-click it and choose **Move to This Window's Folder**, or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. **Move to Folder…** and dragging session rows onto a folder move to any folder.
+**How do I continue a session of another folder in this window's chat panel?** Click it and choose **Move to This Project** in the notification, right-click it and choose **Move to This Project**, or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. **Move to Folder…** and dragging session rows onto a folder move to any folder.
 
-**A session vanished from Background. Is it lost?** No. Claude Code can resume a background session in a chat panel by itself; Familiar shows a notice when that happens. Look under **Open in Chat** in Projects.
+**A session vanished from Background. Is it lost?** No. Claude Code can resume a background session in a chat panel by itself; Familiar shows a notice when that happens. Look under **Chat Panel** in Projects.
 
 **I closed a tab and the session is still running. Is that a bug?** No, that is the point. Turn it off with `familiar.keepOnClose`.
 

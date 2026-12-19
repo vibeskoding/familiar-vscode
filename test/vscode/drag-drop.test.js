@@ -11,8 +11,8 @@ const { parseSessionIds } = require('../../src/core/ids');
 
 const MIME = 'application/vnd.code.tree.familiar.session';
 
-/** Resolves once Background lists at least one session (an empty custom group does not count). */
-const ready = (t) => waitFor(async () => (await t.view('background').options.treeDataProvider.getChildren()).some((n) => n.children && n.children().length > 0), 'the listed rows');
+/** Resolves once Background lists at least one session: a top-level row, or a group with rows (an empty custom group does not count). */
+const ready = (t) => waitFor(async () => (await t.view('background').options.treeDataProvider.getChildren()).some((n) => n.session || (n.children && n.children().length > 0)), 'the listed rows');
 const warnings = (t) => t.messages('warning');
 const infos = (t) => t.messages('info');
 
@@ -24,7 +24,7 @@ async function drop(t, rows, target, view = 'background') {
   await controller.handleDrop(target, transfer);
 }
 
-/** Two projects with two sessions and one, plus a session of this window's folder so that its group exists. */
+/** Two projects with two sessions and one, plus a session of this window's folder (a top-level row: that folder has no node). */
 function projects(t) {
   const a = t.dir('proj-a');
   const b = t.dir('proj-b');
@@ -67,17 +67,22 @@ test('parseSessionIds keeps only distinct valid session ids of a JSON array, at 
   assert.equal(parseSessionIds(JSON.stringify(many), 500).length, 500);
 });
 
-test('a drop on a folder group moves every dragged session there after one modal that names the count, the sources and the target', async () => {
+test('a drop on a row of this window\'s folder (it has no folder node) moves every dragged session there after one question that names the count, the sources and the target', async () => {
   const t = window({ answers: ['Move'] });
   try {
     const { a, b } = projects(t);
     await ready(t);
-    const group = (await t.view('background').options.treeDataProvider.getChildren()).find((n) => n.folder && n.folder.path === FOLDER);
+    const roots = await t.view('background').options.treeDataProvider.getChildren();
+    assert.equal(roots.some((n) => n.folder && n.folder.path === FOLDER), false, 'no folder node for this window\'s folder');
+    const group = roots.find((n) => n.session && n.session.sessionId === sid(9));
+    assert.equal(group.groupRoot, FOLDER, 'the top-level row stands for its folder');
     const before = t.stub.listings();
     await drop(t, [...t.rows.slice(0, 3)], group);
     const ask = warnings(t)[0];
-    assert.equal(warnings(t).length, 1, 'one modal for the whole drop');
-    assert.equal(ask.message, "Move 3 sessions to this window's folder?");
+    assert.equal(warnings(t).length, 1, 'one question for the whole drop');
+    assert.ok(ask.message.startsWith('Move 3 sessions to this project?'), ask.message);
+    assert.ok(ask.message.length > 'Move 3 sessions to this project?'.length, 'the detail is folded into the notification text');
+    assert.equal(ask.modal, false, 'a notification, not a modal dialog');
     assert.deepEqual(ask.items, ['Move']);
     assert.ok(ask.detail.includes(a) && ask.detail.includes(b) && ask.detail.includes(`To: ${FOLDER}`), ask.detail);
     for (const n of [1, 2, 3]) {
@@ -102,7 +107,7 @@ test('a drop on a session row moves the sessions to that row\'s folder', async (
     const { a, b } = projects(t);
     await ready(t);
     await drop(t, [t.rows[0], t.rows[1]], { session: t.rows[2] });
-    assert.equal(warnings(t)[0].message, `Move 2 sessions to "proj-b"?`);
+    assert.ok(warnings(t)[0].message.startsWith('Move 2 sessions to "proj-b"?'), warnings(t)[0].message);
     assert.equal(fs.existsSync(t.transcriptIn(b, sid(1))), true);
     assert.equal(fs.existsSync(t.transcriptIn(b, sid(2))), true);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), false);
@@ -117,10 +122,10 @@ test('a drop on the folder the sessions are already in does nothing; a mixed dro
     const { a, b } = projects(t);
     await ready(t);
     await drop(t, [t.rows[0], t.rows[1]], { folder: { path: `${a}${path.sep}` } });
-    assert.deepEqual(t.run.fake.state.messages, [], 'no modal, no message');
+    assert.deepEqual(t.run.fake.state.messages, [], 'no question, no message');
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), true);
     await drop(t, [t.rows[0], t.rows[2]], { folder: { path: a } });
-    assert.equal(warnings(t)[0].message, `Move "Chat 3" to "proj-a"?`, 'only the one that is elsewhere');
+    assert.ok(warnings(t)[0].message.startsWith('Move "Chat 3" to "proj-a"?'), `only the one that is elsewhere: ${warnings(t)[0].message}`);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(3))), true);
     assert.equal(fs.existsSync(t.transcriptIn(b, sid(3))), false);
   } finally {
@@ -128,7 +133,7 @@ test('a drop on the folder the sessions are already in does nothing; a mixed dro
   }
 });
 
-test('declining the modal moves nothing', async () => {
+test('declining the question moves nothing', async () => {
   const t = window({ answers: [] });
   try {
     const { a } = projects(t);
@@ -156,7 +161,7 @@ test('sessions open in a chat panel (this or another window) or in a terminal ar
     );
     await ready(t);
     await drop(t, [t.rows[2], ...t.rows.slice(4)], { folder: { path: a } });
-    assert.equal(warnings(t)[0].message, 'Move "Chat 3" to "proj-a"?');
+    assert.ok(warnings(t)[0].message.startsWith('Move "Chat 3" to "proj-a"?'), warnings(t)[0].message);
     assert.equal(infos(t).at(-1).message, 'Moved 1 of 4 sessions to "proj-a". Skipped 3: 3 open in a chat panel or a terminal.');
     for (const n of [4, 5, 6]) assert.equal(fs.existsSync(t.transcriptIn(c, sid(n))), true, `session ${n} stays`);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(3))), true);
@@ -165,7 +170,7 @@ test('sessions open in a chat panel (this or another window) or in a terminal ar
   }
 });
 
-test('only panel or terminal sessions: one warning in the session\'s own words and no modal', async () => {
+test('only panel or terminal sessions: one warning in the session\'s own words and no question', async () => {
   const t = window({ answers: ['Move'] });
   try {
     const { a } = projects(t);
@@ -175,7 +180,7 @@ test('only panel or terminal sessions: one warning in the session\'s own words a
     await drop(t, [t.rows.at(-1)], { folder: { path: a } });
     assert.equal(warnings(t).length, 1);
     assert.match(warnings(t)[0].message, /"In panel" is open in a chat panel of this window\. Close it there first/);
-    assert.equal(warnings(t)[0].items.length, 0, 'a message, not the modal');
+    assert.equal(warnings(t)[0].items.length, 0, 'a message, not the question');
   } finally {
     t.cleanup();
   }
@@ -288,7 +293,7 @@ test('in custom mode a drop on a group assigns the group (no move); Ungrouped ta
     assert.equal(t.run.context.globalState.get(`familiar.assign.${sid(2)}`), 'billing', 'a drop on a row of a group joins that group');
     await drop(t, [t.rows[0]], { contextValue: 'background.ungrouped', label: 'Ungrouped' });
     assert.equal(t.run.context.globalState.get(`familiar.assign.${sid(1)}`), undefined);
-    assert.equal(t.run.fake.state.messages.length, 0, 'no modal, no message, no move');
+    assert.equal(t.run.fake.state.messages.length, 0, 'no question, no message, no move');
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), true);
     assert.deepEqual(t.stub.jobCalls(), []);
     await t.controller('background').handleDrop({ folder: { path: a } }, (() => { const x = dataTransfer(); x.set(MIME, new (t.run.fake.vscode.DataTransferItem)(JSON.stringify([sid(3)]))); return x; })());

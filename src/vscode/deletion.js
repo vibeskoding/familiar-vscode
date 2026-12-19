@@ -3,8 +3,8 @@
 const path = require('path');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { host, ids, model, tasks, text, trash, util } = require('../core');
-const { cliMessage } = require('./cli');
+const { host, ids, model, sources, tasks, text, trash, util } = require('../core');
+const { cliMessage, jobCwd } = require('./cli');
 
 const RESTORE = 'Restore';
 const DELETE = 'Delete Permanently';
@@ -63,11 +63,25 @@ class Deletion {
     }
   }
 
-  /** Remove the (already stopped) background rows of one session from the agent view. */
+  /**
+   * Remove the (already stopped) background rows of one session from the agent view. `claude rm` also deletes a job's own
+   * worktree, a folder, so it runs only for a job whose state.json was read and runs without isolation (`bgIsolation` absent
+   * or `none`); any other job, or one whose state cannot be read, is left to the trash move, which takes its job folder.
+   * Delete never deletes a folder. A job runs from the home folder when its folder is gone.
+   */
   async removeRows(rows) {
     for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
-      await this.deps.runClaude(['rm', r.id], this.deps.cwdFor(r)).catch(() => undefined);
+      if (!await this.sharesFolder(r.id)) continue;
+      await this.deps.runClaude(['rm', r.id], jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
     }
+  }
+
+  /** True only when job `id`'s state.json was read and it runs in the session's folder, not in a worktree of its own. */
+  async sharesFolder(id) {
+    const read = await sources.readJobState(host.configDir(), id);
+    if (!read || !read.job) return false;
+    const isolation = read.job.bgIsolation;
+    return isolation === undefined || isolation === null || isolation === '' || isolation === 'none';
   }
 
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */
@@ -113,8 +127,7 @@ class Deletion {
     }
     const note = tasks.lossNote(await tasks.checkStop(running[0]));
     const detail = ['Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.', note].filter(Boolean).join('\n\n');
-    const choice = await notify.warn(message, { modal: true, detail }, STOP);
-    if (choice !== STOP) return;
+    if (!await notify.confirm(message, detail, STOP)) return;
     try {
       await this.stopRunning(running);
       notify.info(`"${title}" is stopped. Run Delete Permanently again to delete it.`);
@@ -170,10 +183,10 @@ class Deletion {
 
   /**
    * Delete the sessions of a folder group: those whose process runs anywhere, or that cannot be planned, are skipped and
-   * counted; one modal names the folder and the count; at most four are moved at a time; one refresh and one message at the
+   * counted; one question names the folder and the count; at most four are moved at a time; one refresh and one message at the
    * end. The per-session flow (`plan`, `deleteOne`, the trash) is the one `run` uses.
    */
-  async runMany(sessions, label) {
+  async runMany(sessions, label, { folder } = {}) {
     let live;
     try {
       live = await this.deps.agents.list({ maxAgeMs: RECENT_LIST_MS });
@@ -199,7 +212,8 @@ class Deletion {
     const files = planned.reduce((sum, i) => sum + i.plan.items.reduce((n, it) => n + it.files, 0), 0);
     const titles = planned.slice(0, MAX_TITLES_SHOWN).map((i) => `· ${text.forNotice(i.title)}`);
     const more = planned.length > MAX_TITLES_SHOWN ? [`and ${planned.length - MAX_TITLES_SHOWN} more`] : [];
-    const detail = [`${files} file(s) move to ${planned[0].plan.trashRoot}, where Restore Deleted Session finds them:`, ...titles, ...more, trash.HISTORY_NOTE].join('\n');
+    const kept = folder ? `Only the conversations are deleted: the folder ${folder} and its files stay.` : 'Only the conversations are deleted: no folder or project file is touched.';
+    const detail = [`${files} file(s) move to ${planned[0].plan.trashRoot}, where Restore Deleted Session finds them:`, ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
     if (!await this.deps.confirm(`Delete ${planned.length} session(s) of "${text.forNotice(label)}" permanently?`, detail, DELETE)) return;
     let results;
     try {

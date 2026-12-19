@@ -90,8 +90,9 @@ test('one render reads the store once, however many sessions there are', async (
     await waitFor(() => stub.calls.length > 0, 'the first listing');
     const children = (view) => run.fake.state.views[`familiar.${view}`].options.treeDataProvider.getChildren();
     // The listing also takes a process snapshot, which can take seconds on Windows: wait for the rows, not a fixed delay.
-    // A loading row stands in until the first listing arrives: wait for the session groups, which are what read the store.
-    await waitFor(async () => (await children('background')).some((n) => n.children), 'the listed rows', LISTING_WAIT_MS);
+    // A loading row stands in until the first listing arrives: wait for the session rows, which are what read the store. The
+    // sessions of this window's only folder are top-level rows (no folder node).
+    await waitFor(async () => (await children('background')).some((n) => n.session), 'the listed rows', LISTING_WAIT_MS);
     const { globalState } = run.context;
     const original = globalState.keys;
     let reads = 0;

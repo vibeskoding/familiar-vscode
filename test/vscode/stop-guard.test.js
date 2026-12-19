@@ -112,7 +112,7 @@ test('Stop All skips the sessions with background tasks and counts them separate
     t.rows.push(job(3, { cwd: a }));
     const node = await groupNode(t, 'proj-a');
     const opened = await countingOpens(() => t.command('familiar.group.stop', node));
-    assert.equal(warnings(t)[0].message, 'Stop 1 session(s) of "proj-a"?');
+    assert.ok(warnings(t)[0].message.startsWith('Stop 1 session(s) of "proj-a"?'));
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')), ['stop ab12cd02']);
     assert.equal(infos(t).at(-1).message, 'Stopped 1 of 3 sessions of "proj-a"; skipped 1 (not running); skipped 1 (still running background tasks).');
     assert.deepEqual([...opened.values()], [1, 1]);
@@ -136,7 +136,7 @@ test('Stop All with only busy sessions asks nothing and says so', async () => {
   }
 });
 
-test('Kill All names the work in flight in its one modal and kills only after the confirmation', async () => {
+test('Kill All names the work in flight in its one question and kills only after the confirmation', async () => {
   const stub = killed();
   const t = window({ answers: [] });
   try {

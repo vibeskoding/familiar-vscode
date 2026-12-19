@@ -199,9 +199,9 @@ function stubTable() {
   return { restore: () => { host.ProcessTable.prototype.snapshot = original; } };
 }
 
-const openInChat = async (run) => {
+const inChatPanel = async (run) => {
   const roots = await run.fake.state.views['familiar.projects'].options.treeDataProvider.getChildren();
-  return roots.some((r) => r.label === 'Open in Chat');
+  return roots.some((r) => r.label === 'Chat Panel');
 };
 
 test('this window writes a heartbeat for the others and removes it on dispose', async () => {
@@ -234,15 +234,15 @@ test('a chat whose parent is another window\'s registered host shows as open in 
   try {
     await waitFor(() => stub.calls.length > 0, 'the first listing');
     await delay(SETTLE_MS);
-    assert.equal(await openInChat(run), false, 'an unregistered parent is just a terminal process');
+    assert.equal(await inChatPanel(run), false, 'an unregistered parent is just a terminal process');
     const dir = path.join(run.scratch, 'global-storage', 'windows.json.d');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, '6001.json'), JSON.stringify({ pid: 6001, startKey: 'host-key', at: Date.now() }));
     await run.fake.vscode.commands.executeCommand('familiar.refresh');
-    await waitFor(() => openInChat(run), 'the Open in Chat group');
+    await waitFor(() => inChatPanel(run), 'the Chat Panel group');
     fs.writeFileSync(path.join(dir, '6001.json'), JSON.stringify({ pid: 6001, startKey: 'reused-pid', at: Date.now() }));
     await run.fake.vscode.commands.executeCommand('familiar.refresh');
-    await waitFor(async () => !await openInChat(run), 'the group to go: a reused pid is not that window');
+    await waitFor(async () => !await inChatPanel(run), 'the group to go: a reused pid is not that window');
   } finally {
     stub.restore();
     table.restore();

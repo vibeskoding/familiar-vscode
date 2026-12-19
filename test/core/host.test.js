@@ -432,3 +432,15 @@ test('isExtensionHost is re-exported', () => {
   assert.equal(host.isExtensionHost('node --type=extensionHost'), true);
   assert.equal(host.isExtensionHost('zsh'), false);
 });
+
+test('sameProcess and killProcess ask the table for a fresh answer, never a cached one (pid reuse)', async () => {
+  const asked = [];
+  const table = { snapshot: async (pids, opts) => { asked.push({ pids, opts }); return new Map([[5000, { ppid: 1, command: 'claude', startKey: 'K1' }]]); } };
+  assert.equal(await host.sameProcess(5000, 'K1', { table }), true);
+  await host.killProcess(5000, 'K1', { table, kill: () => {} });
+  assert.equal(asked.length, 2);
+  for (const call of asked) {
+    assert.deepEqual(call.pids, [5000]);
+    assert.equal(call.opts.fresh, true);
+  }
+});

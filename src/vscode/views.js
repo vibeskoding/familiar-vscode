@@ -81,15 +81,14 @@ const isBackgroundRow = (s) => s.kind === 'background';
 
 /**
  * The rows of Background: its background rows plus the sessions open in a chat panel (this window and others), one row per
- * conversation. A panel row replaces a background row of the same session that has no running job (a leftover), and yields to a
- * running one. Panel rows are never archived: the caller passes only the rows that are not. O(n).
+ * conversation. When a conversation has a panel row and a background job row, the panel row is shown, always: a second process next
+ * to a chat panel is the fork case, and the panel row's menu is the safe one. Panel rows are never archived: the caller passes only
+ * the rows that are not. O(n).
  */
 function withPanelRows(live, panels) {
   const open = new Map();
   for (const s of panels) if (s.sessionId && !open.has(s.sessionId)) open.set(s.sessionId, s);
-  const running = new Set(live.filter((s) => model.isRunningJob(s) && s.sessionId).map((s) => s.sessionId));
-  const kept = live.filter((s) => model.isRunningJob(s) || !(s.sessionId && open.has(s.sessionId)));
-  return [...kept, ...[...open.values()].filter((s) => !running.has(s.sessionId))];
+  return [...live.filter((s) => !(s.sessionId && open.has(s.sessionId))), ...open.values()];
 }
 
 /** Every session of a project tree node and of the folders below it. */

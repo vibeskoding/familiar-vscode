@@ -143,7 +143,7 @@ test('custom groups list a panel row under its group, Ungrouped by default', asy
   }
 });
 
-test('one row per conversation: a panel row replaces a leftover stopped job and yields to a running one', async () => {
+test('one row per conversation: the panel row is shown whether the job row is stopped or running', async () => {
   const t = window();
   try {
     t.write(FOLDER, sid(1));
@@ -152,7 +152,7 @@ test('one row per conversation: a panel row replaces a leftover stopped job and 
     await t.command('familiar.refresh');
     const rows = await waitFor(async () => { const r = await rowsOf(t); return r.length >= 2 && r; }, 'the rows');
     const names = rows.map((r) => r.item.session.name).sort();
-    assert.deepEqual(names, ['Job 2', 'Panel 1'], 'session 1: the panel row; session 2: the running job');
+    assert.deepEqual(names, ['Panel 1', 'Panel 2'], 'a panel row always wins: a second process next to a panel is the fork case');
   } finally {
     t.cleanup();
   }
@@ -223,7 +223,7 @@ test('the batch actions of a folder group never touch its panel rows; a group of
   }
 });
 
-test('a session that is open in a panel and still has a pending removal is shown as the panel row, and the removal never runs', async () => {
+test('a session that is open in a panel and still has a pending removal shows the panel row before and after the deadline, and the removal never runs', async () => {
   const t = window({ restoreWindowMs: 500 });
   try {
     t.rows.push(running(1));
@@ -231,9 +231,13 @@ test('a session that is open in a panel and still has a pending removal is shown
     await t.command('familiar.remove', row);
     t.rows.push(panel(1));
     await t.command('familiar.refresh');
-    const rows = await waitFor(async () => { const r = await rowsOf(t); return r.length === 1 && r; }, 'the panel row');
-    assert.equal(rows[0].item.contextValue, 'background.panelHere', 'a removal of the background job never hides a chat open in a panel');
-    await waitFor(() => t.run.fake.state.status.some((x) => /is open in a chat panel again, so it stays in Background/.test(x)), 'the removal to be dropped at its deadline');
+    const contexts = async () => (await rowsOf(t)).map((r) => r.item.contextValue);
+    // However slow the machine is, the panel row is the only row, whether the removal is still waiting or has been dropped.
+    await waitFor(async () => (await contexts()).length === 1, 'the panel row');
+    assert.deepEqual(await contexts(), ['background.panelHere'], 'a removal of the background job never hides a chat open in a panel');
+    await waitFor(() => t.run.fake.state.status.some((x) => /is open in a chat panel again, so it stays in Background/.test(x)), 'the removal to be dropped at its deadline', 15000);
+    await t.command('familiar.refresh');
+    assert.deepEqual(await contexts(), ['background.panelHere'], 'and still, once the background job is shown again');
     assert.deepEqual(t.stub.jobCalls(), [], 'no claude rm on a session that is open in a panel');
   } finally {
     t.cleanup();

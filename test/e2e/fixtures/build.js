@@ -10,6 +10,20 @@ const FAKE_CLAUDE = path.join(__dirname, 'fake-claude.js');
 const MS_PER_SECOND = 1000;
 const FAKE_POLL_SECONDS = 2;
 
+/**
+ * The program `familiar.claudePath` points to. POSIX: the fake CLI itself (a script with a shebang). Windows cannot run
+ * a script, so the fake is copied next to an npm-style `claude.cmd` shim; Familiar runs such a shim as `node <entry>`
+ * (see `planShim` in src/core/host.js), which is the path a real npm-installed `claude.cmd` takes too.
+ */
+function installFakeCli(root) {
+  if (process.platform !== 'win32') return FAKE_CLAUDE;
+  const bin = folderOf(root, 'bin');
+  fs.copyFileSync(FAKE_CLAUDE, path.join(bin, 'fake-claude.js'));
+  const shim = path.join(bin, 'claude.cmd');
+  fs.writeFileSync(shim, ['@ECHO off', 'SET dp0=%~dp0', 'node "%dp0%\\fake-claude.js" %*', ''].join('\r\n'));
+  return shim;
+}
+
 /** Creates `<base>/<name>` (and parents) and returns its path. */
 function folderOf(base, name) {
   const dir = path.join(base, name);
@@ -51,10 +65,12 @@ function agentRow(row, cwd, now, pid) {
 }
 
 /** The user settings: familiar.claudePath is machine-scoped, so only the user settings (not the workspace) may set it. */
-function userSettings() {
+function userSettings(claudePath) {
   return {
-    'familiar.claudePath': FAKE_CLAUDE,
+    'familiar.claudePath': claudePath,
     'familiar.pollSeconds': FAKE_POLL_SECONDS,
+    // The chat panel stand-in receives the open URIs; without this VS Code asks first whether it may open them.
+    'extensions.confirmedUriHandlerExtensionIds': ['anthropic.claude-code'],
     'workbench.startupEditor': 'none',
     'workbench.tips.enabled': false,
     'update.mode': 'none',
@@ -77,6 +93,7 @@ function buildFixture(root, { livePid = process.pid, now = Date.now() } = {}) {
   const other = folderOf(work, 'beta');
   // An empty .git entry makes beta a repository of its own, so Background's folder grouping never depends on a repository above the fixture.
   folderOf(other, '.git');
+  const fakeClaude = installFakeCli(root);
   const userData = folderOf(root, 'user-data');
   const extensions = folderOf(root, 'extensions');
 
@@ -91,11 +108,12 @@ function buildFixture(root, { livePid = process.pid, now = Date.now() } = {}) {
   fs.writeFileSync(stateFile, JSON.stringify({ sessions }, null, 2));
 
   const settingsFile = path.join(folderOf(userData, 'User'), 'settings.json');
-  fs.writeFileSync(settingsFile, JSON.stringify(userSettings(), null, 2));
+  fs.writeFileSync(settingsFile, JSON.stringify(userSettings(fakeClaude), null, 2));
 
   return {
-    root, home, configDir, work, workspace, other, userData, extensions, stateFile, settingsFile, sessions, fakeClaude: FAKE_CLAUDE,
+    root, home, configDir, work, workspace, other, userData, extensions, stateFile, settingsFile, sessions, fakeClaude,
     logFile: path.join(root, 'fake-claude-calls.jsonl'),
+    panelLog: path.join(root, 'chat-panel-uris.txt'),
   };
 }
 

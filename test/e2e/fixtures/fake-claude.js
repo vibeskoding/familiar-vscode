@@ -3,7 +3,10 @@
 // A fake `claude` CLI for the end-to-end tests. It never talks to a network or a real session: every answer comes from
 // the JSON state file named by FAKE_CLAUDE_STATE, and every call is appended to FAKE_CLAUDE_LOG (one JSON line each).
 // Supported: agents --json --all | --resume <session> --bg [-- <prompt>] | stop <id> | rm <id> | attach <id> | --version.
+// The prompts it understands are `/rename <name>` and `/cd <folder>` (see `cd`); any other prompt just marks the session running.
+const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 
 const stateFile = process.env.FAKE_CLAUDE_STATE;
 const logFile = process.env.FAKE_CLAUDE_LOG;
@@ -40,7 +43,39 @@ function main() {
   return process.stdout.write(`${verb} ${target.id} ok\n`);
 }
 
-/** `--resume <session> --bg [-- <prompt>]`: marks the session as running again, or renames it for a `/rename` prompt. */
+/** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */
+const encode = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
+
+/**
+ * `/cd <folder>`, as Claude Code does it (its own behaviour, observed through the CLI): the transcript moves to the project
+ * folder of `folder` and keeps its session id, the records name the new folder, and a NEW background job of the session is
+ * listed in `folder` (state `working`, status `idle`: a local slash command never ends a turn) with a state file of its own.
+ * The jobs the session already had stay listed; whoever asked for the move removes them.
+ */
+function cd(state, target, folder) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  if (!configDir) return fail('CLAUDE_CONFIG_DIR is not set, refusing to move a transcript');
+  const from = path.join(configDir, 'projects', encode(target.cwd), `${target.sessionId}.jsonl`);
+  const toDir = path.join(configDir, 'projects', encode(folder));
+  fs.mkdirSync(toDir, { recursive: true });
+  const to = path.join(toDir, `${target.sessionId}.jsonl`);
+  const renamed = (line) => {
+    const record = JSON.parse(line);
+    return JSON.stringify(record.cwd ? { ...record, cwd: folder } : record);
+  };
+  const moved = `${fs.readFileSync(from, 'utf8').split('\n').filter(Boolean).map(renamed).join('\n')}\n`;
+  fs.writeFileSync(to, moved);
+  fs.unlinkSync(from);
+  const id = crypto.createHash('sha1').update(`${target.sessionId}:${folder}`).digest('hex').slice(0, 8);
+  const jobDir = path.join(configDir, 'jobs', id);
+  fs.mkdirSync(jobDir, { recursive: true });
+  fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ state: 'working', detail: 'cd', updatedAt: new Date().toISOString() }));
+  state.sessions.push({
+    kind: 'background', id, sessionId: target.sessionId, cwd: folder, name: target.name, state: 'working', status: 'idle', startedAt: Date.now(),
+  });
+}
+
+/** `--resume <session> --bg [-- <prompt>]`: marks the session as running again, renames it for `/rename`, moves it for `/cd`. */
 function resume([sessionId, ...flags]) {
   if (!flags.includes('--bg')) return fail('only --resume <id> --bg is supported');
   const state = read();
@@ -48,7 +83,9 @@ function resume([sessionId, ...flags]) {
   if (!target) return fail(`no such session: ${sessionId}`);
   const prompt = flags.slice(flags.indexOf('--') + 1).join(' ');
   const rename = /^\/rename (.+)$/.exec(prompt);
-  if (rename) target.name = rename[1];
+  const move = /^\/cd (.+)$/.exec(prompt);
+  if (move) cd(state, target, move[1]);
+  else if (rename) target.name = rename[1];
   else Object.assign(target, { pid: process.pid, state: 'working' });
   write(state);
   return process.stdout.write(`started in background, claude attach ${target.id}\n`);

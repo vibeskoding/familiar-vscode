@@ -1,0 +1,11 @@
+{
+  "name": "claude-code",
+  "publisher": "anthropic",
+  "displayName": "Chat panel stand-in (Familiar end-to-end tests only)",
+  "description": "Test double with the public identifier of the chat panel extension. It has no chat; it only records the URIs sent to it.",
+  "version": "0.0.0-e2e-stub",
+  "private": true,
+  "engines": { "vscode": "^1.94.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onUri"]
+}

@@ -2,8 +2,8 @@
 // Launcher of the end-to-end tests: builds a fake machine (fake HOME, fake claude CLI, two project folders), downloads
 // a pinned VS Code once into .vscode-test/, and runs test/e2e/suite inside an Extension Development Host with Familiar loaded.
 // Usage: node test/e2e/run.js            (the npm script builds dist/extension.js first)
-// Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one below)
-//      FAMILIAR_E2E_HEADED  set to 1 to show the window instead of running it headless (Linux)
+// Env: FAMILIAR_E2E_VSCODE  VS Code version to download (default: the pinned one in ./version.js; `stable` is accepted)
+//      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
 // every test passes and kept when one fails.
 const fs = require('fs');
@@ -11,12 +11,17 @@ const net = require('net');
 const path = require('path');
 const { downloadAndUnzipVSCode, runTests } = require('@vscode/test-electron');
 const { buildFixture } = require('./fixtures/build');
+const { PINNED_VSCODE } = require('./version');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const PINNED_VSCODE = '1.151.1';
+// Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
+const CHAT_PANEL_STUB = path.join(__dirname, 'fixtures', 'chat-panel-stub');
 const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
-// Chromium's headless Ozone platform draws without a display server, so no X server (xvfb) is needed on Linux.
-const HEADLESS_ARGS = ['--ozone-platform=headless', '--disable-gpu', '--no-sandbox'];
+// Linux: software rendering and no sandbox (the sandbox helper needs root-owned permissions the unpacked build lacks).
+// Chromium's headless Ozone platform then draws without a display server, so no X server (xvfb) is needed locally; CI
+// sets FAMILIAR_E2E_HEADED=1 and runs under xvfb-run, as the VS Code documentation shows for extension tests.
+const LINUX_ARGS = ['--disable-gpu', '--no-sandbox'];
+const HEADLESS_ARG = '--ozone-platform=headless';
 
 /** A free TCP port on the loopback interface (the Chrome DevTools port of the window under test). */
 function freePort() {
@@ -32,7 +37,8 @@ function freePort() {
 
 /** The VS Code arguments of one run; every folder VS Code writes to lies inside the run folder. */
 function launchArgs(fixture, port, logsPath) {
-  const headless = process.platform === 'linux' && process.env.FAMILIAR_E2E_HEADED !== '1';
+  const linux = process.platform === 'linux';
+  const headless = linux && process.env.FAMILIAR_E2E_HEADED !== '1';
   return [
     fixture.workspace,
     `--user-data-dir=${fixture.userData}`,
@@ -44,7 +50,8 @@ function launchArgs(fixture, port, logsPath) {
     '--skip-welcome',
     '--skip-release-notes',
     '--disable-telemetry',
-    ...(headless ? HEADLESS_ARGS : []),
+    ...(linux ? LINUX_ARGS : []),
+    ...(headless ? [HEADLESS_ARG] : []),
   ];
 }
 
@@ -63,13 +70,18 @@ async function main() {
   try {
     await runTests({
       vscodeExecutablePath,
-      extensionDevelopmentPath: REPO,
+      extensionDevelopmentPath: [REPO, CHAT_PANEL_STUB],
       extensionTestsPath: path.join(__dirname, 'suite', 'index.js'),
       launchArgs: launchArgs(fixture, port, logsPath),
       extensionTestsEnv: {
+        // The home folder on every OS (os.homedir() reads HOME on macOS and Linux, USERPROFILE on Windows), and the
+        // Claude config folder named outright, so nothing can reach the runner's or the developer's real ~/.claude.
         HOME: fixture.home,
+        USERPROFILE: fixture.home,
+        CLAUDE_CONFIG_DIR: fixture.configDir,
         FAKE_CLAUDE_STATE: fixture.stateFile,
         FAKE_CLAUDE_LOG: fixture.logFile,
+        FAMILIAR_E2E_PANEL_LOG: fixture.panelLog,
         FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       },
     });

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- End-to-end tests that run Familiar in a real VS Code window (a fake `claude` CLI and a synthetic Claude folder, never your sessions), with a CI job on Linux, macOS and Windows; see `docs/testing-e2e.md`.
+
 ### Changed
 
 - **Open** on a session of a folder that is not open in this window asks once, in one notification with three buttons: **Open Its Project** (primary: its folder's window resumes it), **Move to This Project** (moves it here, then opens it in the chat panel) and **Attach to Terminal**. Closing the notification, or no answer within 60 seconds, does nothing. **Retry in Chat Panel** asks the same way.

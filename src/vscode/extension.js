@@ -183,12 +183,13 @@ function activate(context) {
       const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       data.sessions = await agents.list({ maxAgeMs });
-      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       notify();
       noticeMovedToPanel(startedAt);
       rememberPanel();
+      // After the notice, so the count it reports is the one read before the move, and after the store snapshot of notify().
+      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
       first = false;
     } catch (e) {
       health.observe(e);
@@ -404,6 +405,9 @@ function activate(context) {
   const confirm = async (message, detail, button) =>
     (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button;
 
+  /** `detail` of a confirmation that ends a process, plus what is still in flight (when the guard is not ok). */
+  const withWorkNote = (detail, guard) => [detail, tasks.lossNote(guard)].filter(Boolean).join('\n\n');
+
   const askGroup = async (current) => {
     const groups = store.get().groups.filter((g) => g !== current);
     const NEW = '$(add) New group…';
@@ -541,13 +545,20 @@ function activate(context) {
       vscode.window.showWarningMessage(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
+    const guard = s.pid ? await tasks.checkStop(s) : undefined;
+    if (guard && !guard.ok) {
+      vscode.window.showWarningMessage(`"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
+      return;
+    }
     await renameViaCli(s, name);
   };
 
   /** SIGKILL after the user confirms; the process is checked against its start key so a reused pid is never hit. */
   const kill = async (arg) => {
     const s = await pick(arg, (x) => bg(x) && x.pid);
-    if (!s || !await confirm(`Kill "${model.labelOf(s)}"?`, `SIGKILL to pid ${s.pid}: the process ends at once, mid-step. The conversation saved so far is kept.`, 'Kill')) return;
+    if (!s) return;
+    const detail = withWorkNote(`SIGKILL to pid ${s.pid}: the process ends at once, mid-step. The conversation saved so far is kept.`, await tasks.checkStop(s));
+    if (!await confirm(`Kill "${model.labelOf(s)}"?`, detail, 'Kill')) return;
     try {
       await host.killProcess(s.pid, s.startKey);
       status(`killed "${model.labelOf(s)}"`);
@@ -639,16 +650,18 @@ function activate(context) {
     },
     'familiar.stop': async (arg) => {
       const s = await pick(arg, (x) => bg(x) && x.pid);
-      if (!s || !await confirm(`Stop "${model.labelOf(s)}"?`,
-        'Its process ends after the current step is interrupted. The conversation saved so far is kept, and you can open it again.', 'Stop')) return;
+      if (!s) return;
+      const detail = withWorkNote('Its process ends after the current step is interrupted. The conversation saved so far is kept, and you can open it again.', await tasks.checkStop(s));
+      if (!await confirm(`Stop "${model.labelOf(s)}"?`, detail, 'Stop')) return;
       await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
       const s = await pick(arg, (x) => bg(x) && x.pid);
-      if (!s || !await confirm(`Restart "${model.labelOf(s)}" on the current version?`,
-        'Its process is replaced by a new one under the same session id; a step in progress is interrupted.', 'Restart')) return;
+      if (!s) return;
+      const detail = withWorkNote('Its process is replaced by a new one under the same session id; a step in progress is interrupted.', await tasks.checkStop(s));
+      if (!await confirm(`Restart "${model.labelOf(s)}" on the current version?`, detail, 'Restart')) return;
       await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },
     'familiar.remove': async (arg) => {

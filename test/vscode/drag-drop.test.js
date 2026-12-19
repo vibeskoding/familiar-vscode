@@ -186,7 +186,7 @@ test('a running background session needs the stop confirmation: stop first, then
   try {
     const { a } = projects(t);
     t.rows[2].pid = DEAD_PID;
-    t.rows[2].state = 'working';
+    t.rows[2].state = 'blocked';
     await ready(t);
     await drop(t, [t.rows[2], t.rows[1]], { folder: { path: a } });
     assert.deepEqual(warnings(t)[0].items, ['Stop and Move']);
@@ -214,7 +214,7 @@ test('a multi-select drop runs at most four moves and stops at a time, and moves
   const t = window({ answers: ['Stop and Move'], onCall });
   try {
     const target = t.dir('proj-t');
-    const rows = Array.from({ length: 10 }, (_, i) => job(i + 20, { cwd: t.dir('proj-a'), pid: DEAD_PID, state: 'working' }));
+    const rows = Array.from({ length: 10 }, (_, i) => job(i + 20, { cwd: t.dir('proj-a'), pid: DEAD_PID, state: 'blocked' }));
     for (const r of rows) t.write(r.cwd, r.sessionId);
     t.rows.push(...rows, job(1, { cwd: FOLDER }));
     t.write(FOLDER, sid(1));

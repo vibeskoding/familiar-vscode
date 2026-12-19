@@ -2,7 +2,7 @@
 // Delete Permanently (move to Familiar's trash, restorable) and Restore Deleted Session.
 const path = require('path');
 const vscode = require('vscode');
-const { host, ids, model, text, trash, util } = require('../core');
+const { host, ids, model, tasks, text, trash, util } = require('../core');
 const { cliMessage } = require('./cli');
 
 const RESTORE = 'Restore';
@@ -110,8 +110,9 @@ class Deletion {
       vscode.window.showWarningMessage(message);
       return;
     }
-    const choice = await vscode.window.showWarningMessage(message,
-      { modal: true, detail: 'Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.' }, STOP);
+    const note = tasks.lossNote(await tasks.checkStop(running[0]));
+    const detail = ['Stop ends its process after the current step is interrupted. Nothing is deleted; run Delete Permanently again afterwards.', note].filter(Boolean).join('\n\n');
+    const choice = await vscode.window.showWarningMessage(message, { modal: true, detail }, STOP);
     if (choice !== STOP) return;
     try {
       await this.stopRunning(running);

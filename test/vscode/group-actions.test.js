@@ -21,7 +21,7 @@ async function groupNode(t, label, view = 'background') {
 function projectA(t, extra = {}) {
   const a = t.dir('proj-a');
   t.write(a, sid(3));
-  t.rows.push(job(1, { cwd: a, pid: DEAD_PID, state: 'working' }), job(2, { cwd: a, pid: DEAD_PID, state: 'working' }), job(3, { cwd: a, ...extra }));
+  t.rows.push(job(1, { cwd: a, pid: DEAD_PID, state: 'blocked' }), job(2, { cwd: a, pid: DEAD_PID, state: 'blocked' }), job(3, { cwd: a, ...extra }));
   return a;
 }
 
@@ -193,7 +193,7 @@ test('a batch runs at most four calls at a time', async () => {
   const t = window({ answers: ['Stop'], onCall });
   try {
     const a = t.dir('proj-a');
-    for (let n = 1; n <= 12; n += 1) t.rows.push(job(n, { cwd: a, pid: DEAD_PID, state: 'working' }));
+    for (let n = 1; n <= 12; n += 1) t.rows.push(job(n, { cwd: a, pid: DEAD_PID, state: 'blocked' }));
     await t.command('familiar.group.stop', await groupNode(t, 'proj-a'));
     assert.ok(peak > 1 && peak <= 4, `peak ${peak}`);
     assert.equal(t.stub.jobCalls().length, 12);
@@ -219,7 +219,7 @@ test('a group whose label could form a Markdown link cannot in a dialog or a mes
   const t = window({ answers: ['Stop'] });
   try {
     const a = t.dir('[x](command:evil)');
-    t.rows.push(job(1, { cwd: a, pid: DEAD_PID, state: 'working', name: '[open](command:evil)' }));
+    t.rows.push(job(1, { cwd: a, pid: DEAD_PID, state: 'blocked', name: '[open](command:evil)' }));
     await t.command('familiar.group.stop', await groupNode(t, '[x](command:evil)'));
     const shown = [warnings(t)[0].message, warnings(t)[0].detail, infos(t).at(-1).message].join('\n');
     assert.doesNotMatch(shown, /\]\(/);

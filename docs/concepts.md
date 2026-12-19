@@ -25,7 +25,7 @@ Colour is the state; the shape says whether a process exists. See the [bullet le
 
 ## Chat panel versus background
 
-The chat panel is tied to a VS Code window: when the tab closes, the process would normally end. A background session is hosted by Claude Code's supervisor, so it survives. The panel cannot open a session that is running in the background, so opening one stops its background process first and reopens it under the same id (`familiar.autoHandoff` does the same when a chat tab opens for a background session; a working session asks first).
+The chat panel is tied to a VS Code window: when the tab closes, the process would normally end. A background session is hosted by Claude Code's supervisor, so it survives. The panel cannot open a session that is running in the background, so opening an idle one stops its background process first and reopens it under the same id (`familiar.autoHandoff` does the same when a chat tab opens for a background session). A session that is working, or still has background agents or shell commands running, is not stopped: stopping ends them and they are not restored. Familiar reads the end of the transcript (the last 4 MiB) to count those tasks, keeps the session alive, attaches it in a terminal and tells you; **Stop and open in panel** in the dialog is the explicit way to stop it. A count that cannot be read counts as none for an idle session. A task whose process died without a finish record still counts, so such a session needs that explicit stop.
 
 With `familiar.keepOnClose` on, closing a tab continues the session in Background. With `familiar.continueOnClose` on, an interrupted step goes on. Before it starts the background process, Familiar takes a lock for the session in the operating system's temp folder (`familiar-locks/<session id>`), so a second extension host that reacts to the same close does not start a second copy. A lock older than 60 seconds is treated as left behind and replaced. A background job that the listing shows as working or blocked counts as running even when it reports no process id.
 
@@ -37,7 +37,7 @@ A session of a folder that is not open here is handled by `familiar.otherFolderO
 
 The chat panel only resumes a session whose project folder is the folder open in its window. **Move to This Window's Folder** (right-click a session of another folder, or `familiar.otherFolderOpen` = `move`), **Move to Folder…** and drag and drop (drop session rows on a folder, or on a session row of that folder) bring a session to the folder you mean. The move is Claude Code's own `/cd` command, which keeps the conversation and the session id:
 
-1. Familiar refuses while the session is open in a chat panel (here or in another window) or runs in a terminal. A running background session, including one the listing shows as working without a process id, is stopped first, after you confirm: a session whose process is still alive would be forked under a new id.
+1. Familiar refuses while the session is open in a chat panel (here or in another window) or runs in a terminal. An idle running background session, including one the listing shows as blocked without a process id, is stopped first, after you confirm: a session whose process is still alive would be forked under a new id. A session that is working or has background tasks running is skipped and counted instead, and the folder must be an existing real directory (its real path, symlinks resolved, is what `/cd` gets; a path with line breaks, control or bidirectional characters is refused).
 2. It runs `claude --resume <id> --bg -- "/cd <folder>"` in the session's folder and waits (at most 20 seconds) until Claude Code lists the session in the new folder.
 3. A session that was not a background job goes back to being a saved conversation (Familiar removes the job `/cd` created). A folder that waits for trust approval is left to you: attach to the session and approve.
 4. Moving to a folder of this window opens the session in the chat panel (a single move); a drop or a batch does not open panels.
@@ -50,7 +50,7 @@ Background and Archived group their sessions by **folder** (`familiar.background
 
 Switch to your own groups with the button in the Background title (`custom`): create, rename and delete them from the title or the context menu, and move sessions with **Move to Group…**. Deleting a group does not delete its sessions. If you made groups before this version, Familiar keeps showing them. Groups, aliases and archive marks live in VS Code global state, shared by every window of that machine.
 
-On a folder group, **Stop All Sessions**, **Kill All Sessions…**, **Archive All Sessions**, **Unarchive All Sessions**, **Remove All…**, **Delete All Sessions…** and **Move All to This Window's Folder** apply to the sessions in the group they make sense for and skip the rest with a count.
+On a folder group, **Stop All Sessions**, **Kill All Sessions…**, **Archive All Sessions**, **Unarchive All Sessions**, **Remove All…**, **Delete All Sessions…** and **Move All to This Window's Folder** apply to the sessions in the group they make sense for and skip the rest with a count. **Stop All** and **Move All** also skip a session that is working or has background tasks running; **Kill All** lists that work in its one confirmation.
 
 ## Archive
 

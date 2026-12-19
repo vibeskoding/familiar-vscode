@@ -160,6 +160,16 @@ function stoppedSuffix(n) {
   return n === 1 ? '; 1 background task it was running was stopped' : `; ${n} background tasks it was running were stopped`;
 }
 
+/** `canStopSafely` for `session` with one transcript read; a failing read is an unknown count. O(4 MiB). */
+async function checkStop(session, options) {
+  return canStopSafely(session, await pendingFor(session, options).catch(() => undefined));
+}
+
+/** The sentence a confirmation adds when stopping or killing would end work in flight; '' when the guard is ok. */
+function lossNote(guard) {
+  return guard.ok ? '' : `Still busy: ${guard.reason}. Stopping it ends that work and it is not restored.`;
+}
+
 /**
  * The last known pending count of each running background session, so a notice that Claude Code took a session into a
  * panel can say what the move stopped (the transcript no longer tells afterwards). A session is read again only when its
@@ -197,5 +207,5 @@ class PendingTracker {
 }
 
 module.exports = {
-  pendingBackgroundWork, pendingFor, canStopSafely, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
+  pendingBackgroundWork, pendingFor, canStopSafely, checkStop, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
 };

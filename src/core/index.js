@@ -10,6 +10,7 @@ module.exports = {
   projects: require('./projects'),
   search: require('./search'),
   sources: require('./sources'),
+  target: require('./target'),
   tasks: require('./tasks'),
   text: require('./text'),
   trash: require('./trash'),

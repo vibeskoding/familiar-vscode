@@ -13,7 +13,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **What does the Claude Code CLI need?** Background sessions: `claude agents` and `claude --bg`.
 
-**Why did my session leave the chat panel when I clicked it in Background?** The panel cannot open a running session, so Familiar stops the background process and reopens it in the panel under the same id.
+**Why did my session leave the chat panel when I clicked it in Background?** The panel cannot open a running session, so Familiar stops an idle background process and reopens it in the panel under the same id. A session that is working or still has background agents or commands running is never stopped by a click: it opens in a terminal, and "Stop and open in panel" is the explicit choice.
 
 **How do I continue a session of another folder in this window's chat panel?** Right-click it and choose **Move to This Window's Folder**, or set `familiar.otherFolderOpen` to `move` so a click does it. Familiar uses Claude Code's own `/cd` command, which moves the conversation and keeps the session id, and then opens it in the panel. **Move to Folder…** and dragging session rows onto a folder move to any folder.
 

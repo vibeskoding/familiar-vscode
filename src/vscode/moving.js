@@ -6,7 +6,7 @@
 // first (a session whose process is alive would be forked under a new id). Familiar never rewrites a transcript.
 const path = require('path');
 const vscode = require('vscode');
-const { grouping, host, ids, model, text, util } = require('../core');
+const { grouping, host, ids, model, target: folderTarget, tasks, text, util } = require('../core');
 const { RECENT_LIST_MS, cwdFor, folders, hasClaudeExtension, status } = require('./editor');
 const { cliMessage, requireTrust } = require('./cli');
 
@@ -131,6 +131,22 @@ class Moving {
   }
 
   /**
+   * Move the sessions that are working or still have background tasks running from `movable` to `skipped` (kind `working`):
+   * a move would stop them and end that work. One transcript read per running session, at most four at a time.
+   */
+  async holdBusy({ movable, skipped }) {
+    const checks = await util.mapLimit(movable, CONCURRENCY, (m) => (m.running.length ? tasks.checkStop(m.running[0]) : undefined));
+    const free = [];
+    const held = [];
+    movable.forEach((m, i) => {
+      const guard = checks[i];
+      if (!guard || guard.ok) free.push(m);
+      else held.push({ session: m.session, kind: 'working', reason: `"${titleOf(m.session)}" is still busy (${guard.reason}), so it was not moved. Move it once it is idle.` });
+    });
+    return { movable: free, skipped: [...skipped, ...held] };
+  }
+
+  /**
    * The one modal before a move, or true at once when nothing needs asking. `ask`: `always` (a drop or a batch), `click`
    * (the first click only; the answer is remembered once given) or `running` (only when a background process is stopped).
    */
@@ -204,14 +220,22 @@ class Moving {
    * running in a terminal, already there, being handled) and says how many; asks once as `options.ask` says; moves with at
    * most four at a time; refreshes once at the end. One session reports in its own words, several in one summary.
    * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel.
+   * `requested` is checked first (an existing real folder, no control or bidi characters) and its real path is what /cd gets:
+   * every entry point (this window's folder, Move to Folder…, a drop, Move All) comes through here.
    */
-  async moveMany(sessions, target, { ask = 'running', here = false, open = false } = {}) {
+  async moveMany(sessions, requested, { ask = 'running', here = false, open = false } = {}) {
     const { handoff } = this.deps;
     if (!requireTrust('Moving a session')) return;
+    const checked = await folderTarget.resolveTarget(requested);
+    if (!checked.ok) {
+      vscode.window.showErrorMessage(`Cannot move to that folder: ${checked.reason}.`);
+      return;
+    }
+    const target = checked.folder;
     const single = sessions.length === 1;
     const byId = await this.liveRows(sessions, { maxAgeMs: single ? 0 : RECENT_LIST_MS });
     if (!byId) return;
-    const { movable, skipped } = this.classify(sessions, target, byId);
+    const { movable, skipped } = await this.holdBusy(this.classify(sessions, target, byId));
     if (!movable.length) {
       this.report([], skipped, target);
       return;
@@ -256,7 +280,7 @@ class Moving {
 
   /** `2 open in a chat panel or a terminal, 1 already there` for skipped results. */
   countByKind(left) {
-    const label = { open: 'open in a chat panel or a terminal', same: 'already there', busy: 'being handled', invalid: 'without a valid id or folder', stuck: 'still running or did not stop' };
+    const label = { open: 'open in a chat panel or a terminal', same: 'already there', busy: 'being handled', invalid: 'without a valid id or folder', stuck: 'still running or did not stop', working: 'working or still running background tasks' };
     const counts = new Map();
     for (const r of left) counts.set(r.kind, (counts.get(r.kind) || 0) + 1);
     return [...counts].map(([kind, n]) => `${n} ${label[kind]}`).join(', ');

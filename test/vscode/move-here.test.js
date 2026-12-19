@@ -65,7 +65,7 @@ test('Move to This Window\'s Folder from the palette lists only sessions of othe
 test('a running background session asks first: declining stops and moves nothing; confirming stops it, then /cd', async () => {
   const t = setup();
   try {
-    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: DEAD_PID, state: 'working' }));
+    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: DEAD_PID, state: 'blocked' }));
     const running = () => t.session({ kind: 'background', id: 'ab12cd01', pid: DEAD_PID, name: TITLE });
     await t.command('familiar.moveHere', { session: running() });
     const ask = t.messages('warning')[0];
@@ -90,7 +90,7 @@ test('a running background session asks first: declining stops and moves nothing
 test('a job that is working but has no process id in the listing counts as running: stop with the confirmation, then /cd', async () => {
   const t = setup();
   try {
-    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, state: 'working' }));
+    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, state: 'blocked' }));
     const running = () => t.session({ kind: 'background', id: 'ab12cd01', name: TITLE });
     await t.command('familiar.moveHere', { session: running() });
     assert.deepEqual(t.messages('warning')[0].items, ['Stop and Move']);
@@ -109,7 +109,7 @@ test('a process that is still alive after the stop is never resumed: /cd would f
   const { host } = require('../../src/core');
   const wait = host.waitForExit;
   try {
-    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: process.pid, state: 'working' }));
+    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: process.pid, state: 'blocked' }));
     host.waitForExit = async () => true;
     await t.command('familiar.moveHere', { session: t.session({ kind: 'background', id: 'ab12cd01', pid: process.pid, name: TITLE }) });
     assert.match(t.messages('warning').at(-1).message, /is running again, so it was not moved/);
@@ -126,7 +126,7 @@ test('a running background session that does not stop is not moved', async () =>
   const { host } = require('../../src/core');
   const wait = host.waitForExit;
   try {
-    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: process.pid, state: 'working' }));
+    t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE, pid: process.pid, state: 'blocked' }));
     host.waitForExit = async () => false;
     await t.command('familiar.moveHere', { session: t.session({ kind: 'background', id: 'ab12cd01', pid: process.pid, name: TITLE }) });
     assert.deepEqual(t.stub.jobCalls(), [['stop', 'ab12cd01']], 'stopped, but it did not end: no /cd and no rm');

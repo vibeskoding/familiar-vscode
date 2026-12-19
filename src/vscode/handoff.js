@@ -158,11 +158,6 @@ class Handoff {
     }
   }
 
-  /** The background tasks `s` still has running, or undefined when its transcript cannot tell (see core `tasks`). */
-  pendingWork(s) {
-    return tasks.pendingFor(s).catch(() => undefined);
-  }
-
   /** Ask before a hand-off stops an idle background session when the trigger was not a click (a tab event). */
   async confirmStop(s, askAlways) {
     if (!askAlways) return true;
@@ -197,8 +192,7 @@ class Handoff {
     this.handing.add(s.sessionId);
     try {
       if (s.pid) {
-        const pending = await this.pendingWork(s);
-        const guard = tasks.canStopSafely(s, pending);
+        const guard = await tasks.checkStop(s);
         if (!guard.ok) {
           if (!await this.confirmStopBusy(s, guard.pendingCount)) {
             await this.keepRunning(s, guard.pendingCount);

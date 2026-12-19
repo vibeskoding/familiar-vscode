@@ -3,12 +3,13 @@
 // for, skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
 // The per-session work is the extension's own: `runJob` (claude stop / rm), `host.killProcess`, the Deletion flow and Moving.
 const vscode = require('vscode');
-const { host, ids, model, text, util } = require('../core');
+const { host, ids, model, tasks, text, util } = require('../core');
 const { cwdFor } = require('./editor');
 const { cliMessage } = require('./cli');
 
 const CONCURRENCY = 4;
 const MAX_TITLES_SHOWN = 8;
+const BUSY_WHY = 'still running background tasks';
 
 const isBackground = (s) => s.kind === 'background';
 const hasProcess = (s) => model.isRunningJob(s) && ids.isJobId(s.id);
@@ -24,18 +25,34 @@ class GroupActions {
 
   /**
    * Run one action over `folder.sessions` (`{ label, sessions }` of a folder node). `spec`: `verb`/`past` (words), `eligible`
-   * (session -> bool), `why` (the reason the others are skipped, e.g. `not running`), `detail` (what a confirmation adds; none = no confirmation), and
-   * `each` (one session) or `bulk` (all at once). Resolves nothing; the user is told the outcome in one message.
+   * (session -> bool), `why` (the reason the others are skipped, e.g. `not running`), `detail` (what a confirmation adds; none = no confirmation),
+   * `each` (one session) or `bulk` (all at once), and `guard` for actions that end a process: `skip` leaves out the sessions
+   * that are working or have background tasks (counted as skipped), `confirm` keeps them and names their work in the one modal.
+   * One transcript read per running session, at most four at a time. Resolves nothing; the user is told the outcome in one message.
    */
   async apply(folder, spec) {
     const label = text.forNotice(folder.label);
     const total = folder.sessions.length;
-    const list = folder.sessions.filter(spec.eligible);
+    let list = folder.sessions.filter(spec.eligible);
+    const notes = new Map();
+    let held = 0;
+    if (spec.guard && list.length) {
+      const checks = await util.mapLimit(list, CONCURRENCY, (s) => tasks.checkStop(s));
+      if (spec.guard === 'skip') {
+        const free = list.filter((_, i) => checks[i].ok);
+        held = list.length - free.length;
+        list = free;
+      } else {
+        list.forEach((s, i) => { if (!checks[i].ok) notes.set(s, checks[i].reason); });
+      }
+    }
+    const skipped = total - list.length - held;
     if (!list.length) {
-      vscode.window.showInformationMessage(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${spec.why}).`);
+      const why = [skipped && spec.why, held && BUSY_WHY].filter(Boolean).join(', ');
+      vscode.window.showInformationMessage(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${why}).`);
       return;
     }
-    if (spec.detail && !await this.askOnce(spec, label, list)) return;
+    if (spec.detail && !await this.askOnce(spec, label, list, notes)) return;
     let failures = [];
     try {
       if (spec.bulk) await spec.bulk(list);
@@ -43,25 +60,26 @@ class GroupActions {
     } finally {
       this.deps.refresh();
     }
-    const skipped = total - list.length;
     const parts = [`${spec.past} ${list.length - failures.length} of ${total} sessions of "${label}"`];
     if (skipped) parts.push(`skipped ${skipped} (${spec.why})`);
+    if (held) parts.push(`skipped ${held} (${BUSY_WHY})`);
     if (failures.length) parts.push(`${failures.length} failed: ${failures[0]}`);
     const message = `${parts.join('; ')}.`;
     if (failures.length) vscode.window.showWarningMessage(message);
     else vscode.window.showInformationMessage(message);
   }
 
-  /** The one modal of a destructive action: the folder, the count, the first titles, and what the action does. */
-  askOnce(spec, label, list) {
-    const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}`);
+  /** The one modal of a destructive action: the folder, the count, the first titles (with the work in flight, if any), and what the action does. */
+  askOnce(spec, label, list, notes = new Map()) {
+    const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}${notes.has(s) ? ` (${notes.get(s)})` : ''}`);
     const more = list.length > MAX_TITLES_SHOWN ? [`and ${list.length - MAX_TITLES_SHOWN} more`] : [];
-    return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, '', ...titles, ...more].join('\n'), spec.verb);
+    const busy = notes.size ? [`${notes.size} of them ${notes.size === 1 ? 'is' : 'are'} still busy: stopping ends that work and it is not restored.`, ''] : [];
+    return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, '', ...busy, ...titles, ...more].join('\n'), spec.verb);
   }
 
   stop(folder) {
     return this.apply(folder, {
-      verb: 'Stop', past: 'Stopped', eligible: hasProcess, why: 'not running',
+      verb: 'Stop', past: 'Stopped', eligible: hasProcess, why: 'not running', guard: 'skip',
       detail: 'Each process ends after its current step is interrupted. The conversations saved so far are kept.',
       each: async (s) => {
         if (!await this.deps.stopJob(s)) throw new Error('the process did not stop');
@@ -71,7 +89,7 @@ class GroupActions {
 
   kill(folder) {
     return this.apply(folder, {
-      verb: 'Kill', past: 'Killed', eligible: hasProcess, why: 'not running',
+      verb: 'Kill', past: 'Killed', eligible: hasProcess, why: 'not running', guard: 'confirm',
       detail: 'SIGKILL: each process ends at once, mid-step. The conversations saved so far are kept.',
       each: (s) => host.killProcess(s.pid, s.startKey),
     });

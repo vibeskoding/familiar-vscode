@@ -91,9 +91,8 @@ class Deletion {
       await this.refuse(title, rows, running);
       return;
     }
-    const plan = await trash.planDelete({
-      configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)),
-    });
+    const plan = await this.plan(s, rows, title);
+    if (!plan) return;
     const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES })];
     if (!await this.deps.confirm(`Delete "${title}" permanently?`, details.join('\n'), DELETE)) return;
     await this.execute(s, rows, plan, title);
@@ -119,6 +118,19 @@ class Deletion {
       vscode.window.showErrorMessage(`Could not stop "${title}": ${cliMessage(e)}`);
     } finally {
       this.deps.refresh();
+    }
+  }
+
+  /** The dry run, or undefined after telling the user why the session cannot be deleted. */
+  async plan(s, rows, title) {
+    try {
+      return await trash.planDelete({
+        configDir: host.configDir(), sessionId: s.sessionId, cwd: s.cwd, jobIds: rows.map((r) => r.id).filter((id) => ids.isJobId(id)),
+      });
+    } catch (e) {
+      const why = e.code === 'EOUTSIDE' ? 'the projects folder is a link that leads outside the Claude config folder.' : cliMessage(e);
+      vscode.window.showErrorMessage(`Cannot delete "${title}": ${why}`);
+      return undefined;
     }
   }
 

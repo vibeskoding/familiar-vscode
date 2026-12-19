@@ -733,7 +733,7 @@
           "type": "number",
           "default": 64,
           "minimum": 8,
-          "maximum": 1024,
+          "maximum": 256,
           "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
         }
       }

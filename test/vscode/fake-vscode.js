@@ -27,6 +27,12 @@ class FakeEmitter {
   }
 }
 
+class FakeTabInputWebview {
+  constructor(viewType) {
+    this.viewType = viewType;
+  }
+}
+
 class FakeUri {
   constructor(scheme, uriPath, text, fsPath = '') {
     this.scheme = scheme;
@@ -105,7 +111,6 @@ function makeInputBox() {
 }
 
 function makeWindow(state) {
-  const tabs = new FakeEmitter();
   return {
     createTreeView: (id, options) => {
       const visibility = new FakeEmitter();
@@ -128,7 +133,7 @@ function makeWindow(state) {
     },
     onDidCloseTerminal: new FakeEmitter().event,
     onDidChangeWindowState: state.windowState.event,
-    tabGroups: { all: [], activeTabGroup: { activeTab: undefined }, onDidChangeTabs: tabs.event, close: async () => true },
+    tabGroups: { all: state.tabGroups, activeTabGroup: { activeTab: undefined }, onDidChangeTabs: state.tabsChanged.event, close: async (tab) => { state.closedTabs.push(tab.label); return true; } },
   };
 }
 
@@ -156,6 +161,9 @@ function createFake(options = {}) {
     input: options.input,
     trustGranted: new FakeEmitter(),
     windowState: new FakeEmitter(),
+    tabsChanged: new FakeEmitter(),
+    tabGroups: options.tabGroups || [],
+    closedTabs: [],
     reads: [], messages: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -176,7 +184,7 @@ function createFake(options = {}) {
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-    TabInputWebview: class { constructor(viewType) { this.viewType = viewType; } },
+    TabInputWebview: FakeTabInputWebview,
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },
     window: makeWindow(state),
@@ -209,7 +217,7 @@ function installFake(fake) {
 function createContext(storageDir) {
   const memento = () => {
     const map = new Map();
-    return { get: (k) => map.get(k), update: async (k, v) => { map.set(k, v); } };
+    return { get: (k) => map.get(k), keys: () => [...map.keys()], update: async (k, v) => { if (v === undefined) map.delete(k); else map.set(k, v); } };
   };
   return {
     subscriptions: [],
@@ -220,4 +228,4 @@ function createContext(storageDir) {
   };
 }
 
-module.exports = { createFake, installFake, createContext, FakeEmitter, REPO, MANIFEST };
+module.exports = { createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, REPO, MANIFEST };

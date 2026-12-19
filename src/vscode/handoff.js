@@ -1,0 +1,266 @@
+'use strict';
+// Opening a session and moving it between the chat panel, the background and a terminal.
+const vscode = require('vscode');
+const { host, ids, model, sources } = require('../core');
+const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
+const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
+
+const EXIT_TIMEOUT_MS = 15000;
+const REOPEN_GRACE_MS = 1500;
+const SUPPRESS_MS = 15000;
+const VERIFY_TIMEOUT_MS = 8000;
+const VERIFY_POLL_MS = 500;
+const UNRESOLVABLE_KEY = 'familiar.unresolvable';
+const OPEN_IN_PANEL = 'Open in Chat Panel';
+const CONTINUE_PROMPT = 'Your chat tab was closed while you were working. Continue the interrupted step from where it stopped.';
+
+/** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
+function backgroundArgs(s, name, prompt) {
+  if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
+  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: cliName(name) }, prompt);
+}
+
+/**
+ * Where a session opens, and how it moves between the chat panel, the background and a terminal.
+ * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
+ * inFolderWindow(folder, action), tick().
+ */
+class Handoff {
+  constructor(deps) {
+    this.deps = deps;
+    this.handing = new Set();
+    // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
+    this.suppressed = new Map();
+  }
+
+  async closeOwnTab(tab) {
+    this.suppressed.set(tab.label, Date.now() + SUPPRESS_MS);
+    await vscode.window.tabGroups.close(tab);
+  }
+
+  closedByUs(tab) {
+    return (this.suppressed.get(tab.label) || 0) > Date.now();
+  }
+
+  /** The current listing, reused when younger than RECENT_LIST_MS. */
+  recentSessions() {
+    return this.deps.agents.list({ maxAgeMs: RECENT_LIST_MS });
+  }
+
+  unresolvable() {
+    return this.deps.globalState.get(UNRESOLVABLE_KEY) || {};
+  }
+
+  markUnresolvable(id, at = Date.now()) {
+    return this.deps.globalState.update(UNRESOLVABLE_KEY, { ...this.unresolvable(), [id]: at });
+  }
+
+  /** A failure is remembered only until the conversation changes again; then the chat panel gets another try. */
+  panelFailedBefore(s) {
+    return (this.unresolvable()[s.sessionId] || 0) > (s.lastActivity || 0);
+  }
+
+  panelPids() {
+    return new Set(this.deps.data.sessions.filter((x) => x.inPanel && x.pid).map((x) => x.pid));
+  }
+
+  /**
+   * True once the chat panel shows `s` (its process, or a new tab with its title); false when the panel started a
+   * fresh conversation instead ("Couldn't open that session here, so this is a new one"). A resumed conversation can
+   * come back under a new id, so the title counts as a match too.
+   * Checks the tabs every VERIFY_POLL_MS and the listing at most once per RECENT_LIST_MS, for at most VERIFY_TIMEOUT_MS:
+   * O(timeout / RECENT_LIST_MS) process snapshots, O(rows) space each.
+   */
+  async verifyPanel(s, beforePids, beforeTabs) {
+    const { life } = this.deps;
+    const title = model.labelOf(s);
+    const end = Date.now() + VERIFY_TIMEOUT_MS;
+    let strangers = [];
+    while (!life.disposed && Date.now() < end) {
+      await life.sleep(VERIFY_POLL_MS);
+      if (chatTabs().some((t) => !beforeTabs.includes(t) && t.label === title)) return { ok: true };
+      const now = await this.recentSessions().catch(() => []);
+      const fresh = now.filter((x) => x.inPanel && x.pid && !beforePids.has(x.pid));
+      if (fresh.some((x) => x.sessionId === s.sessionId || x.name === title)) return { ok: true };
+      strangers = fresh;
+    }
+    const tab = chatTabs().find((t) => !beforeTabs.includes(t));
+    return strangers.length ? { ok: false, tab } : { ok: true };
+  }
+
+  /** Open `sessionId` in the chat panel by its documented URL and check the panel really resumed it. */
+  async panelOpen(s) {
+    if (!ids.isSessionId(s.sessionId)) return false;
+    const beforePids = this.panelPids();
+    const beforeTabs = chatTabs();
+    const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId)));
+    if (!opened) return false;
+    const check = await this.verifyPanel(s, beforePids, beforeTabs);
+    if (check.ok) return true;
+    if (check.tab) await this.closeOwnTab(check.tab);
+    await this.markUnresolvable(s.sessionId);
+    return false;
+  }
+
+  /** A session without a transcript (closed before its first message) cannot be opened: offer to remove its row. */
+  async refuseEmpty(s) {
+    const choice = await vscode.window.showInformationMessage(
+      `"${model.labelOf(s)}" is an empty chat: no message was sent, so there is nothing to open.`, 'Remove');
+    if (choice === 'Remove') await this.deps.runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+    this.deps.tick();
+  }
+
+  /**
+   * The session in a terminal tab of this window that survives closing it: a background session is attached; a
+   * saved one is first continued in the background under its id (waiting for input), then attached.
+   */
+  async openInTerminal(s) {
+    if (!requireTrust('Opening a session in a terminal')) return;
+    if (s.kind === 'background' && s.empty && !s.pid) {
+      await this.refuseEmpty(s);
+      return;
+    }
+    if (s.inPanel || s.inOtherWindow) {
+      vscode.window.showInformationMessage(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
+      return;
+    }
+    let id = s.kind === 'background' ? s.id : undefined;
+    try {
+      if (!id) {
+        const out = await this.deps.runClaude(backgroundArgs(s, s.name || s.title), s.cwd);
+        id = model.attachIdFrom(out) || String(s.sessionId).slice(0, 8);
+      }
+      if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
+      this.deps.terminals.open(`attach:${id}`, `claude · ${model.labelOf(s)}`, ['attach', id], s.cwd);
+    } catch (e) {
+      vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in a terminal: ${cliMessage(e)}`);
+    } finally {
+      this.deps.tick();
+    }
+  }
+
+  /** Ask before a hand-off stops a running background session: always when it was not a click, and when it is working. */
+  async confirmStop(s, askAlways) {
+    const working = model.stateOf(s) === 'working';
+    if (!working && !askAlways) return true;
+    const message = working ? `"${model.labelOf(s)}" is working in the background.` : `"${model.labelOf(s)}" is running in the background.`;
+    const detail = 'Opening it in the chat panel stops its process (a step in progress is interrupted); the conversation so far moves to the panel.';
+    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, OPEN_IN_PANEL)) === OPEN_IN_PANEL;
+  }
+
+  /**
+   * Background -> chat panel: stop the background process (the panel refuses a running one), reopen, drop the agent-view
+   * row. `options.confirm` asks first even for an idle session (the trigger was a tab event, not a click).
+   */
+  async handToPanel(s, failedTab, { confirm = false } = {}) {
+    const { runJob, tick } = this.deps;
+    if (this.handing.has(s.sessionId)) return;
+    this.handing.add(s.sessionId);
+    try {
+      if (s.pid) {
+        if (!await this.confirmStop(s, confirm)) return;
+        await runJob('stop', s.id, cwdFor(s));
+        if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
+          vscode.window.showWarningMessage(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
+          return;
+        }
+      }
+      for (const t of failedTab ? [failedTab] : chatTabs().filter((x) => x.label === s.name)) await this.closeOwnTab(t);
+      if (await this.panelOpen(s)) {
+        await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
+      } else {
+        status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
+        await this.openInTerminal({ ...s, pid: undefined });
+      }
+    } catch (e) {
+      vscode.window.showErrorMessage(`Could not open "${model.labelOf(s)}" in the chat panel: ${cliMessage(e)}`);
+    } finally {
+      this.handing.delete(s.sessionId);
+      tick();
+    }
+  }
+
+  /** Chat panel -> background, after its process ended: same id, the interrupted step continues when it was working. */
+  async toBackground(s, label, wasBusy) {
+    const { life, runClaude, tick } = this.deps;
+    if (!isTrusted() || this.handing.has(s.sessionId)) return;
+    this.handing.add(s.sessionId);
+    try {
+      await life.sleep(REOPEN_GRACE_MS);
+      if (life.disposed) return;
+      const now = await this.recentSessions();
+      if (now.some((x) => x.sessionId === s.sessionId && x.pid && x.pid !== s.pid) || chatTabs().some((t) => t.label === label)) return;
+      if (!await sources.hasConversation(s.sessionId, s.cwd)) return;
+      const prompt = wasBusy && cfg().get('continueOnClose') ? CONTINUE_PROMPT : undefined;
+      await runClaude(backgroundArgs(s, s.name || label, prompt), s.cwd);
+      status(`"${s.name || label}" ${prompt ? 'keeps working' : 'waits'} in Background`);
+    } catch (e) {
+      vscode.window.showErrorMessage(`Could not keep "${s.name || label}" in Background: ${cliMessage(e)}`);
+    } finally {
+      this.handing.delete(s.sessionId);
+      tick();
+    }
+  }
+
+  /**
+   * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
+   * open here, so another folder's session opens in a terminal tab of this window (or that folder's window, setting
+   * otherFolderOpen); so does one the panel failed on before, and every session when the Claude Code extension is missing.
+   */
+  async open(s) {
+    if (s.inPanel) {
+      const tab = chatTabs().find((t) => t.label === s.name);
+      if (tab) await focusTab(tab);
+      return;
+    }
+    if (s.inOtherWindow) {
+      await this.deps.inFolderWindow(s.cwd, { action: 'focus', name: s.name, sessionId: s.sessionId });
+      return;
+    }
+    if (s.kind === 'background' && s.empty && !s.pid) {
+      await this.refuseEmpty(s);
+      return;
+    }
+    if (!hasClaudeExtension() || this.panelFailedBefore(s)) {
+      await this.openInTerminal(s);
+      return;
+    }
+    if (!model.canOpenInPanel(s, folders())) {
+      if (cfg().get('otherFolderOpen') === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
+      else await this.openInTerminal(s);
+      return;
+    }
+    if (s.kind === 'background') {
+      await this.handToPanel(s);
+      return;
+    }
+    if (!await this.panelOpen(s)) {
+      status(`the chat panel could not open "${model.labelOf(s)}"; opened in a terminal instead`);
+      await this.openInTerminal(s);
+    }
+  }
+
+  /**
+   * Open for requests that did not come from a click on a row (another window, a "needs input" notice): a running
+   * background process is attached in a terminal, never stopped; everything else opens as usual.
+   */
+  async openWithoutStopping(s) {
+    if (s.kind === 'background' && s.pid) await this.openInTerminal(s);
+    else await this.open(s);
+  }
+
+  /** Close a chat tab and continue its session in the background. */
+  async sendToBackground(s) {
+    if (!requireTrust('Send to Background')) return;
+    const tab = chatTabs().find((t) => t.label === s.name);
+    const wasBusy = s.status === 'busy';
+    if (tab) await this.closeOwnTab(tab);
+    if (!await host.waitForExit(s.pid, EXIT_TIMEOUT_MS)) {
+      vscode.window.showWarningMessage(`Close the chat of "${model.labelOf(s)}" first (it is not in a tab).`);
+      return;
+    }
+    await this.toBackground(s, s.name || (tab && tab.label), wasBusy);
+  }
+}
+
+module.exports = { Handoff, backgroundArgs, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };

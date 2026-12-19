@@ -1,0 +1,123 @@
+'use strict';
+// Transcript search: the query box, the debounce, the index prebuild and the results view.
+const vscode = require('vscode');
+const { model, search, sources } = require('../core');
+
+const SEARCH_DEBOUNCE_MS = 250;
+const INDEX_DELAY_MS = 20000;
+
+/**
+ * `deps`: life, data, provider (SearchProvider), view (the Search tree view), index (SearchIndex), setContext(key, value),
+ * ensureProjects(), anyVisible(), and optionally indexDelayMs (wait before the prebuild starts).
+ */
+class Searching {
+  constructor(deps) {
+    this.deps = deps;
+    this.query = '';
+    this.seq = 0;
+    this.indexStarted = false;
+    this.indexTimer = undefined;
+    this.closeBox = () => undefined;
+  }
+
+  /**
+   * Every session the views know (projects, agent view, chat panels), once per conversation, with its transcript file.
+   * O(P + S) time and space; P = saved sessions of the open folders, S = agent-view rows.
+   */
+  searchable() {
+    const { data } = this.deps;
+    const byId = new Map();
+    for (const p of data.projects) byId.set(p.sessionId, { ...p });
+    for (const s of data.sessions) {
+      if (!s.sessionId || s.empty) continue;
+      const known = byId.get(s.sessionId) || {};
+      byId.set(s.sessionId, { ...known, ...s, title: known.title });
+    }
+    return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: sources.transcriptOf(s.sessionId, s.cwd) }));
+  }
+
+  /** Cancel the search that is running now (a newer keystroke makes its answer stale). */
+  invalidate() {
+    this.seq += 1;
+  }
+
+  /** Search `query`; an empty query clears the results. A newer call or a dispose cancels this one between files. */
+  async run(query) {
+    const { life, provider, view, index, setContext } = this.deps;
+    const seq = ++this.seq;
+    this.query = query;
+    const active = Boolean(query.trim());
+    await setContext('familiar.searching', active);
+    if (!active) {
+      provider.results = [];
+      provider.changed();
+      return;
+    }
+    await this.deps.ensureProjects();
+    const list = this.searchable();
+    const cancelled = () => life.disposed || seq !== this.seq;
+    await index.build(list, (done, total) => {
+      if (!cancelled() && done < total) view.message = `Indexing transcripts ${done} / ${total}…`;
+    }, cancelled);
+    if (cancelled()) return;
+    view.message = undefined;
+    const entries = await Promise.all(list.map(async ({ session, file }) => ({
+      key: model.keyOf(session), title: model.labelOf(session), session, messages: await index.messages(file),
+    })));
+    if (cancelled()) return;
+    const byKey = new Map(entries.map((e) => [e.key, e.session]));
+    provider.results = search.searchEntries(entries, query).map((r) => ({ session: byKey.get(r.key), hits: r.hits, count: r.count }));
+    view.description = `"${query.trim()}" · ${provider.results.length} session(s)`;
+    provider.changed();
+  }
+
+  /**
+   * Build the transcript index once in the background, so the first search is instant. It stops when no Familiar view
+   * is visible and starts again the next time the project scan finishes while one is.
+   */
+  prebuild() {
+    const { life, index, anyVisible, indexDelayMs = INDEX_DELAY_MS } = this.deps;
+    if (this.indexStarted || this.indexTimer) return;
+    this.indexTimer = life.setTimeout(() => {
+      this.indexTimer = undefined;
+      if (!anyVisible()) return;
+      this.indexStarted = true;
+      const stopped = () => life.disposed || !anyVisible();
+      index.build(this.searchable(), undefined, stopped)
+        .then(() => { if (stopped()) this.indexStarted = false; })
+        .catch(() => { this.indexStarted = false; });
+    }, indexDelayMs);
+  }
+
+  /** The input box of Search Sessions…; every listener and timer is released when it hides or the extension stops. */
+  openBox() {
+    const { life } = this.deps;
+    this.closeBox();
+    const box = vscode.window.createInputBox();
+    box.title = 'Search sessions';
+    box.placeholder = 'Words from a title, your prompts or Claude\'s replies';
+    box.value = this.query;
+    let timer;
+    const listeners = [
+      box.onDidChangeValue((v) => {
+        this.invalidate();
+        life.clearTimeout(timer);
+        timer = life.setTimeout(() => this.run(v), SEARCH_DEBOUNCE_MS);
+      }),
+      box.onDidAccept(() => { life.clearTimeout(timer); this.run(box.value); box.hide(); }),
+      box.onDidHide(() => this.closeBox()),
+    ];
+    let closed = false;
+    this.closeBox = () => {
+      if (closed) return;
+      closed = true;
+      life.clearTimeout(timer);
+      listeners.forEach((l) => l.dispose());
+      box.dispose();
+      this.closeBox = () => undefined;
+    };
+    box.show();
+  }
+}
+
+module.exports = { Searching };

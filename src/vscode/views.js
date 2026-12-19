@@ -5,7 +5,7 @@ const { model } = require('../core');
 
 /** One session row; `section` decides its context menu. */
 class SessionItem extends vscode.TreeItem {
-  constructor(session, section, folders, opens = true) {
+  constructor(session, section, folders, { opens = true } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
     const look = model.iconOf(session, folders);
     this.session = session;
@@ -165,7 +165,7 @@ class ArchivedProvider extends BaseProvider {
   roots() {
     return this.data.background().filter((s) => this.data.archived(s))
       .sort(this.data.compare())
-      .map((s) => new SessionItem(s, 'archived', this.data.folders, false));
+      .map((s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
   }
 }
 

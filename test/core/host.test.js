@@ -282,9 +282,9 @@ test('ProcessTable: dead pids leave the cache and the answer; a pid that is not 
 
 test('ProcessTable: never more than one external command at a time, concurrent calls end up sharing the answer', async () => {
   const t = cachedTable('darwin', () => PS_TEXT);
-  const results = await Promise.all([t.table.snapshot([777]), t.table.snapshot([777]), t.table.snapshot([888]), t.table.snapshot([777, 888])]);
+  const results = await Promise.all([t.table.snapshot([777]), t.table.snapshot([777]), t.table.snapshot([777, 888]), t.table.snapshot([888, 777])]);
   assert.equal(t.state.peak, 1);
-  assert.equal(t.calls.length, 2, 'the first call fetched 777 and its parent, the call for 888 one more, the rest were cached');
+  assert.equal(t.calls.length, 2, 'the first call fetched 777 and its parent, the call that adds 888 one more, the rest were cached');
   assert.deepEqual([...results[3].keys()].sort((x, y) => x - y), [1, 501, 777, 888]);
 });
 
@@ -443,4 +443,39 @@ test('sameProcess and killProcess ask the table for a fresh answer, never a cach
     assert.deepEqual(call.pids, [5000]);
     assert.equal(call.opts.fresh, true);
   }
+});
+
+test('R4: a reused pid gets a fresh row: a new start key replaces the cached one, rows are re-asked after 60 s, unrelated rows are forgotten', async () => {
+  let ppid = 4;
+  let created = '1';
+  const answer = (file, args) => {
+    const ids = [...args[3].matchAll(/ProcessId=(\d+)/g)].map((m) => Number(m[1]));
+    const row = (id) => (id === 4242 ? { ProcessId: 4242, ParentProcessId: ppid, CreationDate: `/Date(${created})/`, CommandLine: `claude ${created}` }
+      : id === 4 ? { ProcessId: 4, ParentProcessId: 0, CreationDate: '/Date(0)/', CommandLine: 'Code.exe' }
+        : id === 99 ? { ProcessId: 99, ParentProcessId: 0, CreationDate: '/Date(7)/', CommandLine: 'other host' } : undefined);
+    const found = ids.map(row).filter(Boolean);
+    return JSON.stringify(found.length === 1 ? found[0] : found);
+  };
+  const t = cachedTable('win32', answer, new Set([4242, 4, 99, 777]));
+  const first = await t.table.snapshot([4242]);
+  assert.equal(first.get(4242).startKey, '1');
+  assert.equal(first.get(4242).ppid, 4);
+  const runs = t.calls.length;
+  t.clock.now += 59000;
+  await t.table.snapshot([4242]);
+  assert.equal(t.calls.length, runs, 'within 60 s: cached');
+  ppid = 99;
+  created = '2';
+  t.clock.now += 2000;
+  const again = await t.table.snapshot([4242]);
+  assert.ok(t.calls.length > runs, 'after 60 s the row is confirmed again');
+  assert.equal(again.get(4242).startKey, '2', 'pid 4242 was reused: the new start key replaces the old row');
+  assert.equal(again.get(4242).ppid, 99);
+  assert.equal(again.get(99).command, 'other host', 'and so is its new parent');
+  assert.equal(t.table.rows.has(4), false, 'the old parent is no longer related to a requested pid: forgotten');
+  t.table.rows.set(777, { ppid: 1, command: 'stale', startKey: 'old' });
+  t.table.confirmedAt.set(777, t.clock.now);
+  await t.table.snapshot([4242]);
+  assert.equal(t.table.rows.has(777), false, 'rows of pids that are not requested are dropped');
+  assert.equal(t.table.confirmedAt.has(777), false);
 });

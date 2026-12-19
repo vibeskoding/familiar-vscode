@@ -251,14 +251,24 @@ async function moveFile(from, to, fsp) {
       throw copyErr;
     }
   }
-  await fsp.unlink(from);
+  await removeSource(from, to, fsp);
+}
+
+/** Unlink the source after its new name exists; if that fails (a locked file on Windows), remove the new name this call created and say nothing moved. */
+async function removeSource(from, to, fsp) {
+  try {
+    await fsp.unlink(from);
+  } catch (err) {
+    await fsp.unlink(to).catch(() => undefined);
+    throw fail(`${path.basename(from)} was not moved: it could not be removed from its old place (${err.code || 'error'})`, err.code, { cause: err });
+  }
 }
 
 /** A symbolic link moves as the link itself: a new link with the same text (exclusive), then the old one is removed. */
 async function moveLink(from, to, fsp) {
   if (process.platform === 'win32') return renameIfAbsent(from, to, fsp);
   await fsp.symlink(await fsp.readlink(from), to);
-  return fsp.unlink(from);
+  return removeSource(from, to, fsp);
 }
 
 /** A folder: the target name is claimed with an exclusive mkdir (POSIX), then renamed over; across file systems copied into it, links as links. */

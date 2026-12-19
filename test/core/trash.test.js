@@ -672,3 +672,41 @@ test('L-5 / m12: moves into a free name work for files, links and folders; a fai
   assert.equal(fs.readFileSync(target, 'utf8'), 'T');
   assert.equal(fs.existsSync(link), false);
 });
+
+test('R1: when the source cannot be unlinked after the new name was created, the new name is removed and the error says nothing moved', async () => {
+  const dir = h.tempDir();
+  const from = path.join(dir, 'a.txt');
+  const to = path.join(dir, 'b.txt');
+  fs.writeFileSync(from, 'DATA');
+  const locked = { ...fs.promises, unlink: async (p) => { if (p === from) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return fs.promises.unlink(p); } };
+  await assert.rejects(trash.moveEntry(from, to, locked), (e) => e.code === 'EBUSY' && /was not moved/.test(e.message) && !/moved back/.test(e.message));
+  assert.equal(fs.readFileSync(from, 'utf8'), 'DATA', 'the original is where it was');
+  assert.equal(fs.existsSync(to), false, 'the extra name this call created is removed');
+  const crossDevice = { ...locked, link: async () => { throw exdev(); } };
+  await assert.rejects(trash.moveEntry(from, to, crossDevice), (e) => e.code === 'EBUSY' && /was not moved/.test(e.message));
+  assert.equal(fs.existsSync(to), false, 'also after an exclusive copy');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'DATA');
+  const target = path.join(dir, 'real.txt');
+  fs.writeFileSync(target, 'T');
+  const lnk = path.join(dir, 'lnk');
+  try {
+    fs.symlinkSync(target, lnk);
+  } catch {
+    return;
+  }
+  if (process.platform !== 'win32') {
+    const lockedLink = { ...fs.promises, unlink: async (p) => { if (p === lnk) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return fs.promises.unlink(p); } };
+    await assert.rejects(trash.moveEntry(lnk, path.join(dir, 'lnk2'), lockedLink), /was not moved/);
+    assert.equal(fs.lstatSync(path.join(dir, 'lnk2'), { throwIfNoEntry: false }), undefined, 'the extra link is removed');
+    assert.equal(fs.lstatSync(lnk).isSymbolicLink(), true);
+  }
+});
+
+test('R1: a delete whose source cannot be unlinked reports the item as not moved and leaves everything in place', async () => {
+  const f = fixture();
+  const p = await plan(f);
+  const locked = { ...fs.promises, unlink: async (x) => { if (x === f.files.transcript) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return fs.promises.unlink(x); } };
+  const before = tree(f.cfg);
+  await assert.rejects(trash.executeDelete(p, { now: NOW, isRunning: never, fsp: locked }), (e) => e.code === 'EBUSY' && /was not moved|Could not move/.test(e.message) && e.stuck.length === 0);
+  assert.deepEqual(tree(f.cfg), before, 'nothing moved, no trash folder left');
+});

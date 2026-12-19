@@ -19,6 +19,7 @@ const MAX_SHIM_BYTES = 65536;
 const SHIM_ENTRY_GLOBAL = /"%dp0%\\([^"%]+\.(?:[cm]?js|exe))"/gi;
 const TABLE_MAX_BUFFER = 8 * 1024 * 1024;
 const BURST_MS = 1000;
+const ROW_MAX_AGE_MS = 60000;
 const CIM_PIDS_PER_QUERY = 64;
 const PS_PATH = '/bin/ps';
 
@@ -255,7 +256,9 @@ const PS_ENV = { LC_ALL: 'C', LANG: 'C' };
  * macOS and Windows they are cached per pid: alive cached pids cost no process at all (a `kill(pid, 0)` each), unknown
  * pids cost one `ps` (macOS, run under LC_ALL=C: `lstart` is locale dependent) or one filtered CIM query per 64 pids
  * (Windows, plus one for unknown parents), a pid that was looked up and not found is not looked up again for 1 s, and
- * never more than one external command runs at a time. `snapshot(pids, { fresh: true })` skips the cache for the
+ * never more than one external command runs at a time. A cached row is asked again after 60 s and is forgotten as soon as
+ * its pid is neither requested nor the parent of a requested pid, so a pid that the system reuses cannot keep the
+ * previous process's facts (a fresh answer with another start key replaces the row). `snapshot(pids, { fresh: true })` skips the cache for the
  * requested pids (no parents): the identity check before a kill. Linux reads /proc for the requested pids only.
  * Time O(pids + cached pids); the cache holds only live pids that were requested, or their parents.
  */
@@ -267,6 +270,7 @@ class ProcessTable {
     this.isAlive = isAlive;
     this.clock = clock;
     this.rows = new Map();
+    this.confirmedAt = new Map();
     this.missed = new Map();
     this.tail = Promise.resolve();
   }
@@ -311,16 +315,30 @@ class ProcessTable {
   /** Cached rows of the pids to answer for, after asking the system for the ones it does not know. */
   async lookup(wanted, fresh) {
     const now = this.clock();
-    for (const pid of [...this.rows.keys()]) if (!this.isAlive(pid)) this.rows.delete(pid);
+    for (const pid of [...this.rows.keys()]) if (!this.isAlive(pid)) this.forget(pid);
     for (const [pid, at] of [...this.missed]) if (now - at >= BURST_MS) this.missed.delete(pid);
-    const ask = (pid) => fresh || (!this.rows.has(pid) && !this.recentlyMissed(pid, now) && this.isAlive(pid));
+    const stale = (pid) => now - (this.confirmedAt.get(pid) ?? -Infinity) > ROW_MAX_AGE_MS;
+    const ask = (pid) => fresh || ((!this.rows.has(pid) || stale(pid)) && !this.recentlyMissed(pid, now) && this.isAlive(pid));
     const source = {};
     const unknown = wanted.filter(ask);
     if (unknown.length) await this.fetch(unknown, now, source);
     if (fresh) return new Map(wanted.filter((pid) => this.rows.has(pid)).map((pid) => [pid, this.rows.get(pid)]));
     const parents = [...new Set(wanted.filter((pid) => this.rows.has(pid)).map((pid) => this.rows.get(pid).ppid))].filter((pid) => pid > 0 && ask(pid));
     if (parents.length) await this.fetch(parents, now, source);
+    this.forgetUnrelated(wanted);
     return this.pick(this.rows, wanted);
+  }
+
+  /** Drop cached rows that are neither in `wanted` nor the parent of a wanted pid. */
+  forgetUnrelated(wanted) {
+    const keep = new Set(wanted);
+    for (const pid of wanted) if (this.rows.has(pid)) keep.add(this.rows.get(pid).ppid);
+    for (const pid of [...this.rows.keys()]) if (!keep.has(pid)) this.forget(pid);
+  }
+
+  forget(pid) {
+    this.rows.delete(pid);
+    this.confirmedAt.delete(pid);
   }
 
   /** Ask the system about `pids`; what it returns is cached, the rest is remembered as missed (or dropped when fresh). */
@@ -340,9 +358,10 @@ class ProcessTable {
       const r = found.get(pid);
       if (r) {
         this.rows.set(pid, { ppid: r.ppid, command: r.command, startKey: r.startKey });
+        this.confirmedAt.set(pid, now);
         this.missed.delete(pid);
       } else {
-        this.rows.delete(pid);
+        this.forget(pid);
         this.missed.set(pid, now);
       }
     }

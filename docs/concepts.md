@@ -21,7 +21,7 @@ A session is one Claude Code conversation with an id. Its transcript is a `.json
 
 ## States and bullets
 
-Colour is the state; the shape says whether a process exists. See the [bullet legend](../README.md#bullet-legend). A session whose folder is not open in this window is bright orange; one whose folder contains this window's folder is purple.
+Colour is the state; the shape says whether a process exists. See the [bullet legend](../README.md#bullet-legend). A conversation you stopped with Esc shows `interrupted`, not `failed`. Rewind in the chat panel (or a fork) copies the conversation into a new session id and leaves the original as a separate saved conversation: Familiar finds the link in the new transcript (`forkedFrom`) and shows the original in grey with `rewound`, never as failed; an original you kept using after the fork is not marked. A session whose folder is not open in this window is bright orange; one whose folder contains this window's folder is purple.
 
 ## Chat panel versus background
 

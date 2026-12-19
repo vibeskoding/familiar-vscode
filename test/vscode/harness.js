@@ -23,7 +23,7 @@ async function waitFor(check, what, timeoutMs = 5000) {
 
 /**
  * Activate the extension with a fake editor. `options`: trusted, folders, settings (user scope), answers, globalState (keys present
- * before activation, as left by an earlier version).
+ * before activation, as left by an earlier version), workspaceState (keys seeded into the window's workspace state, as after a reload).
  * `dispose()` runs context.subscriptions and deactivate(); `cleanup()` removes this harness's scratch folder only.
  */
 function activateExtension(options = {}) {
@@ -43,6 +43,7 @@ function activateExtension(options = {}) {
   const hook = installFake(fake);
   const extension = require(path.join(REPO, 'src', 'vscode', 'extension.js'));
   const context = createContext(path.join(scratch, STORAGE_DIR), options.globalState);
+  for (const [key, value] of Object.entries(options.workspaceState || {})) context.workspaceState.update(key, value);
   extension.activate(context);
   let disposed = false;
   return {

@@ -61,4 +61,15 @@ function safeJoin(base, parts, p = path) {
   return joined;
 }
 
-module.exports = { isSessionId, isJobId, isAbsolutePath, isInside, isSafeRel, safeJoin };
+/**
+ * `p` with case-insensitive comparison, for file systems that fold case (macOS default volume; Windows already does).
+ * `relative` of the result lower-cases both paths, so use it for containment checks only, not to build paths.
+ */
+function insensitive(p) {
+  if (p === path.win32) return p;
+  const folded = Object.create(p);
+  folded.relative = (from, to) => p.relative(String(from).toLowerCase(), String(to).toLowerCase());
+  return folded;
+}
+
+module.exports = { isSessionId, isJobId, isAbsolutePath, isInside, isSafeRel, safeJoin, insensitive };

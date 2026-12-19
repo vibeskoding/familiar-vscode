@@ -67,3 +67,44 @@ test('buildProjectTree with Windows paths and a folder named ..x', () => {
   assert.equal(tree.folders[1].path, 'C:\\w\\repo\\x\\y');
   assert.equal(m.countSessions(tree), 3, 'the session outside the root is left out');
 });
+
+test('B1: a root with a lower-case drive (VS Code fsPath) finds Claude Code folders created with an upper-case one, and the reverse', () => {
+  const names = ['C--Users-x-p', 'C--Users-x-p-sub', 'C--Users-x-p2', 'c--Users-x-p-lower', 'D--Users-x-p', 'C--Users-x-other'];
+  assert.deepEqual(m.projectDirsUnder(names, 'c:\\Users\\x\\p', W), ['C--Users-x-p', 'C--Users-x-p-sub', 'c--Users-x-p-lower']);
+  assert.deepEqual(m.projectDirsUnder(['c--Users-x-p'], 'C:\\Users\\x\\p', W), ['c--Users-x-p']);
+  assert.deepEqual(m.projectDirsUnder(['C--Users-X-P'], 'c:\\users\\x\\p', W), ['C--Users-X-P'], 'the whole name folds');
+  assert.deepEqual(m.projectDirsUnder(['C--Users-x-p2'], 'c:\\Users\\x\\p', W), [], 'p2 is not under p');
+  assert.deepEqual(m.projectDirsUnder(names, 'c:\\Users\\x\\p', W, false), ['c--Users-x-p-lower'], 'case-sensitive when asked: only the exact case');
+  assert.deepEqual(m.projectDirsUnder(['-W-Repo', '-w-repo'], '/w/repo', X), ['-w-repo'], 'posix stays case-sensitive by default');
+  assert.deepEqual(m.projectDirsUnder(['-W-Repo', '-w-repo'], '/w/repo', X, true), ['-W-Repo', '-w-repo'], 'macOS: fold on request');
+});
+
+test('B1: cwdForProjectDir matches the recorded cwd to the folder name, folding case on request', () => {
+  assert.equal(m.cwdForProjectDir('c--Users-x-p', ['C:\\Users\\x\\p'], true), 'C:\\Users\\x\\p');
+  assert.equal(m.cwdForProjectDir('C--Users-x-p', ['c:\\Users\\x\\p'], true), 'c:\\Users\\x\\p');
+  assert.equal(m.cwdForProjectDir('c--Users-x-p', ['C:\\Users\\x\\p']), undefined, 'exact by default');
+  assert.equal(m.cwdForProjectDir('C--Users-x-p', ['C:\\Users\\x\\p2'], true), undefined);
+  assert.equal(m.cwdForProjectDir('-w-repo', ['/w/other', '/W/Repo'], true), '/W/Repo');
+});
+
+test('B1: lower-case drive letters in isInside, canOpenInPanel, relationOf and buildProjectTree', () => {
+  assert.equal(m.isInside('C:\\Users\\x\\p\\a', ['c:\\Users\\x\\p'], W), true);
+  assert.equal(m.isInside('c:\\users\\x\\p', ['C:\\Users\\x\\p'], W), true);
+  assert.equal(m.isInside('c:\\users\\x\\p2', ['C:\\Users\\x\\p'], W), false);
+  assert.equal(m.canOpenInPanel({ sessionId: 's', cwd: 'C:\\Users\\x\\p' }, ['c:\\Users\\x\\p'], W), true);
+  assert.equal(m.relationOf({ cwd: 'C:\\Users\\x\\p\\sub' }, ['c:\\Users\\x\\p'], W), 'inside');
+  assert.equal(m.relationOf({ cwd: 'C:\\Users\\x' }, ['c:\\Users\\x\\p'], W), 'overlap');
+  const tree = m.buildProjectTree('c:\\Users\\x\\p', [{ sessionId: 'a', cwd: 'C:\\Users\\x\\p\\sub' }, { sessionId: 'b', cwd: 'C:\\Users\\x\\p' }], undefined, W);
+  assert.equal(m.countSessions(tree), 2);
+  assert.deepEqual(tree.sessions.map((x) => x.sessionId), ['b']);
+});
+
+test('ids.insensitive: macOS-style containment ignores case, builds nothing', () => {
+  const ids = require('../../src/core/ids');
+  const mac = ids.insensitive(X);
+  assert.equal(ids.isInside('/Users/Me/Dev/App/src', '/users/me/dev/app', mac), true);
+  assert.equal(ids.isInside('/Users/Me/Dev/App2', '/users/me/dev/app', mac), false);
+  assert.equal(ids.isInside('/Users/Me/Dev/App/src', '/users/me/dev/app', X), false, 'plain posix stays exact');
+  assert.equal(ids.insensitive(W), W, 'Windows already folds');
+  assert.equal(mac.sep, '/');
+});

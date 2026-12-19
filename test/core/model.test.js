@@ -291,3 +291,22 @@ test('buildProjectTree nests folders, compacts empty chains, skips outside paths
   assert.equal(m.countSessions(tree), 4);
   assert.equal(m.countSessions(m.buildProjectTree(root, [])), 0);
 });
+
+test('L-2: names, summaries and tooltip values are clean single lines', () => {
+  const evil = 'a\u202eb\u001b[31m\nc';
+  assert.equal(m.labelOf({ name: evil }), 'ab[31m c');
+  assert.equal(m.labelOf({ title: evil }), 'ab[31m c');
+  assert.equal(m.labelOf({ name: '\u202e\u0007' , id: undefined, cwd: '/w/repo' }), 'repo');
+  assert.equal(m.labelOf({ name: 'x'.repeat(500) }).length, 200);
+  assert.equal(m.summaryOf({ state: 'blocked', needs: `Which one?${evil}` }), 'Which one?ab[31m', 'first line only');
+  assert.equal(m.summaryOf({ state: 'done', output: { result: `Done\u202e${'y'.repeat(300)}` } }).length, 200);
+  assert.equal(m.summaryOf({ detail: '\u001b[2J\u0007' }), '[2J');
+  const tip = m.tooltip(bg({ name: evil, summary: `s\u202e${'z'.repeat(400)}`, firstPrompt: '\u001b[1mhello\u001b[0m\nsecond', cwd: '/w/re\u202epo' }), NOW);
+  assert.ok(!/[\u202a-\u202e\u2066-\u2069\u001b\u0007]/.test(tip), 'no control or bidi character survives');
+  assert.match(tip, /^name: ab\[31m c$/m);
+  assert.match(tip, /^first prompt: \[1mhello\[0m$/m);
+  assert.match(tip, /^folder: \/w\/repo$/m);
+  const summaryLine = tip.split('\n').find((l) => l.startsWith('summary: '));
+  assert.equal(summaryLine.length, 'summary: '.length + 300);
+  assert.equal(tip.split('\n').length, tip.split('\n').filter((l) => /^[a-z ]+: /.test(l)).length, 'one line per field');
+});

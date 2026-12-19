@@ -23,6 +23,7 @@ const STATES = {
   saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },
 };
 const RING = 'circle-outline';
+const TOOLTIP_VALUE_CHARS = 300;
 
 const END_STATE = { done: 'done', failed: 'stopped', waiting: 'waiting' };
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
@@ -98,7 +99,8 @@ function keyOf(s) {
 
 /** Label: the session name, else its title, else its id, else its folder. */
 function labelOf(s) {
-  return s.name || s.title || s.id || path.basename(s.cwd || '') || 'session';
+  const candidates = [s.name, s.title, s.id, path.basename(s.cwd || '')];
+  return candidates.map((c) => text.cleanDisplay(c)).find(Boolean) || 'session';
 }
 
 /** First non-empty line of `text`, without markdown emphasis, whitespace collapsed. */
@@ -112,9 +114,9 @@ function firstLine(text) {
 function summaryOf(job) {
   if (!job || typeof job !== 'object') return '';
   const result = firstLine(job.output && job.output.result);
-  if (job.state === 'blocked' && job.needs) return firstLine(job.needs);
-  if (job.state === 'done' && result) return result;
-  return firstLine(job.detail) || result || firstLine(job.needs);
+  if (job.state === 'blocked' && job.needs) return text.cleanDisplay(firstLine(job.needs));
+  if (job.state === 'done' && result) return text.cleanDisplay(result);
+  return text.cleanDisplay(firstLine(job.detail) || result || firstLine(job.needs));
 }
 
 /** Last-activity time in epoch ms: the transcript's last write, else the job's last update, else the start. */
@@ -165,7 +167,7 @@ function tooltip(s, now = Date.now()) {
     ['process', s.pid ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : (s.kind === 'background' ? 'not running (restarts when opened)' : '')],
     ['last activity', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''],
   ];
-  return rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
+  return rows.map(([k, v]) => [k, text.cleanDisplay(v, TOOLTIP_VALUE_CHARS)]).filter(([, v]) => v !== '').map(([k, v]) => `${k}: ${v}`).join('\n');
 }
 
 /** True when `cwd` lies inside one of `folders` (absolute paths, in path module `p`). O(folders). */
@@ -252,10 +254,15 @@ function encodeProjectDir(dir) {
   return String(dir).replace(/[^A-Za-z0-9]/g, '-');
 }
 
-/** Project folder names that can hold sessions of `root` or its subfolders (a trailing separator on `root` is ignored). */
-function projectDirsUnder(names, root, p = path) {
-  const prefix = encodeProjectDir(p.resolve(root));
-  return names.filter((n) => n === prefix || n.startsWith(`${prefix}-`));
+/**
+ * Project folder names that can hold sessions of `root` or its subfolders (a trailing separator on `root` is ignored).
+ * Names compare case-insensitively when `fold` is true (default for Windows paths: VS Code reports `c:\\...` while Claude Code
+ * may have created `C--...`). O(names).
+ */
+function projectDirsUnder(names, root, p = path, fold = p === path.win32) {
+  const key = (n) => (fold ? n.toLowerCase() : n);
+  const prefix = key(encodeProjectDir(p.resolve(root)));
+  return names.filter((n) => key(n) === prefix || key(n).startsWith(`${prefix}-`));
 }
 
 /** Every distinct `"cwd":"..."` value in a transcript chunk, in order of appearance. */
@@ -272,9 +279,11 @@ function extractCwds(text) {
   return out;
 }
 
-/** The working directory a project folder named `dirName` belongs to, among `cwds` (its encoding must match). */
-function cwdForProjectDir(dirName, cwds) {
-  return cwds.find((c) => encodeProjectDir(c) === dirName);
+/** The working directory a project folder named `dirName` belongs to, among `cwds` (its encoding must match; case-insensitively when `fold`). */
+function cwdForProjectDir(dirName, cwds, fold = false) {
+  const key = (n) => (fold ? n.toLowerCase() : n);
+  const want = key(dirName);
+  return cwds.find((c) => key(encodeProjectDir(c)) === want);
 }
 
 /** Parse `claude agents --json` output; anything but an array is an error. */
@@ -342,7 +351,7 @@ function isArchived(s, store, days, now = Date.now()) {
   return recency(s) > 0 && recency(s) < limit && unarchived < limit;
 }
 
-/** Background sessions by user group, in the stored group order, `Ungrouped` last; empty groups kept. */
+/** Background sessions by user group, in the stored group order, `Ungrouped` last; empty groups kept. O(S log S) time for S sessions (one sort per group), O(S) space. */
 function groupBackground(sessions, store, compare = byName) {
   const order = [...(store.groups || [])];
   const by = new Map(order.map((g) => [g, []]));
@@ -360,6 +369,7 @@ function groupBackground(sessions, store, compare = byName) {
 /**
  * Explorer-like folder tree of sessions under `root`: a node per folder that holds sessions or leads to one; chains
  * of folders without sessions are compacted into one `a/b/c` node, as Explorer's compact folders do.
+ * O(S * d + N log N) time, S = sessions, d = folder depth below `root`, N = nodes (a sort per node); O(N + S) space.
  */
 function buildProjectTree(root, sessions, compare = byName, p = path) {
   const top = { name: p.basename(root), path: root, folders: new Map(), sessions: [] };

@@ -618,7 +618,7 @@
         },
         {
           "command": "familiar.rename",
-          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.)/ || viewItem == archived) && isWorkspaceTrusted",
+          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.(bg\\.|panelHere$))/ || viewItem == archived) && isWorkspaceTrusted",
           "group": "2_edit@0"
         },
         {

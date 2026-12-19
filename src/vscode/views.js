@@ -26,7 +26,7 @@ class SessionItem extends vscode.TreeItem {
     this.groupRoot = root;
     this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
-    this.tooltip = tooltips.session(session, { extra: section === 'active' ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
+    this.tooltip = tooltips.session(session, { extra: section === 'active' || (section === 'background' && (session.inPanel || session.inOtherWindow)) ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [] });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
     this.contextValue = contextOf(session, section, folders, retry);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
@@ -69,6 +69,21 @@ const ERROR_LINES = 6;
 
 /** The description of a parent row: `· <count>`, in the style of a session row's `· <age>`. */
 const countText = (n) => `· ${n}`;
+
+const isBackgroundRow = (s) => s.kind === 'background';
+
+/**
+ * The rows of Background: its background rows plus the sessions open in a chat panel (this window and others), one row per
+ * conversation. A panel row replaces a background row of the same session that has no running job (a leftover), and yields to a
+ * running one. Panel rows are never archived: the caller passes only the rows that are not. O(n).
+ */
+function withPanelRows(live, panels) {
+  const open = new Map();
+  for (const s of panels) if (s.sessionId && !open.has(s.sessionId)) open.set(s.sessionId, s);
+  const running = new Set(live.filter((s) => model.isRunningJob(s) && s.sessionId).map((s) => s.sessionId));
+  const kept = live.filter((s) => model.isRunningJob(s) || !(s.sessionId && open.has(s.sessionId)));
+  return [...kept, ...[...open.values()].filter((s) => !running.has(s.sessionId))];
+}
 
 /** Every session of a project tree node and of the folders below it. */
 function allSessions(node) {
@@ -169,7 +184,8 @@ class BaseProvider {
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr());
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
       item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
-      item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session) };
+      // The batch actions apply to background jobs only: a session open in a chat panel is never stopped, removed or moved by them.
+      item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session).filter(isBackgroundRow) };
       return item;
     });
   }
@@ -248,7 +264,7 @@ class ProjectsProvider extends BaseProvider {
   }
 }
 
-/** Agent-view sessions by folder, or by the user's own groups (Ungrouped last) in custom mode; archived ones left out. */
+/** Agent-view sessions and the sessions open in a chat panel, by folder, or by the user's own groups (Ungrouped last) in custom mode; archived ones left out. */
 class BackgroundProvider extends BaseProvider {
   constructor(data) {
     super();
@@ -259,7 +275,7 @@ class BackgroundProvider extends BaseProvider {
   roots() {
     if (!this.data.agentsLoaded) return [loadingRow('background sessions')];
     const store = this.data.store();
-    const live = this.data.background().filter((s) => !this.data.archived(s, store));
+    const live = withPanelRows(this.data.background().filter((s) => !this.data.archived(s, store)), this.data.panelRows());
     if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
     return model.groupBackground(live, store, this.data.compare()).map((g) => {
       const item = new NodeItem(
@@ -320,4 +336,4 @@ class SearchProvider extends BaseProvider {
   }
 }
 
-module.exports = { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider };
+module.exports = { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, withPanelRows };

@@ -118,6 +118,8 @@ function activate(context) {
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)),
+    // The sessions open in a chat panel, here or in another window: Background lists them too, view only.
+    panelRows: () => data.sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId),
     // Every listed session except the background jobs waiting to be removed.
     visible: () => data.sessions.filter((s) => !removals.hides(s)),
     // `snapshot` is one store.get() the caller took for a whole list; without it each call reads the store itself.
@@ -183,17 +185,19 @@ function activate(context) {
   };
 
   /**
-   * Tell the user once when Claude Code itself (not Familiar) took a session from Background into a chat panel: the row
-   * vanishes from Background and would look lost. Compares the session ids of the rows shown in Background before with
-   * the panel rows now, O(n).
+   * Tell the user once when Claude Code itself (not Familiar) took a session from Background into a chat panel and that
+   * ended background work: the row stays in Background (now as a chat-panel row), but the tasks it was running are gone and
+   * nothing else shows it. A move that stopped nothing, or an unknown amount, needs no notice. Compares the session ids of
+   * the background rows before with the panel rows now, O(n).
    */
-  const noticeMovedToPanel = (startedAt) => {
+  const noticeStoppedByPanel = (startedAt) => {
     const moved = model.movedToPanel(backgroundBefore, data.sessions).filter((s) => !handoff.isOwn(s.sessionId));
     backgroundBefore = model.backgroundIds(data.background());
     // A listing may be reused for up to RECENT_LIST_MS, so only hand-offs that ended before that are fully reflected.
     handoff.settle(startedAt - RECENT_LIST_MS);
     for (const s of moved) {
-      notify.info(`"${text.forNotice(model.labelOf(s))}" moved from Background to the chat panel of ${s.inPanel ? 'this window' : 'another window'}${tasks.stoppedSuffix(pendingTracker.count(s.sessionId))}`);
+      const stopped = tasks.stoppedSuffix(pendingTracker.count(s.sessionId));
+      if (stopped) notify.info(`"${text.forNotice(model.labelOf(s))}" is now open in the chat panel of ${s.inPanel ? 'this window' : 'another window'}${stopped}`);
     }
     pendingTracker.retain(backgroundBefore);
   };
@@ -212,7 +216,7 @@ function activate(context) {
       health.observe();
       providers.background.error = providers.projects.notice = undefined;
       announceWaiting();
-      noticeMovedToPanel(startedAt);
+      noticeStoppedByPanel(startedAt);
       dropClearedArchiveMarks();
       rememberPanel();
       // After the notice, so the count it reports is the one read before the move, and after the store snapshot of announceWaiting().
@@ -501,7 +505,10 @@ function activate(context) {
   /** Run batch action `name` on the folder group of `arg`, or on this project's sessions when a view title's submenu ran it. */
   const batch = (name, arg, run) => {
     const folder = arg === undefined ? projectGroup(PROJECT_SECTION[name]) : groupOf(arg);
-    return folder ? run(folder) : undefined;
+    if (folder) return run(folder);
+    // A group whose sessions are all open in a chat panel has nothing a batch action may touch.
+    if (arg && arg.folder) notify.info(`Nothing to do in "${arg.folder.label}": it has no background session this action applies to.`);
+    return undefined;
   };
 
   /** The folder behind a folder node (Projects, or a Background or Archived group), or undefined for any other element or a group without a folder. */

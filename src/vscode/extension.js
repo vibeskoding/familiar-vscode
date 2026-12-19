@@ -340,7 +340,7 @@ function activate(context) {
     const choice = await vscode.window.showQuickPick([...groups, NEW], { placeHolder: 'Move to group' });
     if (!choice) return undefined;
     if (choice !== NEW) return choice;
-    const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. finops' }));
+    const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
     return name || undefined;
   };
 
@@ -484,7 +484,7 @@ function activate(context) {
     },
     'familiar.ungroup': async (arg) => { const s = await pick(arg, bg); if (s) await setGroup(s, undefined); },
     'familiar.newGroup': async () => {
-      const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. finops' }));
+      const name = model.cleanName(await vscode.window.showInputBox({ title: 'New group', placeHolder: 'e.g. backend' }));
       if (name) await store.update((st) => { if (!st.groups.includes(name)) st.groups.push(name); }).then(redraw);
     },
     'familiar.renameGroup': async (arg) => {

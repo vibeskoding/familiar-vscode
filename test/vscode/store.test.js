@@ -20,8 +20,8 @@ test('an empty store has no groups, assignments or marks', () => {
 
 test('groups, assignments and marks round-trip', async () => {
   const store = new Store(memento());
-  await store.update((s) => { s.groups.push('finops'); s.assign['id:1'] = 'finops'; s.archived['id:2'] = 123; s.unarchivedAt['id:3'] = 456; });
-  assert.deepEqual(store.get(), { groups: ['finops'], assign: { 'id:1': 'finops' }, archived: { 'id:2': 123 }, unarchivedAt: { 'id:3': 456 } });
+  await store.update((s) => { s.groups.push('backend'); s.assign['id:1'] = 'backend'; s.archived['id:2'] = 123; s.unarchivedAt['id:3'] = 456; });
+  assert.deepEqual(store.get(), { groups: ['backend'], assign: { 'id:1': 'backend' }, archived: { 'id:2': 123 }, unarchivedAt: { 'id:3': 456 } });
 });
 
 test('two windows changing different sessions do not overwrite each other', async () => {

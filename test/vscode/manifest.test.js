@@ -28,9 +28,9 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 34 commands and 11 settings', () => {
-  assert.equal(commandIds.length, 34);
-  assert.equal(new Set(commandIds).size, 34, 'command ids are unique');
+test('the manifest has 35 commands and 11 settings', () => {
+  assert.equal(commandIds.length, 35);
+  assert.equal(new Set(commandIds).size, 35, 'command ids are unique');
   assert.equal(settingKeys.length, 11);
 });
 
@@ -131,4 +131,25 @@ test('welcome links are argument-free familiar commands only', () => {
   for (const w of contributes.viewsWelcome) {
     for (const m of w.contents.matchAll(/\(command:([^)]*)\)/g)) assert.match(m[1], /^familiar\.\w+$/, `link ${m[1]}`);
   }
+});
+
+test('Move to This Folder: a context-menu entry for rows of another folder only, a palette entry, and the move value of otherFolderOpen', () => {
+  assert.ok(commandIds.includes('familiar.moveHere'));
+  const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.moveHere');
+  assert.ok(entry, 'a context-menu entry');
+  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
+  for (const yes of ['projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'background.bg.stopped.groupable.elsewhere']) assert.ok(shown(yes), yes);
+  for (const no of ['projects.saved', 'background.bg.running.groupable', 'projects.panelHere', 'active.panelHere', 'projects.panelOther', 'archived', 'projects.folder', 'search.hit']) assert.equal(shown(no), false, no);
+  assert.equal(contributes.menus.commandPalette.some((e) => e.command === 'familiar.moveHere' && e.when === 'false'), false, 'not hidden from the palette');
+  const setting = contributes.configuration.properties['familiar.otherFolderOpen'];
+  assert.deepEqual(setting.enum, ['currentWindow', 'folderWindow', 'move']);
+  assert.equal(setting.enumDescriptions.length, setting.enum.length);
+  assert.equal(setting.default, 'currentWindow', 'the default is unchanged');
+});
+
+test('Delete Permanently still matches a saved row that also carries the elsewhere flag', () => {
+  const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.deletePermanently');
+  const matches = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
+  for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere']) assert.ok(matches(yes), yes);
+  for (const no of ['projects.panelHere', 'archived', 'projects.folder']) assert.equal(matches(no), false, no);
 });

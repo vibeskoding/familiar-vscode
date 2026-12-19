@@ -4,6 +4,7 @@ module.exports = {
   host: require('./host'),
   ids: require('./ids'),
   model: require('./model'),
+  move: require('./move'),
   pending: require('./pending'),
   projects: require('./projects'),
   search: require('./search'),

@@ -166,6 +166,11 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "familiar.moveHere",
+        "title": "Move to This Folder",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.attach",
         "title": "Attach to Terminal",
         "category": "Familiar",
@@ -485,6 +490,11 @@
           "group": "1_open@1"
         },
         {
+          "command": "familiar.moveHere",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.elsewhere$/",
+          "group": "1_open@5"
+        },
+        {
           "command": "familiar.attach",
           "when": "viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted",
           "group": "1_open@2"
@@ -541,7 +551,7 @@
         },
         {
           "command": "familiar.deletePermanently",
-          "when": "viewItem =~ /\\.(bg\\.|saved$)/",
+          "when": "viewItem =~ /\\.(bg\\.|saved(\\.elsewhere)?$)/",
           "group": "4_delete@2"
         },
         {
@@ -699,14 +709,16 @@
           "type": "string",
           "enum": [
             "currentWindow",
-            "folderWindow"
+            "folderWindow",
+            "move"
           ],
           "default": "currentWindow",
           "enumDescriptions": [
             "Open it in a terminal tab of this window, attached to its background session (closing the tab only detaches).",
-            "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel."
+            "Open (or focus) the VS Code window of its folder and resume it in that window's chat panel.",
+            "Move the session into this window's folder and resume it in this window's chat panel. The original goes to Familiar's trash, where Restore Deleted Session finds it. Asks once."
           ],
-          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window."
+          "description": "Where a session of a folder that is not open in this window opens. The Claude Code chat panel only resumes sessions of the folder open in its window. Move to This Folder does the same move on demand from the right-click menu."
         },
         "familiar.sortBy": {
           "type": "string",

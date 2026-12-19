@@ -319,6 +319,27 @@ test('L-2: names, summaries and tooltip values are clean single lines', () => {
   assert.equal(tip.split('\n').length, tip.split('\n').filter((l) => /^[a-z ]+: /.test(l)).length, 'one line per field');
 });
 
+test('isElsewhere: a session whose folder is not exactly an open one, and only with an id, a folder and an open folder', () => {
+  const folders = [P('/w/repo'), P('/w/other')];
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/w/repo') }, folders), false, 'an open folder');
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/w/other') }, folders), false, 'the second open folder');
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/w/repo/src') }, folders), true, 'a subfolder of an open folder');
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/w') }, folders), true, 'a parent folder');
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/w/repo2') }, folders), true, 'same prefix, another folder');
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/x/y') }, folders), true);
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: P('/x/y') }, []), false, 'no folder open: nothing to move into');
+  assert.equal(m.isElsewhere({ cwd: P('/x/y') }, folders), false, 'no session id');
+  assert.equal(m.isElsewhere({ sessionId: SID }, folders), false, 'no folder');
+  assert.equal(m.isElsewhere(undefined, folders), false);
+});
+
+test('isElsewhere: Windows paths compare without case and with either separator', () => {
+  const folders = ['C:\\w\\repo'];
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: 'c:\\W\\REPO' }, folders, path.win32), false);
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: 'C:/w/repo' }, folders, path.win32), false);
+  assert.equal(m.isElsewhere({ sessionId: SID, cwd: 'C:\\w\\repo\\src' }, folders, path.win32), true);
+});
+
 test('backgroundIds and movedToPanel: a background session that is now in a panel, once per listing pair', () => {
   const rows = [bg({ sessionId: 'a' }), bg({ sessionId: 'b', pid: 1 }), { kind: 'interactive', sessionId: 'c', inPanel: true }, { kind: 'background', id: 'no-session' }];
   assert.deepEqual([...m.backgroundIds(rows)].sort(), ['a', 'b']);

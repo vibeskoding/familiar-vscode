@@ -498,4 +498,4 @@ function formatPlan(plan, { maxLines = 12 } = {}) {
   return [...lines.slice(0, limit - 1), `and ${lines.length - (limit - 1)} more`];
 }
 
-module.exports = { planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes, moveEntry, HISTORY_NOTE };
+module.exports = { planDelete, executeDelete, listTrash, restore, formatPlan, formatBytes, moveEntry, realInside, exists, HISTORY_NOTE };

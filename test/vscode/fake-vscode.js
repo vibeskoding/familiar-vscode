@@ -85,11 +85,12 @@ function makeConfiguration(state) {
   });
 }
 
-/** Records messages and answers their buttons from `state.answers` (button label to press, once per message). */
+/** Records messages (and the detail of a modal one) and answers their buttons from `state.answers` (button label to press, once per message). */
 function makeMessenger(state, level) {
   return (message, ...rest) => {
     const items = rest.filter((r) => typeof r === 'string');
-    state.messages.push({ level, message, items });
+    const options = rest.find((r) => r && typeof r === 'object');
+    state.messages.push({ level, message, items, detail: options && options.detail });
     const answer = state.answers.find((a) => items.includes(a));
     if (answer) state.answers.splice(state.answers.indexOf(answer), 1);
     return Promise.resolve(answer);

@@ -23,7 +23,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), tick().
  */
 class Handoff {
   constructor(deps) {
@@ -223,8 +223,9 @@ class Handoff {
 
   /**
    * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
-   * open here, so another folder's session opens in a terminal tab of this window (or that folder's window, setting
-   * otherFolderOpen); so does one the panel failed on before, and every session when the Claude Code extension is missing.
+   * open here, so another folder's session opens in a terminal tab of this window, in that folder's window, or moves into
+   * this window's folder (setting otherFolderOpen); a terminal also takes one the panel failed on before, and every session
+   * when the Claude Code extension is missing.
    */
   async open(s) {
     if (s.inPanel) {
@@ -245,8 +246,7 @@ class Handoff {
       return;
     }
     if (!model.canOpenInPanel(s, folders())) {
-      if (cfg().get('otherFolderOpen') === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
-      else await this.openInTerminal(s);
+      await this.openOtherFolder(s);
       return;
     }
     if (s.kind === 'background') {
@@ -257,6 +257,14 @@ class Handoff {
       status(`the chat panel could not open "${model.labelOf(s)}"; opened in a terminal instead`);
       await this.openInTerminal(s);
     }
+  }
+
+  /** A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says. */
+  async openOtherFolder(s) {
+    const mode = cfg().get('otherFolderOpen');
+    if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
+    else if (mode === 'move') await this.deps.moveHere(s, { click: true });
+    else await this.openInTerminal(s);
   }
 
   /**

@@ -181,6 +181,11 @@ function canOpenInPanel(s, folders, p = path) {
   return folders.some((f) => ids.isInside(s.cwd, f, p) && ids.isInside(f, s.cwd, p));
 }
 
+/** True when `s` has a folder and an id but its folder is not exactly one of the open `folders`: Move to This Folder applies. */
+function isElsewhere(s, folders, p = path) {
+  return Boolean(s && s.sessionId && s.cwd && folders && folders.length && !canOpenInPanel(s, folders, p));
+}
+
 /** Session ids of the background rows of `sessions`. O(n). */
 function backgroundIds(sessions) {
   return new Set(sessions.filter((s) => s.kind === 'background' && s.sessionId).map((s) => s.sessionId));
@@ -416,7 +421,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltip, isInside, canOpenInPanel, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
+  tooltip, isInside, canOpenInPanel, isElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, SORTS, sortKey, comparator, isArchived, groupBackground, buildProjectTree, countSessions,
 };

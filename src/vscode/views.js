@@ -13,18 +13,21 @@ class SessionItem extends vscode.TreeItem {
     this.description = model.describe(session);
     this.tooltip = section === 'active' ? `${model.tooltip(session)}\nwindow: ${session.inPanel ? 'this one' : 'another VS Code window'}` : model.tooltip(session);
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
-    this.contextValue = contextOf(session, section);
+    this.contextValue = contextOf(session, section, folders);
     if (opens) this.command = { command: 'familiar.open', title: 'Open', arguments: [this] };
   }
 }
 
-/** Context value: `<section>.<kind>` plus flags the menus match on. */
-function contextOf(s, section) {
+/**
+ * Context value: `<section>.<kind>` plus flags the menus match on. A session that is saved or in the background and whose
+ * folder is not exactly an open one ends in `.elsewhere` (the Move to This Folder menu entry matches it).
+ */
+function contextOf(s, section, folders) {
   if (section === 'archived') return 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
-  if (s.kind === 'background') return `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}`;
-  return `${section}.saved`;
+  const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
+  return model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind;
 }
 
 /** A collapsible group or folder. */

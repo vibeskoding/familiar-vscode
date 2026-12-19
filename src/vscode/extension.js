@@ -1,7 +1,8 @@
 'use strict';
 // Familiar: every Claude Code session in one accordion (Projects with Open in Chat on top, Background, Archived).
 // A click opens the session in the Claude Code chat panel (a terminal when that extension is missing). Closing a chat
-// tab keeps its session running in the background; opening it again hands it back to the panel.
+// tab keeps its session running in the background; opening it again hands it back to the panel. A session of another
+// folder can be moved into this window's folder, so the panel can resume it.
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
 // `--resume`), reads Claude Code's session files and the summary fields of agent-view job state files, and never reads
 // or changes the official Claude Code extension; its chat tab is recognised by its public webview id.
@@ -14,6 +15,7 @@ const { Lifecycle, Loop } = require('./lifecycle');
 const { Store } = require('./store');
 const { Terminals } = require('./terminals');
 const { Deletion } = require('./deletion');
+const { Moving } = require('./moving');
 const { Handoff, EXIT_TIMEOUT_MS } = require('./handoff');
 const { Tabs } = require('./tabs');
 const { Searching } = require('./searching');
@@ -286,6 +288,7 @@ function activate(context) {
 
   const handoff = new Handoff({
     life, agents, data, globalState: context.globalState, terminals, runClaude, runJob, inFolderWindow, tick,
+    moveHere: (s, options) => moving.run(s, options),
   });
   const tabs = new Tabs({ data, handoff, tick });
 
@@ -390,6 +393,10 @@ function activate(context) {
     forget: (s) => store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; }),
   });
 
+  const moving = new Moving({
+    agents, runJob, handoff, globalState: context.globalState, exitTimeoutMs: EXIT_TIMEOUT_MS, refresh: refreshEverything,
+  });
+
   /** Rename through the CLI: stop a running row, wake the conversation under `name`, drop the temporary row of a saved one. */
   const renameViaCli = async (s, name) => {
     try {
@@ -482,7 +489,7 @@ function activate(context) {
       if (!s) return;
       await handoff.markUnresolvable(s.sessionId, 0);
       if (!model.canOpenInPanel(s, folders())) {
-        vscode.window.showInformationMessage(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window.`);
+        vscode.window.showInformationMessage(`"${model.labelOf(s)}" belongs to ${s.cwd}; the chat panel only opens sessions of the folder open in this window. Use Move to This Folder to continue it here.`);
         return;
       }
       if (s.kind === 'background') await handoff.handToPanel(s);
@@ -490,6 +497,10 @@ function activate(context) {
         vscode.window.showWarningMessage(`The Claude Code chat panel refused "${model.labelOf(s)}". Check whether it is under Archived sessions in Claude Code's own Sessions list.`);
         await handoff.openInTerminal(s);
       }
+    },
+    'familiar.moveHere': async (arg) => {
+      const s = await pick(arg, (x) => model.isElsewhere(x, folders()));
+      if (s) await moving.run(s);
     },
     'familiar.attach': async (arg) => { const s = await pick(arg, (x) => !x.inPanel && !x.inOtherWindow); if (s) await handoff.openInTerminal(s); },
     'familiar.sendToBackground': async (arg) => { const s = await pick(arg, (x) => x.inPanel); if (s) await handoff.sendToBackground(s); },

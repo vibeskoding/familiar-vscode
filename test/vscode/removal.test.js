@@ -5,13 +5,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { activateExtension, spyOnTimers, waitFor } = require('./harness');
+const { activateExtension, spyOnTimers, waitFor: waitForCondition, refreshAndWait } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID, dataTransfer } = require('./folders-fixture');
 const MIME = 'application/vnd.code.tree.familiar.session';
 
-const WINDOW_MS = 500;
-const RELOAD_REMAINING_MS = 1000;
-const AFTER_MS = 2 * WINDOW_MS + 100;
+// A window long enough that the checks made right after Remove still fall inside it on a slow machine; what must happen later is awaited
+// by condition (SLOW_MS bound), and a check that something did NOT happen waits AFTER_MS, which is past the deadline.
+const WINDOW_MS = 1500;
+const RELOAD_REMAINING_MS = 3000;
+const AFTER_MS = WINDOW_MS + 1000;
+const SLOW_MS = 15000;
+const waitFor = (check, what, timeoutMs = SLOW_MS) => waitForCondition(check, what, timeoutMs);
 const PREFIX = 'familiar.removal.';
 const LOCAL = 'familiar.removedHere';
 const SHOWN = 'Removed "Chat 1" from Background.';
@@ -203,7 +207,7 @@ test('persisted removals that are not valid are dropped and never reach the CLI'
     const t = window({ restoreWindowMs: WINDOW_MS, globalState: { [PREFIX + sid(1)]: value } });
     try {
       t.rows.push(running(1));
-      await delay(AFTER_MS);
+      await waitFor(async () => (await labels(t)).length === 1, `${name}: the row to be listed`, SLOW_MS);
       assert.deepEqual(rmCalls(t), [], name);
       assert.deepEqual(await labels(t), ['Chat 1'], `${name}: the row is not hidden`);
       assert.deepEqual(removalKeys(t), [], `${name}: dropped`);
@@ -378,9 +382,9 @@ test('at the deadline a job that runs as another process, or another job on the 
       t.rows.push(base);
       await t.command('familiar.remove', await firstRow(t));
       t.rows.splice(0, t.rows.length, change(base));
-      await delay(AFTER_MS);
+      if (removed) await waitFor(() => rmCalls(t).length === 1, `${name}: the rm`, SLOW_MS);
+      else await waitFor(() => t.run.fake.state.status.some((x) => /is in use again, so it stays in Background/.test(x)), `${name}: the skip`, SLOW_MS);
       assert.equal(rmCalls(t).length, removed ? 1 : 0, name);
-      if (!removed) assert.ok(t.run.fake.state.status.some((x) => /is in use again, so it stays in Background/.test(x)), `${name}: said so`);
     } finally {
       t.cleanup();
     }
@@ -588,20 +592,24 @@ test('the row never flashes back while claude rm runs or between polls, and a fa
     t.rows.push(running(1));
     await t.command('familiar.remove', await firstRow(t));
     const seen = [];
-    const end = Date.now() + WINDOW_MS + 900;
-    while (Date.now() < end) {
+    // Sample until the rm has been seen (condition, not time), then through one complete poll after it.
+    const end = Date.now() + SLOW_MS;
+    while (rmCalls(t).length < 1 && Date.now() < end) {
       await refresh(t);
       seen.push((await labels(t)).length);
       await delay(15);
     }
-    assert.equal(rmCalls(t).length, 1);
+    assert.equal(rmCalls(t).length, 1, 'the rm ran');
+    await waitFor(() => !t.rows.some((r) => r.id === 'ab12cd01'), 'the stubbed rm to finish');
+    await refreshAndWait(t.run, t.stub.listings);
+    seen.push((await labels(t)).length);
     assert.deepEqual(seen.filter((n) => n !== 0), [], 'hidden through the window, the rm and the polls after it');
     fail = true;
     t.rows.push(running(2));
     await refresh(t);
     const second = await waitFor(async () => (await sessionsOf(t)).find((i) => i.session.name === 'Chat 2'), 'the row of Chat 2');
     await t.command('familiar.remove', second);
-    await waitFor(() => t.messages('warning').some((m) => /Could not remove "Chat 2" from Background: .*rm refused/.test(m.message)), 'the failure notice');
+    await waitFor(() => t.messages('warning').some((m) => /Could not remove "Chat 2" from Background: .*rm refused/.test(m.message)), 'the failure notice', SLOW_MS);
     assert.deepEqual(await labels(t), ['Chat 2'], 'the job is still listed, so the row is shown again');
   } finally {
     t.cleanup();

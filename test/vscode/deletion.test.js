@@ -275,3 +275,22 @@ test('another session of the same folder is untouched by a delete', async () => 
     t.cleanup();
   }
 });
+
+test('the confirm dialog lists file history and the task list and says what stays', async () => {
+  const t = setup();
+  try {
+    for (const dir of ['file-history', 'tasks']) {
+      fs.mkdirSync(path.join(t.configDir, dir, SESSION_ID), { recursive: true });
+      fs.writeFileSync(path.join(t.configDir, dir, SESSION_ID, 'a.txt'), 'x');
+    }
+    t.setConfirm(false);
+    await t.deletion.run(t.session);
+    const { detail } = t.calls.confirm[0];
+    assert.match(detail, /file history/);
+    assert.match(detail, /task list/);
+    assert.match(detail, /4 file\(s\) move to/);
+    assert.match(detail, /history\.jsonl\) also holds other sessions and stays/);
+  } finally {
+    t.cleanup();
+  }
+});

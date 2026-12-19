@@ -93,7 +93,7 @@ class Deletion {
     }
     const plan = await this.plan(s, rows, title);
     if (!plan) return;
-    const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES })];
+    const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE];
     if (!await this.deps.confirm(`Delete "${title}" permanently?`, details.join('\n'), DELETE)) return;
     await this.execute(s, rows, plan, title);
   }

@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { setTimeout: delay } = require('node:timers/promises');
 const { createFake, installFake, REPO } = require('./fake-vscode');
 const { activateExtension, waitFor } = require('./harness');
 
@@ -12,7 +11,8 @@ const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
 const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
-const SETTLE_MS = 150;
+// Longer than the 10 s timeout of a Windows process query, which a listing may wait for.
+const LISTING_WAIT_MS = 15000;
 const SESSIONS = 30;
 
 /** Replace `host.run` with a recorder that answers the agents listing with `listing()`. */
@@ -87,12 +87,13 @@ test('one render reads the store once, however many sessions there are', async (
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER] });
   try {
     await waitFor(() => stub.calls.length > 0, 'the first listing');
-    await delay(SETTLE_MS);
+    const children = (view) => run.fake.state.views[`familiar.${view}`].options.treeDataProvider.getChildren();
+    // The listing also takes a process snapshot, which can take seconds on Windows: wait for the rows, not a fixed delay.
+    await waitFor(async () => (await children('background')).length > 0, 'the listed rows', LISTING_WAIT_MS);
     const { globalState } = run.context;
     const original = globalState.keys;
     let reads = 0;
     globalState.keys = () => { reads += 1; return original(); };
-    const children = (view) => run.fake.state.views[`familiar.${view}`].options.treeDataProvider.getChildren();
     const groups = await children('background');
     assert.ok(groups.length > 0, 'the rows render');
     assert.equal(reads, 1, `Background: one store snapshot for ${SESSIONS} sessions`);

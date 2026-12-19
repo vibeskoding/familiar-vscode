@@ -5,7 +5,8 @@ const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
 
-// Every node that can be expanded starts collapsed, in every view; Expand All is the user's choice and lasts for the window session.
+// Folders, Chat Panel and groups of Projects, Background and Archived always start collapsed, also after Reload Window; Expand All is the
+// user's choice and lasts for the window session. Search results are a fresh user action: they start expanded (SearchProvider).
 const DEFAULT_EXPANDED = false;
 const EPOCH_BYTES = 6;
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
@@ -127,12 +128,13 @@ class BaseProvider {
     this.error = undefined;
     this.notice = undefined;
     this.expandMode = undefined;
+    this.defaultExpanded = DEFAULT_EXPANDED;
     this.epoch = newEpoch();
     this.generation = 0;
   }
 
-  /** Expand-all (true) or collapse-all (false) once chosen, else collapsed. */
-  expandedOr(fallback = DEFAULT_EXPANDED) {
+  /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
+  expandedOr(fallback = this.defaultExpanded) {
     return this.expandMode === undefined ? fallback : this.expandMode;
   }
 
@@ -311,6 +313,7 @@ class SearchProvider extends BaseProvider {
   constructor(data) {
     super();
     this.data = data;
+    this.defaultExpanded = true;
     this.results = [];
   }
 

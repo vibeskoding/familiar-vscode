@@ -3,12 +3,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const m = require('../../src/core/model');
+const path = require('path');
+
+// Fixture folders in this platform's own form, as VS Code reports them: `/w/repo` is `/w/repo` on Linux and macOS and
+// `<drive>:\w\repo` on Windows (a path without a drive is not absolute there). Fixed-form cases live in model-paths.test.js.
+const P = (posix) => path.resolve(posix);
 
 const SID = '0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48';
 const NOW = Date.UTC(2026, 11, 19, 0, 0, 0);
 const MIN = 60000;
 const DAY = 86400000;
-const bg = (extra) => ({ kind: 'background', id: 'abc12345', sessionId: 'abc12345-u', cwd: '/w/repo', startedAt: NOW - 5 * MIN, ...extra });
+const bg = (extra) => ({ kind: 'background', id: 'abc12345', sessionId: 'abc12345-u', cwd: P('/w/repo'), startedAt: NOW - 5 * MIN, ...extra });
 
 test('stateOf covers panel, every background state, saved and broken input', () => {
   assert.equal(m.stateOf({ kind: 'interactive', inPanel: true }), 'panel');
@@ -89,31 +94,31 @@ test('endStateOf classifies how a saved conversation ended: true and false cases
 
 test('bullets per state', () => {
   assert.deepEqual([m.STATES.panel.icon, m.STATES.panel.color], ['circle-filled', 'charts.blue']);
-  const f = ['/w/repo'];
+  const f = [P('/w/repo')];
   const icon = (s) => { const i = m.iconOf(s, f); return `${i.icon} ${i.color}`; };
-  const inside = bg({ state: 'done', pid: 1, cwd: '/w/repo/sub' });
+  const inside = bg({ state: 'done', pid: 1, cwd: P('/w/repo/sub') });
   assert.equal(icon(inside), 'circle-filled charts.green');
   assert.equal(icon({ ...inside, pid: undefined }), 'circle-outline charts.green');
   assert.equal(icon(bg({ state: 'stopped' })), 'circle-outline familiar.failed');
   assert.equal(icon(bg({ state: 'blocked' })), 'circle-outline terminal.ansiBrightYellow');
   assert.equal(icon(bg({ state: 'blocked', pid: 2 })), 'circle-filled terminal.ansiBrightYellow');
   assert.equal(icon(bg({ state: 'working', pid: 2 })), 'loading~spin charts.blue');
-  assert.equal(icon({ ...inside, cwd: '/w/repo2' }), 'circle-filled familiar.otherFolder');
-  assert.equal(icon({ ...inside, cwd: '/w' }), 'circle-filled charts.purple');
-  assert.equal(icon({ ...inside, cwd: '/w', pid: undefined }), 'circle-outline charts.purple');
-  assert.equal(m.relationOf({ cwd: '/w/repo/x' }, f), 'inside');
-  assert.equal(m.relationOf({ cwd: '/w' }, f), 'overlap');
-  assert.equal(m.relationOf({ cwd: '/' }, f), 'overlap');
-  assert.equal(m.relationOf({ cwd: '/w/repo2' }, f), 'outside');
-  assert.equal(m.relationOf({ cwd: '/x' }, ['/w/a', '/x/b']), 'overlap');
-  assert.equal(m.relationOf({ cwd: '/w/repo2' }, []), 'inside');
+  assert.equal(icon({ ...inside, cwd: P('/w/repo2') }), 'circle-filled familiar.otherFolder');
+  assert.equal(icon({ ...inside, cwd: P('/w') }), 'circle-filled charts.purple');
+  assert.equal(icon({ ...inside, cwd: P('/w'), pid: undefined }), 'circle-outline charts.purple');
+  assert.equal(m.relationOf({ cwd: P('/w/repo/x') }, f), 'inside');
+  assert.equal(m.relationOf({ cwd: P('/w') }, f), 'overlap');
+  assert.equal(m.relationOf({ cwd: P('/') }, f), 'overlap');
+  assert.equal(m.relationOf({ cwd: P('/w/repo2') }, f), 'outside');
+  assert.equal(m.relationOf({ cwd: P('/x') }, [P('/w/a'), P('/x/b')]), 'overlap');
+  assert.equal(m.relationOf({ cwd: P('/w/repo2') }, []), 'inside');
   assert.equal(icon(bg({ state: 'blocked', pid: 2 })).split(' ')[1], 'terminal.ansiBrightYellow');
-  assert.equal(icon({ ...inside, cwd: '/elsewhere', pid: undefined }), 'circle-outline familiar.otherFolder');
-  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo' }), 'circle-filled foreground');
-  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo', endState: 'failed' }), 'circle-outline familiar.failed');
-  assert.equal(icon({ sessionId: 'x', cwd: '/w/repo', endState: 'done' }), 'circle-outline charts.green');
+  assert.equal(icon({ ...inside, cwd: P('/elsewhere'), pid: undefined }), 'circle-outline familiar.otherFolder');
+  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo') }), 'circle-filled foreground');
+  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'failed' }), 'circle-outline familiar.failed');
+  assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'done' }), 'circle-outline charts.green');
   assert.equal(m.iconOf(inside, []).color, 'charts.green');
-  assert.equal(m.iconOf({ kind: 'interactive', inPanel: true }, ['/w/repo']).color, 'charts.blue');
+  assert.equal(m.iconOf({ kind: 'interactive', inPanel: true }, [P('/w/repo')]).color, 'charts.blue');
   assert.deepEqual([m.STATES.saved.icon, m.STATES.saved.color], ['circle-filled', 'foreground']);
 });
 
@@ -156,13 +161,13 @@ test('describe and tooltip', () => {
 });
 
 test('isInside and canOpenInPanel: true and false positives', () => {
-  assert.equal(m.isInside('/w/repo/a', ['/w/repo']), true);
-  assert.equal(m.isInside('/w/repo2', ['/w/repo']), false);
-  assert.equal(m.isInside(undefined, ['/w/repo']), false);
-  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: '/w/repo/' }, ['/w/repo']), true);
-  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: '/w/repo/sub' }, ['/w/repo']), false);
-  assert.equal(m.canOpenInPanel({ cwd: '/w/repo' }, ['/w/repo']), false);
-  assert.equal(m.canOpenInPanel(null, ['/w/repo']), false);
+  assert.equal(m.isInside(P('/w/repo/a'), [P('/w/repo')]), true);
+  assert.equal(m.isInside(P('/w/repo2'), [P('/w/repo')]), false);
+  assert.equal(m.isInside(undefined, [P('/w/repo')]), false);
+  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: P('/w/repo') + path.sep }, [P('/w/repo')]), true);
+  assert.equal(m.canOpenInPanel({ sessionId: 'u', cwd: P('/w/repo/sub') }, [P('/w/repo')]), false);
+  assert.equal(m.canOpenInPanel({ cwd: P('/w/repo') }, [P('/w/repo')]), false);
+  assert.equal(m.canOpenInPanel(null, [P('/w/repo')]), false);
 });
 
 test('panelUri with and without a session', () => {
@@ -173,10 +178,10 @@ test('panelUri with and without a session', () => {
 
 test('backgroundForTab and dedupeBySession', () => {
   const s = bg({ name: 'n', pid: 9 });
-  assert.equal(m.backgroundForTab([s], 'n', ['/w/repo']), s);
-  assert.equal(m.backgroundForTab([s, { ...s, sessionId: 'v' }], 'n', ['/w/repo']), undefined);
-  assert.equal(m.backgroundForTab([{ ...s, pid: undefined }], 'n', ['/w/repo']), undefined);
-  assert.equal(m.backgroundForTab([], 'n', ['/w/repo']), undefined);
+  assert.equal(m.backgroundForTab([s], 'n', [P('/w/repo')]), s);
+  assert.equal(m.backgroundForTab([s, { ...s, sessionId: 'v' }], 'n', [P('/w/repo')]), undefined);
+  assert.equal(m.backgroundForTab([{ ...s, pid: undefined }], 'n', [P('/w/repo')]), undefined);
+  assert.equal(m.backgroundForTab([], 'n', [P('/w/repo')]), undefined);
   const stopped = bg({ sessionId: 'u', state: 'stopped' });
   const panel = { kind: 'interactive', sessionId: 'u', pid: 3 };
   assert.deepEqual(m.dedupeBySession([stopped, panel]), [panel]);
@@ -231,8 +236,11 @@ test('project dir encoding and matching: true and false positives', () => {
   assert.equal(m.encodeProjectDir(root), '-home-u-project-app-service');
   const names = ['-home-u-project-app-service', '-home-u-project-app-service--cache-x',
     '-home-u-project-app-servicex', '-home-u-other'];
-  assert.deepEqual(m.projectDirsUnder(names, root), names.slice(0, 2));
-  assert.deepEqual(m.projectDirsUnder([], root), []);
+  assert.deepEqual(m.projectDirsUnder(names, root, path.posix), names.slice(0, 2));
+  assert.deepEqual(m.projectDirsUnder([], root, path.posix), []);
+  // The platform's own path module: the encoding of the resolved root (with its drive on Windows) and its subfolders match.
+  const native = m.encodeProjectDir(P(root));
+  assert.deepEqual(m.projectDirsUnder([native, `${native}--cache-x`, `${native}x`], P(root)), [native, `${native}--cache-x`]);
 });
 
 test('extractCwds and cwdForProjectDir pick the folder whose encoding matches', () => {
@@ -276,12 +284,12 @@ test('groupBackground: stored order, Ungrouped last, empty groups kept, sorted b
 });
 
 test('buildProjectTree nests folders, compacts empty chains, skips outside paths', () => {
-  const root = '/w/repo';
-  const s1 = { sessionId: '1', title: 'b', cwd: '/w/repo', lastActivity: 2 };
-  const s0 = { sessionId: '0', title: 'a', cwd: '/w/repo', lastActivity: 1 };
-  const s2 = { sessionId: '2', cwd: '/w/repo/.cache/research/x', lastActivity: 1 };
-  const s3 = { sessionId: '3', cwd: '/w/repo/.cache/research/y', lastActivity: 3 };
-  const s4 = { sessionId: '4', cwd: '/elsewhere' };
+  const root = P('/w/repo');
+  const s1 = { sessionId: '1', title: 'b', cwd: P('/w/repo'), lastActivity: 2 };
+  const s0 = { sessionId: '0', title: 'a', cwd: P('/w/repo'), lastActivity: 1 };
+  const s2 = { sessionId: '2', cwd: P('/w/repo/.cache/research/x'), lastActivity: 1 };
+  const s3 = { sessionId: '3', cwd: P('/w/repo/.cache/research/y'), lastActivity: 3 };
+  const s4 = { sessionId: '4', cwd: P('/elsewhere') };
   const tree = m.buildProjectTree(root, [s1, s0, s2, s3, s4]);
   assert.equal(tree.name, 'repo');
   assert.deepEqual(tree.sessions.map((s) => s.sessionId), ['0', '1']);

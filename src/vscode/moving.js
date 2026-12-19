@@ -265,8 +265,11 @@ class Moving {
   /**
    * Move `sessions` into folder `target` (absolute). Skips what cannot move (open in a chat panel here or in another window,
    * running in a terminal, already there, being handled) and says how many; asks once as `options.ask` says; moves with at
-   * most four at a time; refreshes once at the end. One session reports in its own words, several in one summary.
-   * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel;
+   * most four at a time; refreshes once at the end, after every move has settled (both lists: the listing is read afresh and
+   * the Projects scan runs again). One session reports in its own words, several in one summary. A move only moves: it never
+   * opens the session, unless the caller asks for it.
+   * `options.here`: the target is this window's folder (wording); `options.open`: open a single moved session in the chat panel
+   * (only the Open question's Move to This Project and `familiar.otherFolderOpen` = `move` ask for it);
    * `options.goneExplained`: the caller's own dialog already said the folder is gone, so that alone does not ask again.
    * Sessions whose folder is gone move one at a time (they may share the stand-in folder), the others up to four at a time.
    * `requested` is checked first (an existing real folder, no control or bidi characters) and its real path is what /cd gets:
@@ -387,10 +390,11 @@ class Moving {
   }
 
   /**
-   * Move to This Project: `s` into an open folder of this window, then open it in the chat panel. `options.click`: the trigger
-   * was a click on a row (setting otherFolderOpen = move), so the first time asks to confirm.
+   * Move to This Project: `s` into an open folder of this window. It only moves, and `options.open` also opens the session in the
+   * chat panel afterwards (the Open question and `familiar.otherFolderOpen` = `move`). `options.click`: the trigger was a click on a
+   * row (setting otherFolderOpen = move), so the first time asks to confirm.
    */
-  async run(s, { click = false, goneExplained = false } = {}) {
+  async run(s, { click = false, goneExplained = false, open = false } = {}) {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
       notify.error(`"${text.forNotice(title)}" has no valid session id or folder, so it cannot be moved.`);
@@ -401,15 +405,15 @@ class Moving {
       return;
     }
     const target = await this.targetFolder();
-    if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open: true, goneExplained });
+    if (target) await this.moveMany([s], target, { ask: click ? 'click' : 'running', here: true, open, goneExplained });
   }
 
-  /** Move to Folder…: ask for a folder, move `s` there, and open it in the chat panel when that folder is one of this window's. */
+  /** Move to Folder…: ask for a folder and move `s` there; it is not opened afterwards, whatever the folder. */
   async runToFolder(s, { goneExplained = false } = {}) {
     const target = await this.pickFolder(s.cwd);
     if (!target) return;
     const here = folders().some((f) => model.sameFolder(f, target));
-    await this.moveMany([s], target, { ask: 'running', here, open: here, goneExplained });
+    await this.moveMany([s], target, { ask: 'running', here, goneExplained });
   }
 
   /**

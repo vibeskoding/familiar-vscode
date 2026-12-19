@@ -22,6 +22,7 @@ const MAX_FILES_PER_LIST = 50000;
 const MAX_LINE_CHARS = 200;
 const SETTLE_MS = 2000;
 const TRANSCRIPT_EXT = '.jsonl';
+const MAX_FORK_PARENTS = 8;
 
 /** Last `customTitle` and last `aiTitle` records of a transcript chunk (undefined when absent); a cut first line is skipped. O(chunk). */
 function titlesFromChunk(chunk) {
@@ -59,6 +60,28 @@ function firstPromptOf(chunk) {
   return '';
 }
 
+/**
+ * Session ids a chunk's records say they were forked from (`"forkedFrom":{"sessionId":"<id>"}`: Rewind in the chat panel, or a
+ * fork, copies the earlier records into a NEW session and marks each with its origin), distinct, in order of appearance, at
+ * most 8; `self` (the transcript's own id) and anything that is not a session id are left out. Only lines that mention the key
+ * are parsed. O(chunk) time, O(1) extra space.
+ */
+function forkParentsIn(chunk, self, found = []) {
+  for (const line of String(chunk || '').split('\n')) {
+    if (found.length >= MAX_FORK_PARENTS) break;
+    if (!line.includes('"forkedFrom"')) continue;
+    let o;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const id = o && o.forkedFrom && o.forkedFrom.sessionId;
+    if (ids.isSessionId(id) && id !== self && !found.includes(id)) found.push(id);
+  }
+  return found;
+}
+
 /** The folder a transcript belongs to: a recorded `cwd` whose encoding is the project folder's name. */
 function cwdIn(chunk, dirName, fold) {
   return model.cwdForProjectDir(dirName, model.extractCwds(chunk), fold);
@@ -69,18 +92,25 @@ function oneLine(value) {
   return text.cleanDisplay(model.firstLine(value), MAX_LINE_CHARS);
 }
 
-/** `cwd` and first prompt from the head; reads on, up to 16 MiB, only when the head holds no prompt (or no folder). */
+/**
+ * `cwd`, first prompt and fork parents from the head; reads on, up to 16 MiB, only when the head holds no prompt (or no
+ * folder). The copied records of a fork come first in its transcript (the first one is the second line, about 130 bytes in), so
+ * the head holds the parents; the tail never does (records written after the fork carry no mark).
+ */
 async function scanHead(file, dirName, size, fold) {
+  const self = path.basename(file, TRANSCRIPT_EXT);
   const head = await host.readHead(file, host.HEAD_BYTES);
   let cwd = cwdIn(head, dirName, fold);
   let firstPrompt = firstPromptOf(head);
-  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt) };
+  const forkedFrom = forkParentsIn(head, self);
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName, fold);
     firstPrompt = firstPrompt || firstPromptOf(line);
+    if (!forkedFrom.length) forkParentsIn(line, self, forkedFrom);
     if (cwd && firstPrompt) break;
   }
-  return { cwd, firstPrompt: oneLine(firstPrompt) };
+  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom };
 }
 
 /** Bytes of `chunk` that follow its last line break: the part of a line that may still be growing. */
@@ -120,6 +150,7 @@ async function scanGrowth(file, old, size, dirName, fold) {
   return {
     cwd: old.cwd || cwdIn(chunk, dirName, fold),
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
+    forkedFrom: old.forkedFrom.length ? old.forkedFrom : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)),
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,
@@ -159,8 +190,9 @@ class ProjectsSource {
   }
 
   /**
-   * Rows `{ sessionId, title, firstPrompt (first line), lastActivity, cwd, endState, file }` for every transcript whose
-   * folder lies under one of `roots` (absolute paths). One lstat per transcript; reads only changed files.
+   * Rows `{ sessionId, title, firstPrompt (first line), lastActivity, cwd, endState, forkedFrom, file }` for every transcript whose
+   * folder lies under one of `roots` (absolute paths); a row whose conversation was rewound or forked into a newer chat that is
+   * listed too has `rewoundTo` (that chat's session id). One lstat per transcript; reads only changed files.
    * O(F) lstats + O(changed bytes, bounded per file) reads, F = transcripts in the matching project folders (newest `maxFiles` kept).
    */
   list(roots) {
@@ -179,7 +211,7 @@ class ProjectsSource {
       return e && e.cwd && model.isInside(e.cwd, roots, this.pathModule) ? toRow(file, e) : undefined;
     });
     this.prune(new Set(dirNames.map((d) => path.join(base, d))), new Set(chosen.map((c) => c.file)));
-    return newestPerSession(rows.filter(Boolean));
+    return markRewound(newestPerSession(rows.filter(Boolean)));
   }
 
   /** Transcript names of a project folder, re-read only when its mtime changed (and had settled). */
@@ -231,7 +263,7 @@ class ProjectsSource {
   }
 
   async freshScan(file, dirName, size) {
-    if (size === 0) return { cwd: undefined, firstPrompt: '', customTitle: undefined, aiTitle: undefined, endState: undefined, scanOffset: 0 };
+    if (size === 0) return { cwd: undefined, firstPrompt: '', forkedFrom: [], customTitle: undefined, aiTitle: undefined, endState: undefined, scanOffset: 0 };
     return { ...await scanHead(file, dirName, size, this.fold), ...await scanTail(file, size) };
   }
 
@@ -250,8 +282,27 @@ function newest(entries, limit) {
 
 function toRow(file, e) {
   return {
-    sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, file,
+    sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, forkedFrom: e.forkedFrom, file,
   };
+}
+
+/**
+ * `rows` with `rewoundTo` on each original that a newer listed chat was forked from (Rewind or fork: a new session id with
+ * the earlier records copied in). "Newer" means a later last activity, so an original that was used again after the fork is
+ * not marked; of several forks the newest wins; a chat is never its own original. Parents that are not listed change nothing.
+ * O(rows x parents per row) time (parents are capped at 8), O(rows) space.
+ */
+function markRewound(rows) {
+  const byId = new Map(rows.map((r) => [r.sessionId, r]));
+  const newestFork = new Map();
+  for (const fork of rows) {
+    for (const parent of fork.forkedFrom || []) {
+      const original = byId.get(parent);
+      const seen = newestFork.get(parent);
+      if (original && original !== fork && fork.lastActivity > original.lastActivity && (!seen || fork.lastActivity > seen.lastActivity)) newestFork.set(parent, fork);
+    }
+  }
+  return rows.map((r) => (newestFork.has(r.sessionId) ? { ...r, rewoundTo: newestFork.get(r.sessionId).sessionId } : r));
 }
 
 /** One row per session id: the most recently active when two project folders hold the same id. O(n). */
@@ -264,4 +315,4 @@ function newestPerSession(rows) {
   return [...best.values()];
 }
 
-module.exports = { ProjectsSource, titlesFromChunk, firstPromptOf };
+module.exports = { ProjectsSource, titlesFromChunk, firstPromptOf, forkParentsIn, markRewound };

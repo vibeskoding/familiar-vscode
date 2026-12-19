@@ -12,6 +12,8 @@ const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const TITLE = 'Release 0.1.0';
 const MOVE_HERE = 'Move to This Project';
 const MOVE_TO_FOLDER = 'Move to Folder…';
+const OPEN_ITS_PROJECT = 'Open Its Project';
+const ATTACH_TO_TERMINAL = 'Attach to Terminal';
 
 /** A window with one saved session whose folder (under the scratch folder) does not exist any more. */
 function setup(options = {}) {
@@ -175,10 +177,11 @@ test('Move All of sessions that share a missing folder, or missing sibling folde
 });
 
 test('Stop and Remove of a job whose folder is gone run from the home folder instead of failing', async () => {
-  const t = setup({ answers: ['Remove'] });
+  const t = setup({ restoreWindowMs: 60 });
   try {
     t.rows.push(job(1, { cwd: t.gone, name: TITLE }));
     await t.command('familiar.remove', { session: { ...t.rows[0] } });
+    await waitFor(() => t.stub.calls.some((a) => a[0] === 'rm'), 'the removal after the restore window');
     const rm = t.stub.calls.find((a) => a[0] === 'rm');
     assert.deepEqual(rm, ['rm', 'ab12cd01']);
     assert.deepEqual(t.messages('error'), []);
@@ -187,35 +190,35 @@ test('Stop and Remove of a job whose folder is gone run from the home folder ins
   }
 });
 
-test('Retry in Chat Panel on a session of another folder shows the two-button notification (as the ask click does); each button does what it says, ignoring it does nothing', async () => {
+test('Retry in Chat Panel on a session of another folder shows the same three-button question as Open; each button does what it says, ignoring it does nothing', async () => {
   for (const [answer, check] of [
     [undefined, async (t) => {
       await delay(50);
       assert.deepEqual([t.stub.cdCalls(), t.run.fake.state.terminals, t.run.fake.state.executed.filter((e) => e[0] === 'vscode.openFolder')], [[], [], []]);
     }],
+    [OPEN_ITS_PROJECT, async (t) => {
+      await waitFor(() => t.run.fake.state.executed.some((e) => e[0] === 'vscode.openFolder'), 'the folder window');
+      assert.deepEqual([t.stub.cdCalls(), t.run.fake.state.terminals], [[], []]);
+    }],
     [MOVE_HERE, async (t) => {
       await waitFor(() => t.run.fake.state.opened.length === 1, 'the chat panel to open after the move');
       assert.deepEqual(t.stub.cdCalls().map((c) => c.args.at(-1)), [`/cd ${FOLDER}`]);
     }],
-    [MOVE_TO_FOLDER, async (t) => {
-      await movedTo(t, fs.realpathSync(t.picked));
-      assert.deepEqual(t.stub.cdCalls().map((c) => c.args.at(-1)), [`/cd ${fs.realpathSync(t.picked)}`]);
-      assert.deepEqual(t.run.fake.state.terminals, []);
+    [ATTACH_TO_TERMINAL, async (t) => {
+      await waitFor(() => t.run.fake.state.terminals.length === 1, 'the terminal');
+      assert.deepEqual([t.stub.cdCalls(), t.run.fake.state.opened], [[], []]);
     }],
   ]) {
     const t = window({ tabLabel: TITLE, answers: answer ? [answer] : [] });
     try {
       t.elsewhere = t.dir('other-project');
-      t.picked = t.dir('picked-project');
       t.write(t.elsewhere, sid(1));
       t.panelAccepts();
-      t.run.fake.state.quickPick = (items) => items.find((i) => i.browse);
-      t.run.fake.state.openDialog = () => [{ fsPath: t.picked }];
       await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: t.elsewhere, title: TITLE } });
       const ask = infos(t)[0];
-      assert.equal(ask.message, `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window. Move it here to continue it in the chat panel.`, String(answer));
+      assert.equal(ask.message, `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window: open its project, move it here, or attach it to a terminal?`, String(answer));
       assert.equal(ask.modal, false, 'a notification, not a modal dialog');
-      assert.deepEqual(ask.items, [MOVE_HERE, MOVE_TO_FOLDER]);
+      assert.deepEqual(ask.items, [OPEN_ITS_PROJECT, MOVE_HERE, ATTACH_TO_TERMINAL]);
       assert.deepEqual(warnings(t), []);
       await check(t);
       assert.deepEqual(t.messages('error'), [], String(answer));

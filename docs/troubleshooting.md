@@ -21,7 +21,7 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 - Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
 - Or use **Attach to Terminal**.
-- For a session of another folder, run **Move to This Project** to continue it in this window's chat panel, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## A move refuses or fails
 
@@ -34,7 +34,11 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 ## A session left Background
 
-Claude Code can stop a background session and resume it in a chat panel on its own. Familiar shows `"<name>" moved from Background to the chat panel…` once. The session is under **Chat Panel** in Projects, in this window or, when the notice says another window, in that window.
+Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row (blue bullet), and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
+
+## I removed a session from Background by mistake
+
+Press **Restore** in the notification `Removed "<title>" from Background.`; it works for 60 s and nothing was deleted before then. After that the job is removed; the conversation is still in Projects (and `claude --resume`).
 
 ## Delete Permanently refuses
 

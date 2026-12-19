@@ -16,6 +16,8 @@ const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
 const MOVE_HERE = 'Move to This Project';
 const MOVE_TO_FOLDER = 'Move to Folder…';
+const OPEN_ITS_PROJECT = 'Open Its Project';
+const ATTACH_TO_TERMINAL = 'Attach to Terminal';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose).
@@ -153,21 +155,29 @@ class Handoff {
   }
 
   /**
+   * `s` as the latest listing knows it, after a click on a question that may have waited under the bell: undefined (after
+   * telling the user) when it moved to another folder meanwhile, since the question named the old one. O(sessions).
+   */
+  stillInFolder(s) {
+    const now = this.currentOf(s);
+    const sameCwd = now.cwd === s.cwd || (ids.isAbsolutePath(now.cwd) && ids.isAbsolutePath(s.cwd) && model.sameFolder(now.cwd, s.cwd));
+    if (sameCwd) return now;
+    notify.info(`"${model.labelOf(now)}" is in ${now.cwd} now; open it again from the list.`);
+    return undefined;
+  }
+
+  /**
    * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Move to Folder…).
    * It is not awaited: it hides after a few seconds (VS Code's own timeout) and its buttons still work from the bell.
-   * `options` go to the move (e.g. `goneExplained`).
+   * `options` go to the move (e.g. `goneExplained`). A move offered here only moves; it never opens the session.
    */
   offerMove(s, message, options = {}) {
     const buttons = [...(folders().length ? [MOVE_HERE] : []), MOVE_TO_FOLDER];
     notify.info(message, ...buttons).then((choice) => {
       if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
       // The click may come from the bell long after the offer: act on the session as it is listed now.
-      const now = this.currentOf(s);
-      const sameCwd = now.cwd === s.cwd || (ids.isAbsolutePath(now.cwd) && ids.isAbsolutePath(s.cwd) && model.sameFolder(now.cwd, s.cwd));
-      if (!sameCwd) {
-        notify.info(`"${model.labelOf(now)}" is in ${now.cwd} now; open it again from the list.`);
-        return undefined;
-      }
+      const now = this.stillInFolder(s);
+      if (!now) return undefined;
       return choice === MOVE_HERE ? this.deps.moveHere(now, options) : this.deps.moveToFolder(now, options);
     }).catch((e) => notify.error(`Could not move "${model.labelOf(s)}": ${cliMessage(e)}`));
   }
@@ -179,14 +189,30 @@ class Handoff {
     return all.find((x) => x.sessionId && x.sessionId === s.sessionId) || s;
   }
 
-  /** The offer for a session of a folder that is not open in this window (the chat panel resumes only this window's sessions). */
+  /**
+   * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
+   * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
+   * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
+   * panel) and Attach to Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
+   * changes nothing. Not awaited by the click handler: it hides after a few seconds and its buttons still work from the bell.
+   * Resolves once the question is settled and the chosen action ended, never rejecting.
+   */
   offerOtherFolder(s) {
-    this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window. Move it here to continue it in the chat panel.`);
+    const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here, or attach it to a terminal?`;
+    const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ATTACH_TO_TERMINAL];
+    return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs }).then((choice) => {
+      if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
+      const now = this.stillInFolder(s);
+      if (!now) return undefined;
+      if (choice === OPEN_ITS_PROJECT) return this.deps.inFolderWindow(now.cwd, { action: 'open', sessionId: now.sessionId });
+      if (choice === MOVE_HERE) return this.deps.moveHere(now, { open: true });
+      return this.openInTerminal(now);
+    }).catch((e) => notify.error(`Could not open "${model.labelOf(s)}": ${cliMessage(e)}`));
   }
 
   /**
    * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder gets the
-   * move offer instead (the panel resumes only sessions of this window's folder).
+   * same question as Open instead (the panel resumes only sessions of this window's folder).
    */
   async openInChatPanel(s) {
     if (await this.folderGone(s)) return;
@@ -372,8 +398,8 @@ class Handoff {
 
   /**
    * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
-   * open here, so another folder's session goes as familiar.otherFolderOpen says (by default a notification offers the
-   * move and nothing starts); a terminal takes a session of this window the panel failed on before, and every session
+   * open here, so another folder's session goes as familiar.otherFolderOpen says (by default a notification asks where to
+   * open it and nothing starts until the user answers); a terminal takes a session of this window the panel failed on before, and every session
    * when the Claude Code extension is missing.
    */
   async open(s) {
@@ -413,13 +439,14 @@ class Handoff {
 
   /**
    * A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says: `ask` (the default, and any
-   * unknown value) starts nothing and offers the move in a notification; `currentWindow` opens it in a terminal of this
-   * window and offers the move too; `folderWindow` opens it in its folder's window; `move` moves it here at once.
+   * unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, Attach to Terminal);
+   * `currentWindow` opens it in a terminal of this window and offers the move too; `folderWindow` opens it in its folder's
+   * window; `move` moves it here at once and opens it in the chat panel.
    */
   async openOtherFolder(s) {
     const mode = cfg().get('otherFolderOpen');
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
-    else if (mode === 'move') await this.deps.moveHere(s, { click: true });
+    else if (mode === 'move') await this.deps.moveHere(s, { click: true, open: true });
     else if (mode === 'currentWindow') {
       this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in a terminal.`);
       await this.openInTerminal(s);

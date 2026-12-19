@@ -80,7 +80,7 @@ test('endStateOf classifies how a saved conversation ended: true and false cases
   assert.equal(m.endStateOf(L(u('hai'), a([{ type: 'tool_use', name: 'Bash' }]))), 'failed');
   assert.equal(m.endStateOf(L(a([{ type: 'tool_use', name: 'Bash' }]), u([{ type: 'tool_result' }]))), 'failed');
   assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'ok' }]), u('next prompt'))), 'failed');
-  assert.equal(m.endStateOf(L(u([{ type: 'text', text: '[Request interrupted by user]' }]))), 'failed');
+  assert.equal(m.endStateOf(L(u([{ type: 'text', text: '[Request interrupted by user]' }]))), 'interrupted');
   assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'API Error' }], { isApiErrorMessage: true }))), 'failed');
   assert.equal(m.endStateOf(L(a([{ type: 'tool_use', name: 'AskUserQuestion' }]))), 'waiting');
   assert.equal(m.endStateOf(L(a([{ type: 'text', text: 'side' }], { isSidechain: true }))), undefined);
@@ -515,4 +515,60 @@ test('clearedArchiveMarks names the marks whose session was used after them', ()
   const sessions = [{ sessionId: 'a', lastActivity: 1000 + 5000 }, { sessionId: 'b', lastActivity: 1000 }, { sessionId: 'c' }, { sessionId: 'd', lastActivity: 9e9 }];
   assert.deepEqual(m.clearedArchiveMarks(sessions, store), ['a']);
   assert.deepEqual(m.clearedArchiveMarks(sessions, {}), []);
+});
+
+test('B3: an interrupt is its own end state, never failed; ordinary prompts and API errors stay failed', () => {
+  const L = (...o) => o.map((x) => JSON.stringify(x)).join('\n');
+  const u = (c, extra = {}) => ({ type: 'user', message: { role: 'user', content: c }, ...extra });
+  const a = (c, extra = {}) => ({ type: 'assistant', message: { role: 'assistant', content: c }, ...extra });
+  const text = (t) => [{ type: 'text', text: t }];
+  assert.equal(m.endStateOf(L(u(text('[Request interrupted by user]')))), 'interrupted');
+  assert.equal(m.endStateOf(L(u(text('[Request interrupted by user for tool use]')))), 'interrupted');
+  assert.equal(m.endStateOf(L(u('[Request interrupted by user]'))), 'interrupted', 'string content');
+  assert.equal(m.endStateOf(L(u(text('  [Request interrupted by user]\n')))), 'interrupted', 'surrounding whitespace');
+  assert.equal(m.endStateOf(L(a(text('ok')), u(text('[Request interrupted by user]')))), 'interrupted', 'after a finished reply');
+  assert.equal(m.endStateOf(L(a([{ type: 'tool_use', name: 'Bash' }]), u([{ type: 'tool_result', content: 'x' }]), u(text('[Request interrupted by user for tool use]')))), 'interrupted');
+  // false positives: text that only mentions or extends the marker is a prompt
+  assert.equal(m.endStateOf(L(u(text('please explain "[Request interrupted by user]"')))), 'failed');
+  assert.equal(m.endStateOf(L(u(text('[Request interrupted by user] and more')))), 'failed');
+  assert.equal(m.endStateOf(L(u(text('[Request interrupted by user for tool use')))), 'failed', 'a truncated marker');
+  assert.equal(m.endStateOf(L(u([...text('[Request interrupted by user]'), ...text('and a second block')]))), 'failed', 'two text blocks');
+  assert.equal(m.endStateOf(L(u([{ type: 'text', text: 42 }]))), 'failed', 'non-string text');
+  assert.equal(m.endStateOf(L(u([null, { type: 'tool_result', content: '[Request interrupted by user]' }]))), 'failed', 'a tool result is not the marker');
+  assert.equal(m.endStateOf(L(u('next prompt'))), 'failed');
+  assert.equal(m.endStateOf(L(u(null))), 'failed');
+  assert.equal(m.endStateOf(L(a(text('API Error: 529'), { isApiErrorMessage: true }))), 'failed');
+  assert.equal(m.endStateOf(L(a(text('[Request interrupted by user]')))), 'done', 'an assistant record is never an interrupt');
+});
+
+test('B3: interrupted and rewound across STATES, icon, state word, labels, counts and the status sort', () => {
+  const folders = [P('/w/repo')];
+  const interrupted = { sessionId: 'i', cwd: P('/w/repo'), endState: 'interrupted', name: 'b-int' };
+  const failed = { sessionId: 'f', cwd: P('/w/repo'), endState: 'failed', name: 'a-fail' };
+  const rewound = { sessionId: 'r', cwd: P('/w/repo'), endState: 'failed', rewoundTo: SID, name: 'c-rew' };
+  const saved = { sessionId: 's', cwd: P('/w/repo'), name: 'd-saved' };
+  assert.equal(m.stateOf(interrupted), 'interrupted');
+  assert.equal(m.stateOf(rewound), 'rewound', 'rewound wins over the old end state');
+  assert.equal(m.stateOf({ ...rewound, inPanel: true }), 'panel', 'open in a panel wins');
+  assert.equal(m.stateOf({ ...rewound, rewoundTo: '' }), 'stopped', 'an empty mark is no mark');
+  assert.equal(m.stateOf({ kind: 'background', state: 'failed', rewoundTo: SID }), 'stopped', 'only saved conversations are rewound');
+  const icon = (s) => { const i = m.iconOf(s, folders); return `${i.icon} ${i.color}`; };
+  assert.equal(icon(interrupted), 'circle-outline foreground');
+  assert.equal(icon(rewound), 'circle-outline disabledForeground');
+  assert.notEqual(icon(interrupted), icon(failed));
+  assert.equal(m.stateWord(interrupted), 'interrupted');
+  assert.equal(m.stateWord(rewound), 'rewound');
+  assert.equal(m.stateWord(failed), 'failed');
+  assert.equal(m.stateWord(saved), '');
+  assert.match(m.accessibleLabel(interrupted, { folders, now: NOW }), /^b-int, interrupted by you, no process/);
+  assert.match(m.accessibleLabel(rewound, { folders, now: NOW }), /^c-rew, rewound or forked, no process/);
+  assert.deepEqual(m.tooltipRows(rewound, NOW).rows[0], ['State', `Rewound or forked into a newer chat (${SID.slice(0, 8)})`]);
+  assert.deepEqual(m.tooltipRows(interrupted, NOW).rows[0], ['State', 'Interrupted by you']);
+  assert.deepEqual(m.tooltipRows(failed, NOW).rows[0], ['State', 'Stopped or failed']);
+  const rows = [saved, rewound, interrupted, failed];
+  assert.deepEqual(m.stateCounts(rows), [['stopped', 1], ['interrupted', 1], ['saved', 1], ['rewound', 1]]);
+  assert.deepEqual([...rows].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-fail', 'b-int', 'd-saved', 'c-rew']);
+  assert.deepEqual([...rows].sort(m.comparator('statusDesc')).map((x) => x.name), ['c-rew', 'd-saved', 'b-int', 'a-fail']);
+  assert.ok(m.STATUS_ORDER.every((k) => m.STATES[k]), 'every sorted state has a look');
+  assert.deepEqual(Object.keys(m.STATES).sort(), [...m.STATUS_ORDER].sort());
 });

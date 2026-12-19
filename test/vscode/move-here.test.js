@@ -1,6 +1,7 @@
 'use strict';
 // Move to This Project (familiar.moveHere) and familiar.otherFolderOpen (ask, currentWindow, move): the move is Claude Code's /cd, driven
-// through the fake editor and a fake claude (test/vscode/folders-fixture.js).
+// through the fake editor and a fake claude (test/vscode/folders-fixture.js). A move only moves; the two ways that also open the
+// session in the chat panel are the Open question's Move to This Project and otherFolderOpen = move.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -20,13 +21,21 @@ function setup(options = {}) {
   return { ...t, elsewhere, session: (over = {}) => ({ sessionId: sid(1), cwd: elsewhere, title: TITLE, ...over }) };
 }
 
+const MOVE_HERE_BUTTON = 'Move to This Project';
+
+/** Open (a click) a session of another folder and answer the question with Move to This Project: the one move that also opens it. */
+async function openAndMoveHere(t, session = t.session()) {
+  t.run.fake.state.answers.push(MOVE_HERE_BUTTON);
+  await t.command('familiar.open', { session });
+}
+
 const unchanged = (t, id = sid(1)) => {
   assert.equal(fs.existsSync(t.transcriptIn(t.elsewhere, id)), true, 'the conversation stays where it was');
   assert.equal(fs.existsSync(t.transcriptIn(FOLDER, id)), false, 'nothing arrived in this folder');
   assert.deepEqual(t.cdCalls ? t.cdCalls() : t.stub.cdCalls(), []);
 };
 
-test('Move to This Project runs /cd in the session\'s folder, returns a saved session to saved, and opens it in the chat panel', async () => {
+test('Move to This Project runs /cd in the session\'s folder, returns a saved session to saved, and does not open it', async () => {
   const t = setup();
   try {
     await t.command('familiar.moveHere', { session: t.session() });
@@ -36,7 +45,8 @@ test('Move to This Project runs /cd in the session\'s folder, returns a saved se
     assert.equal(fs.existsSync(t.transcriptIn(t.elsewhere, sid(1))), false);
     assert.deepEqual(t.stub.jobCalls(), [['rm', 'ee000001']], 'the job /cd created is removed: it is a saved conversation again');
     assert.deepEqual(t.rows, []);
-    assert.deepEqual(t.run.fake.state.opened, [PANEL_URL(sid(1))]);
+    assert.deepEqual(t.run.fake.state.opened, [], 'a move command only moves');
+    assert.equal(t.run.fake.state.terminals.length, 0);
     assert.deepEqual(t.messages('warning'), [], 'no question for an explicit command on an idle session');
     assert.deepEqual(t.messages('error'), []);
     assert.ok(t.run.fake.state.status.some((s) => /moved "Fix the login bug" to vscode$/.test(s)), t.run.fake.state.status.join('|'));
@@ -45,7 +55,7 @@ test('Move to This Project runs /cd in the session\'s folder, returns a saved se
   }
 });
 
-test('Move to This Project from the palette lists only sessions of other folders; a background session stays one', async () => {
+test('Move to This Project from the palette lists only sessions of other folders; a background session stays one and is not opened', async () => {
   const t = setup();
   try {
     t.rows.push(job(1, { cwd: t.elsewhere, name: TITLE }), job(2, { cwd: FOLDER, name: 'Belongs here' }));
@@ -54,8 +64,9 @@ test('Move to This Project from the palette lists only sessions of other folders
     await waitFor(async () => (await provider.getChildren()).some((n) => n.children), 'the listed rows');
     await t.command('familiar.moveHere');
     assert.deepEqual(t.picked, [TITLE], 'the session of this folder is not offered');
-    assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd01'], ['rm', 'ee000001']], 'the stale row goes; the job /cd made is removed once the panel shows the chat');
-    assert.equal(t.rows.find((r) => r.sessionId === sid(1)), undefined, 'the session is in the panel now');
+    assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd01']], 'the stale row goes; the job /cd made stays: a background session stays in Background');
+    assert.equal(t.rows.find((r) => r.sessionId === sid(1)).cwd, FOLDER, 'in Background, now under this folder');
+    assert.deepEqual(t.run.fake.state.opened, []);
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
     t.cleanup();
@@ -80,7 +91,8 @@ test('a running background session asks first: declining stops and moves nothing
     assert.deepEqual(t.stub.cdCalls(), []);
     t.run.fake.state.answers.push('Stop and Move');
     await t.command('familiar.moveHere', { session: running() });
-    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm', 'rm'], 'stop first, then /cd, the stale row goes, and the hand-off removes the job /cd made');
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm'], 'stop first, then /cd, and the stale row goes; the job /cd made stays in Background');
+    assert.deepEqual(t.run.fake.state.opened, [], 'not opened');
     assert.equal(t.stub.calls.findIndex((a) => a[0] === 'stop') < t.stub.calls.findIndex((a) => a[0] === '--resume'), true);
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
@@ -98,7 +110,7 @@ test('a job that is working but has no process id in the listing counts as runni
     assert.deepEqual(t.stub.cdCalls(), [], 'declined');
     t.run.fake.state.answers.push('Stop and Move');
     await t.command('familiar.moveHere', { session: running() });
-    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm', 'rm']);
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm']);
     assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true);
   } finally {
     t.cleanup();
@@ -164,12 +176,12 @@ test('with several folders open the user picks the target; cancelling the pick c
   }
 });
 
-test('when the chat panel refuses the moved session it opens in a terminal instead', async () => {
+test('when the chat panel refuses the session moved by the Open question it opens in a terminal instead', async () => {
   const t = setup();
   try {
     t.run.fake.vscode.env.openExternal = async () => false;
-    await t.command('familiar.moveHere', { session: t.session() });
-    assert.equal(fs.existsSync(t.transcriptIn(FOLDER, sid(1))), true, 'the move itself stands');
+    await openAndMoveHere(t);
+    await waitFor(() => fs.existsSync(t.transcriptIn(FOLDER, sid(1))), 'the move');
     await waitFor(() => t.run.fake.state.terminals.length > 0, 'the terminal');
     assert.ok(t.run.fake.state.status.some((s) => /could not open "Fix the login bug"; it stays in Background, attached in a terminal/.test(s)));
   } finally {
@@ -311,8 +323,10 @@ test('a click with otherFolderOpen = move confirms once, naming both folders, an
 
 const BELONGS = (t) => `"${TITLE}" belongs to ${t.elsewhere}, which is not open in this window`;
 const MOVE_BUTTONS = ['Move to This Project', 'Move to Folder…'];
+const QUESTION_BUTTONS = ['Open Its Project', 'Move to This Project', 'Attach to Terminal'];
+const QUESTION_END = ': open its project, move it here, or attach it to a terminal?';
 
-/** The info notification of an offer to move; it is not awaited by the code, so wait for it. */
+/** The info notification of a question or an offer; it is not awaited by the code, so wait for it. */
 const offer = (t) => waitFor(() => t.messages('info').find((m) => m.message.startsWith(BELONGS(t))), 'the move offer');
 
 const listingOnly = (args) => args[0] !== 'agents';
@@ -325,13 +339,15 @@ const nothingStarted = (t) => {
   unchanged(t);
 };
 
-test('with the default otherFolderOpen (ask) a click starts nothing and offers Move to This Project / Move to Folder…', async () => {
+test('with the default otherFolderOpen (ask) a click starts nothing and asks once: Open Its Project (primary, first) / Move to This Project / Attach to Terminal', async () => {
   const t = setup();
   try {
     await t.command('familiar.open', { session: t.session() });
     const info = await offer(t);
-    assert.equal(info.message, `${BELONGS(t)}. Move it here to continue it in the chat panel.`);
-    assert.deepEqual(info.items, MOVE_BUTTONS);
+    assert.equal(info.message, `${BELONGS(t)}${QUESTION_END}`);
+    assert.deepEqual(info.items, QUESTION_BUTTONS);
+    assert.equal(info.modal, false, 'a notification, not a modal dialog');
+    assert.equal(t.messages('info').filter((m) => m.message.startsWith(BELONGS(t))).length, 1, 'one notification');
     assert.deepEqual(t.messages('warning'), []);
     nothingStarted(t);
   } finally {
@@ -345,7 +361,7 @@ test('any unknown value of otherFolderOpen behaves as ask', async () => {
     try {
       await t.command('familiar.open', { session: t.session() });
       const info = await offer(t);
-      assert.match(info.message, /Move it here to continue it in the chat panel\.$/, String(value));
+      assert.ok(info.message.endsWith(QUESTION_END), String(value));
       nothingStarted(t);
     } finally {
       t.cleanup();
@@ -353,7 +369,7 @@ test('any unknown value of otherFolderOpen behaves as ask', async () => {
   }
 });
 
-test('ask: Move to This Project in the offer runs the same flow as the command; Move to Folder… runs the folder pick', async () => {
+test('ask: Move to This Project in the question runs the move flow and then opens the session in the chat panel', async () => {
   const here = setup({ answers: ['Move to This Project'] });
   try {
     await here.command('familiar.open', { session: here.session() });
@@ -365,25 +381,14 @@ test('ask: Move to This Project in the offer runs the same flow as the command; 
   } finally {
     here.cleanup();
   }
-  const folder = setup({ answers: ['Move to Folder…'], quickPick: (items) => items.find((i) => i.browse) });
-  try {
-    const third = folder.dir('third');
-    folder.run.fake.state.openDialog = () => [{ fsPath: third }];
-    await folder.command('familiar.open', { session: folder.session() });
-    await waitFor(() => fs.existsSync(folder.transcriptIn(third, sid(1))), 'the move to the picked folder');
-    assert.equal(fs.existsSync(folder.transcriptIn(folder.elsewhere, sid(1))), false);
-    assert.deepEqual(folder.run.fake.state.opened, [], 'another folder: no chat panel');
-  } finally {
-    folder.cleanup();
-  }
 });
 
-test('ask in a window without a folder offers only Move to Folder…', async () => {
+test('ask in a window without a folder offers Open Its Project and Attach to Terminal only', async () => {
   const t = setup({ folders: [] });
   try {
     await t.command('familiar.open', { session: t.session() });
     const info = await offer(t);
-    assert.deepEqual(info.items, ['Move to Folder…']);
+    assert.deepEqual(info.items, ['Open Its Project', 'Attach to Terminal']);
     assert.equal(t.run.fake.state.terminals.length, 0);
     assert.deepEqual(t.stub.calls.filter(listingOnly), []);
   } finally {
@@ -436,7 +441,8 @@ test('the context value of a row ends in .elsewhere exactly when its folder is n
 test('D2: a job /cd leaves running is stopped before the chat panel opens it, and before it is removed for a saved session', async () => {
   const t = setup({ cd: 'live' });
   try {
-    await t.command('familiar.moveHere', { session: t.session() });
+    await openAndMoveHere(t);
+    await waitFor(() => t.run.fake.state.opened.length === 1 && t.stub.jobCalls().length === 2, 'the chat panel, and the job removed after it');
     assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm'], 'stop through stopJob, then the hand-off removes it');
     const calls = t.stub.calls.map((a) => a[0]);
     assert.ok(calls.indexOf('stop') < calls.indexOf('rm'));
@@ -462,7 +468,8 @@ const taskLaunch = { type: 'user', message: { role: 'user', content: [{ type: 't
 test('C1: the job /cd just created, listed working with status idle, is stopped and the session goes to the chat panel', async () => {
   const t = setup({ cd: 'idle' });
   try {
-    await t.command('familiar.moveHere', { session: t.session() });
+    await openAndMoveHere(t);
+    await waitFor(() => t.run.fake.state.opened.length === 1 && t.stub.jobCalls().length === 2, 'the chat panel, and the job removed after it');
     assert.deepEqual(t.run.fake.state.opened, [PANEL_URL(sid(1))], 'in the panel, not kept running in Background');
     assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop', 'rm']);
     assert.deepEqual(t.messages('warning'), []);
@@ -478,7 +485,7 @@ test('C1: a /cd job with background tasks still pending is not stopped: it is ke
     // /cd moves the transcript: make the moved one end with a background task that never finished.
     const original = fs.readFileSync(t.transcriptIn(t.elsewhere, sid(1)), 'utf8');
     fs.writeFileSync(t.transcriptIn(t.elsewhere, sid(1)), `${original}${JSON.stringify(taskLaunch)}\n`);
-    await t.command('familiar.moveHere', { session: t.session() });
+    await openAndMoveHere(t);
     await waitFor(() => t.run.fake.state.terminals.length === 1, 'the terminal');
     assert.deepEqual(t.run.fake.state.opened, []);
     assert.deepEqual(t.stub.jobCalls(), [], 'nothing stopped, nothing removed');

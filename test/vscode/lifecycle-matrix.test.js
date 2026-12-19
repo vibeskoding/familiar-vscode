@@ -562,20 +562,19 @@ test('LC-B11 two clicks on one background session stop and reopen it once', asyn
   }
 });
 
-test('LC-B12 after Claude Code moves a session to its panel, Background no longer lists it, Chat Panel does, and the user is told once', async () => {
+test('LC-B12 after Claude Code moves a session to its panel, Background and Chat Panel both list it, and a move that stopped no work is not announced', async () => {
   const w = openWindow({ rows: [bgRow({ state: 'working' })] });
   try {
     await w.listed();
     w.rows.splice(0, w.rows.length, panelRow({ status: 'busy' }));
     await w.refresh();
-    const notices = () => w.state.messages.filter((m) => /moved from Background/.test(m.message));
-    await waitFor(() => notices().length === 1, 'the notice');
-    assert.deepEqual(await sessionsOf(w.view('background')), []);
-    const group = (await w.view('projects').getChildren()).find((n) => n.label === OPEN_IN_CHAT);
+    const notices = () => w.state.messages.filter((m) => /is now open in the chat panel/.test(m.message));
+    assert.deepEqual((await sessionsOf(w.view('background'))).map((i) => i.session.sessionId), [SID_A], 'the row stays in Background, now as a chat-panel row');
+    const group = await waitFor(async () => (await w.view('projects').getChildren()).find((n) => n.label === OPEN_IN_CHAT), 'the Chat Panel group');
     assert.deepEqual((await group.children()).map((i) => i.session.sessionId), [SID_A]);
     await w.refresh();
     await w.refresh();
-    assert.equal(notices().length, 1, 'once');
+    assert.deepEqual(notices(), [], 'nothing was stopped, so there is nothing to announce');
   } finally {
     w.cleanup();
   }
@@ -606,7 +605,7 @@ test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of anothe
   }
 });
 
-test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a click on a saved session of another folder starts nothing and offers to move it', async () => {
+test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a click on a saved session of another folder starts nothing and asks where to open it', async () => {
   for (const value of [undefined, 'ask', 'nonsense']) {
     const settings = value === undefined ? {} : { 'familiar.otherFolderOpen': value };
     const w = openWindow({ settings, output: (args) => (args[0] === '--resume' ? 'claude attach cafe0123' : '') });
@@ -615,8 +614,8 @@ test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a c
       fs.mkdirSync(other, { recursive: true });
       await w.command('familiar.open', { session: savedRow(other) });
       await waitFor(() => otherFolderNotice(w).length === 1, `the notice for ${String(value)}`);
-      assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window. Move it here to continue it in the chat panel.`);
-      assert.deepEqual(otherFolderNotice(w)[0].items, MOVE_BUTTONS);
+      assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window: open its project, move it here, or attach it to a terminal?`);
+      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Attach to Terminal']);
       assert.deepEqual(w.starts(), [], `${String(value)}: no claude --resume --bg`);
       assert.deepEqual(w.state.terminals, [], `${String(value)}: no terminal`);
       assert.deepEqual(w.state.opened, [], `${String(value)}: the chat panel is not asked`);

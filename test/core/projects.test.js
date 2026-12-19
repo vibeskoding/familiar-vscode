@@ -76,7 +76,7 @@ test('list: sessions under the roots with title, first prompt, activity, cwd, en
   const rows = await f.src().list([repo]);
   assert.deepEqual(rows.map((r) => r.sessionId).sort(), [uuid(1), uuid(2)]);
   const r1 = rows.find((r) => r.sessionId === uuid(1));
-  assert.deepEqual(r1, { sessionId: uuid(1), title: 'Fix the login bug', firstPrompt: 'Fix the login bug', lastActivity: T0, cwd: repo, endState: 'done', file });
+  assert.deepEqual(r1, { sessionId: uuid(1), title: 'Fix the login bug', firstPrompt: 'Fix the login bug', lastActivity: T0, cwd: repo, endState: 'done', forkedFrom: [], file });
   const r2 = rows.find((r) => r.sessionId === uuid(2));
   assert.equal(r2.title, 'Endpoint work');
   assert.equal(r2.cwd, sub);
@@ -364,4 +364,102 @@ test('list: thousands of transcripts, bounded concurrency, no spread of the big 
   const rows = await f.src().list([repo]);
   assert.equal(rows.length, 1500);
   assert.ok(rows.every((r) => r.title === 'bulk' && r.cwd === repo));
+});
+
+const forkRec = (cwd, parent, extra = {}) => ({ type: 'attachment', cwd, forkedFrom: { sessionId: parent, messageUuid: '11111111-1111-4111-8111-111111111111' }, ...extra });
+const interrupt = (cwd) => ({ type: 'user', cwd, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } });
+const MORE = 60000;
+
+test('B2 forkParentsIn: ids from records that carry forkedFrom, distinct, ordered, capped; invalid ids, itself and mentions in text ignored', () => {
+  const line = (id) => JSON.stringify(forkRec('/w', id));
+  assert.deepEqual(projects.forkParentsIn([line(uuid(1)), line(uuid(1)), line(uuid(2))].join('\n'), uuid(9)), [uuid(1), uuid(2)]);
+  assert.deepEqual(projects.forkParentsIn(line(uuid(9)), uuid(9)), [], 'pointing at itself');
+  assert.deepEqual(projects.forkParentsIn(line('not-a-uuid'), uuid(9)), [], 'invalid id');
+  assert.deepEqual(projects.forkParentsIn(line('../../etc/passwd'), uuid(9)), [], 'path-like id');
+  assert.deepEqual(projects.forkParentsIn(JSON.stringify({ type: 'attachment', forkedFrom: 'x' }), uuid(9)), []);
+  assert.deepEqual(projects.forkParentsIn(JSON.stringify({ type: 'attachment', forkedFrom: null }), uuid(9)), []);
+  assert.deepEqual(projects.forkParentsIn(JSON.stringify({ type: 'attachment', forkedFrom: { sessionId: 5 } }), uuid(9)), []);
+  assert.deepEqual(projects.forkParentsIn(JSON.stringify(h.user(`text with "forkedFrom":{"sessionId":"${uuid(1)}"}`)), uuid(9)), [], 'quoted in a prompt');
+  assert.deepEqual(projects.forkParentsIn(`${line(uuid(1)).slice(5)}\n${line(uuid(2))}`, uuid(9)), [uuid(2)], 'a cut line is skipped');
+  assert.deepEqual(projects.forkParentsIn('', uuid(9)), []);
+  assert.deepEqual(projects.forkParentsIn(undefined, uuid(9)), []);
+  const many = Array.from({ length: 20 }, (_, i) => line(uuid(100 + i))).join('\n');
+  assert.equal(projects.forkParentsIn(many, uuid(9)).length, 8, 'at most 8 parents');
+});
+
+test('B2 markRewound: the original gets the newest newer fork; absent, older, self, cyclic and unknown parents change nothing', () => {
+  const row = (n, lastActivity, forkedFrom = []) => ({ sessionId: uuid(n), lastActivity, forkedFrom });
+  const rew = (rows) => Object.fromEntries(projects.markRewound(rows).filter((r) => r.rewoundTo).map((r) => [r.sessionId, r.rewoundTo]));
+  assert.deepEqual(rew([row(1, 10), row(2, 20, [uuid(1)])]), { [uuid(1)]: uuid(2) }, 'present original');
+  assert.deepEqual(rew([row(2, 20, [uuid(1)])]), {}, 'original absent');
+  assert.deepEqual(rew([row(1, 10), row(2, 20, [uuid(1)]), row(3, 30, [uuid(1)])]), { [uuid(1)]: uuid(3) }, 'several forks: the newest');
+  assert.deepEqual(rew([row(1, 10), row(2, 20, [uuid(1)]), row(3, 30, [uuid(2)])]), { [uuid(1)]: uuid(2), [uuid(2)]: uuid(3) }, 'a fork of a fork');
+  assert.deepEqual(rew([row(1, 10), row(2, 20, [uuid(1)]), row(3, 30, [uuid(2), uuid(1)])]), { [uuid(1)]: uuid(3), [uuid(2)]: uuid(3) }, 'a fork of a fork that names both ancestors');
+  assert.deepEqual(rew([row(1, 10, [uuid(1)])]), {}, 'a chat forked from itself');
+  assert.deepEqual(rew([row(1, 30), row(2, 20, [uuid(1)])]), {}, 'the original was used after the fork');
+  assert.deepEqual(rew([row(1, 20), row(2, 20, [uuid(1)])]), {}, 'same time is not newer');
+  assert.deepEqual(rew([row(1, 10, [uuid(2)]), row(2, 20, [uuid(1)])]), { [uuid(1)]: uuid(2) }, 'a cycle marks at most the older side');
+  assert.deepEqual(rew([row(1, 10), row(2, 20, [uuid(7)])]), {}, 'unknown parent');
+  assert.deepEqual(projects.markRewound([{ sessionId: uuid(1), lastActivity: 1 }]), [{ sessionId: uuid(1), lastActivity: 1 }], 'rows without forkedFrom pass through');
+  assert.deepEqual(projects.markRewound([]), []);
+});
+
+test('B2 list: the original of a fork is marked rewoundTo the newer chat, keeps its interrupt end state, and is not hidden', async () => {
+  const f = fixture();
+  f.write(repo, 1, [first(repo, 'Original'), h.assistant('ok'), first(repo, 'again'), interrupt(repo)], T0);
+  f.write(repo, 2, [forkRec(repo, uuid(1)), forkRec(repo, uuid(1), { type: 'user', message: { role: 'user', content: 'Original' } }), h.assistant('new answer', { cwd: repo })], T0 + MORE);
+  f.write(repo, 3, [first(repo, 'Unrelated'), h.assistant('ok')], T0 + 2 * MORE);
+  const rows = await f.src().list([repo]);
+  const by = (n) => rows.find((r) => r.sessionId === uuid(n));
+  assert.equal(rows.length, 3, 'nothing is hidden');
+  assert.equal(by(1).rewoundTo, uuid(2));
+  assert.equal(by(1).endState, 'interrupted');
+  assert.equal(model.stateOf(by(1)), 'rewound');
+  assert.equal(model.stateWord(by(1)), 'rewound');
+  assert.deepEqual(by(2).forkedFrom, [uuid(1)]);
+  assert.equal(by(2).rewoundTo, undefined);
+  assert.equal(model.stateOf(by(2)), 'done');
+  assert.equal(by(3).rewoundTo, undefined);
+  assert.equal(model.stateOf(by(3)), 'done');
+});
+
+test('B2 list: a fork whose original is absent, an invalid parent id and a self-pointing fork mark nothing; a fork of a fork marks both', async () => {
+  const f = fixture();
+  f.write(repo, 2, [forkRec(repo, uuid(1)), h.assistant('x', { cwd: repo })], T0 + MORE);
+  f.write(repo, 3, [forkRec(repo, 'zzz-not-an-id'), h.assistant('x', { cwd: repo })], T0 + MORE);
+  f.write(repo, 4, [forkRec(repo, uuid(4)), h.assistant('x', { cwd: repo })], T0 + MORE);
+  const lone = await f.src().list([repo]);
+  assert.equal(lone.length, 3);
+  assert.ok(lone.every((r) => r.rewoundTo === undefined));
+  const g = fixture();
+  g.write(repo, 1, [first(repo, 'A'), h.assistant('a')], T0);
+  g.write(repo, 2, [forkRec(repo, uuid(1)), h.assistant('b', { cwd: repo })], T0 + MORE);
+  g.write(repo, 3, [forkRec(repo, uuid(2)), h.assistant('c', { cwd: repo })], T0 + 2 * MORE);
+  const chain = await g.src().list([repo]);
+  const by = (n) => chain.find((r) => r.sessionId === uuid(n));
+  assert.equal(by(1).rewoundTo, uuid(2));
+  assert.equal(by(2).rewoundTo, uuid(3));
+  assert.equal(by(3).rewoundTo, undefined);
+});
+
+test('B2 list: the fork mark is also found past a 64 KiB head (streamed with the prompt), cached with the file and kept while the file grows', async () => {
+  const f = fixture();
+  f.write(repo, 1, [first(repo, 'Original'), h.assistant('ok')], T0);
+  const big = 'x'.repeat(70000);
+  f.write(repo, 2, [{ type: 'attachment', cwd: repo, note: big }, forkRec(repo, uuid(1)), first(repo, 'late prompt'), h.assistant('x', { cwd: repo })], T0 + MORE);
+  const src = f.src();
+  const rows = await src.list([repo]);
+  const fork = rows.find((r) => r.sessionId === uuid(2));
+  assert.deepEqual(fork.forkedFrom, [uuid(1)]);
+  assert.equal(fork.firstPrompt, 'late prompt');
+  assert.equal(rows.find((r) => r.sessionId === uuid(1)).rewoundTo, uuid(2));
+  const file3 = f.write(repo, 3, [forkRec(repo, uuid(1)), first(repo, 'p'), h.assistant('x', { cwd: repo })], T0 + 2 * MORE);
+  const again = await src.list([repo]);
+  assert.equal(again.find((r) => r.sessionId === uuid(1)).rewoundTo, uuid(3));
+  const entry = src.files.get(file3);
+  fs.appendFileSync(file3, `${JSON.stringify(h.assistant('more', { cwd: repo }))}\n`);
+  fs.utimesSync(file3, (T0 + 3 * MORE) / 1000, (T0 + 3 * MORE) / 1000);
+  const grown = await src.list([repo]);
+  assert.deepEqual(src.files.get(file3).forkedFrom, entry.forkedFrom, 'kept while the file grows');
+  assert.equal(grown.find((r) => r.sessionId === uuid(1)).rewoundTo, uuid(3));
 });

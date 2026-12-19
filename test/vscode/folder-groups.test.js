@@ -73,7 +73,7 @@ test('Background groups by folder by default: this window\'s sessions first as t
     assert.deepEqual(nodes.map((n) => n.iconPath.id), ['folder', 'folder', 'folder']);
     assert.deepEqual(nodes.map((n) => n.description), ['· 2', '· 1', '· 1'], 'the count only: no parent path');
     assert.ok(unwrapped(nodes[0].tooltip).includes(new t.run.fake.vscode.MarkdownString().appendText(t.projectA).value), 'the path stays in the tooltip');
-    assert.equal(nodes[0].collapsibleState, 2, 'expanded');
+    assert.equal(nodes[0].collapsibleState, 1, 'collapsed: every node starts collapsed');
   } finally {
     t.cleanup();
   }

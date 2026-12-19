@@ -73,8 +73,8 @@ test('Q3: when the chat does show, the row is removed as before', async () => {
   }
 });
 
-test('Q4: Remove on a session with hidden duplicate jobs asks once with the count and removes every job', async () => {
-  const t = window({ answers: ['Remove'] });
+test('Q4: Remove on a session with hidden duplicate jobs asks nothing and, once the restore window ends, removes every job', async () => {
+  const t = window({ restoreWindowMs: 60 });
   try {
     const a = t.dir('proj-a');
     t.write(a, sid(1));
@@ -88,18 +88,17 @@ test('Q4: Remove on a session with hidden duplicate jobs asks once with the coun
     assert.equal(row.session.id, 'bbbbbbbb', 'the most recent job');
     assert.deepEqual([...row.session.hiddenJobs].sort(), ['aaaaaaaa', 'cccccccc']);
     await t.command('familiar.remove', row);
-    const ask = t.messages('warning')[0];
-    assert.ok(ask.message.startsWith('Remove "Chat 1" (3 background jobs) from Background?'), ask.message);
-    assert.equal(ask.modal, false, 'a notification, not a dialog');
-    assert.equal(t.messages('warning').length, 1, 'one confirmation');
+    assert.deepEqual(t.messages('warning'), [], 'no question');
+    assert.deepEqual(t.stub.jobCalls(), [], 'nothing runs while the restore window is open');
+    await waitFor(() => t.stub.jobCalls().length === 3, 'the removal of the three jobs');
     assert.deepEqual(t.stub.jobCalls().map((c) => c[1]).sort(), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
   } finally {
     t.cleanup();
   }
 });
 
-test('Q4: Remove on a plain row is unchanged: one job, the same question', async () => {
-  const t = window({ answers: ['Remove'] });
+test('Q4: Remove on a plain row removes its one job after the restore window, without a question', async () => {
+  const t = window({ restoreWindowMs: 60 });
   try {
     const a = t.dir('proj-a');
     t.write(a, sid(1));
@@ -107,9 +106,8 @@ test('Q4: Remove on a plain row is unchanged: one job, the same question', async
     const provider = t.view('background').options.treeDataProvider;
     const row = await waitFor(async () => (await provider.getChildren()).filter((n) => n.children).flatMap((g) => g.children())[0], 'the row');
     await t.command('familiar.remove', row);
-    const ask = t.messages('warning')[0];
-    assert.ok(ask.message.startsWith('Remove "Chat 1" from Background?'), ask.message);
-    assert.equal(ask.modal, false, 'a notification, not a dialog');
+    assert.deepEqual(t.messages('warning'), [], 'no question');
+    await waitFor(() => t.stub.jobCalls().length === 1, 'the removal');
     assert.deepEqual(t.stub.jobCalls(), [['rm', 'ab12cd01']]);
   } finally {
     t.cleanup();

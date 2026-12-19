@@ -152,10 +152,10 @@ test('a tab event never stops a session with pending work, and does not ask to s
 
 test('the move notice names the background tasks the move stopped, once, and says nothing when there were none or it is unknown', async () => {
   const cases = [
-    ['pending', [turn, agentLaunch('a1'), agentLaunch('a2')], '"Chat" moved from Background to the chat panel of this window; 2 background tasks it was running were stopped'],
-    ['one pending', [turn, shellLaunch('b1')], '"Chat" moved from Background to the chat panel of this window; 1 background task it was running was stopped'],
-    ['none pending', [turn, agentLaunch('a1'), finished('a1')], '"Chat" moved from Background to the chat panel of this window'],
-    ['unknown', undefined, '"Chat" moved from Background to the chat panel of this window'],
+    ['pending', [turn, agentLaunch('a1'), agentLaunch('a2')], '"Chat" is now open in the chat panel of this window; 2 background tasks it was running were stopped'],
+    ['one pending', [turn, shellLaunch('b1')], '"Chat" is now open in the chat panel of this window; 1 background task it was running was stopped'],
+    ['none pending', [turn, agentLaunch('a1'), finished('a1')], undefined],
+    ['unknown', undefined, undefined],
   ];
   for (const [name, lines, expected] of cases) {
     // The session is listed only after its transcript exists: the first read of a session is the one the notice relies on.
@@ -168,10 +168,9 @@ test('the move notice names the background tasks the move stopped, once, and say
       await poll();
       rows[0] = { kind: 'interactive', sessionId: SESSION_ID, cwd: FOLDER, name: 'Chat', pid: DEAD_PID, inPanel: true };
       await poll();
-      await waitFor(() => w.messages('info').some((m) => /moved from Background/.test(m.message)), `the notice (${name})`);
-      const notices = w.messages('info').filter((m) => /moved from Background/.test(m.message));
-      assert.equal(notices.length, 1, name);
-      assert.equal(notices[0].message, expected, name);
+      const notices = () => w.messages('info').filter((m) => /is now open in the chat panel/.test(m.message));
+      if (expected) await waitFor(() => notices().length > 0, `the notice (${name})`);
+      assert.deepEqual(notices().map((m) => m.message), expected ? [expected] : [], name);
     } finally {
       w.cleanup();
     }

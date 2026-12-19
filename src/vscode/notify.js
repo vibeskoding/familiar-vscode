@@ -27,20 +27,25 @@ const show = (method) => (value, ...items) => vscode.window[method](message(valu
 /** One line of a question's detail as a sentence: it ends in a stop unless it already ends in punctuation. */
 const sentence = (line) => (/[.!?…:;)]$/.test(line) ? line : `${line}.`);
 
+/** The notification a question is shown with: `info` for a choice of ways forward, `warn` (the default) for a question about something destructive. */
+const SEVERITY_METHOD = { info: 'showInformationMessage', warn: 'showWarningMessage' };
+const EXPIRED = 'That question expired, so nothing was done. Run the command again.';
+
 /**
- * A question with one action button, always as a VS Code notification and never as an operating-system dialog (Familiar
- * shows no modal at all): the question, then its detail folded into the same text, since a notification has no separate
- * detail. Resolves true only when the button was chosen within `timeoutMs` (60 s); closing the notification, or no answer
- * in time, is no, and a click after that only says the question expired. The timer is cleared as soon as the question is
- * answered. The detail also goes along as an option (VS Code shows it only for modal messages; tests read it there).
+ * A question with several action buttons, always as a VS Code notification and never as an operating-system dialog (Familiar
+ * shows no modal at all). Resolves the label of the chosen button, or undefined when the notification was closed or nobody
+ * answered within `timeoutMs` (60 s): no answer means no decision, and a click after that only says the question expired. The
+ * timer is cleared as soon as the question is answered. VS Code renders the first button as the primary one and the others as
+ * secondary (notificationsViewer.ts: `secondary: i > 0`), so list the preferred action first. `options.detail` (optional) goes
+ * along as the dialog option (VS Code shows it only for modal messages; tests read it there). `options.severity`: `warn` (default) or `info`.
+ * O(buttons) time and space.
  */
-async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS } = {}) {
-  const lines = String(detailText === undefined || detailText === null ? '' : detailText).split('\n').map((l) => l.trim()).filter(Boolean);
-  const folded = [question, ...lines.map(sentence)].join(' ');
+async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detail: detailText, severity = 'warn' } = {}) {
+  const options = detailText === undefined ? [] : [{ detail: detail(detailText) }];
   let expired = false;
   let timer;
-  const answer = Promise.resolve(vscode.window.showWarningMessage(message(folded), { detail: detail(detailText) }, button)).then((choice) => {
-    if (expired && choice === button) vscode.window.showInformationMessage('That question expired, so nothing was done. Run the command again.');
+  const answer = Promise.resolve(vscode.window[SEVERITY_METHOD[severity]](message(question), ...options, ...buttons)).then((choice) => {
+    if (expired && buttons.includes(choice)) vscode.window.showInformationMessage(EXPIRED);
     return choice;
   });
   const timeout = new Promise((resolve) => {
@@ -50,10 +55,21 @@ async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEO
     }, timeoutMs);
   });
   try {
-    return (await Promise.race([answer, timeout])) === button;
+    return await Promise.race([answer, timeout]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * A question with one action button (see `choose`): the question, then its detail folded into the same text, since a
+ * notification has no separate detail. Resolves true only when the button was chosen within `timeoutMs`; closing the
+ * notification, or no answer in time, is no.
+ */
+async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS } = {}) {
+  const lines = String(detailText === undefined || detailText === null ? '' : detailText).split('\n').map((l) => l.trim()).filter(Boolean);
+  const folded = [question, ...lines.map(sentence)].join(' ');
+  return (await choose(folded, [button], { timeoutMs, detail: detailText === undefined || detailText === null ? '' : detailText })) === button;
 }
 
 module.exports = {
@@ -61,6 +77,7 @@ module.exports = {
   warn: show('showWarningMessage'),
   error: show('showErrorMessage'),
   confirm,
+  choose,
   CONFIRM_TIMEOUT_MS,
   message,
   detail,

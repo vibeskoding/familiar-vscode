@@ -76,11 +76,14 @@ function dataTransfer() {
 }
 
 /**
- * `options`: listing (array, mutable), onCall, folders (default [FOLDER]), settings, answers, quickPick, openDialog.
+ * `options`: listing (array, mutable), onCall, folders (default [FOLDER]), settings, answers, quickPick, openDialog, globalState (keys
+ * present before activation), restoreWindowMs (a shorter restore window for Remove from Background; the real one is 60 s).
  * Returns the window `run`, helpers to write sessions, and `cleanup`.
  */
 function window(options = {}) {
   const rows = options.rows || [];
+  const previousWindow = process.env.FAMILIAR_RESTORE_WINDOW_MS;
+  if (options.restoreWindowMs) process.env.FAMILIAR_RESTORE_WINDOW_MS = String(options.restoreWindowMs);
   let run;
   const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall });
   run = activateExtension({
@@ -117,6 +120,8 @@ function window(options = {}) {
     cleanup() {
       stub.restore();
       run.cleanup();
+      if (previousWindow === undefined) delete process.env.FAMILIAR_RESTORE_WINDOW_MS;
+      else process.env.FAMILIAR_RESTORE_WINDOW_MS = previousWindow;
     },
   };
 }

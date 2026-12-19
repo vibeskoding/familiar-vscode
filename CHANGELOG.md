@@ -6,8 +6,20 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- **Open** on a session of a folder that is not open in this window asks once, in one notification with three buttons: **Open Its Project** (primary: its folder's window resumes it), **Move to This Project** (moves it here, then opens it in the chat panel) and **Attach to Terminal**. Closing the notification, or no answer within 60 seconds, does nothing. **Retry in Chat Panel** asks the same way.
+- **Move to This Project**, **Move to Folder…**, **Move All** and drag and drop only move a session; they no longer open it. Projects and Background refresh once after the moves.
+- **Remove from Background** acts at once, without a question: the row leaves Background and a notification offers **Restore** for 60 seconds; `claude rm` runs only when that time is over, so Restore is a full undo. A removal still waiting survives Reload Window. Remove All from Background still asks once.
+- **Background** also lists the sessions that are open in a chat panel, in this window or another, with the panel's state and menu (Open, Send to Background, Rename, Copy); Stop, Kill, Attach, Remove, Move and Delete stay hidden on them. The "moved from Background to the chat panel" notice appears only when the move stopped background tasks.
+- After **Reload Window** every folder, group and result in Familiar's views starts collapsed; Expand All works as before.
+- 51 commands and 13 settings in total (unchanged).
+
 ### Fixed
 
+- Background agents and shell commands started by an earlier process of a session no longer count as still running (they ended with that process): opening a session after Send to Background or a move no longer warns about them and keeps it in a terminal.
+- The original of a chat that was rewound or forked in the chat panel shows as grey **rewound** instead of a second, red **failed** row.
+- A conversation stopped with Esc shows **interrupted**, not **failed**.
 - Familiar's own tidy-ups no longer give `claude rm` a background job that has a worktree of its own, or whose state Familiar cannot read, since `claude rm` also deletes that worktree: a move (the session's old jobs and the job the move started), opening a background session in the chat panel, and Rename of a saved session. Such a job stays in Background and Familiar says so; Remove from Background stays the explicit way to remove it. Delete, Move, the hand-off and Rename share one check.
 
 ## [0.1.3] - 2026-12-19

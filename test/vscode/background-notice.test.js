@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { FakeTabInputWebview } = require('./fake-vscode');
-const { activateExtension, waitFor } = require('./harness');
+const { activateExtension, waitFor, refreshAndWait } = require('./harness');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 
 const OTHER_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
@@ -15,7 +15,6 @@ const DEAD_PID = 2147483646;
 const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
 const CHAT_TAB = 'claudeVSCodePanel';
-const SETTLE_MS = 100;
 const RECENT_LIST_PLUS_MS = 1200;
 
 test('Handoff remembers its own hand-offs until a later listing has reflected them', () => {
@@ -55,12 +54,7 @@ function windowWith(rows) {
   const polls = () => calls.filter((a) => a.join(' ') === AGENTS).length;
   const notices = () => run.fake.state.messages.filter((m) => /moved from Background/.test(m.message));
   /** Refresh and wait for the poll that follows, whose result is then fully processed. */
-  const poll = async () => {
-    const before = polls();
-    await run.fake.vscode.commands.executeCommand('familiar.refresh');
-    await waitFor(() => polls() > before, 'a poll');
-    await delay(SETTLE_MS);
-  };
+  const poll = () => refreshAndWait(run, polls);
   return {
     run, calls, provider, notices, poll,
     jobCalls: () => calls.filter((a) => ['stop', 'rm'].includes(a[0])),
@@ -159,11 +153,13 @@ test('back to Background and into a chat panel again is a new transition, announ
     await listedRows(w);
     rows.splice(0, rows.length, panelRow());
     await w.poll();
-    assert.equal(w.notices().length, 1);
+    await waitFor(() => w.notices().length === 1, 'the first notice');
     rows.splice(0, rows.length, row());
     await w.poll();
+    await listedRows(w); // the Background row is shown again, so the poll has seen it
     rows.splice(0, rows.length, panelRow());
     await w.poll();
+    await waitFor(() => w.notices().length === 2, 'the second notice');
     assert.equal(w.notices().length, 2, 'back to Background and into a panel again: a new transition');
   } finally {
     w.cleanup();

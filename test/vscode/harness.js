@@ -22,6 +22,24 @@ async function waitFor(check, what, timeoutMs = 5000) {
 }
 
 /**
+ * Press Refresh and resolve when a poll that began after the press has been fully processed: the Background view redraws as the
+ * last step of every poll, so the first redraw that follows a new listing marks the end of its run. `listings()` counts the
+ * agents listings the test's stand-in has served. Replaces fixed sleeps, which a slow runner outgrows.
+ */
+async function refreshAndWait(run, listings, timeoutMs = 15000) {
+  const provider = run.fake.state.views['familiar.background'].options.treeDataProvider;
+  const before = listings();
+  let done = false;
+  const subscription = provider.onDidChangeTreeData(() => { if (listings() > before) done = true; });
+  try {
+    await run.fake.vscode.commands.executeCommand('familiar.refresh');
+    await waitFor(() => done, 'the poll to finish', timeoutMs);
+  } finally {
+    subscription.dispose();
+  }
+}
+
+/**
  * Activate the extension with a fake editor. `options`: trusted, folders, settings (user scope), answers, globalState (keys present
  * before activation, as left by an earlier version), workspaceState (keys seeded into the window's workspace state, as after a reload).
  * `dispose()` runs context.subscriptions and deactivate(); `cleanup()` removes this harness's scratch folder only.
@@ -102,4 +120,4 @@ function spyOnTimers() {
   };
 }
 
-module.exports = { activateExtension, spyOnTimers, waitFor };
+module.exports = { activateExtension, spyOnTimers, waitFor, refreshAndWait };

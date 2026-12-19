@@ -5,8 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { setTimeout: delay } = require('node:timers/promises');
-const { activateExtension, waitFor } = require('./harness');
+const { activateExtension, waitFor, refreshAndWait } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
@@ -14,7 +13,6 @@ const DEAD_PID = 2147483646;
 const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
 const STOP_AND_OPEN = 'Stop and open in panel';
-const SETTLE_MS = 150;
 
 const agentLaunch = (id) => ({ type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: id } });
 const shellLaunch = (id) => ({ type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: '', stderr: '', backgroundTaskId: id } });
@@ -165,12 +163,7 @@ test('the move notice names the background tasks the move stopped, once, and say
     try {
       if (lines) w.write(lines);
       rows.push(working());
-      const poll = async () => {
-        const before = w.calls.filter((a) => a.join(' ') === AGENTS).length;
-        await w.run.fake.vscode.commands.executeCommand('familiar.refresh');
-        await waitFor(() => w.calls.filter((a) => a.join(' ') === AGENTS).length > before, 'a poll');
-        await delay(SETTLE_MS);
-      };
+      const poll = () => refreshAndWait(w.run, () => w.calls.filter((a) => a.join(' ') === AGENTS).length);
       await poll();
       rows[0] = { kind: 'interactive', sessionId: SESSION_ID, cwd: FOLDER, name: 'Chat', pid: DEAD_PID, inPanel: true };
       await poll();

@@ -60,7 +60,8 @@ test('shimEntry reads the JS entry of an npm shim and nothing else', () => {
   assert.equal(host.shimEntry(NPM_SHIM), 'node_modules\\@anthropic-ai\\claude-code\\cli.js');
   assert.equal(host.shimEntry('"%dp0%\\bin\\cli.mjs" %*'), 'bin\\cli.mjs');
   assert.equal(host.shimEntry('"%dp0%\\..\\..\\evil.js" %*'), undefined, 'no traversal');
-  assert.equal(host.shimEntry('"%dp0%\\x\\run.exe" %*'), undefined);
+  assert.equal(host.shimEntry('"%dp0%\\x\\run.exe" %*'), 'x\\run.exe', 'a native entry is accepted (m14)');
+  assert.equal(host.shimEntry('"%dp0%\\x\\run.bat" %*'), undefined);
   assert.equal(host.shimEntry('echo hi'), undefined);
   assert.equal(host.shimEntry(undefined), undefined);
 });
@@ -98,6 +99,16 @@ test('spawnPlan on Windows: .exe as is; .cmd shim becomes node + entry with the 
   await assert.rejects(host.spawnPlan(shim, [], unreadable), { code: 'ESHIM' });
   await assert.rejects(host.spawnPlan('C:\\x\\run.bat', [], { platform: 'win32', env: {}, exists: () => true }), { code: 'ESHIM' });
   await assert.rejects(host.spawnPlan('C:\\x\\RUN.CMD', [], { ...noEntry }), { code: 'ESHIM' }, 'extension match is case-insensitive');
+});
+
+test('spawnPlan on Windows: a shim that points at a native .exe runs that file directly', async () => {
+  const shim = 'C:\\Users\\x\\AppData\\Roaming\\npm\\claude.cmd';
+  const text = '@ECHO off\r\n"%dp0%\\node_modules\\@x\\claude\\bin\\claude.exe"   %*';
+  const opts = { platform: 'win32', env: { Path: '' }, exists: () => false, readFile: async () => Buffer.from(text) };
+  assert.deepEqual(await host.spawnPlan(shim, ['--bg', '--', '& calc'], opts), {
+    file: 'C:\\Users\\x\\AppData\\Roaming\\npm\\node_modules\\@x\\claude\\bin\\claude.exe', args: ['--bg', '--', '& calc'], options: {},
+  });
+  assert.equal(host.shimEntry('"%dp0%\\..\\evil.exe" %*'), undefined);
 });
 
 test('windowsTool points into %SystemRoot%\\System32', () => {
@@ -211,52 +222,140 @@ test('ProcessTable on Linux: requested pids and their parents from /proc, dead p
   assert.equal((await table.snapshot(undefined)).size, 0);
 });
 
-test('ProcessTable on macOS: one ps per refresh, concurrent calls share it', async () => {
-  const ps = '  1  0 Sat Dec 19 09:00:01 2026 /sbin/launchd\n  501 1 Fri Dec  4 10:00:00 2026 Electron --type=extensionHost\n  777 501 Sat Dec 19 09:30:00 2026 claude x\n  888 1 Sat Dec 19 09:31:00 2026 other\n';
-  let calls = 0;
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  const runner = async (file, args) => {
-    calls += 1;
-    assert.equal(file, '/bin/ps');
-    assert.deepEqual(args, ['-A', '-o', 'pid=,ppid=,lstart=,command=']);
-    await gate;
-    return ps;
+const PS_TEXT = [
+  '  1  0 Sat Dec 19 09:00:01 2026 /sbin/launchd',
+  '  501 1 Fri Dec  4 10:00:00 2026 Electron --type=extensionHost',
+  '  777 501 Sat Dec 19 09:30:00 2026 claude x',
+  '  888 1 Sat Dec 19 09:31:00 2026 other',
+].join('\n');
+
+/** A ProcessTable on `platform` with a recording runner; `alive` is the set of live pids, `clock.now` the time. */
+function cachedTable(platform, answer, alive = new Set([1, 501, 777, 888, 10, 4, 12]), clock = { now: 1000000 }) {
+  const calls = [];
+  const state = { running: 0, peak: 0 };
+  const runner = async (file, args, opts) => {
+    calls.push({ file, args, opts });
+    state.running += 1;
+    state.peak = Math.max(state.peak, state.running);
+    await new Promise((r) => setImmediate(r));
+    state.running -= 1;
+    return answer(file, args, opts);
   };
-  const table = new host.ProcessTable({ platform: 'darwin', runner });
-  const a = table.snapshot([777]);
-  const b = table.snapshot([888, 999]);
-  release();
-  const [sa, sb] = await Promise.all([a, b]);
-  assert.equal(calls, 1, 'concurrent snapshots share one ps');
-  assert.deepEqual([...sa.keys()].sort((x, y) => x - y), [501, 777]);
-  assert.equal(sa.get(777).startKey, 'Sat Dec 19 09:30:00 2026');
-  assert.deepEqual([...sb.keys()].sort((x, y) => x - y), [1, 888]);
-  await table.snapshot([777]);
-  assert.equal(calls, 2, 'a later call refreshes again');
+  return { table: new host.ProcessTable({ platform, runner, isAlive: (pid) => alive.has(pid), clock: () => clock.now }), calls, alive, clock, state };
+}
+
+test('ProcessTable on macOS: ps under the C locale, cached per pid, unknown pids cost one ps', async () => {
+  const t = cachedTable('darwin', () => PS_TEXT);
+  const snap = await t.table.snapshot([777]);
+  assert.deepEqual([...snap.keys()].sort((x, y) => x - y), [501, 777], 'the pid and its parent from one ps');
+  assert.equal(snap.get(777).startKey, 'Sat Dec 19 09:30:00 2026');
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].file, '/bin/ps');
+  assert.deepEqual(t.calls[0].args, ['-A', '-o', 'pid=,ppid=,lstart=,command=']);
+  assert.equal(t.calls[0].opts.env.LC_ALL, 'C');
+  assert.equal(t.calls[0].opts.env.LANG, 'C');
+  await t.table.snapshot([777]);
+  assert.equal(t.calls.length, 1, 'known live pids cost no process');
+  const more = await t.table.snapshot([777, 888]);
+  assert.equal(t.calls.length, 2, 'an unknown pid costs one ps');
+  assert.deepEqual([...more.keys()].sort((x, y) => x - y), [1, 501, 777, 888]);
 });
 
-test('ProcessTable on Windows: one fixed PowerShell command per refresh; failures do not stick', async () => {
-  const json = '[{"ProcessId":10,"ParentProcessId":4,"CreationDate":"\\/Date(1)\\/","CommandLine":null},{"ProcessId":4,"ParentProcessId":0,"CreationDate":"\\/Date(0)\\/","CommandLine":"Code.exe --type=extensionHost"}]';
-  const seen = [];
-  let fail = true;
-  const runner = async (file, args, opts) => {
-    seen.push({ file, args, opts });
-    if (fail) { fail = false; throw new Error('powershell failed'); }
-    return json;
+test('ProcessTable: dead pids leave the cache and the answer; a pid that is not found is not asked again within 1 s', async () => {
+  const t = cachedTable('darwin', () => PS_TEXT);
+  await t.table.snapshot([777]);
+  t.alive.delete(777);
+  assert.equal((await t.table.snapshot([777])).has(777), false, 'a dead cached pid is gone');
+  assert.equal(t.calls.length, 1, 'and costs no process');
+  assert.equal(t.table.rows.has(777), false);
+  t.alive.add(999);
+  const missing = await t.table.snapshot([999]);
+  assert.equal(missing.size, 0);
+  assert.equal(t.calls.length, 2);
+  await t.table.snapshot([999]);
+  await t.table.snapshot([999]);
+  assert.equal(t.calls.length, 2, 'a burst of calls for a pid the system does not know costs nothing');
+  t.clock.now += 1001;
+  await t.table.snapshot([999]);
+  assert.equal(t.calls.length, 3, 'after the burst window it is asked again');
+});
+
+test('ProcessTable: never more than one external command at a time, concurrent calls end up sharing the answer', async () => {
+  const t = cachedTable('darwin', () => PS_TEXT);
+  const results = await Promise.all([t.table.snapshot([777]), t.table.snapshot([777]), t.table.snapshot([888]), t.table.snapshot([777, 888])]);
+  assert.equal(t.state.peak, 1);
+  assert.equal(t.calls.length, 2, 'the first call fetched 777 and its parent, the call for 888 one more, the rest were cached');
+  assert.deepEqual([...results[3].keys()].sort((x, y) => x - y), [1, 501, 777, 888]);
+});
+
+test('ProcessTable fresh: the requested pids are asked again, no parents, and the cache is refreshed', async () => {
+  let text = PS_TEXT;
+  const t = cachedTable('darwin', () => text);
+  await t.table.snapshot([777]);
+  text = PS_TEXT.replace('Sat Dec 19 09:30:00 2026 claude x', 'Sat Dec 19 10:45:00 2026 claude x');
+  assert.equal((await t.table.snapshot([777])).get(777).startKey, 'Sat Dec 19 09:30:00 2026', 'cached');
+  const fresh = await t.table.snapshot([777], { fresh: true });
+  assert.equal(t.calls.length, 2);
+  assert.equal(fresh.get(777).startKey, 'Sat Dec 19 10:45:00 2026', 'the pid was reused: the fresh answer shows the new start');
+  assert.deepEqual([...fresh.keys()], [777], 'no parents');
+  assert.equal((await t.table.snapshot([777])).get(777).startKey, 'Sat Dec 19 10:45:00 2026');
+  text = '';
+  assert.equal((await t.table.snapshot([777], { fresh: true })).size, 0, 'gone when fresh');
+  assert.equal(t.table.rows.has(777), false);
+});
+
+test('ProcessTable ignores invalid pids and never builds a query from them', async () => {
+  const t = cachedTable('win32', () => '');
+  const bad = ['1 OR ProcessId=2', "1'; calc; '", -1, 0, 1.5, NaN, Infinity, null, undefined, {}, [1]];
+  assert.equal((await t.table.snapshot(bad)).size, 0);
+  assert.equal(t.calls.length, 0);
+});
+
+test('ProcessTable on Windows: one filtered CIM query for unknown pids, one more for unknown parents, then the cache', async () => {
+  const rows = {
+    10: '{"ProcessId":10,"ParentProcessId":4,"CreationDate":"\\/Date(1)\\/","CommandLine":null}',
+    4: '{"ProcessId":4,"ParentProcessId":0,"CreationDate":"\\/Date(0)\\/","CommandLine":"Code.exe --type=extensionHost"}',
+    12: '{"ProcessId":12,"ParentProcessId":4,"CreationDate":"\\/Date(2)\\/","CommandLine":"x"}',
   };
-  const table = new host.ProcessTable({ platform: 'win32', runner });
-  await assert.rejects(table.snapshot([10]), /powershell failed/);
-  const snap = await table.snapshot([10, 12345]);
+  const answer = (file, args) => {
+    const ids = [...args[3].matchAll(/ProcessId=(\d+)/g)].map((m) => Number(m[1]));
+    const found = ids.filter((id) => rows[id]).map((id) => rows[id]);
+    return found.length === 1 ? found[0] : `[${found.join(',')}]`;
+  };
+  const t = cachedTable('win32', answer);
+  const snap = await t.table.snapshot([10, 12345]);
   assert.deepEqual([...snap.keys()].sort((a, b) => a - b), [4, 10]);
   assert.equal(snap.get(10).command, '');
   assert.equal(snap.get(4).command, 'Code.exe --type=extensionHost');
-  const { file, args, opts } = seen[1];
+  assert.equal(t.calls.length, 2, 'one query for 10, one for its parent 4 (12345 is not alive)');
+  const { file, args, opts } = t.calls[0];
   assert.ok(w.isAbsolute(file) && /System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(file), file);
   assert.deepEqual(args.slice(0, 3), ['-NoProfile', '-NonInteractive', '-Command']);
-  assert.equal(args[3], 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress');
+  assert.equal(args[3], "Get-CimInstance Win32_Process -Filter 'ProcessId=10' | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress");
+  assert.equal(t.calls[1].args[3], host.cimQueryFor([4]));
   assert.equal(opts.timeoutMs, 10000);
   assert.ok(opts.maxBuffer > 0);
+  await t.table.snapshot([10]);
+  assert.equal(t.calls.length, 2, 'cached: no PowerShell');
+  const again = await t.table.snapshot([10, 12]);
+  assert.equal(t.calls.length, 3, 'only the unknown pid 12 is queried, its parent is cached');
+  assert.equal(t.calls[2].args[3], host.cimQueryFor([12]));
+  assert.equal(again.get(12).startKey, '2');
+});
+
+test('cimQueryFor: only integers reach the query; large sets are split into chunks of 64', async () => {
+  assert.equal(host.cimQueryFor([1, 22]), "Get-CimInstance Win32_Process -Filter 'ProcessId=1 OR ProcessId=22' | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress");
+  const alive = new Set(Array.from({ length: 150 }, (_, i) => i + 100));
+  const t = cachedTable('win32', () => '', alive);
+  await t.table.snapshot([...alive]);
+  assert.equal(t.calls.length, 3, '150 pids: 64 + 64 + 22');
+  for (const c of t.calls) assert.ok(/^Get-CimInstance Win32_Process -Filter '(ProcessId=\d+)( OR ProcessId=\d+)*' \|/.test(c.args[3]));
+});
+
+test('parsePsOutput: a localised lstart is not parsed, which is why ps runs with LC_ALL=C', () => {
+  assert.deepEqual(host.parsePsOutput('  777   501 Sa. 19. Dez 09:30:00 2026 claude x'), []);
+  assert.deepEqual(host.parsePsOutput('  777   501 2026年12月19日 土曜日 09:30:00 claude x'), []);
+  assert.equal(host.parsePsOutput('  777   501 Sat Dec 19 09:30:00 2026 claude x').length, 1);
 });
 
 const fakeTable = (rows) => ({ snapshot: async (pids) => new Map(pids.filter((p) => rows[p]).map((p) => [p, rows[p]])) });

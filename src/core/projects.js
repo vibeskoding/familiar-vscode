@@ -12,7 +12,6 @@ const search = require('./search');
 const text = require('./text');
 const { mapLimit, SingleFlight, readLines } = require('./util');
 
-const HEAD_BYTES = 65536;
 const TAIL_BYTES = [262144, 4194304];
 const STREAM_CAP_BYTES = 16 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 2000;
@@ -64,10 +63,10 @@ function cwdIn(chunk, dirName) {
 
 /** `cwd` and first prompt from the head; reads on, up to 16 MiB, only when the head holds no prompt (or no folder). */
 async function scanHead(file, dirName, size) {
-  const head = await host.readHead(file, HEAD_BYTES);
+  const head = await host.readHead(file, host.HEAD_BYTES);
   let cwd = cwdIn(head, dirName);
   let firstPrompt = firstPromptOf(head);
-  if ((cwd && firstPrompt) || size <= HEAD_BYTES) return { cwd, firstPrompt };
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName);
     firstPrompt = firstPrompt || firstPromptOf(line);

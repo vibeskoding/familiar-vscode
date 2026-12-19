@@ -16,10 +16,11 @@ const POWERSHELL_TIMEOUT_MS = 10000;
 const PROC_STAT_STARTTIME_INDEX = 19; // field 22 of /proc/<pid>/stat, counted from the state field (field 3)
 const WINDOWS_SHIM_EXT = /\.(cmd|bat)$/i;
 const MAX_SHIM_BYTES = 65536;
-const SHIM_ENTRY = /"%dp0%\\([^"%]+\.[cm]?js)"/i;
+const SHIM_ENTRY_GLOBAL = /"%dp0%\\([^"%]+\.(?:[cm]?js|exe))"/gi;
 const TABLE_MAX_BUFFER = 8 * 1024 * 1024;
+const BURST_MS = 1000;
+const CIM_PIDS_PER_QUERY = 64;
 const PS_PATH = '/bin/ps';
-const CIM_QUERY = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress';
 
 /** Claude Code's config folder: `CLAUDE_CONFIG_DIR` when it is an absolute path, else `<home>/.claude`. */
 function configDir({ env = process.env, home = os.homedir() } = {}) {
@@ -68,10 +69,11 @@ function windowsTool(relative, env = process.env) {
   return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', relative);
 }
 
-/** The JS entry an npm `.cmd` shim runs (`"%dp0%\node_modules\x\cli.js"`), relative to the shim's folder; undefined when none. */
+/** The JS or `.exe` entry an npm `.cmd` shim runs (`"%dp0%\node_modules\x\cli.js"`), relative to the shim's folder; undefined when none. */
 function shimEntry(text) {
-  const m = SHIM_ENTRY.exec(String(text || ''));
-  return m && ids.isSafeRel(m[1], path.win32) ? m[1] : undefined;
+  const entries = [...String(text || '').matchAll(SHIM_ENTRY_GLOBAL)].map((m) => m[1]).filter((e) => !/^node\.exe$/i.test(e));
+  const entry = entries[entries.length - 1];
+  return entry && ids.isSafeRel(entry, path.win32) ? entry : undefined;
 }
 
 function spawnRefused(message, code) {
@@ -80,7 +82,7 @@ function spawnRefused(message, code) {
   return err;
 }
 
-/** `node` and the JS entry of an npm shim `file` (.cmd), so the arguments reach the program byte for byte and no cmd.exe is involved. */
+/** `node` and the JS entry of an npm shim `file` (.cmd), or its native `.exe` entry run directly: the arguments reach the program byte for byte and no cmd.exe is involved. */
 async function planShim(file, args, { readFile, exists, env }) {
   const w = path.win32;
   let text = '';
@@ -91,6 +93,7 @@ async function planShim(file, args, { readFile, exists, env }) {
   }
   const entry = shimEntry(text);
   const dir = w.dirname(file);
+  if (entry && /\.exe$/i.test(entry)) return { file: w.join(dir, entry), args, options: {} };
   const node = [w.join(dir, 'node.exe')].find((c) => exists(c)) || resolveOnPath('node', { platform: 'win32', env, exists });
   if (!entry || !node) throw spawnRefused('This .cmd launcher cannot be run without cmd.exe; install the native claude.exe or set a .exe path in the settings.', 'ESHIM');
   return { file: node, args: [w.join(dir, entry), ...args], options: {} };
@@ -99,7 +102,7 @@ async function planShim(file, args, { readFile, exists, env }) {
 /**
  * `{ file, args, options }` for execFile: always an absolute `file` (a bare name is searched on the absolute PATH
  * entries and refused with `ENOENT` when absent); never a shell. A `.cmd` shim on Windows becomes `node <entry.js>`;
- * a shim that cannot be resolved, or a `.bat`, is refused with code `ESHIM` (CVE-2024-27980: Node cannot spawn it safely).
+ * a shim whose entry is a native `.exe` runs that file; a shim that cannot be resolved, or a `.bat`, is refused with code `ESHIM` (CVE-2024-27980: Node cannot spawn it safely).
  */
 async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists = fs.existsSync, readFile = fs.promises.readFile } = {}) {
   const p = platform === 'win32' ? path.win32 : path.posix;
@@ -238,26 +241,44 @@ async function readProc(pid, fsp) {
   }
 }
 
+/** The CIM query for the processes `pids` (safe integers only, formatted from numbers). */
+function cimQueryFor(pids) {
+  const filter = pids.map((pid) => `ProcessId=${Number(pid)}`).join(' OR ');
+  return `Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress`;
+}
+
+const PS_ENV = { LC_ALL: 'C', LANG: 'C' };
+
 /**
- * Snapshots of the process table, cheap enough to take on every list. `snapshot(pids)` returns a Map pid ->
- * `{ ppid, command, startKey }` for the requested pids and their parents. Linux reads /proc for those pids only
- * (O(pids)); macOS runs one `ps` and Windows one PowerShell per refresh (O(all processes)), and concurrent calls share the
- * refresh in flight. A pid that has died is absent, so a caller can tell a vanished process from a live one.
+ * Process facts for the pids Familiar tracks. `snapshot(pids)` returns a Map pid -> `{ ppid, command, startKey }` for
+ * the requested pids and their parents that are alive. `ppid` and `startKey` never change during a pid's life, so on
+ * macOS and Windows they are cached per pid: alive cached pids cost no process at all (a `kill(pid, 0)` each), unknown
+ * pids cost one `ps` (macOS, run under LC_ALL=C: `lstart` is locale dependent) or one filtered CIM query per 64 pids
+ * (Windows, plus one for unknown parents), a pid that was looked up and not found is not looked up again for 1 s, and
+ * never more than one external command runs at a time. `snapshot(pids, { fresh: true })` skips the cache for the
+ * requested pids (no parents): the identity check before a kill. Linux reads /proc for the requested pids only.
+ * Time O(pids + cached pids); the cache holds only live pids that were requested, or their parents.
  */
 class ProcessTable {
-  constructor({ platform = process.platform, runner = run, fsp = fs.promises } = {}) {
+  constructor({ platform = process.platform, runner = run, fsp = fs.promises, isAlive = alive, clock = Date.now } = {}) {
     this.platform = platform;
     this.runner = runner;
     this.fsp = fsp;
-    this.inflight = undefined;
+    this.isAlive = isAlive;
+    this.clock = clock;
+    this.rows = new Map();
+    this.missed = new Map();
+    this.tail = Promise.resolve();
   }
 
   /** Map of the requested pids and their parents that are alive now. */
-  async snapshot(pids) {
+  async snapshot(pids, { fresh = false } = {}) {
     const wanted = [...new Set((pids || []).filter((n) => Number.isSafeInteger(n) && n > 0))];
     if (!wanted.length) return new Map();
-    const table = this.platform === 'linux' ? await this.readLinux(wanted) : await this.refresh();
-    return this.pick(table, wanted);
+    if (this.platform === 'linux') return this.pick(await this.readLinux(wanted), wanted);
+    const turn = this.tail.then(() => this.lookup(wanted, fresh));
+    this.tail = turn.catch(() => undefined);
+    return turn;
   }
 
   /** Requested rows plus their parents, without the pids of other processes. */
@@ -275,28 +296,56 @@ class ProcessTable {
 
   async readLinux(wanted) {
     const table = new Map();
+    const known = new Set(wanted);
     const rows = await Promise.all(wanted.map((pid) => readProc(pid, this.fsp)));
-    const parents = [...new Set(rows.filter(Boolean).map((r) => r.ppid))].filter((pid) => !wanted.includes(pid));
+    const parents = [...new Set(rows.filter(Boolean).map((r) => r.ppid))].filter((pid) => !known.has(pid));
     const parentRows = await Promise.all(parents.map((pid) => readProc(pid, this.fsp)));
     for (const r of [...rows, ...parentRows]) if (r) table.set(r.pid, { ppid: r.ppid, command: r.command, startKey: r.startKey });
     return table;
   }
 
-  /** The whole table through one external command; calls made while it runs wait for the same result. */
-  refresh() {
-    if (!this.inflight) {
-      this.inflight = this.load().finally(() => {
-        this.inflight = undefined;
-      });
-    }
-    return this.inflight;
+  recentlyMissed(pid, now) {
+    return now - (this.missed.get(pid) ?? -Infinity) < BURST_MS;
   }
 
-  async load() {
-    const rows = this.platform === 'win32'
-      ? parseCimJson(await this.runner(windowsTool('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', CIM_QUERY], { timeoutMs: POWERSHELL_TIMEOUT_MS, maxBuffer: TABLE_MAX_BUFFER }))
-      : parsePsOutput(await this.runner(PS_PATH, ['-A', '-o', 'pid=,ppid=,lstart=,command='], { maxBuffer: TABLE_MAX_BUFFER }));
-    return new Map(rows.map((r) => [r.pid, { ppid: r.ppid, command: r.command, startKey: r.startKey }]));
+  /** Cached rows of the pids to answer for, after asking the system for the ones it does not know. */
+  async lookup(wanted, fresh) {
+    const now = this.clock();
+    for (const pid of [...this.rows.keys()]) if (!this.isAlive(pid)) this.rows.delete(pid);
+    for (const [pid, at] of [...this.missed]) if (now - at >= BURST_MS) this.missed.delete(pid);
+    const ask = (pid) => fresh || (!this.rows.has(pid) && !this.recentlyMissed(pid, now) && this.isAlive(pid));
+    const source = {};
+    const unknown = wanted.filter(ask);
+    if (unknown.length) await this.fetch(unknown, now, source);
+    if (fresh) return new Map(wanted.filter((pid) => this.rows.has(pid)).map((pid) => [pid, this.rows.get(pid)]));
+    const parents = [...new Set(wanted.filter((pid) => this.rows.has(pid)).map((pid) => this.rows.get(pid).ppid))].filter((pid) => pid > 0 && ask(pid));
+    if (parents.length) await this.fetch(parents, now, source);
+    return this.pick(this.rows, wanted);
+  }
+
+  /** Ask the system about `pids`; what it returns is cached, the rest is remembered as missed (or dropped when fresh). */
+  async fetch(pids, now, source) {
+    const found = new Map();
+    if (this.platform === 'win32') {
+      for (let i = 0; i < pids.length; i += CIM_PIDS_PER_QUERY) {
+        const query = cimQueryFor(pids.slice(i, i + CIM_PIDS_PER_QUERY));
+        const text = await this.runner(windowsTool('WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', query], { timeoutMs: POWERSHELL_TIMEOUT_MS, maxBuffer: TABLE_MAX_BUFFER });
+        for (const r of parseCimJson(text)) found.set(r.pid, r);
+      }
+    } else {
+      if (!source.table) source.table = new Map(parsePsOutput(await this.runner(PS_PATH, ['-A', '-o', 'pid=,ppid=,lstart=,command='], { maxBuffer: TABLE_MAX_BUFFER, env: { ...process.env, ...PS_ENV } })).map((r) => [r.pid, r]));
+      for (const pid of pids) if (source.table.has(pid)) found.set(pid, source.table.get(pid));
+    }
+    for (const pid of pids) {
+      const r = found.get(pid);
+      if (r) {
+        this.rows.set(pid, { ppid: r.ppid, command: r.command, startKey: r.startKey });
+        this.missed.delete(pid);
+      } else {
+        this.rows.delete(pid);
+        this.missed.set(pid, now);
+      }
+    }
   }
 }
 
@@ -310,7 +359,7 @@ function isKillablePid(pid) {
 /** True when `pid` runs now and started at `startKey`; false when it is gone, was reused, or `startKey` is unknown. */
 async function sameProcess(pid, startKey, { table = defaultTable } = {}) {
   if (!isKillablePid(pid) || typeof startKey !== 'string' || !startKey) return false;
-  const row = (await table.snapshot([pid])).get(pid);
+  const row = (await table.snapshot([pid], { fresh: true })).get(pid);
   return Boolean(row) && row.startKey === startKey;
 }
 
@@ -349,6 +398,6 @@ async function readTail(file, bytes) {
 }
 
 module.exports = {
-  EXEC_TIMEOUT_MS, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, ProcessTable, parseProcStat, parsePsOutput,
-  parseCimJson, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
+  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, ProcessTable, parseProcStat, parsePsOutput,
+  parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
 };

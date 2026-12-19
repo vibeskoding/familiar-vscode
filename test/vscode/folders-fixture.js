@@ -77,7 +77,7 @@ function dataTransfer() {
 
 /**
  * `options`: listing (array, mutable), onCall, folders (default [FOLDER]), settings, answers, quickPick, openDialog, globalState (keys
- * present before activation), restoreWindowMs (a shorter restore window for Remove from Background; the real one is 60 s).
+ * present before activation), workspaceState, extensionMode (the context's), restoreWindowMs (a shorter restore window for Remove from Background; the real one is 60 s).
  * Returns the window `run`, helpers to write sessions, and `cleanup`.
  */
 function window(options = {}) {
@@ -87,7 +87,7 @@ function window(options = {}) {
   let run;
   const stub = stubRun(rows, { configDir: () => run.configDir, cd: options.cd, onCall: options.onCall });
   run = activateExtension({
-    settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted, globalState: options.globalState,
+    settings: { 'familiar.claudePath': process.execPath, ...options.settings }, folders: options.folders || [FOLDER], claudeInstalled: true, trusted: options.trusted, globalState: options.globalState, workspaceState: options.workspaceState, extensionMode: options.extensionMode,
     answers: options.answers, quickPick: options.quickPick, openDialog: options.openDialog,
   });
   const projects = path.join(run.configDir, 'projects');

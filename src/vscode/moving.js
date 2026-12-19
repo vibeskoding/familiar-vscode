@@ -293,6 +293,8 @@ class Moving {
       return;
     }
     if (!await this.confirm(movable, target, { ask, here, goneExplained })) return;
+    // The move is the work: a removal of these sessions that is still waiting is cancelled, whoever asked for the move.
+    if (this.deps.claim) for (const m of movable) await this.deps.claim(m.session);
     const mine = movable.filter((m) => !handoff.handing.has(m.session.sessionId));
     for (const m of mine) handoff.handing.add(m.session.sessionId);
     let results;

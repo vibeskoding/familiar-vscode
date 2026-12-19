@@ -223,8 +223,9 @@ class ProjectsProvider extends BaseProvider {
   roots() {
     if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
     this.aliases = this.data.store().alias;
-    // A background job waiting to be removed is no longer running as far as Familiar shows: its row is the saved conversation.
-    const byId = new Map(this.data.visible().filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
+    // Every listed row, also a job whose removal is waiting: until `claude rm` runs it is still a running job, and Open or Attach
+    // on its row must go through the hand-off guard instead of starting a second process on the conversation.
+    const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
     const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
     const roots = this.data.folders.map((root) => model.buildProjectTree(root, merged.filter((s) => model.isInside(s.cwd, [root])), this.data.compare()));
     const tree = roots.length === 1 ? this.children(roots[0]) : roots.map((r) => this.folderItem(r));

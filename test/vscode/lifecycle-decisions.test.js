@@ -74,7 +74,7 @@ test('Q3: when the chat does show, the row is removed as before', async () => {
 });
 
 test('Q4: Remove on a session with hidden duplicate jobs asks nothing and, once the restore window ends, removes every job', async () => {
-  const t = window({ restoreWindowMs: 60 });
+  const t = window({ restoreWindowMs: 500 });
   try {
     const a = t.dir('proj-a');
     t.write(a, sid(1));
@@ -98,7 +98,7 @@ test('Q4: Remove on a session with hidden duplicate jobs asks nothing and, once 
 });
 
 test('Q4: Remove on a plain row removes its one job after the restore window, without a question', async () => {
-  const t = window({ restoreWindowMs: 60 });
+  const t = window({ restoreWindowMs: 500 });
   try {
     const a = t.dir('proj-a');
     t.write(a, sid(1));

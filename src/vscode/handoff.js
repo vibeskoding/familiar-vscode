@@ -37,7 +37,7 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick().
+ * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
  */
 class Handoff {
   constructor(deps) {
@@ -47,6 +47,11 @@ class Handoff {
     this.handed = new Map();
     // Tabs this extension closes itself, by label: VS Code's close event does not hand back the same Tab object.
     this.suppressed = new Map();
+  }
+
+  /** Any use of a session cancels its waiting Remove from Background (`deps.claim`), here, where the work starts, not per command. */
+  claim(s) {
+    return this.deps.claim ? this.deps.claim(s) : undefined;
   }
 
   async closeOwnTab(tab) {
@@ -215,6 +220,7 @@ class Handoff {
    * same question as Open instead (the panel resumes only sessions of this window's folder).
    */
   async openInChatPanel(s) {
+    await this.claim(s);
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
@@ -242,6 +248,7 @@ class Handoff {
    */
   async openInTerminal(s) {
     if (!requireTrust('Opening a session in a terminal')) return;
+    await this.claim(s);
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);
       return;
@@ -312,6 +319,7 @@ class Handoff {
    */
   async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
+    await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     try {
@@ -403,6 +411,7 @@ class Handoff {
    * when the Claude Code extension is missing.
    */
   async open(s) {
+    await this.claim(s);
     if (s.inPanel) {
       const tab = chatTabs().find((t) => t.label === s.name);
       if (tab) await focusTab(tab);

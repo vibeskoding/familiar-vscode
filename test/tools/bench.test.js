@@ -11,7 +11,7 @@ const h = require('../core/helpers');
 const ids = require('../../src/core/ids');
 const projects = require('../../src/core/projects');
 const search = require('../../src/core/search');
-const { generate, optionsFrom } = require('../../tools/bench/generate');
+const { generate, optionsFrom, refuseRealConfig } = require('../../tools/bench/generate');
 const { bench } = require('../../tools/bench/run');
 
 test.after(h.cleanup);
@@ -87,14 +87,17 @@ test('the generated tree is what ProjectsSource and SearchIndex read: every row 
   assert.equal(search.searchEntries(entries, 'zzzznotthere').length, 0);
 });
 
-/** Runs `fn` with the home folder and CLAUDE_CONFIG_DIR pointed into `.cache`, so a broken guard can only write there. */
-function withFakeHome(fn) {
+/**
+ * Runs `fn` with HOME, USERPROFILE and CLAUDE_CONFIG_DIR pointed into `.cache`, so a broken guard can only write there;
+ * `fn` may be async. `fake` has the fake `home`, its `.claude` folder, and the `config` folder named by the variable.
+ */
+async function withFakeHome(fn) {
   const home = h.tempDir('test-bench-home-');
   const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
   const config = path.join(h.tempDir('test-bench-cfg-'), 'config');
   Object.assign(process.env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: config });
   try {
-    return fn({ home, config });
+    return await fn({ home, dotClaude: path.join(home, '.claude'), config });
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -103,8 +106,19 @@ function withFakeHome(fn) {
   }
 }
 
-test('generate refuses the Claude config folder (default and CLAUDE_CONFIG_DIR) and a folder that is not empty, and creates nothing', () => {
-  withFakeHome(({ home, config }) => {
+/** Makes a symbolic link `link` to `target` (a folder); undefined, and the test skips, where the OS refuses links. */
+function linkTo(target, link) {
+  try {
+    fs.symlinkSync(target, link, 'dir');
+    return link;
+  } catch (e) {
+    if (e.code === 'EPERM' || e.code === 'EACCES') return undefined;
+    throw e;
+  }
+}
+
+test('generate refuses the Claude config folder (default and CLAUDE_CONFIG_DIR) and a folder that is not empty, and creates nothing', async () => {
+  await withFakeHome(({ home, config }) => {
     for (const inside of [path.join(home, '.claude', 'bench'), path.join(config, 'bench'), config]) {
       assert.throws(() => generate(optionsFrom(['--out', inside, ...TINY])), /real Claude config folder/, inside);
       assert.equal(fs.existsSync(inside), false, inside);
@@ -114,6 +128,34 @@ test('generate refuses the Claude config folder (default and CLAUDE_CONFIG_DIR) 
     assert.throws(() => generate(optionsFrom(['--out', busy, ...TINY])), /not empty/);
     assert.deepEqual(fs.readdirSync(busy), ['keep.txt']);
     assert.doesNotThrow(() => generate(optionsFrom(['--out', path.join(h.tempDir('test-bench-'), 'ok'), ...TINY])));
+  });
+});
+
+test('the guard compares real paths: a symbolic link into the config folder, a ".." and a relative CLAUDE_CONFIG_DIR are refused', async (t) => {
+  await withFakeHome(({ dotClaude, config }) => {
+    fs.mkdirSync(dotClaude, { recursive: true });
+    const work = h.tempDir('test-bench-link-');
+    const link = linkTo(dotClaude, path.join(work, 'link'));
+    if (link) {
+      const out = path.join(link, 'bench');
+      assert.throws(() => generate(optionsFrom(['--out', out, ...TINY])), /real Claude config folder/, 'a link to ~/.claude');
+      assert.deepEqual(fs.readdirSync(dotClaude), [], 'nothing was created behind the link');
+      assert.throws(() => refuseRealConfig(path.join(link, 'deeper', 'bench')), /real Claude config folder/, 'a not yet existing path below the link');
+    } else t.diagnostic('symbolic links are not allowed here: link case skipped');
+    assert.throws(() => refuseRealConfig(path.join(work, '..', path.basename(path.dirname(dotClaude)), '.claude', 'bench')), /real Claude config folder/, 'a path through ..');
+    assert.doesNotThrow(() => refuseRealConfig(path.join(work, 'elsewhere')));
+    assert.doesNotThrow(() => refuseRealConfig(`${dotClaude}-not-the-same`), 'a sibling that only shares the prefix');
+    process.env.CLAUDE_CONFIG_DIR = path.relative(process.cwd(), config);
+    assert.throws(() => refuseRealConfig(path.join(config, 'bench')), /real Claude config folder/, 'a relative CLAUDE_CONFIG_DIR is resolved, not dropped');
+  });
+});
+
+test('the guard ignores case on macOS and Windows only', async () => {
+  await withFakeHome(({ home }) => {
+    const variant = path.join(home, '.Claude', 'bench');
+    assert.throws(() => refuseRealConfig(variant, { platform: 'darwin' }), /real Claude config folder/);
+    assert.throws(() => refuseRealConfig(variant, { platform: 'win32' }), /real Claude config folder/);
+    assert.doesNotThrow(() => refuseRealConfig(variant, { platform: 'linux' }));
   });
 });
 
@@ -150,6 +192,42 @@ test('a tree larger than the index budget is read from disk again by every searc
   assert.ok(report.phases.indexBuild.indexed < report.phases.indexBuild.files);
   assert.ok(report.phases.searchRare.filesReadFromDisk > 0);
   assert.equal(report.phases.projectsAfterGrow, undefined);
+});
+
+/** A tree folder whose manifest names `configDir` and `workRoot`; the bench is run on it with `--grow 25`. */
+function manifestTree(configDir, workRoot) {
+  const dir = h.tempDir('test-bench-tree-');
+  const counts = { transcripts: 1 };
+  const bytes = { total: 1 };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ configDir, workRoot, counts, bytes, expect: {}, words: { common: 'a', rare: 'b' } }));
+  return dir;
+}
+
+test('bench refuses a manifest that names the real Claude config folder, or a folder outside --dir, and leaves the transcripts as they are', async () => {
+  await withFakeHome(async ({ dotClaude }) => {
+    const project = path.join(dotClaude, 'projects', 'p');
+    const transcript = path.join(project, '00000000-0000-4000-8000-000000000001.jsonl');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(transcript, '{"type":"user"}\n');
+    const before = fs.readFileSync(transcript);
+    const outside = h.tempDir('test-bench-outside-');
+    const cases = [
+      ['the real config folder as configDir', manifestTree(dotClaude, path.join(dotClaude, 'work')), /real Claude config folder/],
+      ['a folder outside --dir that is not a config folder', manifestTree(outside, outside), /outside --dir/],
+      ['a relative path', manifestTree('claude', 'work'), /not an absolute path/],
+    ];
+    for (const [name, dir, message] of cases) {
+      await assert.rejects(() => bench({ dir, indexMb: 64, grow: 25 }), message, name);
+      assert.deepEqual(fs.readFileSync(transcript), before, `${name}: the transcript changed`);
+    }
+    const inside = h.tempDir('test-bench-tree-');
+    const link = linkTo(dotClaude, path.join(inside, 'claude'));
+    if (link) {
+      fs.writeFileSync(path.join(inside, 'manifest.json'), JSON.stringify({ configDir: link, workRoot: inside, counts: {}, bytes: { total: 1 }, expect: {}, words: {} }));
+      await assert.rejects(() => bench({ dir: inside, indexMb: 64, grow: 25 }), /real Claude config folder/, 'a link inside --dir to the config folder');
+      assert.deepEqual(fs.readFileSync(transcript), before);
+    }
+  });
 });
 
 test('run.js without --dir exits 2 with a message, and a missing manifest exits 1', () => {

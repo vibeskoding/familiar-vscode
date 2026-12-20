@@ -25,7 +25,6 @@ const os = require('os');
 const path = require('path');
 const { parseArgs } = require('util');
 const model = require('../../src/core/model');
-const ids = require('../../src/core/ids');
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -469,10 +468,61 @@ function freeBytes(dir) {
   return Number(s.bavail) * Number(s.bsize);
 }
 
+/** The home folder the password database names (it can differ from `$HOME`); undefined when it cannot be read. */
+function accountHome() {
+  try {
+    return os.userInfo().homedir || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `target` as an absolute path with every part that exists resolved through links (`realpathSync.native`); the part that
+ * does not exist yet is appended as written, so a target below a symbolic link is judged by where the link leads.
+ * O(depth of the path) file system calls.
+ */
+function realPathOf(target) {
+  const absolute = path.resolve(target);
+  const missing = [];
+  for (let at = absolute; ;) {
+    try {
+      return path.join(fs.realpathSync.native(at), ...missing.reverse());
+    } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+      const up = path.dirname(at);
+      if (up === at) return absolute;
+      missing.push(path.basename(at));
+      at = up;
+    }
+  }
+}
+
+/** True when `child` is `parent` or lies below it; both are absolute and already resolved; compared case-insensitively when `fold`. */
+function isWithin(child, parent, fold = false) {
+  const key = (p) => (fold ? p.toLowerCase() : p);
+  const rel = path.relative(key(parent), key(child));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+/**
+ * Throws when `target` is, or lies inside, a Claude config folder: `<home>/.claude` for `$HOME` and for the account's
+ * home, and `CLAUDE_CONFIG_DIR` (a relative value is resolved, not ignored). Real paths are compared, so a link or a `..`
+ * cannot hide it, and case is ignored on macOS and Windows (`platform` is a parameter for tests). The message never
+ * names a path.
+ */
+function refuseRealConfig(target, { platform = process.platform } = {}) {
+  const fold = platform === 'darwin' || platform === 'win32';
+  const homes = [os.homedir(), accountHome()].filter(Boolean);
+  const fromEnv = (process.env.CLAUDE_CONFIG_DIR || '').trim();
+  const candidates = [...homes.map((home) => path.join(home, '.claude')), ...(fromEnv ? [path.resolve(fromEnv)] : [])];
+  const where = realPathOf(target);
+  if (candidates.some((c) => isWithin(where, realPathOf(c), fold))) throw new Error('refusing to use the real Claude config folder');
+}
+
 /** Throws unless `out` may be written: not inside the real Claude config folder, and not an existing non-empty folder. */
 function checkTarget(out) {
-  const real = [path.join(os.homedir(), '.claude'), process.env.CLAUDE_CONFIG_DIR].filter((d) => d && ids.isAbsolutePath(d));
-  if (real.some((d) => model.isInside(out, [d]))) throw new Error('refusing to write inside the real Claude config folder');
+  refuseRealConfig(out);
   if (fs.existsSync(out) && fs.readdirSync(out).length) throw new Error(`${out} is not empty; give a new folder (move the old one to trash/)`);
 }
 
@@ -593,4 +643,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { generate, optionsFrom, seeded, COMMON_WORD, RARE_WORD };
+module.exports = { generate, optionsFrom, seeded, refuseRealConfig, realPathOf, isWithin, COMMON_WORD, RARE_WORD };

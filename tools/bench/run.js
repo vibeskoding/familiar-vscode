@@ -31,6 +31,8 @@ const search = require('../../src/core/search');
 const sources = require('../../src/core/sources');
 const tasks = require('../../src/core/tasks');
 const grouping = require('../../src/core/grouping');
+const ids = require('../../src/core/ids');
+const { refuseRealConfig, realPathOf, isWithin } = require('./generate');
 
 const MIB = 1024 * 1024;
 const NS_PER_MS = 1e6;
@@ -163,10 +165,26 @@ function machine() {
   return { platform: process.platform, arch: process.arch, node: process.version, cpu: cpus.length ? cpus[0].model : 'unknown', cpus: cpus.length, memoryGB: round(os.totalmem() / (1024 * MIB)) };
 }
 
+/**
+ * `{ configDir, workRoot }` of a manifest, only when both are absolute, lie inside `dir` (links resolved) and none of
+ * `dir`, `configDir`, `workRoot` is a Claude config folder: the run reads and appends to transcripts there, so a
+ * hand-edited or copied manifest must not point it at real sessions. Throws otherwise, before anything is touched.
+ */
+function treeOf(manifest, dir) {
+  const paths = { configDir: manifest.configDir, workRoot: manifest.workRoot };
+  refuseRealConfig(dir);
+  for (const [name, value] of Object.entries(paths)) {
+    if (!ids.isAbsolutePath(value)) throw new Error(`manifest ${name} is not an absolute path`);
+    refuseRealConfig(value);
+    if (!isWithin(realPathOf(value), realPathOf(dir))) throw new Error(`manifest ${name} is outside --dir, so nothing was read or changed`);
+  }
+  return paths;
+}
+
 /** Runs every phase and returns the report. */
 async function bench(options) {
   const manifest = JSON.parse(fs.readFileSync(path.join(options.dir, 'manifest.json'), 'utf8'));
-  const { configDir, workRoot } = manifest;
+  const { configDir, workRoot } = treeOf(manifest, options.dir);
   const report = { schema: 1, machine: machine(), tree: { ...manifest.counts, ...manifest.bytes, megabytes: mb(manifest.bytes.total), expect: manifest.expect }, settings: { indexMB: options.indexMb }, phases: {} };
   const watch = new MemoryWatch();
   const projectsSource = new projects.ProjectsSource({ configDir });

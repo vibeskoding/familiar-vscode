@@ -23,7 +23,7 @@ Default tree (10,000 transcripts, 2,208,054,377 bytes = 2.06 GiB; 2.1 GiB on dis
 | Jobs | 200 background jobs (30 running), 986 project folders | | |
 | Search words | common `function` (in 9,062 transcripts), rare `quokkaflux` (in 6) | | the rare word sits in the tail of each file, inside the index window |
 
-With less than 20 GB free and no explicit size, `generate.js` uses 2,000 transcripts and 400 MB instead (`--transcripts`, `--total-mb`, `--seed`, `--jobs`, `--running`, `--big`, `--rare-hits` change it). It refuses a folder that is not empty and anything inside the real Claude config folder.
+With less than 20 GB free and no explicit size, `generate.js` uses 2,000 transcripts and 400 MB instead (`--transcripts`, `--total-mb`, `--seed`, `--jobs`, `--running`, `--big`, `--rare-hits` change it). It refuses a folder that is not empty and anything inside a Claude config folder (`<home>/.claude` for `$HOME` and for the account's home, and `CLAUDE_CONFIG_DIR`; real paths are compared, so links do not hide it, and case is ignored on macOS and Windows). `run.js` applies the same check to the folders its manifest names and refuses any that lie outside `--dir`, because it appends to transcripts with `--grow`.
 
 Phases of `run.js`, in the order the extension reaches them (one process, as in the extension host):
 

@@ -11,6 +11,7 @@ const REOPEN_GRACE_MS = 1500;
 const SUPPRESS_MS = 15000;
 const VERIFY_TIMEOUT_MS = 8000;
 const VERIFY_POLL_MS = 500;
+const TERMINAL_PID_WAIT_MS = 500;
 const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
@@ -147,17 +148,53 @@ class Handoff {
   }
 
   /**
-   * True, after a notice, when `s` runs as an interactive process whose window Familiar cannot identify (a `claude` in a
-   * terminal, or a chat of a window without Familiar): opening it again would start a second process on one conversation
-   * (a fork), so nothing is opened. The row is read as the latest listing shows it (a click from the bell can be old) and
-   * the process is probed once, so a chat that ended meanwhile opens as usual. The notice is not awaited and has no button:
-   * the way on is in the window or terminal that runs it. O(sessions) for the lookup, one signal-0 probe.
+   * True when `s` runs as an interactive process whose window Familiar cannot identify (a `claude` in a terminal, or a chat of
+   * a window without Familiar): opening it again would start a second process on one conversation (a fork), so nothing is
+   * opened. Every listed row of the session counts, not only the first (the listing puts a stopped job row before a live
+   * terminal row), and the rows are read as the latest listing shows them (a click from the bell can be old). The process is
+   * probed once, so a chat that ended meanwhile opens as usual. When the process runs in a terminal of this window (Familiar's
+   * own terminal, or the shell a user ran `claude` in), that terminal is shown and no notice is made; otherwise a notice
+   * (not awaited, no button: the way on is in the window or terminal that runs it) says why nothing opened. O(sessions +
+   * terminals), one signal-0 probe, at most TERMINAL_PID_WAIT_MS of waiting.
    */
-  refuseUnidentified(s) {
-    const row = this.currentOf(s);
-    if (!model.runsInUnknownPlace(row) || !host.alive(row.pid)) return false;
+  async refuseUnidentified(s) {
+    const listed = this.rowsOf(s);
+    const row = (listed.length ? listed : [s]).find((x) => model.runsInUnknownPlace(x) && host.alive(x.pid));
+    if (!row) return false;
+    if (await this.showTerminalOf(row)) return true;
     notify.info(`"${model.labelOf(row)}" already runs (pid ${row.pid}) in a terminal or in a window Familiar cannot identify, so it is not opened a second time: two processes on one conversation would fork it. Focus the window or terminal that runs it, or stop it there first and then open it again.`);
     return true;
+  }
+
+  /**
+   * Show the terminal of this window that runs `row`: its shell process is the row's process (Familiar's own terminals start
+   * `claude` as the shell) or the row's parent (a `claude` a user started in their shell). True when one was shown.
+   * Each `processId` is awaited in parallel, so the whole wait is bounded by TERMINAL_PID_WAIT_MS. O(terminals).
+   */
+  async showTerminalOf(row) {
+    const wanted = new Set([row.pid, row.ppid].filter(Number.isSafeInteger));
+    const terminals = [...(vscode.window.terminals || [])];
+    const found = (await Promise.all(terminals.map((t) => this.processIdOf(t)))).findIndex((pid) => wanted.has(pid));
+    if (found === -1) return false;
+    terminals[found].show();
+    status(`focused the terminal that runs "${text.forNotice(model.labelOf(row))}"`);
+    return true;
+  }
+
+  /** The process id of `terminal` (it can take a moment, or never come), waiting at most TERMINAL_PID_WAIT_MS; undefined otherwise. */
+  async processIdOf(terminal) {
+    const { life } = this.deps;
+    let entry;
+    const timeout = new Promise((resolve) => {
+      entry = life.setTimeout(resolve, TERMINAL_PID_WAIT_MS);
+      if (entry) entry.wake = resolve;
+      else resolve();
+    });
+    try {
+      return await Promise.race([Promise.resolve(terminal.processId).catch(() => undefined), timeout]);
+    } finally {
+      life.clearTimeout(entry);
+    }
   }
 
   /**
@@ -207,11 +244,16 @@ class Handoff {
     }).catch((e) => notify.error(`Could not move "${model.labelOf(s)}": ${cliMessage(e)}`));
   }
 
-  /** `s` as the latest listing knows it (agent view first, then the saved conversations), else `s` itself. O(sessions). */
-  currentOf(s) {
+  /** Every row of the session in the latest listing (agent view first, then the saved conversations); empty when it is not listed. O(sessions). */
+  rowsOf(s) {
     const { data } = this.deps;
     const all = [...((data && data.sessions) || []), ...((data && data.projects) || [])];
-    return all.find((x) => x.sessionId && x.sessionId === s.sessionId) || s;
+    return all.filter((x) => x.sessionId && x.sessionId === s.sessionId);
+  }
+
+  /** `s` as the latest listing knows it (its first listed row), else `s` itself. O(sessions). */
+  currentOf(s) {
+    return this.rowsOf(s)[0] || s;
   }
 
   /**
@@ -241,7 +283,7 @@ class Handoff {
    */
   async openInChatPanel(s) {
     await this.claim(s);
-    if (this.refuseUnidentified(s)) return;
+    if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
@@ -278,7 +320,7 @@ class Handoff {
       notify.info(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
       return;
     }
-    if (this.refuseUnidentified(s)) return;
+    if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     let id = s.kind === 'background' ? s.id : undefined;
     // Starting the background job is what must happen once: a second click, or another window, that arrives meanwhile does nothing.
@@ -449,7 +491,7 @@ class Handoff {
       await this.deps.inFolderWindow(s.cwd, { action: 'focus', name: s.name, sessionId: s.sessionId });
       return;
     }
-    if (this.refuseUnidentified(s)) return;
+    if (await this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);
       return;

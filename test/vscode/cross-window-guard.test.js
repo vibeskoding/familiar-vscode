@@ -122,6 +122,129 @@ test('Move already refuses a live terminal row (blockReason), unchanged by the g
   }
 });
 
+// ---------- X-1: every listed row of the session counts, whatever the order of the listing ----------
+
+const stoppedJob = (cwd) => ({ kind: 'background', id: 'ab12cd99', sessionId: SESSION_ID, cwd, name: 'Chat', state: 'stopped' });
+const ORDERS = [
+  ['the live terminal row first', (cwd) => [live(cwd), stoppedJob(cwd)]],
+  ['the stopped job row first', (cwd) => [stoppedJob(cwd), live(cwd)]],
+];
+
+for (const [order, rowsFor] of ORDERS) {
+  for (const [entry, call] of [
+    ['Open', (h, s) => h.open(s)],
+    ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
+    ['Attach', (h, s) => h.openInTerminal(s)],
+  ]) {
+    for (const [clicked, pick] of [['the live row', (rows) => rows.find((r) => r.kind !== 'background')], ['the stopped job row', (rows) => rows.find((r) => r.kind === 'background')]]) {
+      test(`X-1: ${entry} on ${clicked}, listing with ${order}: refused, nothing is opened or started`, async () => {
+        const t = setup(({ cwd }) => rowsFor(cwd));
+        try {
+          await call(t.handoff, pick(t.rows));
+          assertRefused(t);
+        } finally {
+          t.cleanup();
+        }
+      });
+    }
+  }
+}
+
+test('X-1: a stopped job row and a dead terminal row: the dead process does not block (false positive)', async () => {
+  const t = setup(({ cwd }) => [stoppedJob(cwd), live(cwd, { pid: DEAD_PID })]);
+  try {
+    await t.handoff.open(t.rows[1]);
+    assert.equal(t.fake.state.messages.some((m) => NOTICE.test(m.message)), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- X-2: a terminal of this window that runs the chat is shown instead of the notice ----------
+
+/** A fake terminal of this window whose process id is `processId` (a value, a promise, or a function that gives one); `shown` counts show() calls. */
+function addTerminal(t, processId) {
+  const terminal = { shown: 0, show() { this.shown += 1; } };
+  Object.defineProperty(terminal, 'processId', { get: () => (typeof processId === 'function' ? processId() : processId) });
+  t.fake.state.terminals.push(terminal);
+  return terminal;
+}
+
+function assertFocused(t, terminal) {
+  assert.equal(terminal.shown, 1, 'the terminal is shown');
+  assert.deepEqual(t.fake.state.opened, [], 'no chat panel URI');
+  assert.deepEqual(t.calls, { window: [], terminal: [], claude: [], jobs: [], stopped: [] }, 'nothing started or stopped');
+  assert.deepEqual(t.fake.state.messages, [], 'no notice');
+  assert.match(t.fake.state.status.at(-1), /^Familiar: focused the terminal that runs "Chat"$/);
+}
+
+for (const [entry, call] of [
+  ['Open', (h, s) => h.open(s)],
+  ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
+  ['Attach', (h, s) => h.openInTerminal(s)],
+]) {
+  test(`X-2: ${entry} shows the terminal whose process is the chat's (Familiar's own terminal runs claude as its shell)`, async () => {
+    const t = setup(({ cwd }) => [stoppedJob(cwd), live(cwd)]);
+    try {
+      addTerminal(t, 111);
+      const own = addTerminal(t, Promise.resolve(process.pid));
+      await call(t.handoff, t.rows[0]);
+      assertFocused(t, own);
+      assert.equal(t.fake.state.terminals[0].shown, 0, 'only the matching terminal');
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test(`X-2: ${entry} shows the terminal whose shell is the parent of the chat (a user ran claude in it)`, async () => {
+    const t = setup(({ cwd }) => [live(cwd, { ppid: 424242 })]);
+    try {
+      addTerminal(t, 111);
+      const shell = addTerminal(t, 424242);
+      await call(t.handoff, t.rows[0]);
+      assertFocused(t, shell);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('X-2: a terminal of another process, one with no process id, one that rejects and one that never answers do not match: the notice is shown', async () => {
+  const t = setup(({ cwd }) => [live(cwd, { ppid: 424242 })]);
+  try {
+    const others = [addTerminal(t, 111), addTerminal(t, undefined), addTerminal(t, Promise.reject(new Error('gone'))), addTerminal(t, new Promise(() => undefined))];
+    const started = Date.now();
+    await t.handoff.open(t.rows[0]);
+    assert.ok(Date.now() - started < 3000, 'the wait for a terminal that never answers is bounded');
+    assert.deepEqual(others.map((o) => o.shown), [0, 0, 0, 0]);
+    assertRefused(t);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('X-2: a terminal that answers late is still found, and a slow one does not hold up the others (all are asked at once)', async () => {
+  const t = setup(({ cwd }) => [live(cwd)]);
+  try {
+    addTerminal(t, new Promise(() => undefined));
+    const own = addTerminal(t, new Promise((resolve) => setTimeout(resolve, 50, process.pid)));
+    await t.handoff.open(t.rows[0]);
+    assertFocused(t, own);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('X-2: with no terminal open the notice is shown as before', async () => {
+  const t = setup(({ cwd }) => [live(cwd)]);
+  try {
+    await t.handoff.open(t.rows[0]);
+    assertRefused(t);
+  } finally {
+    t.cleanup();
+  }
+});
+
 // ---------- rows Familiar knows keep their behaviour; a process that is gone does not block ----------
 
 test('control: the same row whose process is gone opens in the chat panel, with no notice', async () => {
@@ -169,10 +292,10 @@ test('control: a chat open in this window\'s panel is only focused', async () =>
   }
 });
 
-test('control: a background job is not an unknown-home row, so the guard leaves it to the hand-off', () => {
+test('control: a background job is not an unknown-home row, so the guard leaves it to the hand-off', async () => {
   const t = setup([]);
   try {
-    assert.equal(t.handoff.refuseUnidentified({ kind: 'background', id: 'ab12cd34', sessionId: SESSION_ID, cwd: t.cwd, pid: process.pid }), false);
+    assert.equal(await t.handoff.refuseUnidentified({ kind: 'background', id: 'ab12cd34', sessionId: SESSION_ID, cwd: t.cwd, pid: process.pid }), false);
     assert.deepEqual(t.fake.state.messages, []);
   } finally {
     t.cleanup();

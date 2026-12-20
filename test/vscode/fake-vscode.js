@@ -172,6 +172,7 @@ function makeWindow(state) {
     showInputBox: async () => state.input,
     showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
+    get terminals() { return state.terminals; },
     createTerminal: (options) => {
       const terminal = { options, show() {}, dispose() {} };
       state.terminals.push(terminal);

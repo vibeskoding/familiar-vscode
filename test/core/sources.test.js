@@ -91,8 +91,12 @@ test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / 
   assert.equal(by(SID2).inPanel, undefined);
   assert.equal(by('11111111-2222-4333-8444-555555555555').inOtherWindow, undefined, 'a parent that is not an extension host');
   assert.equal(by('11111111-2222-4333-8444-555555555555').startKey, 'K300');
+  // X-2: the parent pid stays on the row, so a terminal whose shell runs the chat can be found; a row with no process has none.
+  assert.equal(by('11111111-2222-4333-8444-555555555555').ppid, 78);
+  assert.equal(by(SID2).ppid, 77);
   const bg = by('22222222-2222-4333-8444-555555555555');
   assert.equal(bg.startKey, 'K400');
+  assert.equal(by('44444444-2222-4333-8444-555555555555').ppid, undefined, 'pid not in the table: no parent known');
   assert.equal(bg.inPanel, undefined, 'a background session is never a panel session');
   assert.equal(by('33333333-2222-4333-8444-555555555555').startKey, undefined, 'no pid, no startKey');
   assert.equal(by('44444444-2222-4333-8444-555555555555').startKey, undefined, 'pid not in the table (gone)');

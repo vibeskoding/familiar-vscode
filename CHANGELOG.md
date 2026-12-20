@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The command **Delete Permanently…** is now **Delete…** (same command id), and its question no longer says "permanently": a deleted session's files move to Familiar's trash, and **Restore Deleted Session…** brings them back. The question now says so.
 - Rows in **Background** and **Archived** show the colour of their state, also for sessions of other folders (before, those rows were purple or orange by folder).
 - Every view title shows at most five icons: **Refresh**, **Open Agent View** and **Settings** moved to the `...` menu.
-- Familiar never opens a second process on a chat that already runs in a terminal or in a window it cannot identify: **Open**, **Retry in Chat Panel** and **Attach to Terminal** show a notice instead.
+- Familiar never opens a second process on a chat that already runs in a terminal or in a window it cannot identify: **Open**, **Retry in Chat Panel** and **Attach to Terminal** show the terminal of this window that runs it, or a notice when there is none.
 - When Claude Code's data cannot be read with certainty, Familiar does not act on its own: a background job is given to `claude rm` only when its state file says it shares the folder (`bgIsolation: "none"`; an older job without the key stays in Background), and a session whose background tasks cannot be read is not stopped by a click, Move, Stop All or Rename. **Stop**, **Kill** and **Stop and open in panel** still work and name what they end.
 
 ### Added

@@ -118,6 +118,13 @@ test('bullets per state', () => {
   assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'failed' }), 'circle-outline familiar.failed');
   assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'done' }), 'circle-outline charts.green');
   assert.equal(m.iconOf(inside, []).color, 'charts.green');
+  // stateIconOf ignores the folder: the colour of the state, and a ring once the process is gone (Background and Archived use it)
+  for (const cwd of [P('/w/repo/sub'), P('/w'), P('/w/repo2')]) {
+    assert.equal(`${m.stateIconOf({ ...inside, cwd }).icon} ${m.stateIconOf({ ...inside, cwd }).color}`, 'circle-filled charts.green', cwd);
+    assert.equal(`${m.stateIconOf({ ...inside, cwd, pid: undefined }).icon} ${m.stateIconOf({ ...inside, cwd, pid: undefined }).color}`, 'circle-outline charts.green', cwd);
+  }
+  assert.equal(m.stateIconOf(bg({ state: 'stopped', cwd: P('/elsewhere') })).color, 'familiar.failed');
+  assert.deepEqual(m.stateIconOf(undefined), m.STATES.saved);
   assert.equal(m.iconOf({ kind: 'interactive', inPanel: true }, [P('/w/repo')]).color, 'charts.blue');
   assert.deepEqual([m.STATES.saved.icon, m.STATES.saved.color], ['circle-filled', 'foreground']);
 });

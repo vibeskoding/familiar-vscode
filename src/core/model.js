@@ -16,7 +16,8 @@ const UNGROUPED = 'Ungrouped';
 // Bullets (owner decision 2026-12-19). Colour = state: blue = in a chat panel, yellow = needs input, spinning blue = working,
 // green = completed, bright red = stopped or failed, white = saved conversation, white with a state word = stopped by the
 // user (`interrupted`), grey = the original of a rewound or forked chat (`rewound`). A session outside this window's folders
-// is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
+// is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19),
+// except in Background and Archived, where the bullet is always the state colour (owner decision D3, 2026-12-21). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
 const STATES = {
   panel: { label: 'In chat panel', icon: 'circle-filled', color: 'charts.blue' },
   waiting: { label: 'Needs input', icon: 'circle-filled', color: 'terminal.ansiBrightYellow' },
@@ -58,13 +59,21 @@ function relationOf(s, folders, p = path) {
   return folders.some((f) => isInside(f, [s.cwd], p)) ? 'overlap' : 'outside';
 }
 
+/** A state bullet, as a ring when the session has no process any more. */
+function withShape(s, base) {
+  const noProcess = Boolean(s) && !s.pid && (s.kind === 'background' || Boolean(s.endState));
+  return noProcess && base.icon === 'circle-filled' ? { ...base, icon: RING } : base;
+}
+
+/** Bullet of a session by its state alone, whatever its folder: the state colour, a ring once its process is gone. */
+function stateIconOf(s) {
+  return withShape(s, STATES[stateOf(s)]);
+}
+
 /** Bullet of a session: its state colour inside this window's folders, purple when overlapping, bright orange when unrelated; a ring once its process is gone. */
 function iconOf(s, folders, p = path) {
   const relation = relationOf(s, folders, p);
-  const base = relation === 'overlap' ? OVERLAP : relation === 'outside' ? OUTSIDE : STATES[stateOf(s)];
-  const noProcess = Boolean(s) && !s.pid && (s.kind === 'background' || Boolean(s.endState));
-  const ring = noProcess && base.icon === 'circle-filled';
-  return ring ? { ...base, icon: RING } : base;
+  return relation === 'inside' ? stateIconOf(s) : withShape(s, relation === 'overlap' ? OVERLAP : OUTSIDE);
 }
 
 /** The last real turn in a transcript chunk: a user or assistant message, not meta lines or slash-command echoes. */
@@ -572,7 +581,7 @@ function countSessions(node) {
 }
 
 module.exports = {
-  STATES, UNGROUPED, isOpenChat, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
+  STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,

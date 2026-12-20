@@ -17,11 +17,11 @@ A session is one Claude Code conversation with an id. Its transcript is a `.json
 | Chat panel | A session open in the Claude Code chat panel | Click a session |
 | Background | A session of the agent view (`claude agents`) with or without a running process | Close a chat tab; **Send to Background**; **New Session** via the CLI |
 | Archived | A background session set aside | **Archive**, or idle past `familiar.archiveAfterDays` |
-| Trash | Deleted files under `trash/` in Claude Code's config folder (`~/.claude` by default) | **Delete Permanently…** |
+| Trash | Deleted files under `trash/` in Claude Code's config folder (`~/.claude` by default) | **Delete…** |
 
 ## States and bullets
 
-Colour is the state; the shape says whether a process exists. See the [bullet legend](guide.md#bullet-legend). A conversation you stopped with Esc shows `interrupted`, not `failed`. Rewind in the chat panel (or a fork) copies the conversation into a new session id and leaves the original as a separate saved conversation: Familiar finds the link in the new transcript (`forkedFrom`) and shows the original in grey with `rewound`, never as failed; an original you kept using after the fork is not marked. A session whose folder is not open in this window is bright orange; one whose folder contains this window's folder is purple.
+Colour is the state; the shape says whether a process exists. See the [bullet legend](guide.md#bullet-legend). A conversation you stopped with Esc shows `interrupted`, not `failed`. Rewind in the chat panel (or a fork) copies the conversation into a new session id and leaves the original as a separate saved conversation: Familiar finds the link in the new transcript (`forkedFrom`) and shows the original in grey with `rewound`, never as failed; an original you kept using after the fork is not marked. In the Chat Panel group and in Search, a session whose folder is not open in this window is bright orange, and one whose folder contains this window's folder is purple; Background and Archived always show the state colour.
 
 ## Chat panel versus background
 
@@ -60,7 +60,7 @@ Archived is a quiet shelf. Archiving is manual, or automatic for background sess
 
 ## Trash and restore
 
-**Delete Permanently…** refuses while the session's process runs in a chat panel of this or another window, or in a terminal: close it there first. A session that runs only as background jobs is stopped by the same question (**Stop and Delete**, the plan and what stopping ends are in it), then listed and planned again; if anything changed meanwhile it deletes nothing and says why. It shows its plan, and after you confirm it moves the transcript, the session folder, the background job folder, the session environment, and the `file-history/<session id>/` and `tasks/<session id>/` folders (when they exist) to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) reads that manifest and puts the files back. The CLI's shared prompt history (`~/.claude/history.jsonl`) mixes all sessions and is not edited, so deleted prompts may still appear in the CLI's up-arrow history. Nothing is erased by Familiar; empty the trash folder yourself when you are sure.
+**Delete…** refuses while the session's process runs in a chat panel of this or another window, or in a terminal: close it there first. A session that runs only as background jobs is stopped by the same question (**Stop and Delete**, the plan and what stopping ends are in it), then listed and planned again; if anything changed meanwhile it deletes nothing and says why. It shows its plan, and after you confirm it moves the transcript, the session folder, the background job folder, the session environment, and the `file-history/<session id>/` and `tasks/<session id>/` folders (when they exist) to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`), with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) reads that manifest and puts the files back. The CLI's shared prompt history (`~/.claude/history.jsonl`) mixes all sessions and is not edited, so deleted prompts may still appear in the CLI's up-arrow history. Nothing is erased by Familiar; empty the trash folder yourself when you are sure.
 
 ## Search
 

@@ -264,7 +264,7 @@
       },
       {
         "command": "familiar.deletePermanently",
-        "title": "Delete Permanently…",
+        "title": "Delete…",
         "category": "Familiar",
         "icon": "$(trash)"
       },

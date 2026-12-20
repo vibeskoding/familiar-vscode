@@ -225,7 +225,7 @@ test('the menu of Retry in Chat Panel matches exactly the ".retry" values of sav
   }
 });
 
-test('Move to This Project and Delete Permanently still match a row after ".retry" was added', () => {
+test('Move to This Project and Delete still match a row after ".retry" was added', () => {
   for (const yes of ['projects.saved.elsewhere', 'projects.saved.elsewhere.retry', 'background.bg.stopped.groupable.elsewhere', 'background.bg.running.groupable.elsewhere.retry', 'search.saved.elsewhere.retry']) {
     assert.equal(shows('familiar.moveHere', yes), true, `${yes} shows Move to This Project`);
   }
@@ -233,12 +233,12 @@ test('Move to This Project and Delete Permanently still match a row after ".retr
     assert.equal(shows('familiar.moveHere', no), false, `${no} does not`);
   }
   for (const yes of ['projects.saved', 'projects.saved.retry', 'projects.saved.elsewhere', 'projects.saved.elsewhere.retry', 'background.bg.stopped.groupable.retry']) {
-    assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete Permanently`);
+    assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete`);
   }
   for (const no of ['active.panelHere', 'projects.folder', 'projects.saved.other', 'archived.other']) {
     assert.equal(shows('familiar.deletePermanently', no), false, `${no} does not`);
   }
-  for (const yes of ['archived', 'archived.running']) assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete Permanently (inline, and in the menu for the keyboard)`);
+  for (const yes of ['archived', 'archived.running']) assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete (inline, and in the menu for the keyboard)`);
 });
 
 test('the command is titled "Retry in Chat Panel"', () => {

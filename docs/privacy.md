@@ -35,7 +35,7 @@ On Linux it reads `/proc` and starts no extra program. It runs no other program.
 | VS Code workspace state `familiar.panelSeen` | For this window's chats: session id, name, folder, status and process id | While chats are open, so a chat closed right before a window reload still moves to Background |
 | `pending/` in Familiar's global storage folder (one small file per request) | Short-lived requests for another window (open a session, start a chat); expired entries are ignored | When a session belongs to a folder opened in another window |
 | `windows.json.d/` in Familiar's global storage folder (one small file per open VS Code window) | The window's extension-host process id, its start time, the poll interval and a timestamp; no session content | On every poll, so each window can tell which chats are open in another window; removed when the window closes |
-| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete Permanently…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
+| `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) | Moved files and a `manifest.json` | **Delete…**. Includes the session's `file-history/<session id>/` and `tasks/<session id>/` folders when they exist |
 | `claude` CLI: `--resume <id> --bg -- "/cd <folder>"` | Moves a session to another folder; Claude Code does the move, Familiar does not edit or copy transcripts | **Move to Folder…**, Move to This Project, a drop on a folder |
 | `<project>/.claude/settings.local.json` | With `familiar.move.addPreviousFolder` on (off by default): after a move, the previous folder is added to `permissions.additionalDirectories`; nothing else in the file changes | A move |
 | `familiar-locks-<user id>/<session id>` in the operating system's temp folder | One small file per session: process id, time and a random token | While a background start is being made; removed when it settles. A file older than 60 seconds is ignored and replaced |
@@ -63,4 +63,4 @@ Uninstalling does **not** clear Familiar's stored state: VS Code keeps an extens
 
 Delete `trash/familiar-*` folders in Claude Code's config folder yourself when you no longer need them.
 
-Delete Permanently does not edit the CLI's shared prompt history `~/.claude/history.jsonl`, because it mixes all sessions. Prompts of a deleted session may still appear in the CLI's up-arrow history until you edit that file yourself.
+Delete does not edit the CLI's shared prompt history `~/.claude/history.jsonl`, because it mixes all sessions. Prompts of a deleted session may still appear in the CLI's up-arrow history until you edit that file yourself.

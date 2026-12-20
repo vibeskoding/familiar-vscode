@@ -179,7 +179,7 @@ test('Kill, Stop and Restart of one session act at once, without a question, bus
   }
 });
 
-test('Delete Permanently on a running session: the Stop and Delete question names the work in flight, and stops nothing unless chosen', async () => {
+test('Delete on a running session: the Stop and Delete question names the work in flight, and stops nothing unless chosen', async () => {
   const t = window({ answers: [] });
   try {
     const a = t.dir('proj-a');

@@ -12,6 +12,7 @@ Familiar for Visual Studio Code is a companion to the Claude Code extension: it 
 | Find a quick answer | [FAQ](faq.md) |
 | Know what Familiar reads and writes | [Privacy](privacy.md) |
 | Look up views, bullets, commands and settings | [Guide](guide.md) |
+| Know which names you can rely on across versions | [Stability policy](stability.md) |
 | Launch material and checklists (maintainers) | [Launch kit](launch-kit.md) |
 
 Contributing: [CONTRIBUTING.md](../CONTRIBUTING.md). Support: [SUPPORT.md](../SUPPORT.md).

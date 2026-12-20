@@ -82,10 +82,10 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | White (foreground colour) | Saved conversation |
 | White, `interrupted` | A saved conversation whose last turn you stopped yourself (Esc); it is not a failure |
 | Grey (`disabledForeground`), `rewound` | A conversation that was rewound or forked into a newer chat; the newer chat is the one to open (its first 8 characters are in the tooltip). It stays in the list |
-| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window |
-| Purple | Its folder contains the folder of this window |
+| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
+| Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
 
-Change the two Familiar colours with `workbench.colorCustomizations`.
+Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the two Familiar colours with `workbench.colorCustomizations`.
 
 ## Actions
 
@@ -108,14 +108,14 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Remove from Background | Acts at once: hides the row and offers **Restore** for 60 s; then `claude rm` removes the agent-view row (the conversation stays in Projects) |
 | Show Recent Output | Shows the latest output of a background session |
 | Copy Title, Copy Directory, Copy Session ID | Copy a session's title, its folder (or a folder row's real path), or its id |
-| Delete Permanently… | Shows what will move, then moves the conversation to the trash. A session that runs only as a background job is stopped first, in the same question (**Stop and Delete**); one open in a chat panel, a terminal or another window is refused |
+| Delete… | Shows what will move, then moves the conversation to the trash. A session that runs only as a background job is stopped first, in the same question (**Stop and Delete**); one open in a chat panel, a terminal or another window is refused |
 | Restore Deleted Session… | Brings a deleted conversation back |
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
 | Sort Sessions… | Changes the sort order |
 
-### Delete Permanently and restore
+### Delete and restore
 
-**Delete Permanently…** refuses while the session's process runs in a chat panel of this or another window, or in a terminal: close it there first. A session that runs only as background jobs Familiar can stop needs no separate Stop: one question, **Stop and delete "<title>" permanently?** with the plan (and, when the session is working or has background tasks, what stopping ends), has one button, **Stop and Delete**. Nothing is stopped before you press it. A session Familiar is opening or moving at that moment, or that another window is starting, is refused; Familiar holds the session's start lock until the files have moved, so a background start in another window waits (opening the chat in another window does not take that lock yet). Then Familiar cancels a waiting Remove from Background, stops the job and waits until it has ended, lists the sessions again (a listing that began after the stop) and plans again; if the session still runs, a new job of it appeared, or the plan holds a file or folder you were not shown, it stops there, says why and deletes nothing (the job stays stopped). Otherwise it moves the files as below. Delete shows its plan and, after you confirm, moves the transcript, its session folder, the background job folder, the session environment, and its `file-history` and `tasks` folders (when they exist) to `trash/familiar-<UTC stamp>/` inside Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR` if set), together with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) brings a deleted session back, including those folders. Familiar does not edit the CLI's shared prompt history (`~/.claude/history.jsonl`), so deleted prompts may still appear in the CLI's up-arrow history.
+**Delete…** refuses while the session's process runs in a chat panel of this or another window, or in a terminal: close it there first. A session that runs only as background jobs Familiar can stop needs no separate Stop: one question, **Stop and delete "<title>" permanently?** with the plan (and, when the session is working or has background tasks, what stopping ends), has one button, **Stop and Delete**. Nothing is stopped before you press it. A session Familiar is opening or moving at that moment, or that another window is starting, is refused; Familiar holds the session's start lock until the files have moved, so a background start in another window waits (opening the chat in another window does not take that lock yet). Then Familiar cancels a waiting Remove from Background, stops the job and waits until it has ended, lists the sessions again (a listing that began after the stop) and plans again; if the session still runs, a new job of it appeared, or the plan holds a file or folder you were not shown, it stops there, says why and deletes nothing (the job stays stopped). Otherwise it moves the files as below. Delete shows its plan and, after you confirm, moves the transcript, its session folder, the background job folder, the session environment, and its `file-history` and `tasks` folders (when they exist) to `trash/familiar-<UTC stamp>/` inside Claude Code's config folder (`~/.claude`, or `CLAUDE_CONFIG_DIR` if set), together with a `manifest.json`. **Restore Deleted Session…** (`familiar.restoreDeleted`) brings a deleted session back, including those folders. Familiar does not edit the CLI's shared prompt history (`~/.claude/history.jsonl`), so deleted prompts may still appear in the CLI's up-arrow history.
 
 ## Settings
 
@@ -170,7 +170,7 @@ Familiar launches these programs and no others:
 - VS Code 1.94 or newer; Linux, macOS and Windows.
 - Claude Code CLI with background sessions (`claude agents`, `claude --bg`).
 - Works locally and over Remote-SSH and WSL: Familiar runs where the workspace is.
-- **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, Stop, Kill, Remove from Background and Delete Permanently. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
+- **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, Stop, Kill, Remove from Background and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
 - **Virtual workspaces** are not supported.
 - The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` and **Move to This Project** for other folders.
 - Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back to less detail.

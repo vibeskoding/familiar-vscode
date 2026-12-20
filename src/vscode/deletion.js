@@ -1,5 +1,5 @@
 'use strict';
-// Delete Permanently (move to Familiar's trash, restorable) and Restore Deleted Session.
+// Delete (move to Familiar's trash, restorable) and Restore Deleted Session.
 const path = require('path');
 const vscode = require('vscode');
 const notify = require('./notify');
@@ -251,7 +251,7 @@ class Deletion {
     }
     const checked = await this.replan(s, title, before, rows);
     if (checked.problem) {
-      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete Permanently again to see what it holds now.`);
+      notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete… again to see what it holds now.`);
       return undefined;
     }
     return { ...checked, stoppedAt };

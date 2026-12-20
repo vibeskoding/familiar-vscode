@@ -257,6 +257,20 @@ test('a folder that waits for trust approval is left for the user: attach and ap
   }
 });
 
+test('a /cd job that is blocked for no stated reason, or another one, fails the move too: it is neither stopped nor removed (fail closed)', async () => {
+  for (const cd of ['blocked-bare', 'blocked-other']) {
+    const t = setup({ cd });
+    try {
+      await t.command('familiar.moveHere', { session: t.session() });
+      assert.match(t.messages('error')[0].message, /Could not move "Fix the login bug": its new job is blocked and Familiar left it as it is: attach to it \(Attach to Terminal\) to see what it needs\./, cd);
+      assert.deepEqual(t.stub.jobCalls(), [], `${cd}: the job is neither stopped nor removed`);
+      assert.deepEqual(t.run.fake.state.opened, []);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
 test('Move to This Project says so for a session of this window\'s folder, for no folder, for an invalid id; Restricted Mode runs nothing', async () => {
   const t = setup();
   try {

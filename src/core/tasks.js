@@ -20,6 +20,8 @@ const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
 // the work per occurrence is bounded too. The two newlines inside the text are the two characters `\n` in the file.
 const NOTIFICATION = /<task-notification>[\s\S]{0,40}?<task-id>([^<]{1,128})<\/task-id>[\s\S]{0,1200}?<status>([^<]{1,32})<\/status>/g;
 const RECORD_START = /^\{"[A-Za-z_]+":/;
+// Why a guard says "not safe" when no count could be read (an idle session whose background work is unknown).
+const UNKNOWN_REASON = 'Familiar cannot read its background tasks';
 
 /** Call `onLine(text, truncated)` for each complete line of bytes [start, end) of `fh`; a first line cut by `start` is dropped. O(end - start) time, O(CHUNK + MAX_LINE) space. */
 async function forEachLine(fh, start, end, onLine) {
@@ -62,21 +64,50 @@ async function forEachLine(fh, start, end, onLine) {
   if (held && !dropFirst) onLine(Buffer.concat(parts, held).toString('utf8'), truncated);
 }
 
-/**
- * The background task a launch record started, `{ id, at }`, else undefined: `id` is a shell command's `backgroundTaskId` or
- * an async agent's `agentId`; `at` is the record's `timestamp` in epoch ms, NaN when it has none or it is not a date.
- */
-function launchOf(line) {
-  let record;
+/** The parsed record of a transcript line, else undefined. */
+function parseRecord(line) {
   try {
-    record = JSON.parse(line);
+    return JSON.parse(line);
   } catch {
     return undefined;
   }
+}
+
+/** The record's `timestamp` in epoch ms, NaN when it has none or it is not a date. */
+function timeOf(record) {
+  return typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN;
+}
+
+/**
+ * What a launch record says, else undefined when `record` is not launch-like. A record is launch-like when its `toolUseResult`
+ * object has a `backgroundTaskId` key (a background shell command), `isAsync: true` or `status: "async_launched"` (an async
+ * agent). `{ id, at }`: `id` is the string `backgroundTaskId` or, for an async agent, its `agentId` (undefined when the record is
+ * launch-like but no id can be read from it, which makes the count unknown); `at` is `timeOf(record)`.
+ */
+function launchOf(record) {
   const result = record && record.toolUseResult;
   if (!result || typeof result !== 'object') return undefined;
+  const launchLike = 'backgroundTaskId' in result || result.isAsync === true || result.status === 'async_launched';
+  if (!launchLike) return undefined;
   const id = typeof result.backgroundTaskId === 'string' ? result.backgroundTaskId : result.isAsync === true ? result.agentId : undefined;
-  return typeof id === 'string' && TASK_ID.test(id) ? { id, at: typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN } : undefined;
+  return { id: typeof id === 'string' && TASK_ID.test(id) ? id : undefined, at: timeOf(record) };
+}
+
+/** The content items of a conversation record of `type` (`assistant` or `user`); other record kinds (for example a copy of an API request) are not conversation. */
+function itemsOf(record, type) {
+  const content = record && record.type === type && record.message && record.message.content;
+  return Array.isArray(content) ? content.filter((c) => c && typeof c === 'object') : [];
+}
+
+/** The tool calls of an assistant record that asked for the background (`input.run_in_background: true`), as `[tool_use id, at]`. */
+function backgroundCallsOf(record) {
+  const calls = itemsOf(record, 'assistant').filter((c) => c.type === 'tool_use' && typeof c.id === 'string' && TASK_ID.test(c.id) && c.input && c.input.run_in_background === true);
+  return calls.map((c) => [c.id, timeOf(record)]);
+}
+
+/** The `tool_use_id`s a user record answers with a result that is not an error. */
+function answeredBy(record) {
+  return itemsOf(record, 'user').filter((c) => c.type === 'tool_result' && !c.is_error && typeof c.tool_use_id === 'string').map((c) => c.tool_use_id);
 }
 
 /** True when a launch at `at` (epoch ms, NaN = unknown) may belong to the process that started at `since` (epoch ms, undefined = unknown): unknowns count. O(1). */
@@ -87,11 +118,15 @@ function fromCurrentProcess(at, since) {
 /**
  * How many background tasks (async agents and background shell commands) the session started and has not seen finish,
  * read from the last 4 MiB of its transcript; `undefined` when that cannot be told (file missing or unreadable, not a
- * file, empty, or no line of the tail looks like a transcript record). Never 0 for an unknown.
+ * file, empty, no line of the tail looks like a transcript record, or a launch record cannot be read, see below). Never 0 for
+ * an unknown.
  *
  * Shapes relied on (JSONL, one record per line; checked on real transcripts of Claude Code 2.1.3xx, 2026-12-19):
  *  - launch: a record whose `toolUseResult` object has a string `backgroundTaskId` (background shell command), or
  *    `isAsync: true` with a string `agentId` (async agent);
+ *  - unknown, never a lower number (F2, fail closed): a launch-like record (`backgroundTaskId` key, `isAsync: true` or
+ *    `status: "async_launched"`) from which no id can be read, or an assistant tool call with `input.run_in_background: true`
+ *    whose tool result (no `is_error`) is not a launch with a readable id (the result fields were renamed or removed);
  *  - finish: any record whose text holds `<task-notification>` with `<task-id>` equal to that id and a `<status>` that is
  *    not running/pending/in_progress/started (seen: completed, failed, killed, stopped). The same notification appears
  *    in several record kinds (queued, attached, delivered), so ids are collected in sets; a notification means the task
@@ -105,7 +140,8 @@ function fromCurrentProcess(at, since) {
  *  - a launch older than the tail is not seen (the count is then a lower bound), and a task of the CURRENT process that died
  *    alone (its process lives on) without a notification stays counted.
  * Lines over 256 KiB keep their first 256 KiB: a notification is still found, a launch (always far shorter) is not.
- * `fsApi` is the `fs` module or a stand-in with `promises.open` (tests). Time O(tail), space O(64 KiB + 256 KiB + task ids).
+ * `fsApi` is the `fs` module or a stand-in with `promises.open` (tests). Time O(tail) (a line is parsed only when it mentions a
+ * launch field or `run_in_background`), space O(64 KiB + 256 KiB + task ids + background tool calls of the tail).
  */
 async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes = TAIL_BYTES, since } = {}) {
   let fh;
@@ -115,6 +151,10 @@ async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes
     if (size <= 0) return undefined;
     const launched = new Set();
     const finished = new Set();
+    const calls = new Map(); // tool_use id -> time of a call that asked for the background
+    const answered = new Set(); // ids of `calls` whose result (not an error) was seen
+    const launchResults = new Set(); // tool_use ids whose result was a launch with a readable id (an error result is not counted)
+    let unreadable = false;
     let recognised = false;
     await forEachLine(fh, Math.max(0, size - tailBytes), size, (line, truncated) => {
       const text = line.trim();
@@ -122,12 +162,28 @@ async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes
       if (text.includes('<task-notification>')) {
         for (const m of text.matchAll(NOTIFICATION)) if (!NON_TERMINAL.has(m[2])) finished.add(m[1]);
       }
-      if (!truncated && text.includes('"toolUseResult"') && (text.includes('"backgroundTaskId"') || text.includes('"async_launched"'))) {
-        const launch = launchOf(text);
-        if (launch && fromCurrentProcess(launch.at, since)) launched.add(launch.id);
+      if (truncated) return;
+      let record;
+      let parsed = false;
+      const parse = () => {
+        if (!parsed) record = parseRecord(text);
+        parsed = true;
+        return record;
+      };
+      if (text.includes('"run_in_background":true')) for (const [id, at] of backgroundCallsOf(parse())) calls.set(id, at);
+      if (calls.size && text.includes('"tool_result"')) for (const id of answeredBy(parse())) if (calls.has(id)) answered.add(id);
+      if (text.includes('"toolUseResult"') && (text.includes('"backgroundTaskId"') || text.includes('"async_launched"') || text.includes('"isAsync":true'))) {
+        const launch = launchOf(parse());
+        if (!launch) return;
+        if (launch.id !== undefined) for (const id of answeredBy(record)) launchResults.add(id);
+        if (!fromCurrentProcess(launch.at, since)) return;
+        if (launch.id === undefined) unreadable = true;
+        else launched.add(launch.id);
       }
     });
     if (!recognised) return undefined;
+    for (const [id, at] of calls) if (answered.has(id) && !launchResults.has(id) && fromCurrentProcess(at, since)) unreadable = true;
+    if (unreadable) return undefined;
     let pending = 0;
     for (const id of launched) if (!finished.has(id)) pending += 1;
     return pending;
@@ -152,34 +208,43 @@ function runningText(n) {
   return `${n} background ${n === 1 ? 'task' : 'tasks'} still running`;
 }
 
-/** Why a hand-off keeps the session alive: its background tasks when there are any, else that it is working. */
-function keptReason(pending) {
-  return typeof pending === 'number' && pending > 0 ? runningText(pending) : 'it is working right now';
+/**
+ * Why a hand-off keeps the session alive: its background tasks when there are any, that they cannot be read (`unknown`: an idle
+ * session whose count is unknown), else that it is working.
+ */
+function keptReason(pending, { unknown = false } = {}) {
+  if (typeof pending === 'number' && pending > 0) return runningText(pending);
+  return unknown ? UNKNOWN_REASON : 'it is working right now';
 }
 
 /**
  * The guard every path that stops a background job uses (hand-off to the panel, move, batch stop or kill): `ok` is false
- * while the session is working or `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0.
- * An unknown count of an idle session is ok (today's behaviour). `reason` says why when not ok, `pendingCount` is the
- * count when known. Pure, O(1); the caller reads `pending` once per session and asks the user before overriding.
+ * while the session is working, `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0, or the count is
+ * unknown (fail closed, F2: a shape Familiar cannot read is never taken for "nothing is running"). `reason` says why when not ok,
+ * `pendingCount` is the count when known, `unknown` is true when the count is the only reason. Pure, O(1); the caller reads
+ * `pending` once per session and asks the user before overriding: the explicit Stop and Kill, and "Stop and open in panel", name
+ * the work and stay available, only the automatic and one-click paths refuse.
  * One exception, for exactly one job: `options.ownCdJob` is the id of the job Familiar's own `/cd` just created. A local slash
  * command never ends a model turn, so that job is listed `working` while its status is `idle` (or missing); it is not busy then.
  * The exception is about the job's status only: the tasks of the process before the `/cd` are already left out of `pending`
  * (`pendingBackgroundWork` `since`), but the `working` + `idle` status of that job is a separate effect and still needs it.
- * Any other job, any other status and any pending background work keep the guard (a session that re-prompts itself between
- * iterations is also working and idle, and stays protected).
+ * Any other job, any other status, any pending background work and an unknown count keep the guard (a session that re-prompts
+ * itself between iterations is also working and idle, and stays protected).
  */
 function canStopSafely(session, pending, { ownCdJob } = {}) {
   const pendingCount = typeof pending === 'number' && Number.isSafeInteger(pending) && pending >= 0 ? pending : undefined;
   const ownIdle = Boolean(ownCdJob) && session.id === ownCdJob && (session.status === undefined || session.status === 'idle');
   const busy = (model.stateOf(session) === 'working' && !ownIdle) || (pendingCount !== undefined && pendingCount > 0);
-  return busy ? { ok: false, reason: keptReason(pendingCount), pendingCount } : { ok: true, reason: '', pendingCount };
+  if (busy) return { ok: false, reason: keptReason(pendingCount), pendingCount };
+  if (pendingCount === undefined) return { ok: false, reason: UNKNOWN_REASON, pendingCount, unknown: true };
+  return { ok: true, reason: '', pendingCount };
 }
 
 /** The sentence shown when a session is kept running in Background instead of being handed to the chat panel. */
-function keptNotice(label, pending) {
-  const next = typeof pending === 'number' && pending > 0 ? 'after they finish' : 'when it is idle';
-  return `"${label}" kept running in Background: ${keptReason(pending)}; open it in the chat panel ${next}`;
+function keptNotice(label, pending, { unknown = false } = {}) {
+  const counted = typeof pending === 'number' && pending > 0;
+  const next = counted ? 'after they finish' : unknown ? 'once you have checked what it runs' : 'when it is idle';
+  return `"${label}" kept running in Background: ${keptReason(pending, { unknown })}; open it in the chat panel ${next}`;
 }
 
 /** The tail of the "moved to the chat panel" notice for a session that had `n` background tasks just before; '' for none or unknown. */
@@ -193,9 +258,10 @@ async function checkStop(session, options = {}) {
   return canStopSafely(session, await pendingFor(session, options).catch(() => undefined), options);
 }
 
-/** The sentence a confirmation adds when stopping or killing would end work in flight; '' when the guard is ok. */
+/** The sentence a confirmation adds when stopping or killing would end work in flight (or may, when the work cannot be read); '' when the guard is ok. */
 function lossNote(guard) {
-  return guard.ok ? '' : `Still busy: ${guard.reason}. Stopping it ends that work and it is not restored.`;
+  if (guard.ok) return '';
+  return guard.unknown ? `${guard.reason}. Stopping it may end work in flight and it is not restored.` : `Still busy: ${guard.reason}. Stopping it ends that work and it is not restored.`;
 }
 
 /**

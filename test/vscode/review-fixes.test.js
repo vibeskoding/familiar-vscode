@@ -26,6 +26,7 @@ function stubRun(listing) {
   const calls = [];
   host.run = async (file, args) => {
     calls.push(args);
+    if (args.join(' ') === AGENTS) ensureJobStates(listing());
     return args.join(' ') === AGENTS ? JSON.stringify(listing()) : '';
   };
   return { calls, stops: () => calls.filter((a) => a[0] === 'stop'), restore: () => { host.run = original; } };

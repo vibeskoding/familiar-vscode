@@ -246,8 +246,14 @@ class Moving {
     await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
     const row = await this.waitForTarget(s.sessionId, target);
     if (!row) return { fail: ['failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`] };
-    if (row.state === 'blocked' && /dialog/i.test(String(row.waitingFor))) {
-      return { fail: ['failed', `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`] };
+    // `blocked` always means the session needs something from the user, and `waitingFor` is set only while a live process waits
+    // (https://code.claude.com/docs/en/agent-view, read 2026-12-21). So whatever it says, or does not say, the job is the user's to
+    // answer (the folder dialog is the known case) and is never stopped and removed as a finished /cd job.
+    if (row.state === 'blocked') {
+      const why = /dialog/i.test(String(row.waitingFor))
+        ? `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`
+        : 'its new job is blocked and Familiar left it as it is: attach to it (Attach to Terminal) to see what it needs.';
+      return { fail: ['failed', why] };
     }
     const stale = wasBackground ? item.rows.filter((r) => r.id !== row.id) : keepJob ? [] : [row];
     const kept = { old: 0, started: 0 };

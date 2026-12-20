@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { createFake, installFake, createContext, REPO } = require('./fake-vscode');
 const { removeTreeBestEffort } = require('../support/remove-tree');
+const model = require('../../src/core/model');
 
 const SCRATCH_PREFIX = 'test-vscode-';
 const CLAUDE_DIR = 'claude-config';
@@ -128,13 +129,14 @@ const JOB_ID = /^[0-9a-f]{8}$/;
  * Give each listed background job the state.json Claude Code writes, saying it runs in its session's folder (no worktree
  * of its own), once per job and never where the job folder exists already (a test that made it chose its state, or none).
  * Familiar gives a job to `claude rm` only when that state says so. Also give each chat a row marks as open in a chat
- * panel (`inPanel` / `inOtherWindow`) the one-line transcript a real chat has, unless the row says `noTranscript` (a
- * panel process with no conversation, which Familiar does not list) or the file exists. `configDir` defaults to
+ * panel (`inPanel` / `inOtherWindow`) and each running background job the one-line transcript a real chat has, unless the
+ * row says `noTranscript` (a panel process with no conversation, which Familiar does not list; a running job whose
+ * background work Familiar cannot read, so it is never stopped unasked) or the file exists. `configDir` defaults to
  * CLAUDE_CONFIG_DIR, which the harness and the hand-off fixture point at their scratch folder. O(rows).
  */
 function ensureJobStates(rows, { configDir = process.env.CLAUDE_CONFIG_DIR, seen = ensureJobStates.seen } = {}) {
   if (!configDir) return;
-  for (const r of rows) ensurePanelTranscript(r, configDir, seen);
+  for (const r of rows) ensureTranscript(r, configDir, seen);
   for (const r of rows) {
     if (!r || r.kind !== 'background' || !JOB_ID.test(String(r.id))) continue;
     const dir = path.join(configDir, 'jobs', r.id);
@@ -147,9 +149,10 @@ function ensureJobStates(rows, { configDir = process.env.CLAUDE_CONFIG_DIR, seen
 }
 ensureJobStates.seen = new Set();
 
-/** The transcript of a chat-panel row (see ensureJobStates), written once and never over an existing file. O(1). */
-function ensurePanelTranscript(r, configDir, seen) {
-  if (!r || r.kind === 'background' || !(r.inPanel || r.inOtherWindow) || r.noTranscript || !r.sessionId || typeof r.cwd !== 'string') return;
+/** The transcript of a chat-panel row or a running job (see ensureJobStates), written once and never over an existing file. O(1). */
+function ensureTranscript(r, configDir, seen) {
+  const holdsChat = r && (r.kind === 'background' ? model.isRunningJob(r) : Boolean(r.inPanel || r.inOtherWindow));
+  if (!holdsChat || r.noTranscript || !r.sessionId || typeof r.cwd !== 'string') return;
   const file = path.join(configDir, 'projects', r.cwd.replace(/[^A-Za-z0-9]/g, '-'), `${r.sessionId}.jsonl`);
   if (seen.has(file)) return;
   seen.add(file);

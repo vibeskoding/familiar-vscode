@@ -7,6 +7,8 @@ const { FakeTabInputWebview } = require('./fake-vscode');
 const { activateExtension, ensureJobStates } = require('./harness');
 
 const DEAD_PID = 2147483646;
+// The `cd` modes that list the new job as blocked, and what its row says it waits for ('' = nothing).
+const BLOCKED_WAITING = { blocked: 'dialog open', 'blocked-bare': '', 'blocked-other': 'permission prompt' };
 const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
 const sid = (n) => `0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e${String(n).padStart(2, '0')}`;
@@ -17,7 +19,8 @@ const job = (n, over = {}) => ({ kind: 'background', id: `ab12cd${String(n).padS
  * Replace `host.run` with a fake `claude`: the agents listing answers the mutable `rows`; `rm <id>` drops that row; and
  * `--resume <id> --bg -- "/cd <folder>"` does what Claude Code's /cd does: moves the session's transcript (and side folder)
  * to the target's project folder and lists the session as a new job in the target. `cd` (a test's choice): `blocked` lists the
- * new job waiting on a folder dialog; `fails` makes the command fail. `onCall(args, opts)` may delay or inspect any call.
+ * new job waiting on a folder dialog, `blocked-bare` blocked with no `waitingFor` and `blocked-other` blocked on something else;
+ * `fails` makes the command fail. `onCall(args, opts)` may delay or inspect any call.
  */
 function stubRun(rows, { configDir, cd, onCall } = {}) {
   const { host } = require('../../src/core');
@@ -41,7 +44,7 @@ function stubRun(rows, { configDir, cd, onCall } = {}) {
     rows.splice(0, rows.length, ...rows.filter((r) => r.sessionId !== id));
     counter += 1;
     const jobId = `ee00${String(counter).padStart(4, '0')}`;
-    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: cd === 'blocked' ? 'blocked' : (cd === 'idle' ? 'working' : 'done'), status: cd === 'idle' ? 'idle' : undefined, waitingFor: cd === 'blocked' ? 'dialog open' : undefined, pid: cd === 'live' || cd === 'idle' ? DEAD_PID : undefined });
+    rows.push({ kind: 'background', id: jobId, sessionId: id, cwd: target, name: old[0] ? old[0].name : 'moved', state: BLOCKED_WAITING[cd] !== undefined ? 'blocked' : (cd === 'idle' ? 'working' : 'done'), status: cd === 'idle' ? 'idle' : undefined, waitingFor: BLOCKED_WAITING[cd] || undefined, pid: cd === 'live' || cd === 'idle' ? DEAD_PID : undefined });
     return `claude attach ${jobId}\n`;
   };
   // Every listed job gets the state.json Claude Code writes (no worktree of its own), once, unless the test made its folder.

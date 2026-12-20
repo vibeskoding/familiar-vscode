@@ -51,6 +51,17 @@ test('firstLine and summaryOf follow the terminal agent view', () => {
   assert.equal(m.summaryOf(null), '');
 });
 
+test('summaryOf shows the open question of a waiting row whatever the state file says (real files say working next to needs)', () => {
+  const file = { state: 'working', needs: 'Jawab A', detail: 'd', output: { result: 'r' } };
+  assert.equal(m.summaryOf(file, { waiting: true }), 'Jawab A', 'the listing says the row waits');
+  assert.equal(m.summaryOf(file), 'd', 'not waiting: the detail, as before');
+  assert.equal(m.summaryOf(file, { waiting: false }), 'd');
+  assert.equal(m.summaryOf({ state: 'done', needs: 'Jawab A', detail: 'd', output: { result: 'r' } }, { waiting: true }), 'Jawab A', 'a waiting row asks even when the file says done');
+  assert.equal(m.summaryOf({ state: 'working', detail: 'd' }, { waiting: true }), 'd', 'a waiting row without a question keeps the detail');
+  assert.equal(m.summaryOf({ state: 'working', needs: '', detail: 'd' }, { waiting: true }), 'd', 'an empty question is no question');
+  assert.equal(m.summaryOf({ state: 'blocked', needs: 'Jawab A', detail: 'd' }), 'Jawab A', 'the file says blocked: unchanged');
+});
+
 test('age and localStamp at their boundaries', () => {
   assert.equal(m.age(NOW - 59 * MIN, NOW), '59m');
   assert.equal(m.age(NOW - 60 * MIN, NOW), '1h');

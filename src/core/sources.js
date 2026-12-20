@@ -170,10 +170,12 @@ class AgentsSource {
     if (read.job) {
       const job = pickJob(read.job);
       // lastTerminalAt reproduces the terminal agent view's order (checked on 20 sessions, 2026-12-19).
-      hit = { mtimeMs: read.mtimeMs, summary: model.summaryOf(job), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
+      // Two summaries are cached, because the listing's state of the row changes without the file changing.
+      hit = { mtimeMs: read.mtimeMs, summary: model.summaryOf(job), waitingSummary: model.summaryOf(job, { waiting: true }), updatedAt: Date.parse(job.lastTerminalAt || job.updatedAt) };
       this.jobs.set(s.id, hit);
     }
-    return { ...s, summary: hit.summary, updatedAt: Number.isFinite(hit.updatedAt) ? hit.updatedAt : undefined };
+    const summary = model.stateOf(s) === 'waiting' ? hit.waitingSummary : hit.summary;
+    return { ...s, summary, updatedAt: Number.isFinite(hit.updatedAt) ? hit.updatedAt : undefined };
   }
 
   /** Drop cached job summaries of jobs that are no longer listed. */
@@ -184,15 +186,16 @@ class AgentsSource {
 }
 
 /**
- * True only when background job `id`'s state.json was read and the job runs in its session's folder, not in a worktree of
- * its own (`bgIsolation` absent or `none`). `claude rm` deletes a job's own worktree, so a job for which this is false (or
- * whose state cannot be read) must not be given to `claude rm`. One bounded state read.
+ * True only when background job `id`'s state.json was read and says `bgIsolation: "none"`: the job runs in its session's folder.
+ * Fail closed (G03): an absent, empty, null or any other value means the job may have a worktree of its own, and `claude rm`
+ * deletes that worktree, so such a job (and one whose state cannot be read) must not be given to `claude rm`. The old file
+ * format (no `cliVersion`, no `bgIsolation`; 2 of 16 files in the recorded sample) is kept too: the Claude Code docs make
+ * worktree isolation the default of a background session and call the job files "not a stable interface"; what a job
+ * without the key did is not documented (https://code.claude.com/docs/en/agent-view, read 2026-12-21). One bounded state read.
  */
 async function jobSharesFolder(configDir, id) {
   const read = await readJobState(configDir, id);
-  if (!read || !read.job) return false;
-  const isolation = read.job.bgIsolation;
-  return isolation === undefined || isolation === null || isolation === '' || isolation === 'none';
+  return Boolean(read && read.job) && read.job.bgIsolation === 'none';
 }
 
 module.exports = { AgentsSource, hasConversation, transcriptOf, readJobState, jobSharesFolder, MAX_STATE_BYTES };

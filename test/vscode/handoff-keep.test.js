@@ -72,6 +72,7 @@ async function assertKept(w, reason) {
 
 const TASKS_TEXT = (n) => `${n} background ${n === 1 ? 'task' : 'tasks'} still running; open it in the chat panel after they finish`;
 const WORKING_TEXT = 'it is working right now; open it in the chat panel when it is idle';
+const UNKNOWN_TEXT = 'Familiar cannot read its background tasks; open it in the chat panel once you have checked what it runs';
 
 const keptCases = [
   ['idle with 2 pending (an agent and a shell command)', idle, [turn, agentLaunch('a1'), shellLaunch('b2')], TASKS_TEXT(2)],
@@ -79,13 +80,16 @@ const keptCases = [
   ['working with 3 pending', working, [turn, agentLaunch('a1'), agentLaunch('a2'), agentLaunch('a3')], TASKS_TEXT(3)],
   ['working with none pending', working, [turn, agentLaunch('a1'), finished('a1')], WORKING_TEXT],
   ['working, transcript unknown', working, ['not a transcript'], WORKING_TEXT],
+  ['idle, transcript unknown (not a transcript)', idle, ['not a transcript'], UNKNOWN_TEXT],
+  ['idle, no transcript at all (unknown)', () => idle({ noTranscript: true }), undefined, UNKNOWN_TEXT],
+  ['idle, a launch whose id cannot be read (unknown)', idle, [turn, { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: '', backgroundTaskId: 42 } }], UNKNOWN_TEXT],
 ];
 
 for (const [name, make, lines, reason] of keptCases) {
   test(`hand-off keeps it alive: ${name}`, async () => {
     const w = windowWith(() => [make()]);
     try {
-      w.write(lines);
+      if (lines) w.write(lines);
       await w.open(make());
       await assertKept(w, reason);
     } finally {
@@ -95,8 +99,6 @@ for (const [name, make, lines, reason] of keptCases) {
 }
 
 const stoppedCases = [
-  ['idle, no transcript at all (unknown)', undefined],
-  ['idle, transcript is not a transcript (unknown)', ['not a transcript']],
   ['idle, no pending work', [turn, agentLaunch('a1'), finished('a1')]],
   ['idle, conversation only', [turn]],
 ];
@@ -118,11 +120,11 @@ for (const [name, lines] of stoppedCases) {
   });
 }
 
-test('"Stop and open in panel" is the explicit way to stop a session with pending work or one that is working', async () => {
-  for (const make of [idle, working]) {
+test('"Stop and open in panel" is the explicit way to stop a session with pending work, one that is working or one whose work cannot be read', async () => {
+  for (const [make, lines] of [[idle, [turn, agentLaunch('a1')]], [working, [turn, agentLaunch('a1')]], [idle, ['not a transcript']]]) {
     const w = windowWith(() => [make()], [STOP_AND_OPEN]);
     try {
-      w.write([turn, agentLaunch('a1')]);
+      w.write(lines);
       const opening = w.open(make());
       await waitFor(() => w.stops().length > 0, 'the stop after the explicit choice');
       assert.deepEqual(w.stops(), [['stop', JOB_ID]]);
@@ -163,7 +165,7 @@ test('the move notice names the background tasks the move stopped, once, and say
     const w = windowWith(() => rows);
     try {
       if (lines) w.write(lines);
-      rows.push(working());
+      rows.push(working({ noTranscript: !lines }));
       const poll = () => refreshAndWait(w.run, () => w.calls.filter((a) => a.join(' ') === AGENTS).length);
       await poll();
       rows[0] = { kind: 'interactive', sessionId: SESSION_ID, cwd: FOLDER, name: 'Chat', pid: DEAD_PID, inPanel: true };

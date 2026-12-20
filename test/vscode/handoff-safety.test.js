@@ -39,6 +39,8 @@ test('opening a background row whose id is "--all" never runs claude stop or rm'
   const stub = stubRun();
   const run = activateExtension(withClaude());
   try {
+    // The session's conversation is on disk, so the question is only about the id (an unreadable transcript asks first).
+    ensureJobStates([row({ id: '--all', status: 'waiting' })], { configDir: run.configDir });
     await run.fake.vscode.commands.executeCommand('familiar.open', { session: row({ id: '--all', status: 'waiting' }) });
     assert.deepEqual(stub.jobCalls(), []);
     assert.ok(errors(run).some((m) => /Could not open .* in the chat panel: the background session has no valid id/.test(m.message)));
@@ -52,6 +54,7 @@ test('renaming a background row whose id is "--all" never runs claude stop, rm o
   const stub = stubRun();
   const run = activateExtension(withClaude({ input: 'A new name' }));
   try {
+    ensureJobStates([row({ id: '--all', status: 'waiting' })], { configDir: run.configDir });
     await run.fake.vscode.commands.executeCommand('familiar.rename', { session: row({ id: '--all', status: 'waiting' }) });
     assert.deepEqual(stub.jobCalls(), []);
     assert.equal(stub.calls.some((c) => c.args[0] !== 'agents' && (c.args.includes('--resume') || c.args.includes('--all'))), false);

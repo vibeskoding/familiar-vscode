@@ -257,7 +257,7 @@ test('a chat-panel process with no transcript (no tab, no message: not a chat) i
 test('a job row of a conversation that a panel process without a transcript holds is not shown either: nothing with the full menu next to a panel', async () => {
   const t = window();
   try {
-    t.rows.push(running(1), panel(1, { noTranscript: true, name: 'ghost' }), panel(2));
+    t.rows.push(running(1, { noTranscript: true }), panel(1, { noTranscript: true, name: 'ghost' }), panel(2));
     await shownRows(t, 1);
     await t.command('familiar.refresh');
     const rows = await rowsOf(t);

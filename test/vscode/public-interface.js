@@ -6,6 +6,8 @@ const fs = require('fs');
 const path = require('path');
 
 const SNAPSHOT_FILE = path.resolve(__dirname, '..', 'fixtures', 'public-interface.json');
+// Where VS Code lets a value be set when a setting names no scope (https://code.visualstudio.com/api/references/contribution-points: "If no `scope` is declared, the default is `window`", read 2026-12-21).
+const DEFAULT_SCOPE = 'window';
 const LISTS = ['commands', 'views', 'viewContainers', 'colors', 'contextKeys'];
 const OWN_KEY = /(?<![\w.])familiar\.[A-Za-z][\w.]*/g;
 const sorted = (values) => [...new Set(values)].sort();
@@ -17,9 +19,13 @@ function whenClauses(contributes) {
   return [...menus, ...(contributes.viewsWelcome || []), ...views].map((e) => e.when).filter((w) => typeof w === 'string');
 }
 
-/** What a setting accepts: its type, and the closed value set or range when the manifest gives one. */
+/**
+ * What a setting accepts: its type, the closed value set or range when the manifest gives one, and its scope when it is not the
+ * default `window`. Narrowing a scope (to `application` or `machine`) makes VS Code ignore the values users set in a workspace.
+ */
 function settingShape(property) {
   const shape = { type: property.type };
+  if (property.scope && property.scope !== DEFAULT_SCOPE) shape.scope = property.scope;
   if (Array.isArray(property.enum)) shape.enum = [...property.enum];
   if (typeof property.minimum === 'number') shape.minimum = property.minimum;
   if (typeof property.maximum === 'number') shape.maximum = property.maximum;
@@ -46,10 +52,15 @@ function describe(manifest) {
   };
 }
 
-/** Problems with one setting: its type changed, a value was dropped, or its accepted range got smaller. */
+const show = (type) => (typeof type === 'string' ? type : JSON.stringify(type));
+
+/** Problems with one setting: its type or scope changed, a value was dropped, or its accepted range got smaller. */
 function settingProblems(key, was, now) {
   const out = [];
-  if (was.type !== now.type) out.push(`setting ${key}: type ${was.type} -> ${now.type}`);
+  // A type may be an array (`["string", "null"]`): compare by content, not by reference.
+  if (JSON.stringify(was.type) !== JSON.stringify(now.type)) out.push(`setting ${key}: type ${show(was.type)} -> ${show(now.type)}`);
+  const [wasScope, nowScope] = [was.scope || DEFAULT_SCOPE, now.scope || DEFAULT_SCOPE];
+  if (wasScope !== nowScope) out.push(`setting ${key}: scope ${wasScope} -> ${nowScope}`);
   if (now.enum) for (const v of was.enum || []) if (!now.enum.includes(v)) out.push(`setting ${key}: value ${JSON.stringify(v)} removed`);
   if (!was.enum && now.enum) out.push(`setting ${key}: now accepts only ${JSON.stringify(now.enum)}`);
   if (was.minimum === undefined && now.minimum !== undefined) out.push(`setting ${key}: a minimum of ${now.minimum} was added`);
@@ -90,6 +101,7 @@ function merge(snapshot, now) {
     else if (!next) out.settings[key] = was;
     else {
       const shape = { type: was.type };
+      if (was.scope) shape.scope = was.scope;
       if (was.enum && next.enum) shape.enum = [...was.enum, ...next.enum.filter((v) => !was.enum.includes(v))];
       if (was.minimum !== undefined && next.minimum !== undefined) shape.minimum = Math.min(was.minimum, next.minimum);
       if (was.maximum !== undefined && next.maximum !== undefined) shape.maximum = Math.max(was.maximum, next.maximum);

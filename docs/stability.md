@@ -31,7 +31,7 @@ The id of the trash command still says "permanently" although its label is **Del
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
 
 | Key | Type | Values |
 |---|---|---|

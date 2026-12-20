@@ -22,6 +22,13 @@ function windowRow(session, section) {
 const STATE_COLOURED = new Set(['background', 'archived']);
 
 /**
+ * The state word of a row's description. Colour must not carry a state alone (WCAG 1.4.1): needs input, failed, interrupted and
+ * rewound have a word from the model; a job or conversation that stopped without failing gets `stopped`, so it is told from a
+ * completed one (both are rings, green and red) by more than the colour.
+ */
+const stateWordOf = (session) => model.stateWord(session) || (model.stateOf(session) === 'stopped' ? 'stopped' : '');
+
+/**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
  * `root` is that group's root (a drop on the row means the group the user sees). A needs-input or failed session says so in
  * words, not by colour alone, and every row has a label for screen readers.
@@ -34,7 +41,7 @@ class SessionItem extends vscode.TreeItem {
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
     this.groupRoot = root;
-    this.description = [subpath, [model.stateWord(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+    this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath }), role: 'treeitem' };
     this.tooltip = tooltips.session(session, { extra: windowRow(session, section) });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
@@ -67,9 +74,12 @@ function folderGroupContext(section, group) {
   return `folderGroup.${section}${group.workspace ? '' : '.elsewhere'}${group.aliased ? '.aliased' : ''}${running}`;
 }
 
-/** What a screen reader says for a folder group: label, whose folder it is, the sessions per state, the real path. */
+/**
+ * What a screen reader says for a folder group: label, whose folder it is, the sessions per state, the real path. A folder below
+ * one of this window's folders (`group.inside`) is not an "other folder".
+ */
 function folderGroupLabel(group) {
-  const whose = group.unknown ? 'unknown folder' : group.workspace ? 'this window\'s folder' : 'other folder';
+  const whose = group.unknown ? 'unknown folder' : group.workspace ? 'this window\'s folder' : group.inside ? 'inside this window\'s folder' : 'other folder';
   const counts = group.states.map(([noun, n]) => `${n} ${noun}`).join(', ');
   const sessions = `${group.count} session${group.count === 1 ? '' : 's'}${counts ? `: ${counts}` : ''}`;
   return [group.label, whose, sessions, group.path].filter(Boolean).join(', ');
@@ -258,6 +268,7 @@ class ProjectsProvider extends BaseProvider {
       () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
       this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
+    item.accessibilityInformation = { label: `Chat Panel, group, ${open.length} session${open.length === 1 ? '' : 's'} open in a chat panel`, role: 'treeitem' };
     return item;
   }
 
@@ -281,7 +292,7 @@ class ProjectsProvider extends BaseProvider {
       `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr());
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
-    item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
+    item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), inside: model.isInside(node.path, this.data.folders), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };
     item.folder = { section: 'projects', path: node.path, key, label, unknown: false, sessions };
     return item;
   }
@@ -348,11 +359,16 @@ class SearchProvider extends BaseProvider {
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None
         : (this.expandedOr() ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
       item.description = [model.describe(session), count ? `${count} match${count === 1 ? '' : 'es'}` : 'title'].filter(Boolean).join(' · ');
+      // The visible match count is part of the row's accessible name too (WCAG 2.5.3).
+      item.accessibilityInformation = { label: `${item.accessibilityInformation.label}, ${count ? `${count} match${count === 1 ? '' : 'es'}` : 'matches the title'}`, role: 'treeitem' };
       item.children = () => hits.map((h, i) => {
         const row = new vscode.TreeItem(h.sentence, vscode.TreeItemCollapsibleState.None);
         row.id = this.nodeId(`hit:${model.keyOf(session)}:${i}`);
         row.iconPath = new vscode.ThemeIcon(h.role === 'you' ? 'account' : 'comment');
-        row.tooltip = tooltips.sentence(`${h.role === 'you' ? 'You' : 'Assistant'}: ${h.sentence}`);
+        const speaker = h.role === 'you' ? 'You' : 'Assistant';
+        row.tooltip = tooltips.sentence(`${speaker}: ${h.sentence}`);
+        // The icon says who spoke; a screen reader needs it in words (WCAG 1.1.1, 1.3.1).
+        row.accessibilityInformation = { label: `${speaker}: ${h.sentence}`, role: 'treeitem' };
         row.session = session;
         row.contextValue = 'search.hit';
         row.command = { command: 'familiar.open', title: 'Open', arguments: [row] };

@@ -20,7 +20,7 @@ const UNGROUPED = 'Ungrouped';
 // except in Background and Archived, where the bullet is always the state colour (owner decision D3, 2026-12-21). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
 const STATES = {
   panel: { label: 'In chat panel', icon: 'circle-filled', color: 'charts.blue' },
-  waiting: { label: 'Needs input', icon: 'circle-filled', color: 'terminal.ansiBrightYellow' },
+  waiting: { label: 'Needs input', icon: 'circle-filled', color: 'charts.yellow' },
   working: { label: 'Working', icon: 'loading~spin', color: 'charts.blue' },
   done: { label: 'Completed', icon: 'circle-filled', color: 'charts.green' },
   stopped: { label: 'Stopped or failed', icon: 'circle-filled', color: 'familiar.failed' },

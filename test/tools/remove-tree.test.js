@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const h = require('../core/helpers');
-const { removeTree, removeTreeAsync, emptyTree, emptyTreeAsync, removeTreeBestEffort, LOCK_CODES, MAX_RETRIES, RETRY_DELAY_MS } = require('../support/remove-tree');
+const { removeTree, removeTreeAsync, emptyTree, emptyTreeAsync, removeTreeBestEffort, lockCodes, MAX_RETRIES, RETRY_DELAY_MS } = require('../support/remove-tree');
 
 test.after(h.cleanup);
 
@@ -73,15 +73,48 @@ test('a failure that outlasts the retries is thrown by removeTree', (t) => {
   assert.throws(() => removeTree('x'), (e) => e === locked);
 });
 
-test('removeTreeBestEffort swallows each Windows lock code after the retries and warns, naming the leftover folder', async (t) => {
-  assert.deepEqual([...LOCK_CODES].sort(), ['EACCES', 'EBUSY', 'ENOTEMPTY', 'EPERM']);
-  for (const code of LOCK_CODES) {
-    const mock = t.mock.method(fs, 'rmSync', () => { throw failure(code); });
-    const warnings = await warningsDuring(() => assert.doesNotThrow(() => removeTreeBestEffort('left-over-folder')));
-    assert.equal(warnings.length, 1, code);
-    assert.match(warnings[0].message, /left-over-folder/);
-    assert.match(warnings[0].message, new RegExp(code));
-    mock.mock.restore();
+/** Runs `fn` as if the platform were `platform`. */
+async function onPlatform(platform, fn) {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: platform });
+  try {
+    return await fn();
+  } finally {
+    Object.defineProperty(process, 'platform', real);
+  }
+}
+
+test('lockCodes: EPERM and EACCES count as locks on Windows only', () => {
+  assert.deepEqual([...lockCodes('win32')].sort(), ['EACCES', 'EBUSY', 'ENOTEMPTY', 'EPERM']);
+  for (const platform of ['linux', 'darwin']) assert.deepEqual([...lockCodes(platform)].sort(), ['EBUSY', 'ENOTEMPTY'], platform);
+});
+
+test('removeTreeBestEffort swallows each lock code of the platform after the retries and warns, naming the leftover folder', async (t) => {
+  for (const [platform, codes] of [['win32', ['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES']], ['linux', ['EBUSY', 'ENOTEMPTY']], ['darwin', ['EBUSY', 'ENOTEMPTY']]]) {
+    await onPlatform(platform, async () => {
+      for (const code of codes) {
+        const mock = t.mock.method(fs, 'rmSync', () => { throw failure(code); });
+        const warnings = await warningsDuring(() => assert.doesNotThrow(() => removeTreeBestEffort('left-over-folder')));
+        assert.equal(warnings.length, 1, `${platform} ${code}`);
+        assert.match(warnings[0].message, /left-over-folder/);
+        assert.match(warnings[0].message, new RegExp(code));
+        mock.mock.restore();
+      }
+    });
+  }
+});
+
+test('removeTreeBestEffort rethrows EPERM and EACCES off Windows: a permission mistake is not a lock', async (t) => {
+  for (const platform of ['linux', 'darwin']) {
+    await onPlatform(platform, async () => {
+      for (const code of ['EPERM', 'EACCES']) {
+        const bad = failure(code);
+        const mock = t.mock.method(fs, 'rmSync', () => { throw bad; });
+        const warnings = await warningsDuring(() => assert.throws(() => removeTreeBestEffort('x'), (e) => e === bad));
+        assert.equal(warnings.length, 0, `${platform} ${code}`);
+        mock.mock.restore();
+      }
+    });
   }
 });
 

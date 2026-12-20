@@ -7,9 +7,16 @@
 const fs = require('fs');
 const path = require('path');
 
-// Windows lock codes: what a watcher or a scan holding a file for a moment makes the OS report (EACCES: a file Windows still
-// treats as in use). Only these are tolerated by `removeTreeBestEffort`; any other error is a real defect of the test.
-const LOCK_CODES = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES']);
+// What a watcher or a scan holding a file for a moment makes the OS report. EBUSY and ENOTEMPTY (a file added while the folder is
+// emptied) are tolerated everywhere; EPERM and EACCES only on Windows, where Windows reports a file it still treats as in use that
+// way. On Linux and macOS they are permission mistakes of the test, not locks. Only these are tolerated by `removeTreeBestEffort`.
+const LOCK_CODES_EVERYWHERE = ['EBUSY', 'ENOTEMPTY'];
+const LOCK_CODES_WINDOWS = ['EPERM', 'EACCES'];
+
+/** The error codes that mean a lock on `platform` (default: this one). */
+function lockCodes(platform = process.platform) {
+  return new Set(platform === 'win32' ? [...LOCK_CODES_EVERYWHERE, ...LOCK_CODES_WINDOWS] : LOCK_CODES_EVERYWHERE);
+}
 
 const MAX_RETRIES = 10;
 const RETRY_DELAY_MS = 100;
@@ -57,7 +64,7 @@ function emptyTree(dir) {
 }
 
 /**
- * Like `removeTree`, for a test's cleanup: what a Windows lock keeps (`LOCK_CODES`, after the retries) stays under the
+ * Like `removeTree`, for a test's cleanup: what a lock keeps (`lockCodes`, after the retries) stays under the
  * git-ignored `.cache`, with a warning that names the leftover folder, rather than failing a test that passed. Any other error
  * is thrown: a child process or handle the test left behind, or a permission mistake, must not pass silently.
  * Use `removeTree` where leftovers would change what the next test sees.
@@ -66,9 +73,9 @@ function removeTreeBestEffort(target) {
   try {
     removeTree(target);
   } catch (e) {
-    if (!LOCK_CODES.has(e.code)) throw e;
+    if (!lockCodes().has(e.code)) throw e;
     process.emitWarning(`could not remove ${target} (${e.code}); left behind`, { code: 'FAMILIAR_TEST_LEFTOVER' });
   }
 }
 
-module.exports = { removeTree, removeTreeAsync, emptyTree, emptyTreeAsync, removeTreeBestEffort, LOCK_CODES, MAX_RETRIES, RETRY_DELAY_MS };
+module.exports = { removeTree, removeTreeAsync, emptyTree, emptyTreeAsync, removeTreeBestEffort, lockCodes, MAX_RETRIES, RETRY_DELAY_MS };

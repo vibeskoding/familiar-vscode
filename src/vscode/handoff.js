@@ -168,17 +168,22 @@ class Handoff {
 
   /**
    * Show the terminal of this window that runs `row`: its shell process is the row's process (Familiar's own terminals start
-   * `claude` as the shell) or the row's parent (a `claude` a user started in their shell). True when one was shown.
-   * Each `processId` is awaited in parallel, so the whole wait is bounded by TERMINAL_PID_WAIT_MS. O(terminals).
+   * `claude` as the shell) or the row's parent (a `claude` a user started in their shell). The match on a pid is trusted only
+   * after `host.sameProcess` proves the pid still runs the process the listing saw (start key), so a reused pid never shows
+   * the wrong terminal. True when one was shown. Each `processId` is awaited in parallel, so the wait for them is bounded by
+   * TERMINAL_PID_WAIT_MS; then one fresh process-table read per candidate. O(terminals).
    */
   async showTerminalOf(row) {
-    const wanted = new Set([row.pid, row.ppid].filter(Number.isSafeInteger));
     const terminals = [...(vscode.window.terminals || [])];
-    const found = (await Promise.all(terminals.map((t) => this.processIdOf(t)))).findIndex((pid) => wanted.has(pid));
-    if (found === -1) return false;
-    terminals[found].show();
-    status(`focused the terminal that runs "${text.forNotice(model.labelOf(row))}"`);
-    return true;
+    const pids = await Promise.all(terminals.map((t) => this.processIdOf(t)));
+    for (const [pid, startKey] of [[row.pid, row.startKey], [row.ppid, row.pstartKey]]) {
+      const found = Number.isSafeInteger(pid) ? pids.indexOf(pid) : -1;
+      if (found === -1 || !await host.sameProcess(pid, startKey)) continue;
+      terminals[found].show();
+      status(`focused the terminal that runs "${text.forNotice(model.labelOf(row))}"`);
+      return true;
+    }
+    return false;
   }
 
   /** The process id of `terminal` (it can take a moment, or never come), waiting at most TERMINAL_PID_WAIT_MS; undefined otherwise. */

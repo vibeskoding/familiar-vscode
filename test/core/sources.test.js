@@ -94,6 +94,8 @@ test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / 
   // X-2: the parent pid stays on the row, so a terminal whose shell runs the chat can be found; a row with no process has none.
   assert.equal(by('11111111-2222-4333-8444-555555555555').ppid, 78);
   assert.equal(by(SID2).ppid, 77);
+  assert.equal(by(SID2).pstartKey, 'K77');
+  assert.equal(by('11111111-2222-4333-8444-555555555555').pstartKey, 'K78');
   const bg = by('22222222-2222-4333-8444-555555555555');
   assert.equal(bg.startKey, 'K400');
   assert.equal(by('44444444-2222-4333-8444-555555555555').ppid, undefined, 'pid not in the table: no parent known');

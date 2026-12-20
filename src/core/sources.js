@@ -134,15 +134,16 @@ class AgentsSource {
   /**
    * Add `startKey`, and mark an interactive session whose process is a child of this window's extension host
    * (`inPanel`) or of another window's: a registered host with the same start key, else a process whose command line
-   * says `--type=extensionHost` (`inOtherWindow`). Only the direct parent is known; its pid stays on the row as `ppid` (a window's terminal whose shell runs the chat).
+   * says `--type=extensionHost` (`inOtherWindow`). Only the direct parent is known; its pid and start key stay on the row as `ppid` and `pstartKey`.
    */
   mark(s, table, others = new Map()) {
     const row = Number.isSafeInteger(s.pid) ? table.get(s.pid) : undefined;
     if (!row) return s;
-    const marked = { ...s, startKey: row.startKey, ppid: row.ppid };
+    const parent = table.get(row.ppid);
+    // The parent's pid and start key stay on the row (`ppid`, `pstartKey`): a terminal whose shell runs the chat can then be proven to be that shell.
+    const marked = { ...s, startKey: row.startKey, ppid: row.ppid, pstartKey: parent && parent.startKey };
     if (s.kind === 'background' || !s.sessionId) return marked;
     if (row.ppid === process.pid) return { ...marked, inPanel: true };
-    const parent = table.get(row.ppid);
     const registered = parent && others.get(row.ppid) === parent.startKey;
     return parent && (registered || model.isExtensionHost(parent.command)) ? { ...marked, inOtherWindow: true } : marked;
   }

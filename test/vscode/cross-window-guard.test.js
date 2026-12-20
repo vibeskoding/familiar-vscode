@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const path = require('path');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 const { DEAD_PID } = require('./folders-fixture');
@@ -170,6 +171,19 @@ function addTerminal(t, processId) {
   return terminal;
 }
 
+/** A process that runs for a while (host.sameProcess refuses this test's own pid and its parent's); stopped by `done()`. */
+function sleeper() {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore', timeout: 25000 });
+  return { pid: child.pid, done: () => child.kill('SIGTERM') };
+}
+
+/** The start key the process table gives a process that runs now (what `mark()` puts on a listed row). */
+async function startKeyOf(t, pid) {
+  const row = (await new t.core.host.ProcessTable().snapshot([pid], { fresh: true })).get(pid);
+  assert.ok(row && row.startKey, `process ${pid} is in the table`);
+  return row.startKey;
+}
+
 function assertFocused(t, terminal) {
   assert.equal(terminal.shown, 1, 'the terminal is shown');
   assert.deepEqual(t.fake.state.opened, [], 'no chat panel URI');
@@ -178,36 +192,75 @@ function assertFocused(t, terminal) {
   assert.match(t.fake.state.status.at(-1), /^Familiar: focused the terminal that runs "Chat"$/);
 }
 
+/** A setup whose listing is `rows(cwd)`, with the sleeper process `proc` running for the test. */
+function withRows(rows) {
+  const x = setup([]);
+  const list = rows(x.cwd);
+  x.handoff.deps.agents = { list: async () => list };
+  x.handoff.deps.data = { sessions: list };
+  return { x, list };
+}
+
 for (const [entry, call] of [
   ['Open', (h, s) => h.open(s)],
   ['Retry in Chat Panel', (h, s) => h.openInChatPanel(s)],
   ['Attach', (h, s) => h.openInTerminal(s)],
 ]) {
   test(`X-2: ${entry} shows the terminal whose process is the chat's (Familiar's own terminal runs claude as its shell)`, async () => {
-    const t = setup(({ cwd }) => [stoppedJob(cwd), live(cwd)]);
+    const proc = sleeper();
+    const { x, list } = withRows(() => []);
     try {
-      addTerminal(t, 111);
-      const own = addTerminal(t, Promise.resolve(process.pid));
-      await call(t.handoff, t.rows[0]);
-      assertFocused(t, own);
-      assert.equal(t.fake.state.terminals[0].shown, 0, 'only the matching terminal');
+      list.push(stoppedJob(x.cwd), live(x.cwd, { pid: proc.pid, startKey: await startKeyOf(x, proc.pid) }));
+      addTerminal(x, 111);
+      const own = addTerminal(x, Promise.resolve(proc.pid));
+      await call(x.handoff, list[0]);
+      assertFocused(x, own);
+      assert.equal(x.fake.state.terminals[0].shown, 0, 'only the matching terminal');
     } finally {
-      t.cleanup();
+      proc.done();
+      x.cleanup();
     }
   });
 
   test(`X-2: ${entry} shows the terminal whose shell is the parent of the chat (a user ran claude in it)`, async () => {
-    const t = setup(({ cwd }) => [live(cwd, { ppid: 424242 })]);
+    const proc = sleeper();
+    const { x, list } = withRows(() => []);
     try {
-      addTerminal(t, 111);
-      const shell = addTerminal(t, 424242);
-      await call(t.handoff, t.rows[0]);
-      assertFocused(t, shell);
+      list.push(live(x.cwd, { ppid: proc.pid, pstartKey: await startKeyOf(x, proc.pid) }));
+      addTerminal(x, 111);
+      const shell = addTerminal(x, proc.pid);
+      await call(x.handoff, list[0]);
+      assertFocused(x, shell);
     } finally {
-      t.cleanup();
+      proc.done();
+      x.cleanup();
     }
   });
 }
+
+test('X-2 (R-3): a terminal whose process id matches but whose process is not the one the listing saw (a reused pid, or no start key) is not shown: the notice is', async () => {
+  const proc = sleeper();
+  try {
+    for (const [name, over] of [
+      ['pid reused (another start key)', { pid: proc.pid, startKey: 'not-the-start-key' }],
+      ['no start key on the row', { pid: proc.pid }],
+      ['parent reused (another start key)', { ppid: proc.pid, pstartKey: 'not-the-start-key' }],
+      ['parent with no start key', { ppid: proc.pid }],
+    ]) {
+      const { x, list } = withRows((cwd) => [live(cwd, over)]);
+      try {
+        const terminal = addTerminal(x, proc.pid);
+        await x.handoff.open(list[0]);
+        assert.equal(terminal.shown, 0, name);
+        assertRefused(x);
+      } finally {
+        x.cleanup();
+      }
+    }
+  } finally {
+    proc.done();
+  }
+});
 
 test('X-2: a terminal of another process, one with no process id, one that rejects and one that never answers do not match: the notice is shown', async () => {
   const t = setup(({ cwd }) => [live(cwd, { ppid: 424242 })]);
@@ -215,7 +268,7 @@ test('X-2: a terminal of another process, one with no process id, one that rejec
     const others = [addTerminal(t, 111), addTerminal(t, undefined), addTerminal(t, Promise.reject(new Error('gone'))), addTerminal(t, new Promise(() => undefined))];
     const started = Date.now();
     await t.handoff.open(t.rows[0]);
-    assert.ok(Date.now() - started < 3000, 'the wait for a terminal that never answers is bounded');
+    assert.ok(Date.now() - started < 1500, 'the wait for a terminal that never answers is bounded (500 ms)');
     assert.deepEqual(others.map((o) => o.shown), [0, 0, 0, 0]);
     assertRefused(t);
   } finally {
@@ -224,14 +277,17 @@ test('X-2: a terminal of another process, one with no process id, one that rejec
 });
 
 test('X-2: a terminal that answers late is still found, and a slow one does not hold up the others (all are asked at once)', async () => {
-  const t = setup(({ cwd }) => [live(cwd)]);
+  const proc = sleeper();
+  const { x, list } = withRows(() => []);
   try {
-    addTerminal(t, new Promise(() => undefined));
-    const own = addTerminal(t, new Promise((resolve) => setTimeout(resolve, 50, process.pid)));
-    await t.handoff.open(t.rows[0]);
-    assertFocused(t, own);
+    list.push(live(x.cwd, { pid: proc.pid, startKey: await startKeyOf(x, proc.pid) }));
+    addTerminal(x, new Promise(() => undefined));
+    const own = addTerminal(x, new Promise((resolve) => setTimeout(resolve, 50, proc.pid)));
+    await x.handoff.open(list[0]);
+    assertFocused(x, own);
   } finally {
-    t.cleanup();
+    proc.done();
+    x.cleanup();
   }
 });
 

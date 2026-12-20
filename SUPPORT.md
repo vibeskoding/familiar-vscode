@@ -36,12 +36,12 @@ Reports from macOS and Windows are the most useful ones right now: use the [plat
 
 | What | Where |
 |---|---|
-| A bug or a platform test result | [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues/new/choose); the form asks for the Familiar, VS Code and Claude Code CLI versions and your operating system |
+| A bug or a platform test result | [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues/new/choose); the form asks for the output of **Familiar: Copy Diagnostics** |
 | A vulnerability | [SECURITY.md](SECURITY.md), never a public issue |
 | A problem in Claude or Claude Code itself | Anthropic's own channels |
 
 ## Diagnostics
 
-A command that collects the details a bug report needs is planned for a later release; its name and contents are not settled yet. Until it exists, copy the versions into the issue form by hand and remove secrets and private text from anything you paste.
+Run **Familiar: Copy Diagnostics** from the Command Palette and paste the result into the issue form. It copies to your clipboard only (no file, no network): the Familiar, Visual Studio Code and Claude Code CLI versions, your operating system and whether the window is remote, your Familiar settings (the CLI path only as set or unset), how many sessions are in each state, the class of the last CLI error (a code, never its message) and the window heartbeat. It holds no session title, folder path, session id or job id. [docs/privacy.md](docs/privacy.md#what-copy-diagnostics-copies) lists every line. Remove secrets and private text from anything else you paste.
 
 Familiar is not Anthropic software. For problems with Claude or Claude Code themselves, use Anthropic's own channels.

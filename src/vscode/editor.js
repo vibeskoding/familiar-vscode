@@ -43,5 +43,5 @@ async function focusTab(tab) {
 }
 
 module.exports = {
-  RECENT_LIST_MS, cfg, claudePath, folders, hasClaudeExtension, isChatTab, chatTabs, status, cwdFor, focusTab,
+  RECENT_LIST_MS, cfg, claudePath, configuredClaude, folders, hasClaudeExtension, isChatTab, chatTabs, status, cwdFor, focusTab,
 };

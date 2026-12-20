@@ -92,7 +92,7 @@ test('rename is refused for a terminal session and for a chat in another window,
     assert.equal(warnings.length, 2);
     assert.match(warnings[0], /running in a terminal; close it first/);
     assert.match(warnings[1], /chat panel of another window; rename it there/);
-    assert.equal(stub.calls.filter((a) => a[0] !== 'agents').length, 0);
+    assert.equal(stub.calls.filter((a) => !['agents', '--version'].includes(a[0])).length, 0);
     assert.equal(run.fake.state.messages.some((m) => /Rename failed/.test(m.message)), false);
   } finally {
     stub.restore();

@@ -89,7 +89,7 @@ Background and Archived always show the state colour, whatever the folder: the f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 51 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 52 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
@@ -112,6 +112,7 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Restore Deleted Session… | Brings a deleted conversation back |
 | Open Agent View in Terminal | Runs `claude agents` in a terminal |
 | Sort Sessions… | Changes the sort order |
+| Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
 
 ### Delete and restore
 

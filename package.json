@@ -307,6 +307,11 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.copyDiagnostics",
+        "title": "Copy Diagnostics",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",

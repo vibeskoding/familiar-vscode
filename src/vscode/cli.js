@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const vscode = require('vscode');
 const notify = require('./notify');
-const { host, ids, model, text } = require('../core');
+const { cliversion, host, ids, model, text } = require('../core');
 
 const INSTALL_GUIDE_URL = 'https://code.claude.com/docs/en/setup';
 const MS_PER_SECOND = 1000;
@@ -65,10 +65,13 @@ class CliHealth {
   constructor(life) {
     this.life = life;
     this.told = false;
+    /** The class (a code such as `ENOENT`, never a message) of the last failed CLI call; undefined while none failed. */
+    this.lastErrorClass = undefined;
   }
 
   /** Record the outcome of a CLI call: `err` undefined = it worked. Returns the friendly message, if any. */
   observe(err) {
+    if (err) this.lastErrorClass = cliversion.errorClass(err);
     if (isMissing(err)) this.tellOnce();
     return err ? cliMessage(err) : undefined;
   }

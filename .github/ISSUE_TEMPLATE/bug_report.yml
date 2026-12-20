@@ -22,6 +22,14 @@ body:
         2. ...
     validations:
       required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Run "Familiar: Copy Diagnostics" in the Command Palette and paste the result. It holds versions, system, settings and counts, and no session titles, paths or ids.
+      render: text
+    validations:
+      required: true
   - type: input
     id: familiar-version
     attributes:

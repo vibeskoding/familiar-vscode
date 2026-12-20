@@ -47,6 +47,27 @@ Titles and the search index live in memory only (capped by `familiar.searchIndex
 
 Familiar starts your installed `claude` CLI. That CLI sends session content to Anthropic, or the provider you configured, under your account and Anthropic's terms. With `familiar.continueOnClose` on (default), Familiar tells a background session to continue when its tab closes mid-step. That is an automatic, background action by the CLI. Set it to `false` to stop that.
 
+## What Copy Diagnostics copies
+
+**Familiar: Copy Diagnostics** puts one text on your clipboard and shows a notice. It writes no file and makes no network call; you decide where to paste it (the bug report form asks for it). Every line, exactly:
+
+| Line | Holds |
+|---|---|
+| Familiar | Familiar's version |
+| Visual Studio Code | The editor's version and its product name |
+| Claude Code CLI | The version from the `claude --version` check at startup, and whether it is one Familiar was tested with; `unknown` when the check failed |
+| CLI probe | `ok`, `failed (<code>)` (an error code such as `ENOENT`, `ETIMEDOUT`, `EXIT_1`, never a message), or `not finished` |
+| Operating system | Platform, CPU architecture and kernel or build version of the machine that runs the extension |
+| Remote | `local`, or the kind of remote window (for example `ssh-remote`, `wsl`); no host name |
+| Workspace trust | `trusted` or `restricted` |
+| Official Claude Code extension | `installed` or `not installed` |
+| Settings | Every `familiar.*` setting and its value (numbers, true or false, or a short word such as `folder`); `familiar.claudePath` only as `set` or `unset`, never its path |
+| Sessions by state | One count per state (`panel`, `waiting`, `working`, `done`, `stopped`, `saved`, `interrupted`, `rewound`) |
+| Last CLI error class | The code of the last failed CLI call in this window (for example `ENOENT`), or `none` |
+| Window heartbeat | `pending`, `ok`, `failed` or `no-start-key`, and how many seconds ago it last ran |
+
+It holds no session title, folder path, session id, job id, process id, user name, host name, prompt or transcript text, and no message of the CLI.
+
 ## What it never does
 
 No analytics, crash reports, update checks or any other outbound request of its own. Transcripts and prompts are not copied, uploaded or shared.

@@ -24,7 +24,7 @@ const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Tabs } = require('./tabs');
-const { CliProbe } = require('./diagnostics');
+const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
@@ -301,6 +301,8 @@ function activate(context) {
   };
 
   // ---------- other windows ----------
+  /** What the last heartbeat did, for Copy Diagnostics: `pending` until the first one, then `ok`, `failed` or `no-start-key`. */
+  const heartbeat = { status: 'pending', at: undefined };
   /** This extension host's start key, read once: the other windows need it to tell this process from a reused pid. */
   let ownStartKey;
   const ownKey = async () => {
@@ -318,10 +320,16 @@ function activate(context) {
   async function beat() {
     try {
       const startKey = await ownKey();
-      if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+      if (!startKey) heartbeat.status = 'no-start-key';
+      else if (!life.disposed) {
+        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+        heartbeat.status = 'ok';
+      }
     } catch {
       // A missed heartbeat only means other windows do not recognise this one until the next beat.
+      heartbeat.status = 'failed';
     }
+    heartbeat.at = Date.now();
   }
 
   // ---------- expand / collapse all ----------
@@ -807,6 +815,7 @@ function activate(context) {
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
+    'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);

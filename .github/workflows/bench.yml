@@ -1,0 +1,90 @@
+# Performance benchmark (docs/performance.md): Familiar's listing and search code against a synthetic Claude config folder
+# of N transcripts (default 2,000, 400 MB), on ubuntu, macos and windows. Manual only: it never runs on a push, a pull
+# request or a schedule, and it never publishes anything. Each leg runs the benchmark twice, with the default search index
+# budget (64 MB) and with the smallest the setting allows (8 MB, which makes the index evict files), and uploads the JSON
+# summaries as an artifact. The numbers are reported, not enforced: the thresholds are proposals until the owner approves.
+# Secrets needed: none. The token is read-only (contents: read). No dependencies are installed: tools/bench/ uses only Node.
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      transcripts:
+        description: 'Number of synthetic transcripts'
+        type: string
+        default: '2000'
+      total-mb:
+        description: 'Total size of the transcripts in MB'
+        type: string
+        default: '400'
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Benchmark (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        # Same shell on every OS, so the steps below are identical.
+        shell: bash
+    env:
+      TRANSCRIPTS: ${{ inputs.transcripts }}
+      TOTAL_MB: ${{ inputs.total-mb }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      # The inputs reach the shell as environment variables and are checked before use.
+      - name: Check the inputs
+        timeout-minutes: 1
+        run: |
+          for value in "$TRANSCRIPTS" "$TOTAL_MB"; do
+            if ! printf '%s' "$value" | grep -Eq '^[1-9][0-9]{0,5}$'; then
+              echo "::error::inputs must be whole numbers from 1 to 999999, got: $value"
+              exit 1
+            fi
+          done
+
+      - name: Generate the synthetic tree
+        timeout-minutes: 10
+        run: node tools/bench/generate.js --out "$RUNNER_TEMP/bench/tree" --transcripts "$TRANSCRIPTS" --total-mb "$TOTAL_MB" > /dev/null
+
+      - name: Run with the default search index budget (64 MB)
+        timeout-minutes: 10
+        run: |
+          mkdir -p bench-results
+          node tools/bench/run.js --dir "$RUNNER_TEMP/bench/tree" --index-mb 64 --grow 0 --json-out "bench-results/${{ matrix.os }}-index-64.json" > /dev/null
+
+      - name: Run with the smallest search index budget (8 MB)
+        timeout-minutes: 10
+        run: node tools/bench/run.js --dir "$RUNNER_TEMP/bench/tree" --index-mb 8 --grow 0 --json-out "bench-results/${{ matrix.os }}-index-8.json" > /dev/null
+
+      - name: Show the summaries
+        run: |
+          for f in bench-results/*.json; do
+            echo "$f"
+            node -e "const r = require('./' + process.argv[1]); console.log(JSON.stringify(r.summary, null, 2))" "$f"
+          done
+
+      - name: Upload the results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ matrix.os }}
+          path: bench-results/*.json
+          if-no-files-found: error
+          retention-days: 14

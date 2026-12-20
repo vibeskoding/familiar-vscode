@@ -204,6 +204,19 @@ function quickPlaceholder(cdp) {
   });
 }
 
+/** The text in the box of the open quick input or input box, '' when none is open. */
+function quickValue(cdp) {
+  return cdp.evaluate(() => {
+    const input = document.querySelector('.quick-input-widget .quick-input-box input');
+    return input && input.offsetParent !== null ? input.value : '';
+  });
+}
+
+/** Moves the mouse to a point over the editor area, away from every row and button of the sidebar, so no row keeps a hover from an earlier test. */
+function parkMouse(cdp) {
+  return cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(WINDOW.width * 0.6), y: Math.round(WINDOW.height * 0.5) });
+}
+
 /** True when the input of the open quick input or input box has the keyboard focus. */
 function quickInputFocused(cdp) {
   return cdp.evaluate(() => Boolean(document.activeElement && document.activeElement.matches('.quick-input-box input')));
@@ -214,4 +227,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };

@@ -158,6 +158,16 @@ function makeWindow(state) {
     showWarningMessage: makeMessenger(state, 'warning'),
     showInformationMessage: makeMessenger(state, 'info'),
     setStatusBarMessage: (text) => { state.status.push(text); return { dispose() {} }; },
+    // Records each progress notification: its options and every report; `open` is true while its task runs.
+    withProgress: async (options, task) => {
+      const entry = { options, reports: [], open: true };
+      state.progress.push(entry);
+      try {
+        return await task({ report: (value) => entry.reports.push(value) }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) });
+      } finally {
+        entry.open = false;
+      }
+    },
     showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
     showInputBox: async () => state.input,
     showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
@@ -201,7 +211,7 @@ function createFake(options = {}) {
     tabsChanged: new FakeEmitter(),
     tabGroups: options.tabGroups || [],
     closedTabs: [],
-    reads: [], messages: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
+    reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
   const commands = {
@@ -227,6 +237,7 @@ function createFake(options = {}) {
     TabInputWebview: FakeTabInputWebview,
     TerminalLocation: { Panel: 1, Editor: 2 },
     ConfigurationTarget: { Global: 1 },
+    ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
     window: makeWindow(state),
     workspace: makeWorkspace(state, configuration),
     commands,

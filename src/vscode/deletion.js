@@ -77,7 +77,8 @@ function restoreFailure(e) {
 }
 
 /**
- * The deletion flow. `deps`: agents (AgentsSource), cwdFor(s), runClaude(args, cwd), confirm(message, detail, button) (one question, true
+ * The deletion flow. `deps`: agents (AgentsSource), handing (Set of the sessions this window is opening or moving: `Handoff.handing`),
+ * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), cwdFor(s), runClaude(args, cwd), confirm(message, detail, button) (one question, true
  * only when the button was chosen), stopJob(row) (stops a job and waits for it to end), forget(s) (drop groups and archive marks),
  * refresh(), and optionally claim(s) (cancels a waiting Remove from Background).
  */
@@ -86,9 +87,12 @@ class Deletion {
     this.deps = deps;
   }
 
-  /** Live rows of one session from an agents listing (a fresh one unless `maxAgeMs` allows a recent one). */
-  async liveRows(sessionId, maxAgeMs = 0) {
-    return (await this.deps.agents.list({ maxAgeMs })).filter((r) => r.sessionId === sessionId);
+  /**
+   * Live rows of one session from an agents listing: a fresh one unless `maxAgeMs` allows a recent one; with `startedAfter` (a clock
+   * time) one that began at or after it, never one already in flight (`AgentsSource.list`).
+   */
+  async liveRows(sessionId, freshness = {}) {
+    return (await this.deps.agents.list(freshness)).filter((r) => r.sessionId === sessionId);
   }
 
   /** Stop the background processes of `running` and wait for them to end; the rows stay (only a confirmed "Stop and Delete" calls this). */
@@ -112,8 +116,8 @@ class Deletion {
   }
 
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */
-  async isRunning(sessionId, maxAgeMs = 0) {
-    return (await this.liveRows(sessionId, maxAgeMs)).some((r) => r.pid && host.alive(r.pid));
+  async isRunning(sessionId, freshness = {}) {
+    return (await this.liveRows(sessionId, freshness)).some((r) => r.pid && host.alive(r.pid));
   }
 
   /**
@@ -125,6 +129,10 @@ class Deletion {
     const title = model.labelOf(s);
     if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) {
       notify.error(`"${title}" has no valid session id or folder, so it cannot be deleted.`);
+      return;
+    }
+    if (this.beingHanded(s.sessionId)) {
+      notify.warn(`"${title}" is being opened or moved already. Delete it again in a moment.`);
       return;
     }
     let rows;
@@ -160,10 +168,34 @@ class Deletion {
     return undefined;
   }
 
+  /** True while this window is opening or moving `sessionId` (the hand-off flows of Open and Move; `deps.handing`). */
+  beingHanded(sessionId) {
+    return Boolean(this.deps.handing && this.deps.handing.has(sessionId));
+  }
+
+  /**
+   * Take hold of `s` for a stop and a delete: refuse while this window is opening or moving it, take the cross-window session
+   * lock (another window starting it holds it), and mark it as in hand-off so Open and Move here step aside. Returns
+   * `{ release }` (idempotent, never throws) or `{ why }`, a sentence that says why nothing was stopped or deleted.
+   */
+  async holdSession(s, title) {
+    if (this.beingHanded(s.sessionId)) return { why: `"${title}" is being opened or moved already` };
+    const unlock = this.deps.acquireLock ? await this.deps.acquireLock(s.sessionId).catch(() => undefined) : () => undefined;
+    if (!unlock) return { why: `another window is starting "${title}" right now` };
+    if (this.deps.handing) this.deps.handing.add(s.sessionId);
+    return { release: async () => { if (this.deps.handing) this.deps.handing.delete(s.sessionId); await unlock(); } };
+  }
+
+  /** Run `task(report)` under a non-modal progress notification titled `title`; `report(message)` changes its text. It closes when the task settles. */
+  withProgress(title, task) {
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: false }, (progress) => task((message) => progress.report({ message })));
+  }
+
   /**
    * Delete a session whose every running process is a background job Familiar can stop. Nothing is stopped before the user
-   * answers the one question; on yes: cancel a waiting Remove, stop the jobs and wait for them to end, list again and plan
-   * again, and go on only when nothing runs and the plan holds nothing the user was not shown (`driftReason`).
+   * answers the one question; on yes: cancel a waiting Remove, hold the session (see `holdSession`) until the files have moved,
+   * stop the jobs and wait for them to end, list again (a listing that began after the stop) and plan again, and go on only
+   * when nothing runs and the plan holds nothing the user was not shown (`driftReason`).
    */
   async stopAndDelete(s, rows, running, title) {
     const plan = await this.plan(s, rows, title);
@@ -172,26 +204,42 @@ class Deletion {
     const details = [guard && tasks.lossNote(guard), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
     if (!await this.deps.confirm(`Stop and delete "${title}" permanently?`, details.join('\n'), STOP_AND_DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
+    const { release, why } = await this.holdSession(s, title);
+    if (!release) {
+      notify.warn(`${why}, so nothing was stopped or deleted. Delete it again in a moment.`);
+      return;
+    }
     try {
-      await this.stopRunning(running);
-    } catch (e) {
+      await this.stopThenDelete(s, rows, plan, running, title);
+    } finally {
+      await release();
+    }
+  }
+
+  /** The stop (under a progress notification: it can take up to the stop timeout), then `afterStop`, then the delete. */
+  async stopThenDelete(s, rows, plan, running, title) {
+    const stopped = await this.withProgress(`Stopping "${text.forNotice(title)}"…`, () => this.stopRunning(running).then(() => true, (e) => {
       notify.error(`Could not stop "${title}", so nothing was deleted: ${cliMessage(e)}`);
+      return false;
+    }));
+    if (!stopped) {
       this.deps.refresh();
       return;
     }
-    const after = await this.afterStop(s, title, { rows, plan });
-    if (after) await this.execute(s, after.rows, after.plan, title);
+    const after = await this.afterStop(s, title, { rows, plan }, Date.now());
+    if (after) await this.execute(s, after.rows, after.plan, title, { startedAfter: after.stoppedAt });
     else this.deps.refresh();
   }
 
   /**
-   * After the stop: a fresh listing and plan, compared with what the user confirmed. Returns `{ rows, plan }` to go on with, or
+   * After the stop (it ended at `stoppedAt`, a clock time): a listing that began after it and a fresh plan, compared with what the
+   * user confirmed. Returns `{ rows, plan, stoppedAt }` to go on with, or
    * undefined after telling the user why nothing was deleted (the jobs stay stopped).
    */
-  async afterStop(s, title, before) {
+  async afterStop(s, title, before, stoppedAt) {
     let rows;
     try {
-      rows = await this.liveRows(s.sessionId);
+      rows = await this.liveRows(s.sessionId, { startedAfter: stoppedAt });
     } catch (e) {
       notify.error(`"${title}" is stopped, but Delete cannot check that nothing else runs, so nothing was deleted: ${cliMessage(e)}`);
       return undefined;
@@ -201,7 +249,7 @@ class Deletion {
       notify.warn(`"${title}" is stopped but was not deleted: ${checked.problem}. Run Delete Permanently again to see what it holds now.`);
       return undefined;
     }
-    return checked;
+    return { ...checked, stoppedAt };
   }
 
   /** The plan from `rows` (a listing taken after a stop) when it still fits what was confirmed (`before`: rows and plan), else `{ problem }`. */
@@ -240,16 +288,16 @@ class Deletion {
   }
 
   /** Remove the stopped rows, move the files, forget the groups and marks of `s`; throws when it cannot (the caller reports it). */
-  async deleteOne(s, rows, plan, title, maxAgeMs = 0) {
+  async deleteOne(s, rows, plan, title, freshness = {}) {
     await this.removeRows(rows);
-    const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId, maxAgeMs), title });
+    const done = await trash.executeDelete(plan, { isRunning: () => this.isRunning(s.sessionId, freshness), title });
     this.deps.forget(s);
     return done;
   }
 
-  async execute(s, rows, plan, title) {
+  async execute(s, rows, plan, title, freshness = {}) {
     try {
-      const done = await this.deleteOne(s, rows, plan, title);
+      const done = await this.deleteOne(s, rows, plan, title, freshness);
       this.offerRestore(s, title, done);
     } catch (e) {
       notify.error(`Delete failed: ${cliMessage(e)}`);
@@ -278,7 +326,8 @@ class Deletion {
     const planned = (await util.mapLimit(items, CONCURRENCY, async (item) => ({ ...item, plan: await this.planQuietly(item) }))).filter((i) => i.plan);
     skipped.invalid += items.length - planned.length;
     const name = text.forNotice(label);
-    const skippedText = `skipped ${skipped.running + skipped.invalid}${skipped.running ? ` (${skipped.running} running in a chat panel, a terminal or another window)` : ''}`;
+    const why = [skipped.running && `${skipped.running} running in a chat panel, a terminal or another window`, skipped.busy && `${skipped.busy} being opened or moved`].filter(Boolean);
+    const skippedText = `skipped ${skipped.running + skipped.busy + skipped.invalid}${why.length ? ` (${why.join(', ')})` : ''}`;
     if (!planned.length) {
       notify.info(`Nothing to delete in "${name}": ${skippedText}.`);
       return;
@@ -304,16 +353,17 @@ class Deletion {
 
   /**
    * Split `sessions` by the listing `live`: `items` (`{ s, rows, title, running }`: `running` holds the background rows to stop first, none
-   * when nothing runs) and the counts of the skipped (invalid, or running where Familiar cannot stop them). O(sessions + live) with a map by session id.
+   * when nothing runs) and the counts of the skipped (invalid, being opened or moved by this window, or running where Familiar cannot stop them). O(sessions + live) with a map by session id.
    */
   sortOut(sessions, live) {
     const grouped = bySession(live);
     const items = [];
-    const skipped = { running: 0, invalid: 0 };
+    const skipped = { running: 0, invalid: 0, busy: 0 };
     for (const s of sessions) {
       const rows = grouped.get(s.sessionId) || [];
       const running = rows.filter(isRunningRow);
       if (!ids.isSessionId(s.sessionId) || !ids.isAbsolutePath(s.cwd)) skipped.invalid += 1;
+      else if (this.beingHanded(s.sessionId)) skipped.busy += 1;
       else if (running.length && !onlyStoppable(running)) skipped.running += 1;
       else items.push({ s, rows, title: model.labelOf(s), running });
     }
@@ -341,32 +391,69 @@ class Deletion {
   }
 
   /**
-   * The failure text (or undefined) of each of `planned`, in order. The running ones are stopped first (a failed stop ends only that
-   * session), then one fresh listing serves all of them: each is planned again and must pass `driftReason` before its files move.
-   * O(n + rows) time and space for n sessions and `rows` listed rows; one listing, never one per session.
+   * The failure text (or undefined) of each of `planned`, in order. The running ones are held (`holdSession`: not while this window
+   * opens or moves them, nor while another window starts them) and stopped first, four at a time, under a progress notification
+   * (a stop can take up to the stop timeout); a session that cannot be held or stopped fails alone. Then one listing that began
+   * after the last stop serves all of them: each is planned again and must pass `driftReason` before its files move, and its hold
+   * ends when its files have moved. O(n + rows) time and space for n sessions and `rows` listed rows; one listing, never one per session.
    */
   async deleteAll(planned) {
     const failures = new Map();
+    const releases = new Map();
     const toStop = planned.filter((i) => i.running.length);
-    await util.mapLimit(toStop, CONCURRENCY, (i) => this.stopRunning(i.running).catch((e) => failures.set(i, `could not stop "${i.title}": ${cliMessage(e)}`)));
-    let fresh;
-    if (toStop.length) {
-      try {
-        fresh = bySession(await this.deps.agents.list());
-      } catch (e) {
-        for (const i of toStop) if (!failures.has(i)) failures.set(i, `"${i.title}" is stopped but cannot be checked: ${cliMessage(e)}`);
+    try {
+      const stoppedAt = await this.stopAll(toStop, failures, releases);
+      let fresh;
+      if (toStop.length) {
+        try {
+          fresh = bySession(await this.deps.agents.list({ startedAfter: stoppedAt }));
+        } catch (e) {
+          for (const i of toStop) if (!failures.has(i)) failures.set(i, `"${i.title}" is stopped but cannot be checked: ${cliMessage(e)}`);
+        }
       }
+      return await util.mapLimit(planned, CONCURRENCY, async (i) => {
+        try {
+          return await this.deleteStopped(i, failures, fresh, stoppedAt);
+        } finally {
+          const release = releases.get(i);
+          releases.delete(i);
+          if (release) await release();
+        }
+      });
+    } finally {
+      for (const release of releases.values()) await release();
     }
-    return util.mapLimit(planned, CONCURRENCY, async (i) => {
-      if (failures.has(i)) return failures.get(i);
-      let { rows, plan } = i;
-      if (i.running.length) {
-        const checked = await this.replan(i.s, i.title, i, fresh.get(i.s.sessionId) || []);
-        if (checked.problem) return `"${i.title}" is stopped but was not deleted: ${checked.problem}`;
-        ({ rows, plan } = checked);
+  }
+
+  /** Hold and stop the sessions of `toStop` (at most four at a time, with progress); failures and holds go to the maps; resolves the time the last stop ended. */
+  async stopAll(toStop, failures, releases) {
+    if (!toStop.length) return undefined;
+    let done = 0;
+    await this.withProgress(`Stopping ${toStop.length} session(s)…`, (report) => util.mapLimit(toStop, CONCURRENCY, async (i) => {
+      const { release, why } = await this.holdSession(i.s, i.title);
+      if (release) releases.set(i, release);
+      try {
+        if (!release) failures.set(i, `${why}, so it was not stopped or deleted`);
+        else await this.stopRunning(i.running);
+      } catch (e) {
+        failures.set(i, `could not stop "${i.title}": ${cliMessage(e)}`);
       }
-      return this.deleteOne(i.s, rows, plan, i.title, RECENT_LIST_MS).then(() => undefined, (e) => cliMessage(e));
-    });
+      done += 1;
+      report(`${done} of ${toStop.length} done`);
+    }));
+    return Date.now();
+  }
+
+  /** The failure text of one item of `deleteAll` (undefined when its files moved): a stopped one is planned again from `fresh` first. */
+  async deleteStopped(i, failures, fresh, stoppedAt) {
+    if (failures.has(i)) return failures.get(i);
+    let { rows, plan } = i;
+    if (i.running.length) {
+      const checked = await this.replan(i.s, i.title, i, fresh.get(i.s.sessionId) || []);
+      if (checked.problem) return `"${i.title}" is stopped but was not deleted: ${checked.problem}`;
+      ({ rows, plan } = checked);
+    }
+    return this.deleteOne(i.s, rows, plan, i.title, { maxAgeMs: RECENT_LIST_MS, startedAfter: i.running.length ? stoppedAt : undefined }).then(() => undefined, (e) => cliMessage(e));
   }
 
   /** The dry run without any message; undefined when the session cannot be planned. */

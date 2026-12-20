@@ -14,6 +14,7 @@ const vscode = require('vscode');
 const { BACKGROUND, SAVED, MINUTE_MS } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
+const { rounds } = require('../lib/repeat');
 
 const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 const [STOP, KILL, DELETE] = ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently'].map(titleOf);
@@ -44,7 +45,7 @@ const inTrash = (sessionId) => {
   return fs.existsSync(trash) && fs.readdirSync(trash, { recursive: true }).some((f) => String(f).endsWith(`${sessionId}.jsonl`));
 };
 
-describe('Inline Stop, Kill and Delete buttons', () => {
+for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and Delete buttons')) describe(title, () => {
   before(() => session.open());
   beforeEach(async () => {
     await session.reset();

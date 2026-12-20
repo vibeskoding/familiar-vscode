@@ -74,24 +74,41 @@ class AgentsSource {
   }
 
   /**
-   * Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another window's;
+   * Sessions, one row per conversation; `inPanel` = this window's chat panel, `inOtherWindow` = another's;
    * `startKey` identifies the process for a safe kill. One process-table snapshot per call.
    * Concurrent calls share one run; with `maxAgeMs` a result younger than that is returned as it is (the same array:
-   * read-only). O(sessions) time and memory plus one external command and one snapshot.
+   * read-only). With `startedAfter` (a clock time, ms) the listing is guaranteed to have begun at or after it: a result or a
+   * run in flight that began earlier cannot show what happened since (a stop that just ended, a chat panel that just opened),
+   * so it is waited out and a new run is made. O(sessions) time and memory plus one external command and one snapshot.
    */
-  list({ maxAgeMs = 0 } = {}) {
-    if (maxAgeMs > 0 && this.last && this.clock() - this.last.at < maxAgeMs) return Promise.resolve(this.last.rows);
-    return this.flight.run('list', () => this.listNow());
+  list({ maxAgeMs = 0, startedAfter } = {}) {
+    const fresh = (at) => startedAfter === undefined || at >= startedAfter;
+    if (maxAgeMs > 0 && this.last && this.clock() - this.last.at < maxAgeMs && fresh(this.last.startedAt)) return Promise.resolve(this.last.rows);
+    return startedAfter === undefined ? this.run() : this.runStartedAfter(startedAfter);
   }
 
-  async listNow() {
+  /** The run in flight, or a new one (`runStartedAt` is its start time while it runs). */
+  run() {
+    return this.flight.run('list', () => {
+      this.runStartedAt = this.clock();
+      return this.listNow(this.runStartedAt).finally(() => { this.runStartedAt = undefined; });
+    });
+  }
+
+  /** A run that began at or after `startedAfter`: a run in flight that began before it is waited for (its result is not used), then one is started. */
+  async runStartedAfter(startedAfter) {
+    while (this.runStartedAt !== undefined && this.runStartedAt < startedAfter) await this.flight.run('list', () => Promise.resolve()).catch(() => undefined);
+    return this.run();
+  }
+
+  async listNow(startedAt = this.clock()) {
     const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
     const [table, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
     const marked = raw.map((s) => this.mark(s, table, others));
     const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
-    this.last = { at: this.clock(), rows: result };
+    this.last = { at: this.clock(), startedAt, rows: result };
     return result;
   }
 

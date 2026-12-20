@@ -8,14 +8,14 @@
 const fs = require('fs');
 const path = require('path');
 const { run: runTests } = require('node:test');
-const { REPEAT } = require('../lib/repeat');
+const { roundsOf } = require('../lib/repeat');
 const { trace } = require('../lib/trace');
 
 const TOP_LEVEL = 0;
-// Only the main journeys are repeated by FAMILIAR_E2E_REPEAT (the flake check); every other file registers one describe.
+// Only the main journeys are repeated by FAMILIAR_E2E_REPEAT (the flake check), and with FAMILIAR_E2E_ONLY the repeatable files
+// selected (lib/repeat.js); every other file registers one describe.
 // Reload Window cannot be tested from here: it ends this extension host, and the window then quits because the host that
 // ran the tests is gone. test/e2e/reload-check.js drives a second window from the launcher instead.
-const REPEATED_FILE = 'familiar.e2e.js';
 const INDENT = '  ';
 // Bound of one test or hook (the longest, an unanswered notice that hides by itself, takes about 15 s): a hang fails it.
 const TEST_TIMEOUT_MS = 120000;
@@ -34,7 +34,7 @@ async function run() {
   const files = names.map((f) => path.join(__dirname, f));
   const report = path.join(fixture.root, 'results.txt');
   const failures = [];
-  const expected = names.reduce((sum, name) => sum + (name === REPEATED_FILE ? REPEAT : 1), 0);
+  const expected = names.reduce((sum, name) => sum + roundsOf(name), 0);
   trace(fixture.root, `suite: entry reached, ${names.length} file(s)`);
   const stream = runTests({ files, concurrency: 1, isolation: 'none', timeout: TEST_TIMEOUT_MS });
   let finishedTopLevel = 0;

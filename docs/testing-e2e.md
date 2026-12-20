@@ -26,7 +26,7 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
 | Result | Exit code 0 when every test passes. On a failure the run folder `.cache/e2e/run-*` is kept with `results.txt`, the VS Code logs, the calls the fake CLI received and a screenshot per failed test; on success it is removed |
 | Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check |
-| Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window |
+| Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window; with `FAMILIAR_E2E_ONLY` set, `moving` and `inline-actions` repeat too (`FAMILIAR_E2E_ONLY=moving FAMILIAR_E2E_REPEAT=20`). `npm run test:e2e` builds first; a direct `node test/e2e/run.js` does not |
 
 If the download is slow (the built-in downloader took more than 15 minutes for 347 MB on one machine, while `curl` of the
 same file ran at 1.4 MB/s), fetch the archive yourself and unpack it where the runner looks:

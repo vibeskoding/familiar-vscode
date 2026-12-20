@@ -552,6 +552,8 @@ function activate(context) {
 
   const deletion = new Deletion({
     claim,
+    handing: handoff.handing,
+    acquireLock: (sessionId) => lock.acquire(sessionId),
     agents,
     cwdFor,
     runClaude,

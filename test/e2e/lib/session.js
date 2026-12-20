@@ -198,6 +198,8 @@ const isDefaultBackground = (rows) => {
 async function reset() {
   await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
   await vscode.commands.executeCommand('notifications.clearAll');
+  // A test that hovered a row or pressed a button leaves the mouse there; the next test starts with it parked off the sidebar.
+  await workbench.parkMouse(cdp);
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
   for (const folder of ['projects', 'jobs']) fs.rmSync(path.join(fixture.configDir, folder), { recursive: true, force: true });
@@ -253,14 +255,30 @@ module.exports = {
     await cdp.insertText(text);
   },
   press: (key) => workbench.press(cdp, key),
-  /** Types `text` in the open quick pick (once its placeholder is `prompt`, when given), waits until its first entry shows `shown` (the text itself by default) and takes it with Enter. */
+  /**
+   * Types `text` in the open quick pick (once its placeholder is `prompt`, when given), waits until the box holds exactly that text
+   * and the list is filtered to it (its first entry shows `shown`, the text itself by default), then takes the entry with Enter, and
+   * waits until the pick has closed or changed (a second pick in a row reuses the same widget, so Enter must not reach it early).
+   */
   async choose(text, shown = text, { prompt } = {}) {
-    if (prompt) await waitFor(`the quick pick "${prompt}"`, async () => (await workbench.quickPlaceholder(cdp)) === prompt);
+    const state = async () => `placeholder ${JSON.stringify(await workbench.quickPlaceholder(cdp))}, text ${JSON.stringify(await workbench.quickValue(cdp))}, entries ${JSON.stringify((await workbench.quickRows(cdp)).slice(0, 5))}`;
+    if (prompt) {
+      await waitFor(`the quick pick "${prompt}"`, async () => {
+        if ((await workbench.quickPlaceholder(cdp)) === prompt) return true;
+        throw new Error(await state());
+      });
+    }
     await module.exports.type(text);
-    await waitFor(`the quick pick to list "${shown}" first`, async () => {
+    await waitFor(`the quick pick to hold "${text}" and list "${shown}" first`, async () => {
       const [first] = await workbench.quickRows(cdp);
-      return first && first.includes(shown);
+      if ((await workbench.quickValue(cdp)) === text && first && first.includes(shown)) return true;
+      throw new Error(await state());
     });
+    const before = await workbench.quickPlaceholder(cdp);
     await workbench.press(cdp, 'Enter');
+    await waitFor(`the quick pick "${before}" to take "${shown}" and close or change`, async () => {
+      if ((await workbench.quickPlaceholder(cdp)) !== before || (await workbench.quickRows(cdp)).length === 0) return true;
+      throw new Error(await state());
+    });
   },
 };

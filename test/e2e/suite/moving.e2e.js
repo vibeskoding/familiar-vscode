@@ -11,6 +11,7 @@ const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
+const { rounds } = require('../lib/repeat');
 
 const [LOGIN, BILLING, NOTES] = BACKGROUND;
 const cdCalls = () => session.callsSinceReset().filter((c) => c.args[0] === '--resume' && c.args.at(-1).startsWith('/cd '));
@@ -25,7 +26,7 @@ function assertNotOpened() {
   assert.deepEqual(session.windowRequests(), [], 'no request for another window');
 }
 
-describe('Moving a session', () => {
+for (const { title } of rounds('moving.e2e.js', 'Moving a session')) describe(title, () => {
   before(() => session.open());
   beforeEach(() => session.reset());
   afterEach(async (t) => {

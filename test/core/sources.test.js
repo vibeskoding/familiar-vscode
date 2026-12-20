@@ -313,3 +313,69 @@ test('jobSharesFolder: true only for a readable state without its own worktree; 
     a1a1a1a1: true, b2b2b2b2: true, c3c3c3c3: true, d4d4d4d4: false, e5e5e5e5: false, f6f6f6f6: false, '00000000': false, 'not-a-job': false,
   });
 });
+
+test('AgentsSource.list({ startedAfter }): a run in flight that began earlier is not joined, a result from before is not reused, a run that began after is', async () => {
+  const cfg = h.tempDir();
+  const clock = { now: 1000 };
+  const gates = [];
+  const calls = [];
+  // Each listing waits for the test to release it, and answers what the machine looks like when it began.
+  const runner = (file, args, opts) => new Promise((resolve) => {
+    const n = calls.push(clock.now);
+    gates.push(() => resolve(JSON.stringify([{ kind: 'interactive', sessionId: SID, cwd: path.join(h.REPO, 'w'), name: `listing ${n}` }])));
+  });
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner, clock: () => clock.now });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const early = src.list();
+  await tick();
+  assert.equal(calls.length, 1);
+  clock.now = 1500;
+  const late = src.list({ startedAfter: 1500 });
+  await tick();
+  assert.equal(calls.length, 1, 'the new run waits for the one in flight');
+  gates[0]();
+  for (let attempts = 0; calls.length < 2 && attempts < 500; attempts += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 2, 'then a new run begins');
+  gates[1]();
+  assert.equal((await early)[0].name, 'listing 1');
+  assert.equal((await late)[0].name, 'listing 2', 'the listing that began after 1500, not the one in flight at that time');
+  // A result is reused for maxAgeMs only when it began at or after startedAfter.
+  clock.now = 1600;
+  const reused = src.list({ maxAgeMs: 1000, startedAfter: 1500 });
+  assert.equal((await reused)[0].name, 'listing 2', 'began at 1500: fresh enough');
+  assert.equal(calls.length, 2);
+  const stale = src.list({ maxAgeMs: 1000, startedAfter: 1501 });
+  await tick();
+  assert.equal(calls.length, 3, 'began at 1500, before 1501: listed again');
+  gates[2]();
+  assert.equal((await stale)[0].name, 'listing 3');
+  // A run in flight that began at or after startedAfter is joined.
+  const first = src.list({ startedAfter: 1600 });
+  const second = src.list({ startedAfter: 1600 });
+  await tick();
+  assert.equal(calls.length, 4, 'two callers, one run');
+  gates[3]();
+  assert.equal(await first, await second);
+});
+
+test('AgentsSource.list({ startedAfter }): a failing run that was waited for does not fail the caller, which lists on its own', async () => {
+  const cfg = h.tempDir();
+  const clock = { now: 10 };
+  let n = 0;
+  const runner = async () => {
+    n += 1;
+    if (n === 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      throw new Error('claude agents failed');
+    }
+    return JSON.stringify([{ kind: 'interactive', sessionId: SID, cwd: path.join(h.REPO, 'w') }]);
+  };
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner, clock: () => clock.now });
+  const early = src.list().catch((e) => e.message);
+  await new Promise((resolve) => setImmediate(resolve));
+  clock.now = 20;
+  const rows = await src.list({ startedAfter: 20 });
+  assert.equal(rows.length, 1);
+  assert.equal(await early, 'claude agents failed');
+  assert.equal(n, 2);
+});

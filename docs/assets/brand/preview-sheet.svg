@@ -9,33 +9,74 @@
       <stop offset="0" stop-color="#1A1F4A"/>
       <stop offset="1" stop-color="#0A0C1A"/>
     </linearGradient>
-    <radialGradient id="pv-moon" cx="0.4" cy="0.36" r="0.72">
-      <stop offset="0" stop-color="#DDE0FC"/>
-      <stop offset="1" stop-color="#A9AFEA"/>
+    <clipPath id="pv-tile-clip"><rect x="1" y="1" width="126" height="126" rx="28"/></clipPath>
+    <radialGradient id="pv-halo">
+      <stop offset="0.6" stop-color="#FF9A1F" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#FF9A1F" stop-opacity="0"/>
     </radialGradient>
-    <filter id="pv-glow" x="-2" y="-2" width="5" height="5">
-      <feGaussianBlur stdDeviation="0.9"/>
-    </filter>
+    <radialGradient id="pv-moon" cx="0.42" cy="0.4" r="0.66">
+      <stop offset="0" stop-color="#FFD27A"/>
+      <stop offset="0.55" stop-color="#FFB547"/>
+      <stop offset="1" stop-color="#FF9A1F"/>
+    </radialGradient>
+    <clipPath id="pv-moon-clip"><circle cx="17.2" cy="4.6" r="6.6"/></clipPath>
+    <filter id="pv-glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="0.7"/></filter>
+  
 
     <!-- copy of media/activity.svg -->
     <symbol id="act" viewBox="0 0 24 24">
-      <path fill="currentColor" fill-rule="evenodd" d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z M6 12H9V18H6Z M15 12H18V18H15Z"/>
+      <path fill="currentColor" fill-rule="evenodd" d="M12 6.6Q14.2 6.6 15.6 7.1L19.3 3.2Q20.6 1.9 21 3.7L21.6 8.6C23 10.6 23.3 13.6 22.7 16.2C21.8 20.6 17.6 22.8 12 22.8C6.4 22.8 2.2 20.6 1.3 16.2C0.7 13.6 1 10.6 2.4 8.6L3 3.7Q3.4 1.9 4.7 3.2L8.4 7.1Q9.8 6.6 12 6.6Z M5.2 14.8A2.5 3 0 1 0 10.2 14.8A2.5 3 0 1 0 5.2 14.8Z M7.75 13.5A0.85 0.85 0 1 0 9.45 13.5A0.85 0.85 0 1 0 7.75 13.5Z M13.8 14.8A2.5 3 0 1 0 18.8 14.8A2.5 3 0 1 0 13.8 14.8Z M16.35 13.5A0.85 0.85 0 1 0 18.05 13.5A0.85 0.85 0 1 0 16.35 13.5Z"/>
     </symbol>
 
     <!-- copy of docs/assets/brand/icon.svg -->
     <symbol id="app" viewBox="0 0 128 128">
       <rect x="1" y="1" width="126" height="126" rx="28" fill="url(#pv-tile)" stroke="#343B74" stroke-width="2"/>
-      <g transform="translate(16 22) scale(4)">
-        <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
-        <circle cx="15" cy="4.5" r="7" fill="url(#pv-moon)"/>
-        <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.5" stroke-linejoin="round"/>
-        <g fill="#5CF5A6">
-          <g filter="url(#pv-glow)" opacity="0.8">
-            <rect x="6" y="12" width="3" height="6"/>
-            <rect x="15" y="12" width="3" height="6"/>
+      <g clip-path="url(#pv-tile-clip)">
+        <!-- 24-unit grid, scale 4 -->
+        <g transform="translate(16 20) scale(4)">
+          <!-- moon: light from the upper left, so crater shadows fall on their upper-left inner walls -->
+          <circle cx="17.2" cy="4.6" r="9.2" fill="url(#pv-halo)"/>
+          <circle cx="17.2" cy="4.6" r="6.6" fill="url(#pv-moon)"/>
+          <g clip-path="url(#pv-moon-clip)">
+            <g fill="#D88C1A" opacity="0.5">
+              <path d="M13 3C13.2 1.5 15.2 0.9 16.4 1.7C17.4 2.4 16.9 4 15.5 4.3C14.2 4.6 12.9 4.1 13 3Z"/>
+              <path d="M18 2C19 1.2 21 1.6 21.4 2.9C21.8 4.2 20.4 5 19.3 4.7C18.2 4.4 17.3 2.7 18 2Z"/>
+              <path d="M12.2 5C13 4.4 14.6 4.6 14.9 5.4C15.1 6.1 14.3 6.5 13.3 6.5C12.4 6.5 11.7 5.6 12.2 5Z"/>
+            </g>
+            <g fill="#D88C1A">
+              <circle cx="15" cy="0" r="1"/>
+              <circle cx="19.8" cy="-0.4" r="0.7"/>
+              <circle cx="22.6" cy="5.6" r="0.7"/>
+              <circle cx="11.9" cy="3" r="0.55"/>
+              <circle cx="17.4" cy="3.4" r="0.55"/>
+            </g>
+            <g fill="#FFB547">
+              <circle cx="15.18" cy="0.18" r="0.72"/>
+              <circle cx="19.93" cy="-0.27" r="0.5"/>
+              <circle cx="22.73" cy="5.73" r="0.5"/>
+              <circle cx="11.99" cy="3.1" r="0.4"/>
+              <circle cx="17.5" cy="3.5" r="0.4"/>
+            </g>
           </g>
-          <rect x="6" y="12" width="3" height="6"/>
-          <rect x="15" y="12" width="3" height="6"/>
+          <!-- cat head: round, wide cheeks, small ears with blunt tips -->
+          <path d="M12 6.6Q14.2 6.6 15.6 7.1L19.3 3.2Q20.6 1.9 21 3.7L21.6 8.6C23 10.6 23.3 13.6 22.7 16.2C21.8 20.6 17.6 22.8 12 22.8C6.4 22.8 2.2 20.6 1.3 16.2C0.7 13.6 1 10.6 2.4 8.6L3 3.7Q3.4 1.9 4.7 3.2L8.4 7.1Q9.8 6.6 12 6.6Z" fill="#05060B" stroke="#3A4185" stroke-width="0.5" stroke-linejoin="round"/>
+          <!-- eyes: phosphor iris, deep-teal pupil, one round catch-light toward the moon -->
+          <g fill="#5CF5A6" filter="url(#pv-glow)" opacity="0.55">
+            <ellipse cx="7.7" cy="14.8" rx="2.5" ry="3"/>
+            <ellipse cx="16.3" cy="14.8" rx="2.5" ry="3"/>
+          </g>
+          <g fill="#5CF5A6">
+            <ellipse cx="7.7" cy="14.8" rx="2.5" ry="3"/>
+            <ellipse cx="16.3" cy="14.8" rx="2.5" ry="3"/>
+          </g>
+          <g fill="#127A55">
+            <ellipse cx="7.85" cy="15.25" rx="1.45" ry="2.05"/>
+            <ellipse cx="16.45" cy="15.25" rx="1.45" ry="2.05"/>
+          </g>
+          <g fill="#EEF0FF">
+            <circle cx="8.6" cy="13.5" r="0.85"/>
+            <circle cx="17.2" cy="13.5" r="0.85"/>
+          </g>
         </g>
       </g>
     </symbol>
@@ -43,18 +84,50 @@
     <!-- copy of docs/assets/brand/social-preview.svg -->
     <symbol id="social" viewBox="0 0 1280 640">
       <rect width="1280" height="640" fill="url(#pv-bg)"/>
-      <g transform="translate(100 156) scale(16)">
-        <circle cx="15" cy="4.5" r="9" fill="#C9CDF6" opacity="0.10"/>
-        <circle cx="15" cy="4.5" r="7" fill="url(#pv-moon)"/>
-        <path d="M3 1.5L9 6H15L21 1.5V16C21 20.5 17 23 12 23C7 23 3 20.5 3 16Z" fill="#05060B" stroke="#3A4185" stroke-width="0.15" stroke-linejoin="round"/>
-        <g fill="#5CF5A6">
-          <g filter="url(#pv-glow)" opacity="0.8">
-            <rect x="6" y="12" width="3" height="6"/>
-            <rect x="15" y="12" width="3" height="6"/>
+      <g transform="translate(100 150) scale(16)">
+          <!-- moon: light from the upper left, so crater shadows fall on their upper-left inner walls -->
+          <circle cx="17.2" cy="4.6" r="9.2" fill="url(#pv-halo)"/>
+          <circle cx="17.2" cy="4.6" r="6.6" fill="url(#pv-moon)"/>
+          <g clip-path="url(#pv-moon-clip)">
+            <g fill="#D88C1A" opacity="0.5">
+              <path d="M13 3C13.2 1.5 15.2 0.9 16.4 1.7C17.4 2.4 16.9 4 15.5 4.3C14.2 4.6 12.9 4.1 13 3Z"/>
+              <path d="M18 2C19 1.2 21 1.6 21.4 2.9C21.8 4.2 20.4 5 19.3 4.7C18.2 4.4 17.3 2.7 18 2Z"/>
+              <path d="M12.2 5C13 4.4 14.6 4.6 14.9 5.4C15.1 6.1 14.3 6.5 13.3 6.5C12.4 6.5 11.7 5.6 12.2 5Z"/>
+            </g>
+            <g fill="#D88C1A">
+              <circle cx="15" cy="0" r="1"/>
+              <circle cx="19.8" cy="-0.4" r="0.7"/>
+              <circle cx="22.6" cy="5.6" r="0.7"/>
+              <circle cx="11.9" cy="3" r="0.55"/>
+              <circle cx="17.4" cy="3.4" r="0.55"/>
+            </g>
+            <g fill="#FFB547">
+              <circle cx="15.18" cy="0.18" r="0.72"/>
+              <circle cx="19.93" cy="-0.27" r="0.5"/>
+              <circle cx="22.73" cy="5.73" r="0.5"/>
+              <circle cx="11.99" cy="3.1" r="0.4"/>
+              <circle cx="17.5" cy="3.5" r="0.4"/>
+            </g>
           </g>
-          <rect x="6" y="12" width="3" height="6"/>
-          <rect x="15" y="12" width="3" height="6"/>
-        </g>
+          <!-- cat head: round, wide cheeks, small ears with blunt tips -->
+          <path d="M12 6.6Q14.2 6.6 15.6 7.1L19.3 3.2Q20.6 1.9 21 3.7L21.6 8.6C23 10.6 23.3 13.6 22.7 16.2C21.8 20.6 17.6 22.8 12 22.8C6.4 22.8 2.2 20.6 1.3 16.2C0.7 13.6 1 10.6 2.4 8.6L3 3.7Q3.4 1.9 4.7 3.2L8.4 7.1Q9.8 6.6 12 6.6Z" fill="#05060B" stroke="#3A4185" stroke-width="0.15" stroke-linejoin="round"/>
+          <!-- eyes: phosphor iris, deep-teal pupil, one round catch-light toward the moon -->
+          <g fill="#5CF5A6" filter="url(#pv-glow)" opacity="0.55">
+            <ellipse cx="7.7" cy="14.8" rx="2.5" ry="3"/>
+            <ellipse cx="16.3" cy="14.8" rx="2.5" ry="3"/>
+          </g>
+          <g fill="#5CF5A6">
+            <ellipse cx="7.7" cy="14.8" rx="2.5" ry="3"/>
+            <ellipse cx="16.3" cy="14.8" rx="2.5" ry="3"/>
+          </g>
+          <g fill="#127A55">
+            <ellipse cx="7.85" cy="15.25" rx="1.45" ry="2.05"/>
+            <ellipse cx="16.45" cy="15.25" rx="1.45" ry="2.05"/>
+          </g>
+          <g fill="#EEF0FF">
+            <circle cx="8.6" cy="13.5" r="0.85"/>
+            <circle cx="17.2" cy="13.5" r="0.85"/>
+          </g>
       </g>
       <text x="520" y="306" fill="#EEF0FF" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="128" font-weight="400" letter-spacing="-2">Familiar</text>
       <g fill="#A3A9D9" font-family="'Ubuntu Sans', 'Noto Sans', 'DejaVu Sans', sans-serif" font-size="38" font-weight="400">
@@ -138,14 +211,14 @@
     <rect x="1136" y="536" width="96" height="64" fill="#343B74"/><text x="1136" y="616">Tile edge</text><text x="1136" y="630">#343B74</text>
     <rect x="1240" y="536" width="96" height="64" fill="#3A4185"/><text x="1240" y="616">Rim</text><text x="1240" y="630">#3A4185</text>
 
-    <rect x="720" y="656" width="96" height="64" fill="#A9AFEA"/><text x="720" y="736">Moon shade</text><text x="720" y="750">#A9AFEA</text>
-    <rect x="824" y="656" width="96" height="64" fill="#C9CDF6"/><text x="824" y="736">Moon</text><text x="824" y="750">#C9CDF6</text>
-    <rect x="928" y="656" width="96" height="64" fill="#DDE0FC"/><text x="928" y="736">Moon light</text><text x="928" y="750">#DDE0FC</text>
+    <rect x="720" y="656" width="96" height="64" fill="#FF9A1F"/><text x="720" y="736">Moon amber</text><text x="720" y="750">#FF9A1F</text>
+    <rect x="824" y="656" width="96" height="64" fill="#FFB547"/><text x="824" y="736">Moon honey</text><text x="824" y="750">#FFB547</text>
+    <rect x="928" y="656" width="96" height="64" fill="#FFD27A"/><text x="928" y="736">Moon light</text><text x="928" y="750">#FFD27A</text>
     <rect x="1032" y="656" width="96" height="64" fill="#5CF5A6"/><text x="1032" y="736">Phosphor</text><text x="1032" y="750">#5CF5A6</text>
     <rect x="1136" y="656" width="96" height="64" fill="#EEF0FF"/><text x="1136" y="736">Text</text><text x="1136" y="750">#EEF0FF</text>
     <rect x="1240" y="656" width="96" height="64" fill="#A3A9D9"/><text x="1240" y="736">Text muted</text><text x="1240" y="750">#A3A9D9</text>
   </g>
   <g font-size="12" fill="#3B3F55">
-    <text x="720" y="790">Phosphor on Cat 14.6:1 | Moon on Cat 13.1:1 | Text on Banner 16.3:1 | Text muted on Banner 8.1:1</text>
+    <text x="720" y="790">Phosphor on Cat 14.5:1 | Moon on Cat 7.4:1 or more | Text on Banner 16.3:1 | Text muted on Banner 8.1:1</text>
   </g>
 </svg>

@@ -145,7 +145,7 @@ DOM and ARIA evidence for `reviews/2026-12-21-accessibility.md`; no screen reade
 | A search result's name ends in its match count; each hit starts with `You:` or `Assistant:` | WCAG 1.1.1, 1.3.1, 2.5.3 | |
 | Shift+F10 on the focused first row opens the row menu with Stop, Kill, Delete, Open and Rename; Escape closes it and the focus stays in the list | WCAG 2.1.1 | A focused row also draws its three inline buttons |
 | The title buttons are one tab stop (roving `tabindex`), each a `button` with a name | WCAG 2.1.1, 4.1.2 | |
-| The state bullets, including a job that needs input, keep 3:1 against the sidebar in Dark Modern, Light Modern, High Contrast and High Contrast Light | WCAG 1.4.11 (computed from the drawn colours, blended with their alpha) | Only the dimmed bullet of a rewound chat is exempt: it says `rewound` in text |
+| The state bullets, including a job that needs input, keep 3:1 against the sidebar in Dark Modern, Light Modern, High Contrast and High Contrast Light | WCAG 1.4.11 (computed from the drawn colours, blended with their alpha) | None exempt (the rewound bullet uses `descriptionForeground`) |
 | At 200% zoom (`window.zoomLevel` 3.8) a truncated row shows an ellipsis and keeps its whole name for a screen reader | WCAG 1.4.4, 1.4.10 | |
 
 Not covered: the `...` menu of a view title does not open in the headless window (`aria-expanded` stays `false` after a click, Enter and Space; the row context menu opens), so its entries are checked in the manifest test only; and no screen reader (NVDA, JAWS, VoiceOver, Orca) was run.

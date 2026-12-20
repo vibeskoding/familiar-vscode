@@ -20,7 +20,7 @@ Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSe
 
 | Program | Why |
 |---|---|
-| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start |
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
 | Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
 | macOS: `/bin/ps`, read-only | Process lookup |
 | Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |
@@ -46,6 +46,27 @@ Titles and the search index live in memory only (capped by `familiar.searchIndex
 ## What the CLI does
 
 Familiar starts your installed `claude` CLI. That CLI sends session content to Anthropic, or the provider you configured, under your account and Anthropic's terms. With `familiar.continueOnClose` on (default), Familiar tells a background session to continue when its tab closes mid-step. That is an automatic, background action by the CLI. Set it to `false` to stop that.
+
+## What Copy Diagnostics copies
+
+**Familiar: Copy Diagnostics** puts one text on your clipboard and shows a notice. It writes no file and makes no network call; you decide where to paste it (the bug report form asks for it). Every line, exactly:
+
+| Line | Holds |
+|---|---|
+| Familiar | Familiar's version |
+| Visual Studio Code | The editor's version and its product name |
+| Claude Code CLI | The version from the latest `claude --version` check (at startup, or after you change `familiar.claudePath`), and whether it is one Familiar was tested with; `unknown` when the check failed |
+| CLI probe | `ok`, `failed (<code>)` (an error code such as `ENOENT`, `ETIMEDOUT`, `EXIT_1`, never a message), or `not finished` |
+| Operating system | Platform, the release as major.minor only (for example `6.8`; no kernel suffix) and CPU architecture of the machine that runs the extension |
+| Remote | `local`, or the kind of remote window (for example `ssh-remote`, `wsl`); no host name |
+| Workspace trust | `trusted` or `restricted` |
+| Official Claude Code extension | `installed` or `not installed` |
+| Settings | Every `familiar.*` setting and its value (a number, true or false, or one of the setting's own listed values such as `folder`; any other text is shown as `other`); `familiar.claudePath` only as `set` or `unset`, never its path |
+| Sessions by state | One count per state (`panel`, `waiting`, `working`, `done`, `stopped`, `saved`, `interrupted`, `rewound`) |
+| Last CLI error class | The code of the last failed CLI call in this window (for example `ENOENT`), or `none` |
+| Window heartbeat | `pending`, `ok`, `failed` or `no-start-key`, and how many seconds ago it last ran |
+
+It holds no session title, folder path, session id, job id, process id, user name, host name, prompt or transcript text, and no message of the CLI.
 
 ## What it never does
 

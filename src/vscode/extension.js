@@ -10,7 +10,7 @@ const vscode = require('vscode');
 const notify = require('./notify');
 const os = require('os');
 const path = require('path');
-const { grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
+const { cliversion, grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -25,10 +25,11 @@ const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat } = require('./heartbeat');
 const { Tabs } = require('./tabs');
+const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
+const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -102,6 +103,12 @@ function activate(context) {
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
     ? runClaude([verb, id], jobCwd(cwd))
     : Promise.reject(new Error('the background session has no valid id')));
+  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`.
+  const probe = new CliProbe({
+    life,
+    memento: context.globalState,
+    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS }),
+  });
   const rootFinder = new grouping.RootFinder();
   /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */
   const groupByMode = () => (cfg().get('background.groupBy') === GROUP_CUSTOM ? GROUP_CUSTOM : GROUP_FOLDER);
@@ -295,6 +302,8 @@ function activate(context) {
   };
 
   // ---------- other windows ----------
+  /** What the last heartbeat did, for Copy Diagnostics: `pending` until the first one, then `ok`, `failed` or `no-start-key`. */
+  const heartbeat = { status: 'pending', at: undefined };
   /** This extension host's start key, read once: the other windows need it to tell this process from a reused pid. */
   let ownStartKey;
   const ownKey = async () => {
@@ -310,12 +319,23 @@ function activate(context) {
    * every agents poll, with the poll interval: the others treat the entry as live for three intervals (at least 15 s). A
    * write that keeps failing is told once (see heartbeat.js); a missed beat alone only delays recognition until the next one.
    */
-  const heartbeat = new Heartbeat(async () => {
-    const startKey = await ownKey();
-    if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+  const beater = new Heartbeat(async () => {
+    try {
+      const startKey = await ownKey();
+      if (!startKey) heartbeat.status = 'no-start-key';
+      else if (!life.disposed) {
+        await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+        heartbeat.status = 'ok';
+      }
+    } catch (e) {
+      heartbeat.status = 'failed';
+      throw e;
+    } finally {
+      heartbeat.at = Date.now();
+    }
   });
   function beat() {
-    return heartbeat.beat();
+    return beater.beat();
   }
 
   // ---------- expand / collapse all ----------
@@ -806,6 +826,7 @@ function activate(context) {
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
+    'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
       if (requireTrust('Open Agent View')) terminals.open('agentView', 'claude agents', ['agents'], folders()[0]);
@@ -824,6 +845,7 @@ function activate(context) {
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration('familiar.searchIndexMaxMB')) searchIndex.setLimits(indexLimits());
     if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
+    if (e.affectsConfiguration('familiar.claudePath')) probe.start();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 
@@ -840,6 +862,7 @@ function activate(context) {
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);
+  probe.start();
   refreshAll();
   consumePending();
   syncExpandContext();

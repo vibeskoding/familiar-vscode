@@ -1032,7 +1032,7 @@ test('ask mode: a session of another folder that the panel refused before still 
     t.write(other, sid(1));
     await t.command('familiar.open', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
     await waitFor(() => t.messages('info').some((m) => /belongs to .*: open its project, move it here, or attach it to a terminal\?$/.test(m.message)), 'the question');
-    assert.deepEqual(t.stub.calls.filter((a) => a[0] !== 'agents'), [], 'no claude call');
+    assert.deepEqual(t.stub.calls.filter((a) => !['agents', '--version'].includes(a[0])), [], 'no claude call');
     assert.deepEqual(t.run.fake.state.terminals, [], 'no terminal');
   } finally {
     t.cleanup();

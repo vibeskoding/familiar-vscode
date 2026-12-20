@@ -41,7 +41,7 @@ test('opening a session whose folder is gone never says the CLI is missing: one 
     assert.deepEqual(warnings(t), [], 'a recreatable folder is an info, not a warning');
     assert.deepEqual(t.messages('error'), [], 'no "Claude Code CLI not found"');
     await delay(50);
-    assert.deepEqual(t.stub.calls.filter((a) => a[0] !== 'agents'), [], 'nothing was started');
+    assert.deepEqual(t.stub.calls.filter((a) => !['agents', '--version'].includes(a[0])), [], 'nothing was started');
     assert.deepEqual(t.run.fake.state.terminals, []);
     assert.equal(fs.existsSync(t.gone), false, 'the folder is not created by just looking');
   } finally {

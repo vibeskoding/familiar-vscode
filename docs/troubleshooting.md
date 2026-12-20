@@ -82,4 +82,4 @@ Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not docu
 
 ## Still stuck
 
-Open an issue with the bug template: https://github.com/vibeskoding/familiar-vscode/issues/new/choose. Remove private text from anything you paste.
+Run **Familiar: Copy Diagnostics** (it works in Restricted Mode too), then open an issue with the bug template: https://github.com/vibeskoding/familiar-vscode/issues/new/choose, and paste the text where the form asks for it. Remove private text from anything else you paste.

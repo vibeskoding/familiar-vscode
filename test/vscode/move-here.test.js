@@ -343,7 +343,8 @@ const QUESTION_END = ': open its project, move it here, or attach it to a termin
 /** The info notification of a question or an offer; it is not awaited by the code, so wait for it. */
 const offer = (t) => waitFor(() => t.messages('info').find((m) => m.message.startsWith(BELONGS(t))), 'the move offer');
 
-const listingOnly = (args) => args[0] !== 'agents';
+// The agents listing is the poll and `--version` is the startup probe: neither starts anything.
+const listingOnly = (args) => !['agents', '--version'].includes(args[0]);
 
 /** Nothing started: no terminal, no claude call, the conversation where it was. */
 const nothingStarted = (t) => {

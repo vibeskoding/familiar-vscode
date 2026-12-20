@@ -25,7 +25,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 | Groups and aliases | `familiar.moveToGroup`, `familiar.ungroup`, `familiar.newGroup`, `familiar.renameGroup`, `familiar.deleteGroup`, `familiar.renameAlias`, `familiar.resetAlias`, `familiar.groupByFolder.background`, `familiar.groupByCustom.background` |
 | All sessions of a folder or group | `familiar.group.stop`, `familiar.group.kill`, `familiar.group.archive`, `familiar.group.unarchive`, `familiar.group.remove`, `familiar.group.removeArchived`, `familiar.group.delete`, `familiar.group.moveHere`, `familiar.group.moveToFolder` |
 | Search, sort and tree | `familiar.search`, `familiar.clearSearch`, `familiar.sort`, `familiar.expandAll.projects`, `familiar.collapseAll.projects`, `familiar.expandAll.background`, `familiar.collapseAll.background`, `familiar.expandAll.search`, `familiar.collapseAll.search` |
-| Settings | `familiar.openSettings` |
+| Settings and support | `familiar.openSettings`, `familiar.copyDiagnostics` |
 
 The id of the trash command still says "permanently" although its label is **Delete…**; ids do not follow labels.
 

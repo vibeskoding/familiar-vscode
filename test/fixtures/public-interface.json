@@ -6,6 +6,7 @@
     "familiar.collapseAll.background",
     "familiar.collapseAll.projects",
     "familiar.collapseAll.search",
+    "familiar.copyDiagnostics",
     "familiar.copyId",
     "familiar.copyPath",
     "familiar.copyTitle",

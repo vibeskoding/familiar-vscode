@@ -188,7 +188,7 @@ function makeWorkspace(state, configuration) {
     getConfiguration: configuration,
     get workspaceFolders() { return state.folders.map((f) => ({ uri: FakeUri.file(f), name: path.basename(f) })); },
     get isTrusted() { return state.trusted; },
-    onDidChangeConfiguration: new FakeEmitter().event,
+    onDidChangeConfiguration: state.configChanged.event,
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
   };
@@ -207,10 +207,12 @@ function createFake(options = {}) {
     claudeInstalled: Boolean(options.claudeInstalled),
     input: options.input,
     trustGranted: new FakeEmitter(),
+    configChanged: new FakeEmitter(),
     windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
     tabGroups: options.tabGroups || [],
     closedTabs: [],
+    clipboard: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -225,6 +227,7 @@ function createFake(options = {}) {
     },
   };
   const vscode = {
+    version: '1.99.0',
     Uri: FakeUri,
     EventEmitter: FakeEmitter,
     MarkdownString: FakeMarkdownString,
@@ -245,7 +248,9 @@ function createFake(options = {}) {
     env: {
       uriScheme: 'vscode',
       openExternal: async (uri) => { state.opened.push(String(uri)); return true; },
-      clipboard: { writeText: async () => undefined },
+      appName: 'Visual Studio Code',
+      remoteName: options.remoteName,
+      clipboard: { writeText: async (text) => { state.clipboard.push(text); } },
     },
   };
   return { vscode, state };
@@ -276,7 +281,7 @@ function createContext(storageDir, seed = {}) {
     workspaceState: memento(),
     globalStorageUri: FakeUri.file(storageDir),
     extensionPath: REPO,
-    extension: { id: 'vibeskoding.familiar' },
+    extension: { id: 'vibeskoding.familiar', packageJSON: MANIFEST },
   };
 }
 

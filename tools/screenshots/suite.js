@@ -174,6 +174,7 @@ async function run() {
     return found && same ? found : undefined;
   });
   if (question.buttons.length !== 3) throw new Error(`the question has ${question.buttons.length} buttons`);
+  await assertNoRealPath();
   await save('open-question', { x: box.x - TOAST_PADDING, y: box.y - TOAST_PADDING, width: box.width + 2 * TOAST_PADDING, height: box.height + 2 * TOAST_PADDING });
   session.close();
 }
@@ -199,6 +200,19 @@ function hidePaths() {
       }
     }
   }, roots, '~/projects');
+}
+
+/**
+ * Refuses to save the picture while any notice still shows a real path: the screenshots go into a public repository, and
+ * `hidePaths` only rewrites the paths it knows. O(text of the notices).
+ */
+async function assertNoRealPath() {
+  const text = await cdp().evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
+    .map((t) => t.textContent).join('\n'));
+  const real = [session.fixture.work, fs.realpathSync(session.fixture.work), session.fixture.root, require('os').homedir(),
+    '/home/', '/Users/', ':\\Users\\'].filter(Boolean);
+  const leak = real.find((p) => text.includes(p));
+  if (leak !== undefined || !text.includes('~/projects/')) throw new Error('the notice still shows a real path, or not the stand-in ~/projects/: not saved');
 }
 
 /** Closes every notice, so the one of a scene is the only one drawn. */

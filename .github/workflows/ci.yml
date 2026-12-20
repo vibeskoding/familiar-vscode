@@ -141,10 +141,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      # The download is about 350 MB. A pinned build never changes, so it is cached by OS, architecture and version;
-      # `stable` moves and is fetched every time. The cache is saved only after a green run.
+      # The download is about 350 MB. A fixed build (`pinned`, or an exact version such as the 1.94.0 floor) never
+      # changes, so it is cached by OS, architecture and version; `stable` moves and is fetched every time. The cache is
+      # saved only after a green run.
       - name: Cache the VS Code download
-        if: matrix.vscode == 'pinned'
+        if: matrix.vscode != 'stable'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vscode-test

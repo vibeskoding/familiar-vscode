@@ -57,11 +57,11 @@ Familiar starts your installed `claude` CLI. That CLI sends session content to A
 | Visual Studio Code | The editor's version and its product name |
 | Claude Code CLI | The version from the latest `claude --version` check (at startup, or after you change `familiar.claudePath`), and whether it is one Familiar was tested with; `unknown` when the check failed |
 | CLI probe | `ok`, `failed (<code>)` (an error code such as `ENOENT`, `ETIMEDOUT`, `EXIT_1`, never a message), or `not finished` |
-| Operating system | Platform, CPU architecture and kernel or build version of the machine that runs the extension |
+| Operating system | Platform, the release as major.minor only (for example `6.8`; no kernel suffix) and CPU architecture of the machine that runs the extension |
 | Remote | `local`, or the kind of remote window (for example `ssh-remote`, `wsl`); no host name |
 | Workspace trust | `trusted` or `restricted` |
 | Official Claude Code extension | `installed` or `not installed` |
-| Settings | Every `familiar.*` setting and its value (numbers, true or false, or a short word such as `folder`); `familiar.claudePath` only as `set` or `unset`, never its path |
+| Settings | Every `familiar.*` setting and its value (a number, true or false, or one of the setting's own listed values such as `folder`; any other text is shown as `other`); `familiar.claudePath` only as `set` or `unset`, never its path |
 | Sessions by state | One count per state (`panel`, `waiting`, `working`, `done`, `stopped`, `saved`, `interrupted`, `rewound`) |
 | Last CLI error class | The code of the last failed CLI call in this window (for example `ENOENT`), or `none` |
 | Window heartbeat | `pending`, `ok`, `failed` or `no-start-key`, and how many seconds ago it last ran |

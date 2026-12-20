@@ -80,7 +80,7 @@ test('it copies the report to the clipboard and confirms with one short non-moda
     assert.equal(lineOf(text, 'Visual Studio Code'), '1.99.0 (Visual Studio Code)');
     assert.equal(lineOf(text, 'Claude Code CLI'), '2.1.353 (tested)');
     assert.equal(lineOf(text, 'CLI probe'), 'ok');
-    assert.equal(lineOf(text, 'Operating system'), `${os.platform()} ${os.arch()} ${os.release()}`);
+    assert.equal(lineOf(text, 'Operating system'), `${os.platform()} ${os.release().match(/^\d+\.\d+/)[0]} ${os.arch()}`);
     assert.equal(lineOf(text, 'Remote'), 'local');
     assert.equal(lineOf(text, 'Workspace trust'), 'trusted');
     assert.equal(lineOf(text, 'Official Claude Code extension'), 'installed');
@@ -124,7 +124,7 @@ test('a setting that holds a path is never copied, even when it is not claudePat
   try {
     await w.settled();
     const text = await copy(w.run);
-    assert.match(text, /^ {2}familiar\.otherFolderOpen: \[not shown\]$/m);
+    assert.match(text, /^ {2}familiar\.otherFolderOpen: other$/m);
     assert.equal(text.includes('acme'), false);
   } finally {
     w.cleanup();

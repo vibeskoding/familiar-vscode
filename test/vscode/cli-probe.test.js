@@ -154,6 +154,30 @@ test('the probe runs `claude --version` from the home folder with a timeout, tru
   }
 });
 
+test('the probe never runs a program named by a workspace-scope familiar.claudePath: only the user-scope value counts', async () => {
+  const workspaceProgram = __filename;
+  // User scope set: that program runs, at startup and after a change of the setting.
+  const withUser = windowWith('2.1.353\n', { workspaceSettings: { 'familiar.claudePath': workspaceProgram }, trusted: true });
+  try {
+    await withUser.settled();
+    changeSettings(withUser.run, 'familiar.claudePath');
+    await waitFor(() => withUser.versionCalls().length === 2, 'the probe after the change');
+    assert.deepEqual(withUser.versionCalls().map((c) => c.file), [process.execPath, process.execPath]);
+  } finally {
+    withUser.cleanup();
+  }
+  // User scope unset: the default lookup runs, never the workspace program.
+  const withoutUser = windowWith('2.1.353\n', { settings: { 'familiar.claudePath': undefined }, workspaceSettings: { 'familiar.claudePath': workspaceProgram } });
+  try {
+    await withoutUser.settled();
+    const [call] = withoutUser.versionCalls();
+    assert.notEqual(call.file, workspaceProgram);
+    assert.equal(withoutUser.calls.some((c) => c.file === workspaceProgram), false, 'no call at all used the workspace program');
+  } finally {
+    withoutUser.cleanup();
+  }
+});
+
 test('an untested version is announced in Restricted Mode as well', async () => {
   const w = windowWith('2.9.9\n', { trusted: false });
   try {

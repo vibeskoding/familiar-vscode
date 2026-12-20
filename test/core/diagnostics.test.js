@@ -6,6 +6,7 @@ const { STATES } = require('../../src/core/model');
 
 const NOW = Date.UTC(2026, 11, 21, 3, 0, 0);
 const PRIVATE_TEXT = '/home/someone/clients/acme-confidential';
+const SORT_VALUES = ['nameAsc', 'nameDesc', 'timeDesc'];
 
 const info = (over = {}) => ({
   familiar: '0.9.0',
@@ -18,7 +19,7 @@ const info = (over = {}) => ({
   remote: undefined,
   trusted: true,
   officialExtension: true,
-  settings: [['familiar.pollSeconds', 5], ['familiar.notify', true], ['familiar.sortBy', 'nameAsc']],
+  settings: [['familiar.pollSeconds', 5], ['familiar.notify', true], ['familiar.sortBy', 'nameAsc', SORT_VALUES]],
   claudePathSet: false,
   counts: { panel: 1, waiting: 2, working: 3 },
   lastErrorClass: undefined,
@@ -33,7 +34,7 @@ test('the report is one fact per line, in a fixed order', () => {
     'Visual Studio Code: 1.151.1 (Visual Studio Code)',
     'Claude Code CLI: 2.1.353 (tested)',
     'CLI probe: ok',
-    'Operating system: linux x64 6.8.0-45-generic',
+    'Operating system: linux 6.8 x64',
     'Remote: local',
     'Workspace trust: trusted',
     'Official Claude Code extension: installed',
@@ -62,13 +63,15 @@ test('no field can carry a path or free text, whatever the caller passes', () =>
   const hostile = info({
     familiar: PRIVATE_TEXT, vscode: `${PRIVATE_TEXT}\nInjected: line`, appName: PRIVATE_TEXT, platform: PRIVATE_TEXT, arch: 'x\ny', osRelease: PRIVATE_TEXT,
     remote: PRIVATE_TEXT, lastErrorClass: PRIVATE_TEXT, heartbeat: { status: PRIVATE_TEXT, at: NOW },
-    settings: [['familiar.otherFolderOpen', PRIVATE_TEXT], ['familiar.x', { path: PRIVATE_TEXT }], ['not-familiar.key', 1], [`familiar.${PRIVATE_TEXT}`, 1], [CLAUDE_PATH_SETTING, PRIVATE_TEXT]],
+    settings: [['familiar.otherFolderOpen', PRIVATE_TEXT, ['ask', 'move']], ['familiar.sortBy', 'Acme-Confidential', SORT_VALUES], ['familiar.free', 'acme', undefined], ['familiar.x', { path: PRIVATE_TEXT }], ['not-familiar.key', 1], [`familiar.${PRIVATE_TEXT}`, 1], [CLAUDE_PATH_SETTING, PRIVATE_TEXT]],
     counts: { panel: PRIVATE_TEXT, waiting: -1, working: 1.5 },
   });
   const text = buildReport(hostile, NOW);
   assert.doesNotMatch(text, /someone|acme|confidential|Injected/);
   assert.deepEqual(text.split('\n').filter((l) => /^(Remote|Last CLI|Window)/.test(l)), ['Remote: other', 'Last CLI error class: UNKNOWN', 'Window heartbeat: unknown (0 s ago)']);
-  assert.match(text, /familiar\.otherFolderOpen: \[not shown\]/);
+  assert.match(text, /familiar\.otherFolderOpen: other$/m);
+  assert.match(text, /familiar\.sortBy: other$/m, 'a word that is not one of the setting\'s values');
+  assert.match(text, /familiar\.free: other$/m, 'a string setting without a value list');
   assert.match(text, /familiar\.x: \[not shown\]/);
   assert.doesNotMatch(text, /not-familiar/);
   assert.equal(text.match(/familiar\.claudePath/g).length, 1, 'the path setting is only the set/unset line');
@@ -97,24 +100,37 @@ test('workspace trust and the official extension', () => {
   assert.match(text, /^Official Claude Code extension: not installed$/m);
 });
 
-test('setting values: booleans, finite numbers and short words are shown, everything else is not', () => {
-  const shown = (value) => buildReport(info({ settings: [['familiar.k', value]] }), NOW).match(/^ {2}familiar\.k: (.*)$/m)[1];
+test('setting values: booleans and finite numbers as they are, a string only when it is one of the setting\'s values', () => {
+  const shown = (value, allowed) => buildReport(info({ settings: [['familiar.k', value, allowed]] }), NOW).match(/^ {2}familiar\.k: (.*)$/m)[1];
+  const values = ['folder', 'custom', '', 'a'.repeat(40)];
   assert.equal(shown(true), 'true');
   assert.equal(shown(false), 'false');
   assert.equal(shown(0), '0');
   assert.equal(shown(-1.5), '-1.5');
-  assert.equal(shown('folder'), '"folder"');
-  assert.equal(shown(''), '""');
-  assert.equal(shown('a'.repeat(40)), `"${'a'.repeat(40)}"`, 'limit');
-  for (const hidden of ['a'.repeat(41), 'C:\\Users\\x', '/home/x', 'two words', 'üñí', NaN, Infinity, null, undefined, [], {}, ['folder']]) assert.equal(shown(hidden), '[not shown]', String(hidden));
+  for (const value of values) assert.equal(shown(value, values), JSON.stringify(value), `a listed value: ${value}`);
+  for (const other of ['Folder', 'folder ', 'fold', 'a'.repeat(41), 'C:\\Users\\x', '/home/x', 'two words', 'üñí']) assert.equal(shown(other, values), 'other', other);
+  for (const noList of [undefined, null, [], 'folder', {}]) assert.equal(shown('folder', noList), 'other', `no usable list: ${JSON.stringify(noList)}`);
+  for (const hidden of [NaN, Infinity, null, undefined, [], {}, ['folder']]) assert.equal(shown(hidden, values), '[not shown]', String(hidden));
+});
+
+test('the operating system line is the platform, release major.minor and architecture, never a kernel suffix', () => {
+  const line = (osRelease) => buildReport(info({ osRelease }), NOW).match(/^Operating system: (.*)$/m)[1];
+  assert.equal(line('6.8.0-45-generic'), 'linux 6.8 x64');
+  assert.equal(line('6.8.0-acme-confidential'), 'linux 6.8 x64', 'a custom localversion');
+  assert.equal(line('5.15.153.1-microsoft-standard-WSL2'), 'linux 5.15 x64');
+  assert.equal(line('10.0.22631'), 'linux 10.0 x64', 'a Windows build');
+  assert.equal(line('24.1.0'), 'linux 24.1 x64', 'a Darwin release');
+  assert.equal(line('6.8'), 'linux 6.8 x64');
+  for (const bad of ['6', '6.', '.8', 'acme-6.8.0', '12345.1.0', '6.12345.0', PRIVATE_TEXT, '', undefined, null, 6.8]) assert.equal(line(bad), 'linux unknown x64', String(bad));
 });
 
 test('settingValues skips claudePath, sorts by key and reads each setting once', () => {
   const read = [];
-  const properties = { 'familiar.sortBy': {}, [CLAUDE_PATH_SETTING]: {}, 'familiar.archiveAfterDays': {}, 'other.setting': {}, 'familiar.move.addPreviousFolder': {} };
+  const properties = { 'familiar.sortBy': { enum: ['a', 'b'] }, [CLAUDE_PATH_SETTING]: {}, 'familiar.archiveAfterDays': {}, 'other.setting': {}, 'familiar.move.addPreviousFolder': {} };
   const values = settingValues(properties, (key) => { read.push(key); return key.length; });
   assert.deepEqual(values.map(([key]) => key), ['familiar.archiveAfterDays', 'familiar.move.addPreviousFolder', 'familiar.sortBy']);
   assert.deepEqual(read, values.map(([key]) => key), 'claudePath is never read');
+  assert.deepEqual(values.map(([, , allowed]) => allowed), [undefined, undefined, ['a', 'b']], 'each setting carries its own value list');
   assert.deepEqual(settingValues(undefined, () => 1), []);
   assert.deepEqual(settingValues({}, () => 1), []);
 });

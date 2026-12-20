@@ -11,7 +11,7 @@ Familiar 0.1.1 is a VS Code extension that keeps your Claude Code sessions worki
 | Fix a problem | [Troubleshooting](troubleshooting.md) |
 | Find a quick answer | [FAQ](faq.md) |
 | Know what Familiar reads and writes | [Privacy](privacy.md) |
-| Look up commands and settings | [README](../README.md) |
+| Look up views, bullets, commands and settings | [Guide](guide.md) |
 | Launch material and checklists (maintainers) | [Launch kit](launch-kit.md) |
 
 Contributing: [CONTRIBUTING.md](../CONTRIBUTING.md). Support: [SUPPORT.md](../SUPPORT.md).

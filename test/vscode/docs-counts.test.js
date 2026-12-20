@@ -1,5 +1,5 @@
 'use strict';
-// The command and setting counts in the README and the changelog are the manifest's.
+// The command and setting counts in the guide (docs/guide.md) and the changelog are the manifest's.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -10,8 +10,8 @@ const commands = MANIFEST.contributes.commands.length;
 const settings = Object.keys(MANIFEST.contributes.configuration.properties).length;
 const read = (file) => fs.readFileSync(path.join(REPO, file), 'utf8');
 
-test('the README says how many commands the manifest contributes', () => {
-  assert.match(read('README.md'), new RegExp(`Familiar adds ${commands} commands`));
+test('the guide says how many commands the manifest contributes', () => {
+  assert.match(read('docs/guide.md'), new RegExp(`Familiar adds ${commands} commands`));
 });
 
 test('the changelog gives the manifest\'s counts: in Unreleased when it states them, else in the entry of this version', () => {

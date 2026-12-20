@@ -1,6 +1,6 @@
 'use strict';
 // Lifecycle matrix, core part (docs/qa/lifecycle-matrix.md): the pure decisions behind the hand-offs. Expected results come
-// from README.md, docs/concepts.md and the setting descriptions in package.json, never from what the code does.
+// from docs/guide.md, docs/concepts.md and the setting descriptions in package.json, never from what the code does.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');

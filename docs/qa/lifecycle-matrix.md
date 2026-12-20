@@ -23,7 +23,7 @@ flowchart LR
   Saved -->|Move with /cd| Panel
 ```
 
-Oracle policy. Expected behaviour comes from `README.md`, `docs/concepts.md`, the setting descriptions in `package.json`, the doc comments of the code, and the five incidents of 2026-12-19. It never comes from copying what the code does. Where the documents are silent the row says so and the question goes to the product owner (section 6); no test encodes a guess as fact.
+Oracle policy. Expected behaviour comes from `docs/guide.md` (formerly the long README), `docs/concepts.md`, the setting descriptions in `package.json`, the doc comments of the code, and the five incidents of 2026-12-19. It never comes from copying what the code does. Where the documents are silent the row says so and the question goes to the product owner (section 6); no test encodes a guess as fact.
 
 | Column | Meaning |
 |---|---|
@@ -40,13 +40,13 @@ Result marks: PASS, **FAIL** (a real failing test, section 3).
 
 | ID | Scenario | Expected | Current | Risk | Test |
 |---|---|---|---|---|---|
-| A1 | Close tab of an idle chat | One `claude --resume <id> --bg --name <title>` in the session's folder (README "Close a chat tab"); no continue prompt | PASS | H | LC-A01 |
+| A1 | Close tab of an idle chat | One `claude --resume <id> --bg --name <title>` in the session's folder (guide "Background"); no continue prompt | PASS | H | LC-A01 |
 | A2 | Close tab of a working chat | Continue prompt appended; none when `continueOnClose` is off (package.json) | PASS | H | LC-A02 |
-| A3 | `keepOnClose` off, or Restricted Mode | Nothing starts (README "Restricted Mode") | PASS | H | LC-A03 |
+| A3 | `keepOnClose` off, or Restricted Mode | Nothing starts (guide "Restricted Mode") | PASS | H | LC-A03 |
 | A4 | Empty chat (no transcript, or only a slash command) vs a real message | Nothing starts for the first two; the session continues for the third ("no message was sent") | PASS | M | LC-A04 |
 | A5 | Close with sub-agents still running (incident 3) | Familiar uses the plain `--resume <id> --bg`; the CLI restores the sub-agents from the transcript | PASS for Familiar's argv. Whether the real CLI restores them is outside the harness | H | LC-A05 |
 | A6 | Two chats with the same title; one tab closes, the other stays | The closed one still goes to Background | **FAIL** D3a: nothing starts, no message | H | LC-A06 |
-| A7 | Chat reopened during the 1.5 s grace | Not started twice (README "Only one process starts") | PASS | H | LC-A07, `test/vscode/review-round2.test.js:30` |
+| A7 | Chat reopened during the 1.5 s grace | Not started twice (guide "Only one process starts") | PASS | H | LC-A07, `test/vscode/review-round2.test.js:30` |
 | A8 | An older extension copy started the job a few ms earlier (incident 1) | Familiar sees the running job in its fresh listing and starts nothing; a finished job does not block | PASS. Cannot stop the other copy; residual race between the fresh listing and the spawn | H | LC-A08 |
 | A9 | Job listed as busy or waiting but without a `state` field | Counts as running (`docs/concepts.md`: "shows as working or blocked counts as running") | **FAIL** D9: `status: busy`, `status: waiting`, `waitingFor` rows get a second job | L | LC-A09 |
 | A10 | Send to Background | One start; the tab close event that follows is ignored | PASS | H | LC-A10 |
@@ -163,7 +163,7 @@ Severity combines impact and likelihood. Locations are where the fix belongs, fr
 
 | # | Sev | Defect | Failing tests | Suspected location | Proposed fix |
 |---|---|---|---|---|---|
-| D1 | High | A reload moves chats to Background even when `keepOnClose` is off. With `continueOnClose` on, a chat that was working also gets the continue prompt, so the CLI sends data in the background against the user's setting (README privacy table) | LC-E02 | `src/vscode/extension.js:740-747` (recovery calls `handoff.toBackground` without `cfg().get('keepOnClose')`) | Gate the recovery loop on `keepOnClose`; keep `toBackground` ungated because Send to Background uses it |
+| D1 | High | A reload moves chats to Background even when `keepOnClose` is off. With `continueOnClose` on, a chat that was working also gets the continue prompt, so the CLI sends data in the background against the user's setting (guide privacy table) | LC-E02 | `src/vscode/extension.js:740-747` (recovery calls `handoff.toBackground` without `cfg().get('keepOnClose')`) | Gate the recovery loop on `keepOnClose`; keep `toBackground` ungated because Send to Background uses it |
 | D2 | High | `openInTerminal` has no single-flight: two quick clicks (a double-click) on a saved session of another folder run `claude --resume --bg` twice, two jobs for one conversation (the symptom of incident 1, from Familiar itself). The lock covers only the tab-close path | LC-C03 | `src/vscode/handoff.js:135` | Take `handing` for the session around the start branch, or use `acquireLock` as `toBackground` does |
 | D3 | High | The tab-to-session link is the tab label. Same-title chats: (a) closing one drops its continuation silently (`handoff.js:220` skips when any tab has the label); (b) a tab of chat B opens and `backgroundForTab` takes background session A (`src/vscode/tabs.js:36`, `src/core/model.js:281`); (c) clicking A closes B's tab (`handoff.js:185`), ending B | LC-A06, LC-B09, LC-B10 | as listed | Use the listing's `inPanel` rows: if an `inPanel` row of another session id has that label, the tab is not ours; check `sessionId`, not the label, for "reopened" |
 | D4 | Medium | A tab event within 1 s of the last listing reuses that listing; if Claude Code has just taken the session over, Familiar still stops the job and closes the tab Claude Code opened (incident 2 mechanism) | LC-B08 | `src/vscode/tabs.js:34` (`recentSessions`), `src/vscode/handoff.js:173-192` (`handToPanel` stops without a fresh check) | `agents.list()` with no cache at the start of `handToPanel`; abort when the session is already `inPanel` or no longer running |

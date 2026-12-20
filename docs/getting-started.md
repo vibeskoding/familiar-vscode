@@ -39,4 +39,4 @@ Right-click a saved conversation, choose **Delete Permanently…** and read the 
 
 ## Next
 
-[Concepts](concepts.md), [Troubleshooting](troubleshooting.md), [Settings](../README.md#settings).
+[Concepts](concepts.md), [Troubleshooting](troubleshooting.md), [Settings](guide.md#settings).

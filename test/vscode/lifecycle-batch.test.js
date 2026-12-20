@@ -1,6 +1,6 @@
 'use strict';
 // Lifecycle matrix, drag-and-drop and batch actions (docs/qa/lifecycle-matrix.md, rows J1 to J9): the acceptance proposed for
-// question Q6, checked from the outside. Expected results come from README.md, docs/concepts.md and that proposal, not from the code.
+// question Q6, checked from the outside. Expected results come from docs/guide.md, docs/concepts.md and that proposal, not from the code.
 // The implementer's own tests (drag-drop.test.js, group-actions.test.js) cover the mechanics; these cover the risky combinations.
 const test = require('node:test');
 const assert = require('node:assert/strict');

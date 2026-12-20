@@ -1,6 +1,6 @@
 'use strict';
 // Lifecycle matrix (docs/qa/lifecycle-matrix.md): where a session lives and how it moves between the chat panel, Background,
-// Archived and a terminal. Every test id (LC-xx) is a row of the matrix; the expected result comes from README.md,
+// Archived and a terminal. Every test id (LC-xx) is a row of the matrix; the expected result comes from docs/guide.md,
 // docs/concepts.md, the setting descriptions in package.json and the incident list of 2026-12-19, never from what the code does.
 // A test that fails here is a defect or a question, not a reason to change the expectation.
 const test = require('node:test');

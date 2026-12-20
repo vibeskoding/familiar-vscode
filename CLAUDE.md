@@ -79,10 +79,14 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
     (`vsce package --pre-release`, `vsce publish --pre-release`, `gh release create --prerelease`, the label in the
     Release title and notes). Refused: the marker on a version >= 1.0.0 or < 0.7.0; a version in 0.7.0 to 1.0.0 without
     the marker; any other suffix; a missing, undated or repeated heading. `preflight.js` uses the same parser.
-  - `rc-to-final.js`: a regular `1.0.0` is refused unless a tag `v0.9.N` exists, is an ancestor, and every file that
-    differs from the latest one is `CHANGELOG.md`, `README.md`, under `docs/`, `package.json` with only its `version`
-    changed, or `package-lock.json` with only its two root version fields (`version`, `packages[""].version`) changed.
-    A change to anything else, a dependency in the lockfile included, means a new candidate and a new soak.
+  - `rc-to-final.js`: the first regular release at or above `1.0.0` (`1.0.0`, or `1.0.1` or `1.1.0` when `1.0.0` was skipped)
+    is refused unless a tag `v0.9.N` exists and the newest one that is a strict ancestor of the commit (a `v0.9.N` tag on the
+    release commit itself does not count) differs from it only in `CHANGELOG.md`, `README.md`, files under `docs/`,
+    `package.json` with only its `version` changed, and `package-lock.json` with only its two root version fields (`version`,
+    `packages[""].version`) changed. A change to anything else, a dependency in the lockfile included, means a new candidate and
+    a new soak. The guard ends only when a regular tag `v1.x.y` or higher is a strict ancestor AND has a published GitHub Release
+    that is neither a draft nor a pre-release (`gh release view`, token of the gate job); a tag whose release run was refused
+    does not end it, and a release that cannot be looked up counts as not published. Versions below `1.0.0` are not checked.
   - Dry run: a manual dispatch of `release.yml` (Actions, Run workflow, a branch) runs `gate` and `package` with no
     tag and never `publish` or `release` (no environment, no `id-token`); the CI verdict is reported, not enforced.
   - Stages (owner, 2026-12-21): `0.7.x` alpha, `0.8.x` beta, `0.9.x` release candidate, all pre-release; `1.0.0` regular.
@@ -102,7 +106,7 @@ Release procedure (only with the owner's go):
 3. Wait until the `main` push run of `ci.yml` on the merged commit is green (the release gate checks it, but a red
    run found there costs a tag). On the merged commit: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`.
 4. Watch the Release run: `gate` passes first (it fails with the reason when CI is red, the marker or version is
-   refused, or 1.0.0 differs from the last candidate); approve the `marketplace` environment if reviewers are set.
+   refused, or the first regular release differs from the last candidate); approve the `marketplace` environment if reviewers are set.
 5. Verify the Marketplace page (a pre-release shows "Pre-Release"; the regular version is unchanged), Open VSX and the
    GitHub Release (marked pre-release for the pre-release channel). After a partial failure, re-run the failed workflow
    (`--skip-duplicate` makes it safe); never move or reuse a tag.

@@ -4,12 +4,14 @@
 #             It checks that the tag equals "v" + package.json version, that
 #             the commit is on main, which Marketplace channel the CHANGELOG
 #             heading selects (a " - pre-release: <label>" suffix means the
-#             pre-release channel, see tools/release/channel.js), that 1.0.0
-#             differs from the last release candidate only in allow-listed
+#             pre-release channel, see tools/release/channel.js), that the
+#             first regular release (1.0.0 or higher, until a regular tag with a
+#             published GitHub Release is behind the commit) differs from the
+#             newest release candidate that is an ancestor only in allow-listed
 #             files (tools/release/rc-to-final.js), and that ci.yml is green on
 #             this commit (tools/release/ci-gate.js). Read access to Actions
-#             runs and the repository only; it waits up to 30 minutes for a
-#             CI run that is still going.
+#             runs, releases and the repository only; it waits up to 30
+#             minutes for a CI run that is still going.
 # 2. package: runs the tests, packages familiar-vscode-<version>.vsix once
 #             (with --pre-release for the pre-release channel) and extracts
 #             the release notes from CHANGELOG.md. Nothing is published if
@@ -120,11 +122,19 @@ jobs:
         id: channel
         run: node tools/release/channel.js >> "$GITHUB_OUTPUT"
 
-      # 1.0.0 must be the soaked release candidate with a new version string:
-      # refused when anything outside the version fields of package.json and
+      # The first regular release (1.0.0, or the first version at or above it)
+      # must be the soaked release candidate with a new version string: refused
+      # when anything outside the version fields of package.json and
       # package-lock.json, CHANGELOG.md, README.md and docs/ differs from the
-      # latest v0.9.N tag. Other versions pass.
-      - name: Check the step from the last release candidate to 1.0.0
+      # newest v0.9.N tag that is an ancestor of the commit. Versions below
+      # 1.0.0 pass, and so do later regular releases once a v1+ tag behind the
+      # commit has a published GitHub Release (neither draft nor pre-release;
+      # a tag alone does not count, and a release that cannot be looked up
+      # leaves the guard on). The lookup is `gh release view` with the token
+      # of this job, which contents: read allows.
+      - name: Check the step from the last release candidate to the first regular release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node tools/release/rc-to-final.js
 
       # Rule (details in tools/release/ci-gate.js): no ci.yml run of this

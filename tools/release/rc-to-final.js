@@ -1,8 +1,10 @@
 'use strict';
 // Guard for the step from the last release candidate to the first regular release. The candidate soaked in the pre-release
 // channel; the first regular release (1.0.0, but also 1.0.1 or 1.1.0 when 1.0.0 was skipped) must be that same code with a
-// new version string. Rule, for the first regular version at or above 1.0.0 (a version below 1.0.0, and any later regular
-// release, that is one that has an earlier tag v1.* or higher as a strict ancestor, passes):
+// new version string. Rule, for the first regular version at or above 1.0.0 (a version below 1.0.0 passes, and so does any later
+// regular release: one that has an earlier tag v1.* or higher as a strict ancestor WITH a published GitHub Release that is neither
+// a draft nor a pre-release; a tag alone proves nothing, a refused release run leaves its tag behind, and a release that cannot be
+// looked up counts as not published, so the guard applies):
 //   1. The candidate is the newest v0.9.N (by N) that is a STRICT ancestor of the commit being released. A tag v0.9.N on the
 //      release commit itself does not count: it would compare the commit with itself and pass any change (appsec F3).
 //   2. Every file that differs between that tag and the commit (renames shown as delete plus add) must be on the
@@ -12,8 +14,9 @@
 //      the release: tag another candidate, soak it, then release. esbuild bundles dependencies into the shipped file,
 //      which is why a lockfile change is not allowed.
 //
-// CLI: `node tools/release/rc-to-final.js [--root <dir>]` reads the version from package.json and compares with HEAD.
-// Time O(tags + changed files), space the same; every git call has a 30 s timeout.
+// CLI: `node tools/release/rc-to-final.js [--root <dir>]` reads the version from package.json and compares with HEAD. The release
+// lookup is `gh release view` (repository from GITHUB_REPOSITORY, token in GH_TOKEN; `contents: read` is enough).
+// Time O(tags + changed files), space the same; every git and gh call has a 30 s timeout.
 const assert = require('assert');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -27,6 +30,8 @@ const ALLOWED_FILES = new Set(['CHANGELOG.md', 'README.md']);
 const ALLOWED_DIR = 'docs/';
 const GIT_TIMEOUT_MS = 30000;
 const MAX_LISTED = 20;
+const MAX_RELEASE_CHECKS = 5;
+const NOT_PUBLISHED = 'no published regular GitHub Release';
 
 /** The tags v0.9.N, highest N first. O(t log t) in the tags. */
 function rcTagsNewestFirst(tags) {
@@ -73,21 +78,39 @@ function manifestDiffersOnlyInVersion(git, rc, file) {
   }
 }
 
+/** The regular tags (v1.0.0 and up), highest first. */
+function regularTagsNewestFirst(tags) {
+  const parsed = tags.map((t) => ({ tag: t, m: REGULAR_TAG.exec(t) })).filter((x) => x.m).map((x) => ({ tag: x.tag, v: [Number(x.m[1]), Number(x.m[2]), Number(x.m[3])] }));
+  return parsed.sort((a, b) => b.v[0] - a.v[0] || b.v[1] - a.v[1] || b.v[2] - a.v[2]).map((x) => x.tag);
+}
+
 /**
- * `git` is { tags(): string[], isAncestor(tag): boolean, changedFiles(tag): string[], show(rev, file): string }.
- * `isAncestor` is strict: a tag on the commit being released is not an ancestor of it.
+ * `git` is { tags(): string[], isAncestor(tag): boolean, releasePublished(tag): boolean, changedFiles(tag): string[],
+ * show(rev, file): string }. `isAncestor` is strict: a tag on the commit being released is not an ancestor of it.
+ * `releasePublished` is true only for a published GitHub Release of the tag that is neither a draft nor a pre-release; it may
+ * throw (no token, no network), which counts as not published.
  * Returns the tag compared against, or undefined when the guard does not apply; throws when the release is refused.
- * One `isAncestor` call per v0.9.N or v1+ tag at most; every call is bounded by the git timeout.
+ * At most one `isAncestor` call per tag and MAX_RELEASE_CHECKS `releasePublished` calls; each is bounded by its timeout.
  */
 function checkFinalAfterRc(version, git) {
   if (compareVersions(version, FIRST_REGULAR.join('.')) < 0) return undefined;
   const tags = git.tags();
-  // A regular release that is already behind this commit means the soak was done for the first one: later releases pass.
-  if (tags.some((t) => REGULAR_TAG.test(t) && git.isAncestor(t))) return undefined;
+  // A regular release that is published and behind this commit means the soak was done for the first one: later releases pass.
+  // A tag whose release was refused (red CI, a marker) is left in the repository and proves nothing.
+  const unconfirmed = [];
+  for (const tag of regularTagsNewestFirst(tags).filter((t) => git.isAncestor(t)).slice(0, MAX_RELEASE_CHECKS)) {
+    try {
+      if (git.releasePublished(tag)) return undefined;
+      unconfirmed.push(`${tag}: ${NOT_PUBLISHED}`);
+    } catch (e) {
+      unconfirmed.push(`${tag}: could not be checked (${String(e.message).split('\n')[0]})`);
+    }
+  }
+  const note = unconfirmed.length > 0 ? ` (regular tags behind this commit that do not end the guard: ${unconfirmed.join('; ')})` : '';
   const candidates = rcTagsNewestFirst(tags);
-  if (candidates.length === 0) throw new Error(`${version} is the first regular release and needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first`);
+  if (candidates.length === 0) throw new Error(`${version} is the first regular release and needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first${note}`);
   const rc = candidates.find((t) => git.isAncestor(t));
-  if (!rc) throw new Error(`${candidates.join(', ')} ${candidates.length === 1 ? 'is' : 'are'} not an ancestor of this commit (a tag on the release commit itself does not count); ${version} must be built on the soaked candidate`);
+  if (!rc) throw new Error(`${candidates.join(', ')} ${candidates.length === 1 ? 'is' : 'are'} not an ancestor of this commit (a tag on the release commit itself does not count); ${version} must be built on the soaked candidate${note}`);
   const outside = git.changedFiles(rc).filter((file) => {
     if (file === 'package.json' || file === 'package-lock.json') return !manifestDiffersOnlyInVersion(git, rc, file);
     return !isAllowedPath(file);
@@ -95,13 +118,21 @@ function checkFinalAfterRc(version, git) {
   if (outside.length > 0) {
     const shown = outside.slice(0, MAX_LISTED).join(', ');
     const more = outside.length > MAX_LISTED ? ` and ${outside.length - MAX_LISTED} more` : '';
-    throw new Error(`${version} differs from ${rc} outside the allow-list (version fields of package.json and package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead`);
+    throw new Error(`${version} differs from ${rc} outside the allow-list (version fields of package.json and package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead${note}`);
   }
   return rc;
 }
 
-/** The real git of the checkout at `root`. */
-function gitCli(root) {
+/** `gh <args>` with the token of the environment; stdout. Bounded by the git timeout. */
+function runGhCli(args, root) {
+  return execFileSync('gh', args, { cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/**
+ * The real git of the checkout at `root`, and `gh` for the releases (`runGh(args, root)` returns stdout; replaceable in tests).
+ * `repo` (owner/name, default GITHUB_REPOSITORY) names the repository whose releases count.
+ */
+function gitCli(root, { runGh = runGhCli, repo = process.env.GITHUB_REPOSITORY } = {}) {
   const run = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   return {
     tags: () => run(['tag', '--list', 'v*']).split('\n').filter(Boolean),
@@ -116,12 +147,23 @@ function gitCli(root) {
         throw e;
       }
     },
+    releasePublished(tag) {
+      let out;
+      try {
+        out = runGh(['release', 'view', tag, ...(repo ? ['--repo', repo] : []), '--json', 'isDraft,isPrerelease'], root);
+      } catch (e) {
+        if (/release not found/i.test(`${e.stderr || ''}${e.message || ''}`)) return false;
+        throw e;
+      }
+      const release = JSON.parse(out);
+      return release.isDraft === false && release.isPrerelease === false;
+    },
     changedFiles: (tag) => run(['diff', '--name-only', '--no-renames', '-z', `refs/tags/${tag}`, 'HEAD']).split('\0').filter(Boolean),
     show: (rev, file) => run(['show', `${rev === 'HEAD' ? 'HEAD' : `refs/tags/${rev}`}:${file}`]),
   };
 }
 
-module.exports = { latestRcTag, rcTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli };
+module.exports = { latestRcTag, rcTagsNewestFirst, regularTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli };
 
 if (require.main === module) {
   try {

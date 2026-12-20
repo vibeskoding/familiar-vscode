@@ -1,0 +1,139 @@
+{
+  "commands": [
+    "familiar.archive",
+    "familiar.attach",
+    "familiar.clearSearch",
+    "familiar.collapseAll.background",
+    "familiar.collapseAll.projects",
+    "familiar.collapseAll.search",
+    "familiar.copyId",
+    "familiar.copyPath",
+    "familiar.copyTitle",
+    "familiar.deleteGroup",
+    "familiar.deletePermanently",
+    "familiar.expandAll.background",
+    "familiar.expandAll.projects",
+    "familiar.expandAll.search",
+    "familiar.group.archive",
+    "familiar.group.delete",
+    "familiar.group.kill",
+    "familiar.group.moveHere",
+    "familiar.group.moveToFolder",
+    "familiar.group.remove",
+    "familiar.group.removeArchived",
+    "familiar.group.stop",
+    "familiar.group.unarchive",
+    "familiar.groupByCustom.background",
+    "familiar.groupByFolder.background",
+    "familiar.kill",
+    "familiar.logs",
+    "familiar.moveHere",
+    "familiar.moveToFolder",
+    "familiar.moveToGroup",
+    "familiar.newGroup",
+    "familiar.newSession",
+    "familiar.newSessionIn",
+    "familiar.open",
+    "familiar.openAgentView",
+    "familiar.openInChatPanel",
+    "familiar.openSettings",
+    "familiar.refresh",
+    "familiar.remove",
+    "familiar.rename",
+    "familiar.renameAlias",
+    "familiar.renameGroup",
+    "familiar.resetAlias",
+    "familiar.respawn",
+    "familiar.restoreDeleted",
+    "familiar.search",
+    "familiar.sendToBackground",
+    "familiar.sort",
+    "familiar.stop",
+    "familiar.unarchive",
+    "familiar.ungroup"
+  ],
+  "views": [
+    "familiar.archived",
+    "familiar.background",
+    "familiar.projects",
+    "familiar.search"
+  ],
+  "viewContainers": [
+    "familiar"
+  ],
+  "colors": [
+    "familiar.failed",
+    "familiar.otherFolder"
+  ],
+  "contextKeys": [
+    "familiar.expanded.background",
+    "familiar.expanded.projects",
+    "familiar.expanded.search",
+    "familiar.grouping.custom",
+    "familiar.searching"
+  ],
+  "settings": {
+    "familiar.archiveAfterDays": {
+      "type": "number",
+      "minimum": 0
+    },
+    "familiar.autoHandoff": {
+      "type": "boolean"
+    },
+    "familiar.background.groupBy": {
+      "type": "string",
+      "enum": [
+        "folder",
+        "custom"
+      ]
+    },
+    "familiar.claudePath": {
+      "type": "string"
+    },
+    "familiar.continueOnClose": {
+      "type": "boolean"
+    },
+    "familiar.hiddenPollSeconds": {
+      "type": "number",
+      "minimum": 10
+    },
+    "familiar.keepOnClose": {
+      "type": "boolean"
+    },
+    "familiar.move.addPreviousFolder": {
+      "type": "boolean"
+    },
+    "familiar.notify": {
+      "type": "boolean"
+    },
+    "familiar.otherFolderOpen": {
+      "type": "string",
+      "enum": [
+        "ask",
+        "currentWindow",
+        "folderWindow",
+        "move"
+      ]
+    },
+    "familiar.pollSeconds": {
+      "type": "number",
+      "minimum": 2
+    },
+    "familiar.searchIndexMaxMB": {
+      "type": "number",
+      "minimum": 8,
+      "maximum": 1024
+    },
+    "familiar.sortBy": {
+      "type": "string",
+      "enum": [
+        "nameAsc",
+        "nameDesc",
+        "timeDesc",
+        "timeAsc",
+        "statusAsc",
+        "statusDesc"
+      ]
+    }
+  }
+}

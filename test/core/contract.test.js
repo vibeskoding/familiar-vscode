@@ -536,6 +536,7 @@ for (const field of caseNames) {
   }
 }
 
+const RETYPED_LAUNCH_FIELDS = new Set(['toolUseResult', 'toolUseResult.backgroundTaskId', 'toolUseResult.isAsync', 'toolUseResult.agentId']);
 for (const field of TRANSCRIPT_FIELDS.map((segments) => segments.join('.'))) {
   test(`transcript: ${RETYPE} "${field}" never throws, and a session that is working in the listing stays guarded`, async () => {
     const fx = fresh();
@@ -547,6 +548,14 @@ for (const field of TRANSCRIPT_FIELDS.map((segments) => segments.join('.'))) {
     assert.ok(pending === undefined || (Number.isInteger(pending) && pending >= 0), 'a count, or unknown');
     const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
     assert.equal((await tasks.checkStop(working, { configDir: cfg })).ok, false);
+    // The same session idle in the listing: a launch record whose fields changed type is launch-like but unreadable (F2), so the
+    // count is unknown and an unknown count is not safe to stop without asking.
+    if (RETYPED_LAUNCH_FIELDS.has(field)) {
+      const idle = { ...working, state: 'blocked', status: 'idle' };
+      const guard = await tasks.checkStop(idle, { configDir: cfg });
+      assert.equal(guard.ok, false, 'an idle session whose launch record cannot be read is not stopped without asking');
+      assert.equal(guard.unknown, true, 'and the reason says the work could not be read');
+    }
     assert.doesNotThrow(() => model.endStateOf(fs.readFileSync(transcriptFile(cfg, S.interrupted), 'utf8')));
   });
 }

@@ -1,0 +1,22 @@
+# Weekly canary: Familiar's listing code against the NEWEST Claude Code CLI release, on ubuntu, macos and windows.
+# ci.yml checks the pinned version on every push; this run warns early when a new CLI version changes its output or
+# its launcher layout, before a user finds out. A failure is a red run (GitHub e-mails the last editor of the schedule).
+# It is a separate file so the weekly schedule does not also start the tests, packaging and end-to-end jobs of ci.yml.
+# It never publishes and needs no secrets (the CLI runs with no account, in an empty config folder).
+name: Canary
+
+on:
+  schedule:
+    # Mondays 05:17 UTC; an off-the-hour minute avoids the busiest start time of GitHub's scheduler.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    name: Newest CLI
+    uses: ./.github/workflows/real-cli.yml
+    with:
+      version: latest

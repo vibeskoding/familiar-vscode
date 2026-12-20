@@ -1,0 +1,102 @@
+# Real-CLI check (reusable): Familiar's own listing code against the real Claude Code CLI binary, on ubuntu, macos and
+# windows. Every other test of Familiar uses a fake CLI (docs/testing-e2e.md); this one proves the Windows launcher path
+# (npm `.cmd` shim -> native `claude.exe`) and the macOS `ps` handling with the real program.
+#
+# Called by ci.yml with the pinned CLI version, and by canary.yml weekly with `latest`. It installs the CLI from the npm
+# registry into a temporary prefix (never global, never in the repository), runs test/canary/real-cli.js, and never
+# publishes anything. Secrets needed: none. The token is read-only (contents: read). The CLI runs with no account and an
+# empty config folder, so it starts, stops and removes no session.
+name: Real CLI
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Exact version of @anthropic-ai/claude-code (for example 2.1.353), or "latest"'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-cli:
+    name: Real CLI ${{ inputs.version }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        # Same shell on every OS, so the steps below are identical.
+        shell: bash
+    env:
+      CLI_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+
+      # The input reaches the shell as an environment variable and is checked before use.
+      - name: Check the version input
+        timeout-minutes: 1
+        run: |
+          if ! printf '%s' "$CLI_VERSION" | grep -Eq '^(latest|[0-9]+\.[0-9]+\.[0-9]+)$'; then
+            echo "::error::version must be latest or an exact x.y.z, got: $CLI_VERSION"
+            exit 1
+          fi
+
+      # The npm package is a thin wrapper: its postinstall copies the native binary over bin/claude.exe (a placeholder
+      # script until then). Scripts stay off for the install (npm 12 and later skip them by default anyway) and the one
+      # package's own installer is run on the next line, so the log shows exactly what ran.
+      - name: Install the CLI into a temporary prefix
+        timeout-minutes: 12
+        run: |
+          prefix="$RUNNER_TEMP/claude-cli"
+          mkdir -p "$prefix"
+          printf '{"private":true}\n' > "$prefix/package.json"
+          # At most 3 attempts, 15 s apart: the registry download (about 250 MB) can hiccup; a real failure stays red.
+          attempt=1
+          until npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund --no-package-lock "@anthropic-ai/claude-code@$CLI_VERSION"; do
+            if [ "$attempt" -ge 3 ]; then echo "::error::npm install failed $attempt times"; exit 1; fi
+            attempt=$((attempt + 1))
+            echo "npm install failed, attempt $attempt of 3 in 15 s"
+            sleep 15
+          done
+          node "$prefix/node_modules/@anthropic-ai/claude-code/install.cjs"
+          echo "CLI_PREFIX=$prefix" >> "$GITHUB_ENV"
+
+      - name: Print the CLI version
+        timeout-minutes: 2
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-version-config
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+        run: |
+          node -p "'package ' + require(process.env.CLI_PREFIX + '/node_modules/@anthropic-ai/claude-code/package.json').version"
+          "$CLI_PREFIX/node_modules/.bin/claude" --version
+
+      # Familiar's spawnPlan and AgentsSource.list() against the installed launcher, an empty CLAUDE_CONFIG_DIR, and a
+      # wrong path that must fail. Pinned versions must report exactly that version.
+      - name: Run Familiar against the real CLI
+        timeout-minutes: 5
+        env:
+          FAMILIAR_CANARY_EXPECT_VERSION: ${{ inputs.version != 'latest' && inputs.version || '' }}
+        run: node test/canary/real-cli.js "$CLI_PREFIX"
+
+      # The check above must be able to fail: with no CLI under the prefix the script has to exit non-zero.
+      - name: Check that a missing CLI fails
+        timeout-minutes: 2
+        run: |
+          if node test/canary/real-cli.js "$RUNNER_TEMP/no-cli-here"; then
+            echo "::error::the canary passed with no CLI installed, so it cannot fail"
+            exit 1
+          fi
+          echo "failed as expected"

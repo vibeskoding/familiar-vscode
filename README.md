@@ -26,6 +26,10 @@ The official Claude Code extension gives you a chat panel. Familiar fills the ga
 | Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
 | Stopping or cleaning up sessions means terminal commands. | **Stop**, **Kill** and **Delete** buttons on every session and every folder. |
 
+![Hover a running session to Stop, Kill or Delete it from the row.](docs/assets/screenshots/inline-actions.png)
+
+![Projects: the saved conversations of a folder, with how each one ended, and the sessions still running.](docs/assets/screenshots/projects.png)
+
 ## Getting started
 
 1. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar).

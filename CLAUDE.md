@@ -65,10 +65,27 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
 ## CI and release (GitHub Actions)
 - `.github/workflows/ci.yml`: every push and PR to `main` runs `npm ci`, `npm test` and `vsce package` on Ubuntu, macOS
   and Windows with Node 22, and uploads each `.vsix` as an artifact.
-- `.github/workflows/release.yml`: a pushed `v*` tag runs a `package` job (tag = `v` + `package.json` version, notes from
-  CHANGELOG, tests, one `.vsix`) and a `publish` job (`id-token: write`, environment `marketplace`) that publishes
-  tokenless with trusted publishing (`vsce publish --oidc`, `ovsx publish --trusted-publishing`), falls back to the
-  `OVSX_PAT` secret only when the Open VSX step fails and the secret exists, and creates the GitHub Release.
+- `.github/workflows/release.yml`: a pushed `v*` tag runs a `gate` job (`actions: read`, `contents: read`; waits up to
+  30 min for CI), a `package` job (tests, one `.vsix`, notes from CHANGELOG), a `publish` job (`id-token: write`,
+  environment `marketplace`) that publishes tokenless with trusted publishing (`vsce publish --oidc`,
+  `ovsx publish --trusted-publishing`), falls back to the `OVSX_PAT` secret only when the Open VSX step fails and the
+  secret exists, and a `release` job that creates the GitHub Release. The decisions live in `tools/release/` (Node, no
+  dependencies, tests in `test/release/`); the workflow only calls them:
+  - `ci-gate.js`: the tagged commit needs no unfinished `ci.yml` run, a green `push` run on `main`, and no `ci.yml` run
+    that failed after it (cancelled and skipped runs are ignored). A red or missing push run fails at once; unfinished
+    runs are waited for (30 min), a missing push run for 5 min.
+  - `channel.js`: the CHANGELOG heading of the version selects the channel. `## [X.Y.Z] - YYYY-MM-DD` is regular;
+    `## [0.9.0] - 2026-12-28 - pre-release: release candidate 1` is the Marketplace and Open VSX pre-release channel
+    (`vsce package --pre-release`, `vsce publish --pre-release`, `gh release create --prerelease`, the label in the
+    Release title and notes). Refused: the marker on a version >= 1.0.0 or < 0.7.0; a version in 0.7.0 to 1.0.0 without
+    the marker; any other suffix; a missing, undated or repeated heading. `preflight.js` uses the same parser.
+  - `rc-to-final.js`: a regular `1.0.0` is refused unless a tag `v0.9.N` exists, is an ancestor, and every file that
+    differs from the latest one is `CHANGELOG.md`, `README.md`, under `docs/`, `package.json` with only its `version`
+    changed, or `package-lock.json` with only its two root version fields (`version`, `packages[""].version`) changed.
+    A change to anything else, a dependency in the lockfile included, means a new candidate and a new soak.
+  - Dry run: a manual dispatch of `release.yml` (Actions, Run workflow, a branch) runs `gate` and `package` with no
+    tag and never `publish` or `release` (no environment, no `id-token`); the CI verdict is reported, not enforced.
+  - Stages (owner, 2026-12-21): `0.7.x` alpha, `0.8.x` beta, `0.9.x` release candidate, all pre-release; `1.0.0` regular.
 - One-time setup (owner): Marketplace publisher `vibeskoding` → Trusted Publishing → policy for owner `vibeskoding`,
   repo `familiar-vscode`, workflow `release.yml`, environment `marketplace`; GitHub environment `marketplace`; Open VSX
   namespace `vibeskoding` with a token in `OVSX_PAT` for the first version only, then a trusted publisher at
@@ -79,12 +96,20 @@ Release procedure (only with the owner's go):
 0. Before every push meant to ship: `FAMILIAR_PREFLIGHT_RELEASE=1 npm run preflight` passes, the build is installed in
    every VS Code the owner uses (local profiles Default and Lean, and the server), and the unit and E2E suites pass
    locally. No problem a check could catch may reach CI or a tag (owner, 2026-12-21).
-1. One commit: bump `version` in `package.json` and `package-lock.json`, add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md`.
+1. One commit: bump `version` in `package.json` and `package-lock.json`, add the dated heading to `CHANGELOG.md`:
+   `## [X.Y.Z] - YYYY-MM-DD`, or for a pre-release `## [0.9.N] - YYYY-MM-DD - pre-release: <stage label>`.
 2. Open a PR to `main`; merge once CI is green on all three operating systems.
-3. On the merged commit: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`.
-4. Watch the Release run; approve the `marketplace` environment if reviewers are set.
-5. Verify the Marketplace page, Open VSX and the GitHub Release. After a partial failure, re-run the failed workflow
+3. Wait until the `main` push run of `ci.yml` on the merged commit is green (the release gate checks it, but a red
+   run found there costs a tag). On the merged commit: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`.
+4. Watch the Release run: `gate` passes first (it fails with the reason when CI is red, the marker or version is
+   refused, or 1.0.0 differs from the last candidate); approve the `marketplace` environment if reviewers are set.
+5. Verify the Marketplace page (a pre-release shows "Pre-Release"; the regular version is unchanged), Open VSX and the
+   GitHub Release (marked pre-release for the pre-release channel). After a partial failure, re-run the failed workflow
    (`--skip-duplicate` makes it safe); never move or reuse a tag.
+6. Release candidate to 1.0.0: a candidate soaks in the pre-release channel (at least 7 days, proposal); then the 1.0.0
+   commit changes only the files `rc-to-final.js` allows, with a regular heading (no marker). A marker on 1.0.0 is
+   refused. A pre-release version is higher than the regular one it replaces, so a user on the pre-release channel moves
+   to 1.0.0; a regular user never receives a pre-release.
 
 ## Reserved names
 | Name | Use |

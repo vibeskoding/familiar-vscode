@@ -206,6 +206,44 @@ Choices and their reasons:
   `npx` only, not a dependency): no error on the workflow, errors on a deliberately broken copy.
   `actionlint` was not available. **Not verified on a hosted runner:** the job has not run on GitHub; the Xvfb, macOS and Windows paths are untested.
 
+## Real CLI canary
+
+The unit and end-to-end tests above use a fake `claude`. `test/canary/real-cli.js` is the one check that runs Familiar's own code
+(`spawnPlan`, `run`, `AgentsSource.list()`, `ProcessTable`) against the **real** Claude Code CLI binary, so the Windows launcher
+path and the macOS process handling are proven with the real program. It is not part of `npm test`.
+
+| Where | Trigger | CLI version | Blocks? |
+|---|---|---|---|
+| `real-cli` job in `ci.yml` (calls `real-cli.yml`) on ubuntu, macos and windows, Node 22 | every push and pull request to `main` | pinned (`2.1.353`) | Yes |
+| `canary.yml` (calls the same `real-cli.yml`) | Mondays 05:17 UTC, and on demand | `latest` | A red run is the warning; it is a separate workflow so it cannot fail the `ci.yml` runs the release gate reads |
+
+What a run does, with a timeout on every step and no secret:
+
+1. Installs `@anthropic-ai/claude-code@<version>` with `npm install -g --prefix <temporary folder>`: the launcher a user's `npm i -g`
+   makes (`bin/claude` on macOS and Linux, `claude.cmd` on Windows), but nothing outside the temporary folder changes and nothing
+   lands in the repository. The npm
+   package is a wrapper whose postinstall copies the native binary over `bin/claude.exe`; with `--ignore-scripts` that file stays a
+   placeholder script, so the job runs the package's `install.cjs` itself after the install. It prints the package and `claude --version`.
+2. `node test/canary/real-cli.js <prefix>` with an empty `CLAUDE_CONFIG_DIR` (no account, no sessions, nothing started or removed):
+   `spawnPlan` must resolve the launcher (Windows: the npm `.cmd` shim to the native `claude.exe`), `claude --version` must run through
+   Familiar's `run`, `AgentsSource.list()` must return `[]` from `claude agents --json --all`, the process table must read this process
+   with the operating system's own tool (`/proc`, `ps`, PowerShell), and a wrong path must reject with `ENOENT`.
+3. Runs the script again with no CLI installed and requires a non-zero exit, so the check is known to be able to fail.
+
+Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
+
+```sh
+prefix="$PWD/.cache/claude-cli" && mkdir -p "$prefix"
+npm install -g --prefix "$prefix" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@2.1.353
+node "$(npm root -g --prefix "$prefix")/@anthropic-ai/claude-code/install.cjs"
+RUNNER_TEMP="$PWD/.cache" node test/canary/real-cli.js "$prefix"
+```
+
+When the weekly run fails: read which step failed. `version` or `agents` output differences mean a new CLI release changed what Familiar
+parses (fix `src/core/model.js` `parseAgents` or the listing, then move the pinned version in `ci.yml`); an install failure is usually
+the registry or a changed package layout. The canary lists nothing from an account, so it cannot see a changed row shape for real
+sessions: that part stays covered by the unit tests' fixtures.
+
 ## Machine budget
 
 Measured on 2026-12-19 on 16 cores and 62 GB RAM, one window at a time, `nice -n 10`, full run of 22 tests and the reload check (105 s),

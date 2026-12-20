@@ -185,3 +185,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  # Familiar's listing code against the real Claude Code CLI (every other test uses a fake): proves the Windows launcher
+  # path and the macOS process handling with the real program (docs/testing-e2e.md, "Real CLI canary"). The version is
+  # pinned so a push is judged only by its own change; the weekly run against the newest release is canary.yml, kept out
+  # of this file because a scheduled failure here would fail the ci.yml runs the release gate reads.
+  real-cli:
+    name: Real CLI
+    uses: ./.github/workflows/real-cli.yml
+    with:
+      # Moving it: edit here, and the README "Tested with" line.
+      version: 2.1.353

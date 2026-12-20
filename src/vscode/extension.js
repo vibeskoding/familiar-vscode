@@ -23,6 +23,7 @@ const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
+const { Heartbeat } = require('./heartbeat');
 const { Tabs } = require('./tabs');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
@@ -306,15 +307,15 @@ function activate(context) {
 
   /**
    * Tell the other windows this one is alive, so a chat open here shows as "open in another window" there. Written with
-   * every agents poll, with the poll interval: the others treat the entry as live for three intervals (at least 15 s).
+   * every agents poll, with the poll interval: the others treat the entry as live for three intervals (at least 15 s). A
+   * write that keeps failing is told once (see heartbeat.js); a missed beat alone only delays recognition until the next one.
    */
-  async function beat() {
-    try {
-      const startKey = await ownKey();
-      if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
-    } catch {
-      // A missed heartbeat only means other windows do not recognise this one until the next beat.
-    }
+  const heartbeat = new Heartbeat(async () => {
+    const startKey = await ownKey();
+    if (startKey && !life.disposed) await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
+  });
+  function beat() {
+    return heartbeat.beat();
   }
 
   // ---------- expand / collapse all ----------

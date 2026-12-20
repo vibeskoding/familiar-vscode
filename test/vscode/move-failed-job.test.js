@@ -162,3 +162,33 @@ test('N-7: a started job that waits for the user to approve the folder stays (th
     x.t.cleanup();
   }
 });
+
+test('B-2: a session in a folder whose name has an invisible character (a left-to-right mark, a zero-width space) can still be moved out', async () => {
+  for (const mark of ['\u200e', '\u200f', '\u200b', '\u00ad', '\ufeff']) {
+    const x = setup({ cd: 'moves' });
+    try {
+      x.jobFolder(STARTED, 'none');
+      const weird = path.join(path.dirname(x.t.session.cwd), `folder${mark}name`);
+      fs.mkdirSync(weird);
+      const item = { session: { ...x.t.session, cwd: weird, title: 'Chat' }, rows: [], running: [], gone: false };
+      const result = await x.moving.moveOne(item, x.target);
+      assert.equal(result.status, 'moved', `U+${mark.codePointAt(0).toString(16)}: ${result.reason}`);
+    } finally {
+      x.t.cleanup();
+    }
+  }
+});
+
+test('B-2: the invisible-character rule still refuses a move TARGET', async () => {
+  const { resolveTarget } = require('../../src/core/target');
+  const x = setup({ cd: 'moves' });
+  try {
+    const odd = path.join(path.dirname(x.t.session.cwd), 'target\u200bfolder');
+    fs.mkdirSync(odd);
+    const checked = await resolveTarget(odd);
+    assert.equal(checked.ok, false);
+    assert.match(checked.reason, /control, bidirectional or line-separator characters/);
+  } finally {
+    x.t.cleanup();
+  }
+});

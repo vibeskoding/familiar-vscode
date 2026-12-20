@@ -25,14 +25,31 @@ test('syntaxProblem: control, bidi and separator characters, relative and empty 
   assert.equal(syntaxProblem(`/${'a'.repeat(4100)}`), 'its path is not absolute', 'over the length limit');
 });
 
-test('N-8: a path with zero-width, bidi-mark or other invisible characters is refused; the joiners of emoji and scripts are not', () => {
-  const syntaxProblem = (value) => target.syntaxProblem(value, path.posix);
+test('N-8: a move target with zero-width, bidi-mark or other invisible characters is refused; the joiners of emoji and scripts are not', () => {
+  const targetProblem = (value) => target.targetProblem(value, path.posix);
   const dir = '/home/me/proj';
   for (const cp of [0x200b, 0x200e, 0x200f, 0x061c, 0x2060, 0x2064, 0x00ad, 0xfeff, 0xe0041]) {
-    assert.equal(syntaxProblem(`${dir}${String.fromCodePoint(cp)}`), CONTROL, `U+${cp.toString(16).toUpperCase()}`);
-    assert.equal(syntaxProblem(`${dir}/a${String.fromCodePoint(cp)}b`), CONTROL, `inside a name: U+${cp.toString(16).toUpperCase()}`);
+    assert.equal(targetProblem(`${dir}${String.fromCodePoint(cp)}`), CONTROL, `U+${cp.toString(16).toUpperCase()}`);
+    assert.equal(targetProblem(`${dir}/a${String.fromCodePoint(cp)}b`), CONTROL, `inside a name: U+${cp.toString(16).toUpperCase()}`);
   }
-  for (const ok of [`${dir}/👨\u200d💻`, `${dir}/\u0646\u200c\u0645`, `${dir}/\u2065`]) assert.equal(syntaxProblem(ok), undefined, JSON.stringify(ok));
+  for (const ok of [`${dir}/👨\u200d💻`, `${dir}/\u0646\u200c\u0645`, `${dir}/\u2065`]) assert.equal(targetProblem(ok), undefined, JSON.stringify(ok));
+  // The strict rule includes the plain one.
+  for (const bad of [`${dir}\n`, `${dir}\u202e`, `${dir}\u2028`]) assert.equal(targetProblem(bad), CONTROL, JSON.stringify(bad));
+  assert.equal(targetProblem('proj'), 'its path is not absolute');
+  assert.equal(targetProblem(5), 'it is not a folder path');
+});
+
+test('B-2: the folder a session lives in keeps the plain rule: invisible characters in its name do not stop a move out of it', async () => {
+  const syntaxProblem = (value) => target.syntaxProblem(value, path.posix);
+  for (const cp of [0x200b, 0x200e, 0x200f, 0x061c, 0x2060, 0x2064, 0x00ad, 0xfeff, 0xe0041]) {
+    const name = `a${String.fromCodePoint(cp)}b`;
+    assert.equal(syntaxProblem(`/home/me/${name}`), undefined, `syntaxProblem U+${cp.toString(16).toUpperCase()}`);
+    const real = path.join(fs.realpathSync(h.tempDir('test-target-')), name);
+    fs.mkdirSync(real);
+    assert.equal(target.cannotRecreate(real), undefined, `cannotRecreate U+${cp.toString(16).toUpperCase()}`);
+    assert.deepEqual(await target.withFolder(real, async () => 'ran'), { result: 'ran', recreated: false, left: false }, `withFolder U+${cp.toString(16).toUpperCase()}`);
+    assert.equal((await target.resolveTarget(real)).reason, CONTROL, `as a target U+${cp.toString(16).toUpperCase()}`);
+  }
 });
 
 test('syntaxProblem with Windows paths: drive and UNC are absolute, a bare root or relative path is not', () => {

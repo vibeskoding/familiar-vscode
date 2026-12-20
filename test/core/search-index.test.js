@@ -153,12 +153,21 @@ test('build: progress after each file, stops when cancelled, returns the count; 
   assert.equal(cancelledAtOnce.stats().files, 0);
 });
 
-/** Total bytes read by every read stream opened while `fn` runs. */
+/** Total bytes read by every read stream opened while `fn` runs, from a path or from a file handle (`readLines` opens by handle). */
 async function bytesRead(fn) {
   const original = fs.createReadStream;
+  const probe = await fs.promises.open(__filename);
+  const handles = Object.getPrototypeOf(probe);
+  await probe.close();
+  const originalFromHandle = handles.createReadStream;
   const streams = [];
   fs.createReadStream = (...args) => {
     const stream = original(...args);
+    streams.push(stream);
+    return stream;
+  };
+  handles.createReadStream = function createReadStream(...args) {
+    const stream = originalFromHandle.apply(this, args);
     streams.push(stream);
     return stream;
   };
@@ -166,6 +175,7 @@ async function bytesRead(fn) {
     await fn();
   } finally {
     fs.createReadStream = original;
+    handles.createReadStream = originalFromHandle;
   }
   return streams.reduce((n, st) => n + st.bytesRead, 0);
 }

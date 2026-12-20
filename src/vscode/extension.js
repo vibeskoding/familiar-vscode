@@ -407,7 +407,8 @@ function activate(context) {
   const consumePending = async () => {
     if (life.disposed || !isTrusted()) return;
     try {
-      for (const p of await pendingStore.take(folders())) await handleRequest(p, requestDeps);
+      const stuck = (e) => status(`a request from another window could not be removed and stays for the next check: ${cliMessage(e)}`);
+      for (const p of await pendingStore.take(folders(), { onError: stuck })) await handleRequest(p, requestDeps);
     } catch (e) {
       status(`a request from another window failed: ${cliMessage(e)}`);
     }

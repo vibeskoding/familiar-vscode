@@ -90,7 +90,8 @@ function createLimiter(limit) {
  * Lines of a UTF-8 file, optionally of the byte range `[start, end)`, without buffering a line longer than
  * `maxLineBytes`: such a line is skipped whole. `state.offset` is the byte offset just after the last line that ended
  * with a line break (a final line without one is yielded but not counted), so a later read can resume there.
- * Stops reading when the consumer stops. O(bytes) time, O(maxLineBytes + 64 KiB) space.
+ * Stops reading when the consumer stops. The file is opened by `openRegular` (no symbolic link, no FIFO) and its handle is
+ * closed when the stream ends or the consumer stops. O(bytes) time, O(maxLineBytes + 64 KiB) space.
  */
 async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end, state = {} } = {}) {
   state.offset = start;
@@ -101,7 +102,8 @@ async function* readLines(file, { maxLineBytes = MAX_LINE_BYTES, start = 0, end,
   let carry = [];
   let carryBytes = 0;
   let skipping = false;
-  for await (const chunk of fs.createReadStream(file, options)) {
+  const handle = await openRegular(file);
+  for await (const chunk of handle.createReadStream(options)) {
     let from = 0;
     for (let nl = chunk.indexOf(LF, from); nl >= 0; nl = chunk.indexOf(LF, from)) {
       const piece = chunk.subarray(from, nl);

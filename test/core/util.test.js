@@ -126,6 +126,36 @@ test('readLines: state.offset follows the last line that ended with a line break
   assert.equal(await read({}), 0);
 });
 
+test('N-11: readLines opens like the other reads: a symbolic link is not followed and a FIFO does not block', { skip: process.platform === 'win32' }, async () => {
+  const dir = h.tempDir();
+  const real = path.join(dir, 'real.jsonl');
+  fs.writeFileSync(real, 'secret\n');
+  fs.symlinkSync(real, path.join(dir, 'link.jsonl'));
+  await assert.rejects(collect(util.readLines(path.join(dir, 'link.jsonl'))), { code: 'ELOOP' });
+  const fifo = path.join(dir, 'pipe.jsonl');
+  require('child_process').execFileSync('mkfifo', [fifo]);
+  const outcome = await Promise.race([
+    collect(util.readLines(fifo)).then(() => ({ read: true }), (error) => ({ error })),
+    new Promise((resolve) => setTimeout(() => resolve({ hung: true }), 2000).unref()),
+  ]);
+  assert.equal(outcome.hung, undefined, 'a FIFO must not block');
+  assert.equal(outcome.error && outcome.error.code, 'ENOTREG');
+  assert.deepEqual(await collect(util.readLines(real)), ['secret'], 'a regular file still reads');
+});
+
+test('N-11: readLines releases the file handle when the consumer stops early', { skip: !fs.existsSync('/proc/self/fd') }, async () => {
+  const f = path.join(h.tempDir(), 'early.jsonl');
+  fs.writeFileSync(f, `${'x'.repeat(100)}\n`.repeat(2000));
+  const before = fs.readdirSync('/proc/self/fd').length;
+  for (let i = 0; i < 20; i += 1) {
+    for await (const line of util.readLines(f)) {
+      assert.ok(line);
+      break;
+    }
+  }
+  assert.ok(fs.readdirSync('/proc/self/fd').length <= before + 1, 'no handle is left open');
+});
+
 test('createLimiter: at most N calls at once across all callers, results and errors pass through', async () => {
   const limit = util.createLimiter(3);
   let running = 0;

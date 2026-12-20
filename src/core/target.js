@@ -1,20 +1,19 @@
 'use strict';
 // The folder a session is moved into (no `vscode` import). The path becomes the argument of Claude Code's `/cd` slash
-// command inside a prompt, so it is validated before it is used: a line break, a control character or a bidi override
-// would add text to that prompt or disguise the folder. The resolved real path, never the raw input, is what is used.
+// command inside a prompt, so it is validated before it is used: a line break, a control character, a bidi override
+// or an invisible character would add text to that prompt or disguise the folder. The resolved real path, never the raw input, is what is used.
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const { hasInvisible } = require('./text');
 
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-const BIDI = /[\u202a-\u202e\u2066-\u2069]/;
 const LINE_SEPARATOR = /[\u2028\u2029]/;
 const STAND_IN_MODE = 0o700;
 
 /** Why `target` cannot be a folder path at all, or undefined. Pure; the reason never repeats the input. O(length). */
 function syntaxProblem(target, p = path) {
   if (typeof target !== 'string' || !target) return 'it is not a folder path';
-  if (CONTROL.test(target) || BIDI.test(target) || LINE_SEPARATOR.test(target)) return 'its path has control, bidirectional or line-separator characters';
+  if (hasInvisible(target) || LINE_SEPARATOR.test(target)) return 'its path has control, bidirectional or line-separator characters';
   if (!ids.isAbsolutePath(target, p)) return 'its path is not absolute';
   return undefined;
 }

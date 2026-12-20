@@ -137,17 +137,25 @@ class PendingStore {
 
   /**
    * Remove and return the requests whose folder is one of `mineFolders`; the others stay. Each is claimed by `claim`, then
-   * deleted, and only then is its marker released, so a late window with an old listing finds the request gone.
+   * deleted, and only then is its marker released, so a late window with an old listing finds the request gone. A request
+   * that cannot be deleted (EPERM, EBUSY) is not returned, because it is still there and would run again: it stays, its
+   * marker is released so the next call can claim it, and `options.onError(err)` hears of it; the other requests go on.
    */
-  async take(mineFolders) {
+  async take(mineFolders, { onError } = {}) {
     const mine = (Array.isArray(mineFolders) ? mineFolders : []).filter((f) => ids.isAbsolutePath(f));
     const taken = [];
     for (const { name, entry } of await this.requests()) {
       if (!mine.some((f) => ids.isInside(entry.folder, f) && ids.isInside(f, entry.folder))) continue;
       if (!await this.claim(name)) continue;
-      taken.push(entry);
-      await fs.promises.rm(path.join(this.dir, name), { force: true });
-      await fs.promises.rm(path.join(this.dir, `${name}${CLAIM_SUFFIX}`), { force: true });
+      const marker = path.join(this.dir, `${name}${CLAIM_SUFFIX}`);
+      try {
+        await fs.promises.rm(path.join(this.dir, name), { force: true });
+        taken.push(entry);
+      } catch (err) {
+        if (onError) onError(err);
+      }
+      // A marker that cannot be released is pruned after 10 minutes; it never costs a request that is already gone.
+      await fs.promises.rm(marker, { force: true }).catch(() => undefined);
     }
     return taken;
   }

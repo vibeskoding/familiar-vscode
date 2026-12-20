@@ -25,6 +25,16 @@ test('syntaxProblem: control, bidi and separator characters, relative and empty 
   assert.equal(syntaxProblem(`/${'a'.repeat(4100)}`), 'its path is not absolute', 'over the length limit');
 });
 
+test('N-8: a path with zero-width, bidi-mark or other invisible characters is refused; the joiners of emoji and scripts are not', () => {
+  const syntaxProblem = (value) => target.syntaxProblem(value, path.posix);
+  const dir = '/home/me/proj';
+  for (const cp of [0x200b, 0x200e, 0x200f, 0x061c, 0x2060, 0x2064, 0x00ad, 0xfeff, 0xe0041]) {
+    assert.equal(syntaxProblem(`${dir}${String.fromCodePoint(cp)}`), CONTROL, `U+${cp.toString(16).toUpperCase()}`);
+    assert.equal(syntaxProblem(`${dir}/a${String.fromCodePoint(cp)}b`), CONTROL, `inside a name: U+${cp.toString(16).toUpperCase()}`);
+  }
+  for (const ok of [`${dir}/👨\u200d💻`, `${dir}/\u0646\u200c\u0645`, `${dir}/\u2065`]) assert.equal(syntaxProblem(ok), undefined, JSON.stringify(ok));
+});
+
 test('syntaxProblem with Windows paths: drive and UNC are absolute, a bare root or relative path is not', () => {
   const w = path.win32;
   assert.equal(target.syntaxProblem('C:\\Users\\me\\My Project', w), undefined);

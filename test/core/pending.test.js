@@ -221,6 +221,53 @@ test('PendingStore.take: a request another window is claiming is skipped and sta
   assert.equal(fs.existsSync(path.join(requests, `${busy}.claim`)), false, 'a marker left by a crash is pruned after 10 minutes');
 });
 
+test('N-13: one request that cannot be removed does not abort the rest; it stays, unclaimed, and is taken at the next call', async () => {
+  const { requests, store, clock } = fresh();
+  for (const name of ['first', 'stuck', 'last']) {
+    clock.now += 1;
+    await store.add({ action: 'new', folder: FOLDER, name });
+  }
+  const stuck = fs.readdirSync(requests).filter((n) => n.endsWith('.json')).sort()[1];
+  const real = fs.promises.rm;
+  let failures = 0;
+  fs.promises.rm = async (file, ...rest) => {
+    if (path.basename(String(file)) === stuck && failures === 0) {
+      failures += 1;
+      throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    }
+    return real.call(fs.promises, file, ...rest);
+  };
+  const errors = [];
+  try {
+    const got = await store.take([FOLDER], { onError: (err) => errors.push(err.code) });
+    assert.deepEqual(got.map((e) => e.name), ['first', 'last'], 'the other requests are returned; the stuck one is not acted on while it is still there');
+    assert.deepEqual(errors, ['EBUSY'], 'the failure is reported once');
+    assert.ok(fs.existsSync(path.join(requests, stuck)), 'the request stays for a retry');
+    assert.equal(fs.existsSync(path.join(requests, `${stuck}.claim`)), false, 'its marker is released, so the retry can claim it');
+    assert.deepEqual((await store.take([FOLDER])).map((e) => e.name), ['stuck'], 'the next call takes it, once');
+    assert.deepEqual(await store.take([FOLDER]), []);
+  } finally {
+    fs.promises.rm = real;
+  }
+  assert.deepEqual(fs.readdirSync(requests), [], 'nothing is left');
+});
+
+test('N-13: a marker that cannot be released after the request is gone does not lose the taken request', async () => {
+  const { requests, store } = fresh();
+  await store.add({ action: 'new', folder: FOLDER, name: 'one' });
+  const real = fs.promises.rm;
+  fs.promises.rm = async (file, ...rest) => {
+    if (String(file).endsWith('.claim')) throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    return real.call(fs.promises, file, ...rest);
+  };
+  try {
+    assert.deepEqual((await store.take([FOLDER])).map((e) => e.name), ['one']);
+  } finally {
+    fs.promises.rm = real;
+  }
+  assert.deepEqual(await store.take([FOLDER]), [], 'the request is gone, so it never runs twice');
+});
+
 test('PendingStore: at most 32 requests are kept (the newest), whatever their size', async () => {
   const { requests, store, clock } = fresh();
   for (let i = 0; i < 40; i += 1) {

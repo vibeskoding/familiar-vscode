@@ -130,14 +130,17 @@ class AgentsSource {
     return parent && (registered || model.isExtensionHost(parent.command)) ? { ...marked, inOtherWindow: true } : marked;
   }
 
-  /** Add `lastActivity` (the transcript's last write); `empty` when the session has no transcript (no message sent). */
+  /**
+   * Add `lastActivity` (the transcript's last write); `empty` only when the transcript does not exist (no message sent).
+   * Any other failure (no permission, a busy file) leaves the row as it is: an open chat must not vanish over a read error.
+   */
   async withLastActivity(s) {
     const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
     if (!file) return s;
     try {
       return { ...s, lastActivity: (await fs.promises.stat(file)).mtimeMs };
-    } catch {
-      return { ...s, empty: true };
+    } catch (e) {
+      return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? { ...s, empty: true } : s;
     }
   }
 

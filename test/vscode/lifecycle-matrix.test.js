@@ -244,14 +244,16 @@ test('LC-A04 a chat with no message sent is not continued; one with a real messa
   const slashOnly = [userLine('<command-name>/model</command-name>')];
   const cases = [['no transcript', undefined, 0], ['only a slash command', slashOnly, 0], ['one real message', [userLine('hello')], 1]];
   for (const [what, lines, expected] of cases) {
-    const w = openWindow({ rows: [panelRow({ noTranscript: true })], tabs: [chatTab('Chat')] });
+    // Without a transcript the chat gets a neighbour that is a real chat, so the test can see that the list was drawn.
+    const rows = lines ? [panelRow({ noTranscript: true })] : [panelRow({ noTranscript: true }), panelRow({ sessionId: SID_B, name: 'Other', pid: DEAD_PID + 1 })];
+    const w = openWindow({ rows, tabs: [chatTab('Chat'), chatTab('Other')] });
     try {
       if (lines) w.transcript(FOLDER, SID_A, lines);
       if (lines) await w.inChat();
       else {
         // A panel process with no transcript is no chat: Familiar lists it nowhere, and closing its tab starts nothing.
-        await w.idle();
-        assert.deepEqual(await w.inChatSessions(), [], 'no Chat Panel row for it');
+        const shown = await waitFor(async () => { const all = await w.inChatSessions(); return all.length && all; }, 'the Chat Panel group');
+        assert.deepEqual(shown.map((x) => x.name), ['Other'], 'the chat without a transcript has no Chat Panel row; its neighbour has');
       }
       w.closeTab('Chat');
       await w.idle();

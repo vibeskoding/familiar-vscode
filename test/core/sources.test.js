@@ -197,6 +197,23 @@ test('AgentsSource: lastActivity from the transcript; empty without one; invalid
   assert.equal(rows.find((r) => r.cwd === 'relative').empty, undefined);
 });
 
+test('AgentsSource: only a missing transcript makes a row empty; any other read error leaves it as it is', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'work', 'repo');
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf({}), configDir: cfg, runner: async () => JSON.stringify([{ kind: 'interactive', sessionId: SID, cwd }]) });
+  const original = fs.promises.stat;
+  try {
+    for (const [code, empty] of [['ENOENT', true], ['ENOTDIR', true], ['EACCES', undefined], ['EBUSY', undefined], ['EPERM', undefined]]) {
+      fs.promises.stat = async () => { throw Object.assign(new Error(code), { code }); };
+      const [row] = rowsOf(await src.list());
+      assert.equal(row.empty, empty, code);
+      assert.equal(row.lastActivity, undefined, code);
+    }
+  } finally {
+    fs.promises.stat = original;
+  }
+});
+
 test('AgentsSource: another window is recognised through the registry (same start key), with the command line as the fallback', async () => {
   const cfg = h.tempDir();
   const cwd = path.join(h.REPO, 'work', 'repo');

@@ -260,3 +260,17 @@ test('a chat-panel process with no transcript (no tab, no message: not a chat) i
     t.cleanup();
   }
 });
+
+test('a job row of a conversation that a panel process without a transcript holds is not shown either: nothing with the full menu next to a panel', async () => {
+  const t = window();
+  try {
+    t.rows.push(running(1), panel(1, { noTranscript: true, name: 'ghost' }), panel(2));
+    await shownRows(t, 1);
+    await t.command('familiar.refresh');
+    const rows = await rowsOf(t);
+    assert.deepEqual(rows.map((r) => r.item.session.name), ['Panel 2']);
+    assert.equal(rows.some((r) => /\.bg\./.test(r.item.contextValue)), false, 'no job menu for a conversation a panel holds');
+  } finally {
+    t.cleanup();
+  }
+});

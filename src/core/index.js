@@ -1,6 +1,7 @@
 'use strict';
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
+  cliversion: require('./cliversion'),
   grouping: require('./grouping'),
   host: require('./host'),
   ids: require('./ids'),

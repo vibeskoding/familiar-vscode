@@ -20,7 +20,7 @@ Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSe
 
 | Program | Why |
 |---|---|
-| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start |
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` once when Familiar starts (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
 | Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
 | macOS: `/bin/ps`, read-only | Process lookup |
 | Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |

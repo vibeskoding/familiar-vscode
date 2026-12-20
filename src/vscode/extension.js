@@ -10,7 +10,7 @@ const vscode = require('vscode');
 const notify = require('./notify');
 const os = require('os');
 const path = require('path');
-const { grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
+const { cliversion, grouping, host, ids, lock, model, pending, projects, search, sources, tasks, text, windows } = require('../core');
 const { AgentsSource } = sources;
 const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('./views');
 const { Lifecycle, Loop } = require('./lifecycle');
@@ -24,10 +24,11 @@ const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Tabs } = require('./tabs');
+const { CliProbe } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
+const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -101,6 +102,12 @@ function activate(context) {
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
     ? runClaude([verb, id], jobCwd(cwd))
     : Promise.reject(new Error('the background session has no valid id')));
+  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`.
+  const probe = new CliProbe({
+    life,
+    memento: context.globalState,
+    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS }),
+  });
   const rootFinder = new grouping.RootFinder();
   /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */
   const groupByMode = () => (cfg().get('background.groupBy') === GROUP_CUSTOM ? GROUP_CUSTOM : GROUP_FOLDER);
@@ -834,6 +841,7 @@ function activate(context) {
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);
+  probe.start();
   refreshAll();
   consumePending();
   syncExpandContext();

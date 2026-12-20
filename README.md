@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/vibeskoding/familiar-vscode/main/media/icon.png" alt="Familiar icon: a black cat with green eyes in front of an orange moon" width="96" height="96">
+<img src="media/icon.png" alt="Familiar icon: a black cat with green eyes in front of an orange moon" width="96" height="96">
 
 # Familiar for Visual Studio Code
 
@@ -6,8 +6,8 @@
 
 Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile). This extension is its VS Code side: it works next to the official Claude Code extension and does not replace it.
 
-[![Marketplace version](https://img.shields.io/visual-studio-marketplace/v/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
-[![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
+[![Marketplace version](https://vsmarketplacebadges.dev/version-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
+[![Marketplace installs](https://vsmarketplacebadges.dev/installs-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
 [![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)

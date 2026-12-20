@@ -86,6 +86,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
+          package-manager-cache: false
 
       # On a dispatch there is no tag: the version is package.json's.
       - name: Verify tag matches package.json version
@@ -165,10 +166,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            tools/release/package-lock.json
+          package-manager-cache: false
 
       - name: Extract release notes from CHANGELOG.md
         env:
@@ -291,6 +289,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.x
+          package-manager-cache: false
 
       # Exact versions come from the committed lockfile (vsce 4.1.1, ovsx 1.5.0).
       # Install scripts are off: the only one in the tree is

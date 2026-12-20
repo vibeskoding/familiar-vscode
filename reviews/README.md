@@ -20,5 +20,5 @@ Several files cover a range of commits and contain a verdict per round; read the
 ## Handling
 
 - A review never contains secrets, transcripts or real session data.
-- Before a review is added here it is scanned for absolute home paths, user names, host names, session ids, tokens and private IP addresses; the scan of 2026-12-21 found only a user name and the names of a private workspace's folders and sessions, which were replaced by neutral names.
+- Before a review is added here it is scanned for absolute home paths, user names, host names, session ids, tokens and private IP addresses; the scan of 2026-12-21 found a user name and the names of a private workspace's folders and sessions. A second pass the same day replaced a folder name and the session titles of one wireframe that the first pass missed. All were replaced by neutral names (`work`, `Update docs`, `Fix tests`, `Refactor parser`, `Write changelog`); a final scan for home paths, host names, company and workspace names and e-mail addresses finds only the public sponsor links and the public contact address.
 - Commit ids and `.cache/` paths in the reviews refer to the repository and to scratch folders that are not part of it.

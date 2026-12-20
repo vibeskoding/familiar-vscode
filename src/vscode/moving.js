@@ -32,6 +32,12 @@ function blockReason(rows, title) {
   return terminal ? `"${title}" is running in a terminal (pid ${terminal.pid}). Close it first, then move it.` : undefined;
 }
 
+/** Why a failed move leaves the job it started: it waits for the user or is still working, so it is theirs to finish, never stopped. */
+function leftJobNote(row) {
+  const state = model.stateOf(row) === 'working' ? 'still working' : 'waiting for you';
+  return `its new job is ${state} and Familiar left it as it is: attach to it (Attach to Terminal) to ${state === 'still working' ? 'follow it' : 'see what it needs'}.`;
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -234,7 +240,7 @@ class Moving {
   /**
    * Run /cd for `item` and wait until Claude Code lists the session in `target`; then tidy up. Resolves `{ row }` or
    * `{ fail: [kind, reason] }`. A saved session goes back to saved: the job /cd started is stopped (and waited for), then
-   * removed; a /cd that fails or never completes takes the same way back (`dropStartedJobs`). When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
+   * removed; a /cd that fails or never completes takes the same way back (`dropStartedJobs`), except a job that waits for the user or is still working, which is left. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
    * same stopJob and removes it. A job is given to `claude rm` only when its state says it has no worktree of its own
    * (`claude rm` deletes that worktree); any other job stays listed, and `kept` counts it: `old` jobs of the session, and
    * the job the move `started` (then stopped), which leaves a saved session as a stopped Background row.
@@ -246,13 +252,15 @@ class Moving {
     try {
       await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
     } catch (err) {
-      await this.dropStartedJobs(item);
-      throw err;
+      const left = await this.dropStartedJobs(item);
+      if (!left) throw err;
+      return { fail: ['failed', `${cliMessage(err)}; ${leftJobNote(left)}`] };
     }
     const row = await this.waitForTarget(s.sessionId, target);
     if (!row) {
-      await this.dropStartedJobs(item);
-      return { fail: ['failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`] };
+      const left = await this.dropStartedJobs(item);
+      const timedOut = `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s`;
+      return { fail: ['failed', left ? `${timedOut}; ${leftJobNote(left)}` : `${timedOut}.`] };
     }
     // `blocked` always means the session needs something from the user, and `waitingFor` is set only while a live process waits
     // (https://code.claude.com/docs/en/agent-view, read 2026-12-21). So whatever it says, or does not say, the job is the user's to
@@ -279,22 +287,29 @@ class Moving {
   /**
    * After a /cd that failed or never showed the session in the target: stop (and wait for) and remove the jobs `--resume --bg`
    * started, so a saved session stays saved. Only for a session that was not a background job before the move, and never for
-   * a job with a worktree of its own (`claude rm` would delete it). Best effort: a problem here never hides the failure being
-   * reported. O(listed rows).
+   * a job with a worktree of its own (`claude rm` would delete it). A job that waits for the user or is still working is the
+   * user's (B-1, like a blocked job in `cdAndTidy`): it is left as it is and the first such row is returned, so the failure
+   * says so. Best effort: a problem here never hides the failure being reported. O(listed rows).
    */
   async dropStartedJobs(item) {
     const { session: s } = item;
-    if (item.rows.some((r) => r.kind === 'background')) return;
+    if (item.rows.some((r) => r.kind === 'background')) return undefined;
     const known = new Set(item.rows.map((r) => r.id));
+    let left;
     try {
       const started = (await this.deps.agents.list()).filter((r) => r.sessionId === s.sessionId && r.kind === 'background' && ids.isJobId(r.id) && !known.has(r.id));
       for (const r of started) {
+        if (['waiting', 'working'].includes(model.stateOf(r))) {
+          left = left || r;
+          continue;
+        }
         if (model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
         if (await sources.jobSharesFolder(host.configDir(), r.id)) await this.deps.runJob('rm', r.id, cwdFor(r));
       }
     } catch {
       // The move already failed and says why; a job that stays is listed in Background and can be removed there.
     }
+    return left;
   }
 
   /**

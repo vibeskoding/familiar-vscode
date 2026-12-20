@@ -75,7 +75,7 @@ test('N-7: a started job that is still running is stopped first, and kept when i
   try {
     x.jobFolder(STARTED, 'none');
     const alive = x.moving.deps.agents.list;
-    x.moving.deps.agents.list = async () => (await alive()).map((r) => (r.id === STARTED ? { ...r, pid: DEAD_PID, state: 'working', status: 'busy' } : r));
+    x.moving.deps.agents.list = async () => (await alive()).map((r) => (r.id === STARTED ? { ...r, pid: DEAD_PID, state: 'done', status: 'idle' } : r));
     await x.moving.moveOne(x.item(), x.target);
     assert.deepEqual(x.calls.stop, [STARTED]);
     assert.deepEqual(x.calls.rm, [STARTED]);
@@ -188,6 +188,53 @@ test('B-2: the invisible-character rule still refuses a move TARGET', async () =
     const checked = await resolveTarget(odd);
     assert.equal(checked.ok, false);
     assert.match(checked.reason, /control, bidirectional or line-separator characters/);
+  } finally {
+    x.t.cleanup();
+  }
+});
+
+// B-1: a job the failed /cd left in the source folder that waits for the user, or is still working, is theirs: never stopped or removed.
+for (const cd of ['stalls', 'throws']) {
+  for (const [name, patch, words] of [
+    ['blocked with a dialog open', { state: 'blocked', waitingFor: 'dialog open' }, /waiting for you/],
+    ['blocked without a reason', { state: 'blocked' }, /waiting for you/],
+    ['waiting (status)', { state: 'working', status: 'waiting' }, /waiting for you/],
+    ['working with a process', { pid: DEAD_PID, state: 'working', status: 'busy' }, /still working/],
+    ['running with no state', { pid: DEAD_PID, state: undefined, status: undefined }, /still working/],
+  ]) {
+    test(`B-1: /cd that ${cd === 'throws' ? 'fails' : 'never completes'} leaves a started job that is ${name} (no stop, no rm) and says so`, async () => {
+      const x = setup({ cd });
+      try {
+        x.jobFolder(STARTED, 'none');
+        const list = x.moving.deps.agents.list;
+        x.moving.deps.agents.list = async () => (await list()).map((r) => (r.id === STARTED ? { ...r, ...patch } : r));
+        const result = await x.moving.moveOne(x.item(), x.target);
+        assert.equal(result.status, 'failed');
+        assert.match(result.reason, /Familiar left it as it is: attach to it \(Attach to Terminal\)/);
+        assert.match(result.reason, words);
+        assert.deepEqual(x.calls.stop, [], 'not stopped');
+        assert.deepEqual(x.calls.rm, [], 'not removed');
+        assert.equal(x.t.rows.filter((r) => r.id === STARTED).length, 1, 'the job is still listed');
+      } finally {
+        x.t.cleanup();
+      }
+    });
+  }
+}
+
+test('B-1: of two started jobs, the one that waits stays and the finished one is removed', async () => {
+  const x = setup({ cd: 'stalls' });
+  try {
+    const FINISHED = 'ee000002';
+    x.jobFolder(STARTED, 'none');
+    x.jobFolder(FINISHED, 'none');
+    x.t.rows.push({ kind: 'background', id: FINISHED, sessionId: SESSION_ID, cwd: x.t.session.cwd, name: 'Chat', state: 'done' });
+    const list = x.moving.deps.agents.list;
+    x.moving.deps.agents.list = async () => (await list()).map((r) => (r.id === STARTED ? { ...r, state: 'blocked' } : r));
+    const result = await x.moving.moveOne(x.item(), x.target);
+    assert.match(result.reason, /waiting for you/);
+    assert.deepEqual(x.calls.rm, [FINISHED]);
+    assert.deepEqual(x.calls.stop, []);
   } finally {
     x.t.cleanup();
   }

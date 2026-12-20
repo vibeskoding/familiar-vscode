@@ -64,7 +64,7 @@ flowchart TD
 | Fixture | `test/e2e/fixtures/data.js`, `build.js` | Two saved conversations and four that ended in a state (rewound original and its fork, interrupted, failed), five background sessions (two running, one stopped a day ago, two idle for 30 and 40 days), two project folders (`alpha` is the workspace, `beta` is not), job state files, and user settings that set `familiar.claudePath` to the fake CLI. `data.js` is the oracle of the tests |
 | Reader | `test/e2e/lib/cdp.js`, `workbench.js` | A small Chrome DevTools Protocol client (Node's `fetch` and `WebSocket`, no dependency) that reads section titles, tree rows (text, screen reader label, open or closed), notices with their buttons and the quick input, clicks rows and presses keys |
 | Session | `test/e2e/lib/session.js` | Activates the extension and resets every test to the same start: fixture state, the synthetic Claude folder restored with its modification times, default settings, no search, no notice, no terminal, no leftover process, and the default sidebar drawn |
-| Tests | `test/e2e/suite/*.e2e.js` | Six files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
+| Tests | `test/e2e/suite/*.e2e.js` | Seven files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
 | Reload check | `test/e2e/reload-check.js` | Reload Window ends the extension host that runs the suite and the window quits with it, so it is checked in a second window without a test runner, driven from the launcher over DevTools: Show Familiar, open a node in each section, Developer: Reload Window from the command palette, read the three sections |
 
 Why DevTools: the extension API cannot read what another extension's tree view shows, and Familiar exposes no test hook for
@@ -132,6 +132,23 @@ A row draws its buttons while the mouse is over it, so each test moves the mouse
 | Inline Delete of a running session | The Stop and Delete question | Nothing is stopped before the answer; then `stop <job id>`, `rm <job id>`, the row is gone, the transcript is in the trash |
 
 Not covered: Kill (the fake CLI has no process-kill call; the unit tests cover it), and Delete of a session that also runs in a chat panel or a terminal (refused; unit tests).
+
+### Accessibility (`accessibility.e2e.js`, 8 tests)
+
+DOM and ARIA evidence for `reviews/2026-12-21-accessibility.md`; no screen reader runs here. The sidebar of the harness window is at VS Code's minimum width (170 px), which is the narrow case of the 200% zoom check.
+
+| Test | Oracle | Negative or edge check |
+|---|---|---|
+| The titles of Projects, Background (folder and custom mode) draw at most five icons and a `...` button; Refresh, Open Agent View and Settings are not icons | WP14 and the manifest titles | The order of the four Background icons |
+| Rows of Projects, Background and Archived have the `treeitem` role, an accessible name that holds the visible label, and a state word in the text of every stopped, failed, interrupted, rewound or needs-input row | WCAG 1.4.1, 4.1.2, 2.5.3 | An archived stopped job says `stopped` |
+| A sub-folder of this window's folder is "inside this window's folder" | WCAG 4.1.2 | It is not "other folder" |
+| A search result's name ends in its match count; each hit starts with `You:` or `Assistant:` | WCAG 1.1.1, 1.3.1, 2.5.3 | |
+| Shift+F10 on the focused first row opens the row menu with Stop, Kill, Delete, Open and Rename; Escape closes it and the focus stays in the list | WCAG 2.1.1 | A focused row also draws its three inline buttons |
+| The title buttons are one tab stop (roving `tabindex`), each a `button` with a name | WCAG 2.1.1, 4.1.2 | |
+| The state bullets, including a job that needs input, keep 3:1 against the sidebar in Dark Modern, Light Modern, High Contrast and High Contrast Light | WCAG 1.4.11 (computed from the drawn colours, blended with their alpha) | Only the dimmed bullet of a rewound chat is exempt: it says `rewound` in text |
+| At 200% zoom (`window.zoomLevel` 3.8) a truncated row shows an ellipsis and keeps its whole name for a screen reader | WCAG 1.4.4, 1.4.10 | |
+
+Not covered: the `...` menu of a view title does not open in the headless window (`aria-expanded` stays `false` after a click, Enter and Space; the row context menu opens), so its entries are checked in the manifest test only; and no screen reader (NVDA, JAWS, VoiceOver, Orca) was run.
 
 On a build without a feature, its tests fail by design: that is how they were written (against the agreed behaviour, before
 the feature was merged). All 22 tests and the reload check pass on the integration branch `feat/open-and-background` at `b3339c7`, and on the base commit `efcd900` 10 of the 12 new tests and the reload check fail (the 10 main journeys pass; the two tests that a closed or ignored notification does nothing pass there too, because the base never acted on such a notice either).

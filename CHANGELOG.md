@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The command **Delete Permanently…** is now **Delete…** (same command id), and its question no longer says "permanently": a deleted session's files move to Familiar's trash, and **Restore Deleted Session…** brings them back. The question now says so.
+- Rows in **Background** and **Archived** show the colour of their state, also for sessions of other folders (before, those rows were purple or orange by folder).
+
+### Added
+
+- README: screenshots, a "Supported platforms" table (Linux verified by a person; macOS and Windows by CI, including the real Claude Code CLI), the Claude Code CLI versions Familiar is tested with (2.1.348 and 2.1.353), and an optional platform test report for macOS and Windows users.
+- `docs/stability.md`: what counts as Familiar's public interface (command ids, settings, views, colours, context keys), the deprecation rule and how stored data may change; a test pins every public id.
+- `docs/known-issues.md`, `SUPPORT.md` support tiers, and the release reviews of 0.1.1 to 0.1.5 in `reviews/`.
+
+### Internal
+
+- Recorded Claude Code 2.1.348 data shapes as synthetic fixtures, with contract tests that remove or rename every field Familiar reads and require a degraded row, never a crash or a destructive default.
+- CI runs Familiar's session listing against the real Claude Code CLI on Linux, macOS and Windows on every change (pinned 2.1.353), and weekly against the newest CLI in a separate workflow.
+- CI runs the end-to-end suite on VS Code 1.94.0, the lowest version Familiar supports.
+- Release workflow: publishes only a commit whose CI on `main` is green, supports the Marketplace and Open VSX pre-release channel (a CHANGELOG heading marker), guards the step from the last release candidate to 1.0.0, uses no Actions cache, and can be rehearsed with a manual dry run that never publishes.
+- Flaky tests fixed (waits bounded by the slowest runner, Windows folder removal retried), and `tools/flake/rerun.js` reruns a test file N times.
+- `SECURITY.md` supports only the latest release.
+
 ## [0.1.7] - 2026-12-21
 
 ### Added

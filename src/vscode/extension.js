@@ -472,7 +472,7 @@ function activate(context) {
 
   const bg = (x) => x.kind === 'background';
 
-  /** The folder group (Background or Archived) behind a tree element, when it is one: the batch actions apply to its sessions. */
+  /** The folder group (Background or Archived), Projects folder or custom group of Background behind a tree element, when it is one: the batch actions apply to its sessions. */
   const groupOf = (arg) => (arg && arg.folder && arg.folder.sessions.length ? arg.folder : undefined);
 
   // The view a batch command acts in when the "This Project's Sessions" submenu of a view title runs it (with no argument).
@@ -551,7 +551,6 @@ function activate(context) {
   };
 
   const deletion = new Deletion({
-    life,
     claim,
     agents,
     cwdFor,

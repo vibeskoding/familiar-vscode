@@ -92,6 +92,65 @@ async function expandRow(cdp, title, text) {
   });
 }
 
+/** Moves the mouse over the row of section `title` whose text includes `text`, as a user does to reveal its inline buttons; false when there is no such row. */
+async function hoverRow(cdp, title, text) {
+  const point = await rowPoint(cdp, title, text, false);
+  if (!point) return false;
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  return true;
+}
+
+/** True while the mouse is over the row of section `title` whose text includes `text` (the page has applied its hover state, which is what shows the buttons). */
+function rowHovered(cdp, title, text) {
+  return cdp.evaluate((wanted, needle) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+    const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
+    return Boolean(row && row.matches(':hover'));
+  }, title, text);
+}
+
+/**
+ * The inline buttons the row of section `title` whose text includes `text` draws right now (a user sees them while the mouse is
+ * over the row, or the row has the focus), in drawn order, each `{ label, x, y }`: the accessible name of the button and the
+ * centre of its icon, and `hit` (a click at that point reaches it). `null` when there is no such row. A button that is in the page but hidden is not listed.
+ */
+function rowActions(cdp, title, text) {
+  return cdp.evaluate((wanted, needle) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+    if (!header) return null;
+    const row = [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
+    if (!row) return null;
+    return [...row.querySelectorAll('.actions .action-label')]
+      .map((a) => ({ a, box: a.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && box.height > 0)
+      .map(({ a, box }) => {
+        const x = Math.round(box.left + box.width / 2);
+        const y = Math.round(box.top + box.height / 2);
+        // `hit`: the button is the element at its own centre, so a mouse click there presses it (nothing covers it, it is not moving).
+        return { label: a.getAttribute('aria-label') || a.getAttribute('title') || '', x, y, hit: a.contains(document.elementFromPoint(x, y)) };
+      });
+  }, title, text);
+}
+
+/**
+ * Presses the inline button labelled `label` of the row of section `title` whose text includes `text`; false when there is no such button.
+ * The button is activated in the page (its own click handler), not with the mouse: a refresh of the tree can redraw the row between
+ * reading a point and clicking it, and the click would land on the row instead.
+ */
+function clickRowAction(cdp, title, text, label) {
+  return cdp.evaluate((wanted, needle, name) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+    const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
+    const button = row && [...row.querySelectorAll('.actions .action-label')].find((a) => (a.getAttribute('aria-label') || a.getAttribute('title')) === name);
+    if (!button) return false;
+    button.click();
+    return true;
+  }, title, text, label);
+}
+
 /** The notices currently shown as toasts. */
 function toasts(cdp) {
   return cdp.evaluate(() => [...document.querySelectorAll('.notifications-toasts .notification-toast')]
@@ -155,4 +214,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickInputFocused, press };

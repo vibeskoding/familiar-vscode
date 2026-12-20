@@ -35,7 +35,7 @@ In **Background**, click the new-group icon, name a group, then right-click a se
 
 ## 7. Delete and restore
 
-Right-click a saved conversation, choose **Delete Permanently…** and read the plan. Familiar refuses while the session still runs, so stop it first. Confirm. The files move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
+Right-click a saved conversation, choose **Delete Permanently…** and read the plan. If the session runs as a background job, the question is **Stop and Delete** and Familiar stops it for you; one open in a chat panel or a terminal is refused, so close it there first. Confirm. The files move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
 
 ## Next
 

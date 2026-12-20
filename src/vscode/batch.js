@@ -1,6 +1,6 @@
 'use strict';
-// Actions on a whole folder group (Background or Archived grouped by folder, or a folder of Projects with the folders below it):
-// each applies to the sessions it is meaningful for, never to the folder on disk; skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
+// Actions on a whole group: a folder group (Background or Archived grouped by folder), a folder of Projects with the folders below it,
+// or a custom group of Background (it has no folder, so no `path`): each applies to the sessions it is meaningful for, never to the folder on disk; skips the rest with a count, asks once when it is destructive, runs at most four calls at a time and refreshes once.
 // The per-session work is the extension's own: `runJob` (claude stop / rm), `host.killProcess`, the Deletion flow and Moving.
 const notify = require('./notify');
 const { host, ids, model, tasks, text, util } = require('../core');
@@ -24,7 +24,7 @@ class GroupActions {
   }
 
   /**
-   * Run one action over `folder.sessions` (`{ label, sessions }` of a folder node). `spec`: `verb`/`past` (words), `eligible`
+   * Run one action over `folder.sessions` (`{ label, sessions }` of a group node; `path` only for a folder). `spec`: `verb`/`past` (words), `eligible`
    * (session -> bool), `why` (the reason the others are skipped, e.g. `not running`), `detail` (what a confirmation adds; none = no confirmation),
    * `each` (one session) or `bulk` (all at once), and `guard` for actions that end a process: `skip` leaves out the sessions
    * that are working or have background tasks (counted as skipped), `confirm` keeps them and names their work in the one question.

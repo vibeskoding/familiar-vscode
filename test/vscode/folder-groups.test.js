@@ -136,7 +136,7 @@ test('custom mode keeps the manual groups as before: stored groups, then Ungroup
     await t.run.context.globalState.update('familiar.groups', ['billing']);
     await t.run.context.globalState.update(`familiar.assign.${sid(1)}`, 'billing');
     const roots = await t.settled('background', 2);
-    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['billing', 'background.group', '· 1'], ['Ungrouped', 'background.ungrouped', '· 5']]);
+    assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['billing', 'background.group.running', '· 1'], ['Ungrouped', 'background.ungrouped.running', '· 5']]);
     assert.equal(roots[1].children().length, 5);
   } finally {
     t.cleanup();
@@ -170,12 +170,12 @@ test('Archived is grouped by folder in folder mode and stays one flat list in cu
     const roots = await t.settled('archived', 1);
     assert.deepEqual(roots.map((n) => [n.label, n.contextValue, n.description]), [['proj-a', 'folderGroup.archived.elsewhere.running', '· 2']]);
     const rows = roots[0].children();
-    assert.deepEqual(rows.map((r) => r.contextValue), ['archived', 'archived']);
+    assert.deepEqual(rows.map((r) => r.contextValue), ['archived.running', 'archived.running'], 'their processes run, so Stop, Kill and Delete show');
     assert.equal(rows[0].command, undefined, 'archived rows do not open on a click');
     assert.match(rows.find((r) => r.session.name === 'Chat 2').description, /^pkg/);
     await t.command('familiar.groupByCustom.background');
     const flat = await t.view('archived').getChildren();
-    assert.deepEqual(flat.map((r) => r.contextValue), ['archived', 'archived']);
+    assert.deepEqual(flat.map((r) => r.contextValue), ['archived.running', 'archived.running']);
     assert.equal(flat[0].children, undefined, 'no groups');
   } finally {
     t.cleanup();

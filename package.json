@@ -249,7 +249,8 @@
       {
         "command": "familiar.kill",
         "title": "Kill",
-        "category": "Familiar"
+        "category": "Familiar",
+        "icon": "$(circle-slash)"
       },
       {
         "command": "familiar.respawn",
@@ -264,7 +265,8 @@
       {
         "command": "familiar.deletePermanently",
         "title": "Delete Permanently…",
-        "category": "Familiar"
+        "category": "Familiar",
+        "icon": "$(trash)"
       },
       {
         "command": "familiar.restoreDeleted",
@@ -379,12 +381,14 @@
       {
         "command": "familiar.group.stop",
         "title": "Stop All Sessions",
-        "category": "Familiar"
+        "category": "Familiar",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "familiar.group.kill",
         "title": "Kill All Sessions…",
-        "category": "Familiar"
+        "category": "Familiar",
+        "icon": "$(circle-slash)"
       },
       {
         "command": "familiar.group.archive",
@@ -409,7 +413,8 @@
       {
         "command": "familiar.group.delete",
         "title": "Delete All Sessions…",
-        "category": "Familiar"
+        "category": "Familiar",
+        "icon": "$(trash)"
       },
       {
         "command": "familiar.group.moveHere",
@@ -598,7 +603,7 @@
         },
         {
           "command": "familiar.moveToFolder",
-          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved)/ || viewItem == archived",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved)/ || viewItem =~ /^archived(\\.running)?$/",
           "group": "1_open@6"
         },
         {
@@ -618,7 +623,7 @@
         },
         {
           "command": "familiar.rename",
-          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.(bg\\.|panelHere$))/ || viewItem == archived) && isWorkspaceTrusted",
+          "when": "(viewItem =~ /^(active\\.panelHere$|projects\\.(saved|bg\\.|panelHere$)|background\\.(bg\\.|panelHere$))/ || viewItem =~ /^archived(\\.running)?$/) && isWorkspaceTrusted",
           "group": "2_edit@0"
         },
         {
@@ -638,12 +643,12 @@
         },
         {
           "command": "familiar.stop",
-          "when": "viewItem =~ /\\.bg\\.running/",
+          "when": "viewItem =~ /\\.bg\\.running|^archived\\.running$/",
           "group": "3_run@1"
         },
         {
           "command": "familiar.kill",
-          "when": "viewItem =~ /\\.bg\\.running/",
+          "when": "viewItem =~ /\\.bg\\.running|^archived\\.running$/",
           "group": "3_run@2"
         },
         {
@@ -658,7 +663,7 @@
         },
         {
           "command": "familiar.deletePermanently",
-          "when": "viewItem =~ /\\.(bg\\.|saved(\\.elsewhere)?(\\.retry)?$)/",
+          "when": "viewItem =~ /\\.(bg\\.|saved(\\.elsewhere)?(\\.retry)?$)|^archived(\\.running)?$/",
           "group": "4_delete@2"
         },
         {
@@ -668,12 +673,12 @@
         },
         {
           "command": "familiar.copyTitle",
-          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem == archived",
+          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem =~ /^archived(\\.running)?$/",
           "group": "5_copy@0"
         },
         {
           "command": "familiar.copyPath",
-          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem == archived",
+          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem =~ /^archived(\\.running)?$/",
           "group": "5_copy@2"
         },
         {
@@ -683,17 +688,42 @@
         },
         {
           "command": "familiar.stop",
-          "when": "view == familiar.background && viewItem =~ /\\.bg\\.running/",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/",
           "group": "inline@1"
         },
         {
-          "command": "familiar.unarchive",
-          "when": "view == familiar.archived && viewItem == archived",
+          "command": "familiar.kill",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "familiar.deletePermanently",
+          "when": "viewItem =~ /^(projects|background|search)\\.(bg\\.|saved(\\.elsewhere)?(\\.retry)?$)|^archived(\\.running)?$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "familiar.group.stop",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)|projects\\.folder|background\\.(group|ungrouped)).*\\.running$/",
           "group": "inline@1"
         },
         {
+          "command": "familiar.group.kill",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)|projects\\.folder|background\\.(group|ungrouped)).*\\.running$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "familiar.group.delete",
+          "when": "viewItem =~ /^(folderGroup\\.|projects\\.folder|background\\.(group|ungrouped)(\\.running)?$)/",
+          "group": "inline@3"
+        },
+        {
           "command": "familiar.unarchive",
-          "when": "view == familiar.archived && viewItem == archived",
+          "when": "view == familiar.archived && viewItem =~ /^archived(\\.running)?$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "familiar.unarchive",
+          "when": "view == familiar.archived && viewItem =~ /^archived(\\.running)?$/",
           "group": "1_open@1"
         },
         {
@@ -708,22 +738,22 @@
         },
         {
           "command": "familiar.renameGroup",
-          "when": "view == familiar.background && viewItem == background.group",
+          "when": "view == familiar.background && viewItem =~ /^background\\.group(\\.running)?$/",
           "group": "1_group@1"
         },
         {
           "command": "familiar.deleteGroup",
-          "when": "view == familiar.background && viewItem == background.group",
+          "when": "view == familiar.background && viewItem =~ /^background\\.group(\\.running)?$/",
           "group": "1_group@2"
         },
         {
           "command": "familiar.group.stop",
-          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder).*\\.running$/",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)|projects\\.folder|background\\.(group|ungrouped)).*\\.running$/",
           "group": "3_run@1"
         },
         {
           "command": "familiar.group.kill",
-          "when": "viewItem =~ /^(folderGroup\\.background|projects\\.folder).*\\.running$/",
+          "when": "viewItem =~ /^(folderGroup\\.(background|archived)|projects\\.folder|background\\.(group|ungrouped)).*\\.running$/",
           "group": "3_run@2"
         },
         {
@@ -758,7 +788,7 @@
         },
         {
           "command": "familiar.group.delete",
-          "when": "viewItem =~ /^(folderGroup\\.|projects\\.folder)/",
+          "when": "viewItem =~ /^(folderGroup\\.|projects\\.folder|background\\.(group|ungrouped)(\\.running)?$)/",
           "group": "4_delete@2"
         }
       ],

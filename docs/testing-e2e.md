@@ -23,7 +23,7 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one |
 | Windows | `familiar.claudePath` points at an npm-style `claude.cmd` shim that runs the fake with `node`, the path Familiar takes for a real npm install. **Not run on Windows or macOS by the author**: those legs are first run in CI |
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
-| Duration | About 105 s in total on a warm machine (22 tests in 5 files, 59 s of tests, plus two window starts and the reload check) plus the first-run download |
+| Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
 | Result | Exit code 0 when every test passes. On a failure the run folder `.cache/e2e/run-*` is kept with `results.txt`, the VS Code logs, the calls the fake CLI received and a screenshot per failed test; on success it is removed |
 | Subset | `FAMILIAR_E2E_ONLY=states node test/e2e/run.js` runs only the files whose name contains `states`; `FAMILIAR_E2E_ONLY=reload` runs only the reload check |
 | Flake check | `FAMILIAR_E2E_REPEAT=10 FAMILIAR_E2E_ONLY=familiar node test/e2e/run.js` repeats the main journeys 10 times in one window |
@@ -37,6 +37,10 @@ curl -L -o .cache/vscode.tar.gz "https://update.code.visualstudio.com/1.151.1/li
 tar -xzf .cache/vscode.tar.gz --strip-components=1 -C .vscode-test/vscode-linux-x64-1.151.1
 touch .vscode-test/vscode-linux-x64-1.151.1/is-complete
 ```
+
+A VS Code install of the same commit as the pinned build also works: `rsync -a --exclude=node-compile-cache /usr/share/code/ .vscode-test/vscode-linux-x64-1.151.1/`
+(Linux package install; `code --version` prints the version and commit to compare), then `touch .vscode-test/vscode-linux-x64-1.151.1/is-complete`.
+The runtime cache folder of an install in use can be unreadable, which is why it is left out.
 
 ## How it works
 
@@ -60,7 +64,7 @@ flowchart TD
 | Fixture | `test/e2e/fixtures/data.js`, `build.js` | Two saved conversations and four that ended in a state (rewound original and its fork, interrupted, failed), five background sessions (two running, one stopped a day ago, two idle for 30 and 40 days), two project folders (`alpha` is the workspace, `beta` is not), job state files, and user settings that set `familiar.claudePath` to the fake CLI. `data.js` is the oracle of the tests |
 | Reader | `test/e2e/lib/cdp.js`, `workbench.js` | A small Chrome DevTools Protocol client (Node's `fetch` and `WebSocket`, no dependency) that reads section titles, tree rows (text, screen reader label, open or closed), notices with their buttons and the quick input, clicks rows and presses keys |
 | Session | `test/e2e/lib/session.js` | Activates the extension and resets every test to the same start: fixture state, the synthetic Claude folder restored with its modification times, default settings, no search, no notice, no terminal, no leftover process, and the default sidebar drawn |
-| Tests | `test/e2e/suite/*.e2e.js` | Five files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
+| Tests | `test/e2e/suite/*.e2e.js` | Six files, listed below. `suite/index.js` runs them with `node:test` inside the extension host |
 | Reload check | `test/e2e/reload-check.js` | Reload Window ends the extension host that runs the suite and the window quits with it, so it is checked in a second window without a test runner, driven from the launcher over DevTools: Show Familiar, open a node in each section, Developer: Reload Window from the command palette, read the three sections |
 
 Why DevTools: the extension API cannot read what another extension's tree view shows, and Familiar exposes no test hook for
@@ -110,6 +114,23 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Open on an idle job whose background tasks were launched before its `startedAt`: no warning, `stop` for the job, the session sent to the panel | core-states | The same job with a task launched after `startedAt` warns ("1 background task still running", Stop and open in panel) and stops nothing |
 | | A session open in a chat panel (a child process of the extension host, listed as `interactive`) is listed in Background with the in-chat-panel state | background-ux | |
 | `reload-check.js` | After Reload Window every expandable node of Projects, Background and Archived is collapsed | background-ux | A node is open in each section before the reload (otherwise the check proves nothing) |
+
+### Inline buttons (`inline-actions.e2e.js`, 8 tests)
+
+A row draws its buttons while the mouse is over it, so each test moves the mouse over the row (a DevTools mouse move), waits until the page has applied the hover and reads the buttons the row draws (`.actions .action-label`, by accessible name). A button is pressed in the page, like the buttons of a notice: a refresh of the tree can redraw a row between reading a point and a mouse click, and the click would land on the row (seen once in about eight runs).
+
+| Test | Oracle | Negative or edge check |
+|---|---|---|
+| A running Background row shows Stop, Kill, Delete, in that order | The agreed design (command titles of `package.json`) | Hovering calls nothing on the fake CLI |
+| A stopped Background row shows Delete only | Same | |
+| A saved Projects row shows Delete only | Same | |
+| A session open in a chat panel shows no button | Same | The control: a running job next to it shows its three buttons in the same run |
+| A parent row: Delete All, plus Stop All and Kill All while a session below runs | Same | `beta` before and after a running job is added; a Projects folder with nothing running shows Delete All only |
+| A custom group of Background shows Stop All, Kill All, Delete All | Same | |
+| Inline Delete of a stopped session | The Delete question and its button | One notification only (the click did not also open the session); nothing runs before the answer; after it the row is gone, the transcript is in the trash, and the only non-listing call is `rm <job id>` |
+| Inline Delete of a running session | The Stop and Delete question | Nothing is stopped before the answer; then `stop <job id>`, `rm <job id>`, the row is gone, the transcript is in the trash |
+
+Not covered: Kill (the fake CLI has no process-kill call; the unit tests cover it), and Delete of a session that also runs in a chat panel or a terminal (refused; unit tests).
 
 On a build without a feature, its tests fail by design: that is how they were written (against the agreed behaviour, before
 the feature was merged). All 22 tests and the reload check pass on the integration branch `feat/open-and-background` at `b3339c7`, and on the base commit `efcd900` 10 of the 12 new tests and the reload check fail (the 10 main journeys pass; the two tests that a closed or ignored notification does nothing pass there too, because the base never acted on such a notice either).
@@ -189,7 +210,8 @@ Choices and their reasons:
 Measured on 2026-12-19 on 16 cores and 62 GB RAM, one window at a time, `nice -n 10`, full run of 22 tests and the reload check (105 s),
 two runs, samples every second (`vmstat` for CPU, `MemAvailable` for RAM): peak CPU 39% and 56% of the machine, peak extra RAM 1.4 GB
 and 1.8 GB (2.2% and 2.9% of total), peak 1-minute load 2.74 and 2.2 (2.18 before the first run), software rendering (headless,
-`--disable-gpu`). One VS Code window at a time is the rule for a developer machine.
+`--disable-gpu`). One VS Code window at a time is the rule for a developer machine. Again on 2026-12-21 with 30 tests and the reload
+check (117 s): peak CPU 43%, peak extra RAM 1.2 GB, peak 1-minute load 3.9.
 
 ## Limits
 

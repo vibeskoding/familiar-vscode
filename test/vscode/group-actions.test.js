@@ -274,7 +274,8 @@ test('the batch menu entries have their own titles and match only groups that ca
   assert.equal(shown('familiar.group.stop', 'folderGroup.background.elsewhere.running'), true);
   assert.equal(shown('familiar.group.stop', 'folderGroup.background.elsewhere'), false, 'nothing runs: no Stop All');
   assert.equal(shown('familiar.group.kill', 'folderGroup.background.unknown.running'), true);
-  assert.equal(shown('familiar.group.kill', 'folderGroup.archived.running'), false);
+  assert.equal(shown('familiar.group.kill', 'folderGroup.archived.running'), true, 'a running archived folder group has Kill All too');
+  assert.equal(shown('familiar.group.kill', 'folderGroup.archived'), false);
   assert.equal(shown('familiar.group.unarchive', 'folderGroup.archived.elsewhere'), true);
   assert.equal(shown('familiar.group.archive', 'folderGroup.archived'), false);
   assert.equal(shown('familiar.group.moveHere', 'folderGroup.background'), false, 'this window\'s own folder');

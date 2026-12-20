@@ -235,9 +235,10 @@ test('Move to This Project and Delete Permanently still match a row after ".retr
   for (const yes of ['projects.saved', 'projects.saved.retry', 'projects.saved.elsewhere', 'projects.saved.elsewhere.retry', 'background.bg.stopped.groupable.retry']) {
     assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete Permanently`);
   }
-  for (const no of ['archived', 'active.panelHere', 'projects.folder', 'projects.saved.other']) {
+  for (const no of ['active.panelHere', 'projects.folder', 'projects.saved.other', 'archived.other']) {
     assert.equal(shows('familiar.deletePermanently', no), false, `${no} does not`);
   }
+  for (const yes of ['archived', 'archived.running']) assert.equal(shows('familiar.deletePermanently', yes), true, `${yes} shows Delete Permanently (inline, and in the menu for the keyboard)`);
 });
 
 test('the command is titled "Retry in Chat Panel"', () => {
@@ -432,7 +433,7 @@ test('custom groups of Background are described "· <count>" too', async () => {
   const t = window({ settings: { 'familiar.background.groupBy': 'custom' } });
   try {
     t.rows.push(running(1, FOLDER), running(2, FOLDER));
-    const ungrouped = await waitFor(async () => (await roots(t, 'background')).find((n) => n.contextValue === 'background.ungrouped'), 'the Ungrouped group');
+    const ungrouped = await waitFor(async () => (await roots(t, 'background')).find((n) => n.contextValue === 'background.ungrouped.running'), 'the Ungrouped group (its jobs run)');
     assert.equal(ungrouped.description, '· 2');
   } finally {
     t.cleanup();

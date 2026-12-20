@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { FakeTabInputWebview, MANIFEST } = require('./fake-vscode');
 const { waitFor } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
+const { holds } = require('./when');
 
 const BLUE = 'charts.blue';
 const panel = (n, over = {}) => ({ kind: 'interactive', sessionId: sid(n), name: `Panel ${n}`, pid: DEAD_PID, inPanel: true, cwd: FOLDER, ...over });
@@ -27,16 +28,6 @@ async function rowsOf(t, view = 'background') {
 const named = async (t, name, view) => (await rowsOf(t, view)).find((r) => r.item.session.name === name);
 const shownRows = (t, count = 1, view) => waitFor(async () => { const r = await rowsOf(t, view); return r.length >= count && r; }, `${count} row(s)`);
 
-/** Whether the `when` clause of a contributed menu entry holds for the Background view and a tree item with `viewItem` (a small evaluator of the clauses this manifest uses). */
-function holds(when, viewItem, flags = {}) {
-  const parts = [];
-  let expr = when.replace(/viewItem =~ \/((?:[^/\\]|\\.)*)\//g, (_, re) => `#${parts.push(() => new RegExp(re).test(viewItem)) - 1}#`);
-  expr = expr.replace(/viewItem == ([\w.]+)/g, (_, v) => `#${parts.push(() => viewItem === v) - 1}#`);
-  expr = expr.replace(/view == ([\w.]+)/g, (_, v) => `#${parts.push(() => v === 'familiar.background') - 1}#`);
-  expr = expr.replace(/![A-Za-z][\w.]*/g, (m) => `#${parts.push(() => !flags[m.slice(1)]) - 1}#`);
-  expr = expr.replace(/\b[A-Za-z][\w.]*\b/g, (m) => `#${parts.push(() => Boolean(flags[m])) - 1}#`);
-  return Function('__p', `return Boolean(${expr.replace(/#(\d+)#/g, (_, i) => `__p[${i}]()`)});`)(parts);
-}
 const commandsFor = (viewItem, flags = { isWorkspaceTrusted: true }) => [...new Set(MANIFEST.contributes.menus['view/item/context']
   .filter((e) => holds(e.when, viewItem, flags)).map((e) => e.command))].sort();
 

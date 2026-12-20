@@ -43,10 +43,11 @@ class SessionItem extends vscode.TreeItem {
 /**
  * Context value: `<section>.<kind>` plus flags the menus match on. A session that is saved or in the background and whose
  * folder is not exactly an open one adds `.elsewhere` (Move to This Project matches it); one the chat panel refused since
- * its last activity ends in `.retry` (Retry in Chat Panel matches it).
+ * its last activity ends in `.retry` (Retry in Chat Panel matches it). An archived row is `archived`, or `archived.running`
+ * while its process runs (Stop and Kill match that).
  */
 function contextOf(s, section, folders, retry = false) {
-  if (section === 'archived') return 'archived';
+  if (section === 'archived') return s.pid ? 'archived.running' : 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
   const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
@@ -91,6 +92,15 @@ function withPanelRows(live, panels) {
   const open = new Map();
   for (const s of panels) if (model.isOpenChat(s) && !open.has(s.sessionId)) open.set(s.sessionId, s);
   return [...live.filter((s) => !(s.sessionId && inPanel.has(s.sessionId))), ...open.values()];
+}
+
+/**
+ * Context value of a custom group of Background: `background.group` (`background.ungrouped` for the group without a user
+ * name), plus `.running` when one of its sessions runs, so Stop All and Kill All match only then.
+ */
+function customGroupContext(name, sessions) {
+  const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
+  return `${name === model.UNGROUPED ? 'background.ungrouped' : 'background.group'}${running}`;
 }
 
 /** Every session of a project tree node and of the folders below it. */
@@ -288,17 +298,20 @@ class BackgroundProvider extends BaseProvider {
     const live = withPanelRows(this.data.background().filter((s) => !this.data.archived(s, store)), this.data.panelRows());
     if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
     return model.groupBackground(live, store, this.data.compare()).map((g) => {
+      // The batch actions apply to background jobs only, as for a folder group; a group has no folder on disk, so no path.
+      const jobs = g.sessions.filter(isBackgroundRow);
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
         () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
-        g.name === model.UNGROUPED ? 'background.ungrouped' : 'background.group', undefined, this.expandedOr());
+        customGroupContext(g.name, jobs), undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
+      item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };
       return item;
     });
   }
 }
 
-/** Archived agent-view sessions, by folder when Background is grouped by folder, else one flat list; their only action is Unarchive. */
+/** Archived agent-view sessions, by folder when Background is grouped by folder, else one flat list; Unarchive, and Stop, Kill and Delete for a row that runs. */
 class ArchivedProvider extends BaseProvider {
   constructor(data) {
     super();

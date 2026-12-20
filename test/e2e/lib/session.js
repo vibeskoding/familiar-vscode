@@ -226,6 +226,26 @@ module.exports = {
   notices: (text) => workbench.notices(cdp, text),
   clickNoticeButton: (text, label) => workbench.clickNoticeButton(cdp, text, label),
   clickRow: (title, text, options) => workbench.clickRow(cdp, title, text, options),
+  /** Moves the mouse over the row of `title` whose text includes `text`; resolves the labels of the inline buttons it draws, in drawn order. */
+  async hoverActions(title, text) {
+    // A poll may redraw the row between the mouse move and the read, which drops the hover: read only while the row is hovered before and after.
+    const read = await waitFor(`the row "${text}" in ${title} to be hovered`, async () => {
+      if (!await workbench.hoverRow(cdp, title, text) || !await workbench.rowHovered(cdp, title, text)) return undefined;
+      const drawn = (await workbench.rowActions(cdp, title, text) || []).map((a) => a.label);
+      return await workbench.rowHovered(cdp, title, text) ? { drawn } : undefined;
+    });
+    return read.drawn;
+  },
+  /** The inline buttons the row shows now, `{ label, x, y, hit }` in drawn order (the mouse must be over the row). */
+  async drawnActions(title, text) {
+    return (await workbench.rowActions(cdp, title, text)) || [];
+  },
+  /** Hovers the row, checks that its inline button `label` is drawn, then presses it (in the page: see workbench.clickRowAction). */
+  async clickAction(title, text, label) {
+    const drawn = await module.exports.hoverActions(title, text);
+    if (!drawn.includes(label)) throw new Error(`the row "${text}" draws ${JSON.stringify(drawn)}, not "${label}"`);
+    await waitFor(`the inline button "${label}" on "${text}" to be pressed`, () => workbench.clickRowAction(cdp, title, text, label));
+  },
   quickRows: () => workbench.quickRows(cdp),
   /** Types into the quick input once it has the keyboard focus (a keystroke sent earlier would go to the sidebar). */
   async type(text) {

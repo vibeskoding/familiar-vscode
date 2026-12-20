@@ -204,7 +204,8 @@ test('Delete Permanently still matches a saved row that also carries the elsewhe
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.deletePermanently');
   const matches = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
   for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'projects.saved.retry', 'projects.saved.elsewhere.retry']) assert.ok(matches(yes), yes);
-  for (const no of ['projects.panelHere', 'archived', 'projects.folder']) assert.equal(matches(no), false, no);
+  for (const no of ['projects.panelHere', 'projects.folder', 'archived.retry']) assert.equal(matches(no), false, no);
+  for (const yes of ['archived', 'archived.running']) assert.ok(matches(yes), `${yes}: an archived row can be deleted from its menu too`);
 });
 
 test('the folder grouping is the default; the group commands and the toggle follow familiar.grouping.custom', () => {

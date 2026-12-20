@@ -10,6 +10,9 @@ const { folders } = require('./editor');
 
 const MIME = 'application/vnd.code.tree.familiar.session';
 const MAX_DROPPED = 500;
+// The context values of a custom group of Background: the group named by the user, and Ungrouped; `.running` marks a group with a running session.
+const NAMED_GROUP = /^background\.group(\.running)?$/;
+const UNGROUPED = /^background\.ungrouped(\.running)?$/;
 
 /**
  * The drag and drop controller of one view (`deps.view`: `projects`, `background` or `archived`). `deps`: data (sessions and
@@ -74,8 +77,8 @@ class SessionDrops {
   async assign(target, sessions) {
     const { store } = this.deps;
     let group;
-    if (target && target.contextValue === 'background.group') group = text.cleanDisplay(target.label);
-    else if (target && target.contextValue === 'background.ungrouped') group = undefined;
+    if (target && NAMED_GROUP.test(target.contextValue)) group = text.cleanDisplay(target.label);
+    else if (target && UNGROUPED.test(target.contextValue)) group = undefined;
     else if (target && target.session) group = store.get().assign[model.keyOf(target.session)];
     else return;
     const list = sessions.filter((s) => s.kind === 'background');

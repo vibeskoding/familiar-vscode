@@ -19,6 +19,7 @@ const { bounded } = require('./lib/wait');
 const { reloadCheck } = require('./reload-check');
 const { trace } = require('./lib/trace');
 const { PINNED_VSCODE } = require('./version');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 const REPO = path.resolve(__dirname, '..', '..');
 // Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
@@ -194,7 +195,8 @@ async function main() {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);
     process.exit(1);
   }
-  fs.rmSync(root, { recursive: true, force: true });
+  // VS Code may still hold a log file for a moment on Windows; a passed run must not fail on its own cleanup.
+  removeTreeBestEffort(root);
 }
 
 main().catch((e) => {

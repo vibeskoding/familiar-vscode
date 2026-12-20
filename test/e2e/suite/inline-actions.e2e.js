@@ -15,6 +15,7 @@ const { BACKGROUND, SAVED, MINUTE_MS } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
 const { rounds } = require('../lib/repeat');
+const { removeTree } = require('../../support/remove-tree');
 
 const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 const [STOP, KILL, DELETE] = ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently'].map(titleOf);
@@ -50,7 +51,7 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
   beforeEach(async () => {
     await session.reset();
     // reset() restores projects and jobs; a trash left by an earlier delete would let a later check pass for the wrong reason.
-    fs.rmSync(path.join(session.fixture.configDir, 'trash'), { recursive: true, force: true });
+    removeTree(path.join(session.fixture.configDir, 'trash'));
   });
   afterEach(async (t) => {
     if (!t.passed) await session.screenshot(t.name);

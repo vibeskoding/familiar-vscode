@@ -3,6 +3,7 @@
 // temp folder and never in the real `~/.claude`.
 const fs = require('fs');
 const path = require('path');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const CACHE = path.join(REPO, '.cache');
@@ -25,7 +26,7 @@ function tempDir(prefix = 'test-core-') {
 
 /** Removes the folders this test file created (and only those). */
 function cleanup() {
-  while (created.length) fs.rmSync(created.pop(), { recursive: true, force: true });
+  while (created.length) removeTreeBestEffort(created.pop());
 }
 
 /** Every folder created so far. */

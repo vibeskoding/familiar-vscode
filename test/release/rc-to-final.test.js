@@ -12,9 +12,9 @@ const MANIFEST = (extra = {}) => JSON.stringify({ name: 'x', version: '0.9.0', d
 
 test.after(cleanup);
 
-/** A fake git: `changed` files between the tag and HEAD, `files` as { '<rev>:<file>': text }. */
+/** A fake git: `changed` files between the tag and HEAD, `files` as { '<rev>:<file>': text }; `ancestor` is a boolean or a function of the tag. */
 function fakeGit({ tags = ['v0.9.0'], ancestor = true, changed = [], files = {} } = {}) {
-  return { tags: () => tags, isAncestor: () => ancestor, changedFiles: () => changed, show: (rev, file) => { const t = files[`${rev}:${file}`]; if (t === undefined) throw new Error('missing'); return t; } };
+  return { tags: () => tags, isAncestor: (tag) => (typeof ancestor === 'function' ? ancestor(tag) : ancestor), changedFiles: () => changed, show: (rev, file) => { const t = files[`${rev}:${file}`]; if (t === undefined) throw new Error('missing'); return t; } };
 }
 
 test('latestRcTag picks the highest v0.9.N numerically and ignores look-alikes', () => {
@@ -54,9 +54,39 @@ test('sameButVersion on a lockfile ignores only the two root version fields', ()
   assert.equal(sameButVersion(LOCK('0.9.0'), JSON.stringify(other)), false);
 });
 
-test('the guard applies to 1.0.0 only', () => {
-  for (const v of ['0.9.0', '0.9.1', '0.1.7', '1.0.1', '1.1.0']) assert.equal(checkFinalAfterRc(v, fakeGit({ tags: [], changed: ['src/a.js'] })), undefined, v);
+test('the guard does not apply below 1.0.0, and a malformed version is refused', () => {
+  for (const v of ['0.9.0', '0.9.1', '0.1.7', '0.9.99']) assert.equal(checkFinalAfterRc(v, fakeGit({ tags: [], changed: ['src/a.js'] })), undefined, v);
   assert.throws(() => checkFinalAfterRc('1.0', fakeGit()), /not plain/);
+});
+
+test('the guard applies to the first regular release at or above 1.0.0, not only to exactly 1.0.0 (appsec F2)', () => {
+  for (const v of ['1.0.0', '1.0.1', '1.1.0', '2.0.0']) {
+    assert.throws(() => checkFinalAfterRc(v, fakeGit({ changed: ['src/a.js'] })), /outside the allow-list.*src\/a\.js/, `${v} with a src change`);
+    assert.throws(() => checkFinalAfterRc(v, fakeGit({ tags: [] })), /first regular release.*no tag v0\.9\.N/, `${v} without a candidate`);
+    assert.equal(checkFinalAfterRc(v, fakeGit({ changed: ['CHANGELOG.md'] })), 'v0.9.0', `${v} with an allowed change`);
+  }
+});
+
+test('a regular release that is already an ancestor ends the guard: later releases are not held to the candidate', () => {
+  for (const tag of ['v1.0.0', 'v1.4.2', 'v2.0.0']) {
+    assert.equal(checkFinalAfterRc('1.5.0', fakeGit({ tags: ['v0.9.0', tag], changed: ['src/a.js'] })), undefined, tag);
+  }
+  // A regular tag that is not behind this commit (another branch, or the release commit itself) does not end it.
+  const notBehind = (tag) => tag.startsWith('v0.');
+  assert.throws(() => checkFinalAfterRc('1.0.1', fakeGit({ tags: ['v0.9.0', 'v1.0.0'], ancestor: notBehind, changed: ['src/a.js'] })), /outside the allow-list/);
+  // Look-alikes are not regular releases: a pre-release style tag, a v0 tag, a non-numeric tag.
+  for (const tag of ['v1.0.0-rc.1', 'v0.8.0', 'v1', 'v1.0', 'v01.0.0', 'release-1.0.0']) {
+    assert.throws(() => checkFinalAfterRc('1.0.1', fakeGit({ tags: ['v0.9.0', tag], changed: ['src/a.js'] })), /outside the allow-list/, tag);
+  }
+});
+
+test('the candidate is the newest v0.9.N that is a strict ancestor; one that is not an ancestor is skipped (appsec F3)', () => {
+  const tags = ['v0.9.0', 'v0.9.2', 'v0.9.99'];
+  const notThe99 = (tag) => tag !== 'v0.9.99';
+  assert.equal(checkFinalAfterRc('1.0.0', fakeGit({ tags, ancestor: notThe99, changed: ['CHANGELOG.md'] })), 'v0.9.2');
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags, ancestor: notThe99, changed: ['src/a.js'] })), /differs from v0\.9\.2 outside the allow-list/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags: ['v0.9.99'], ancestor: false })), /v0\.9\.99 is not an ancestor.*release commit itself/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags: ['v0.9.1', 'v0.9.2'], ancestor: false })), /v0\.9\.2, v0\.9\.1 are not an ancestor/);
 });
 
 test('1.0.0 with only allow-listed changes passes and names the compared tag', () => {
@@ -144,4 +174,30 @@ test('real git: a tag that is not an ancestor is refused', () => {
   git('add', '-A');
   git('commit', '-q', '-m', 'unrelated');
   assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /not an ancestor/);
+});
+
+test('real git: a v0.9.N tag on the release commit does not count, and the older ancestor candidate is compared (appsec F3)', () => {
+  const { root, git, write } = repoAtRc();
+  write('package.json', MANIFEST({ version: '1.0.0' }));
+  write('src/a.js', 'changed after the candidate\n');
+  git('commit', '-q', '-a', '-m', 'final with a src change');
+  git('tag', 'v0.9.99');
+  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /differs from v0\.9\.0 outside the allow-list.*src\/a\.js/);
+  git('tag', '-d', 'v0.9.0');
+  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /v0\.9\.99 is not an ancestor/);
+  // An annotated tag on the release commit is no different.
+  git('tag', '-a', '-m', 'rc', 'v0.9.100');
+  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /not an ancestor/);
+});
+
+test('real git: the guard binds the first regular release, and 1.0.1 after a released 1.0.0 is free', () => {
+  const { root, git, write } = repoAtRc();
+  write('package.json', MANIFEST({ version: '1.0.1' }));
+  write('src/a.js', 'first regular release with new code\n');
+  git('commit', '-q', '-a', '-m', 'skipped 1.0.0, shipped 1.0.1');
+  assert.throws(() => checkFinalAfterRc('1.0.1', gitCli(root)), /outside the allow-list.*src\/a\.js/);
+  git('tag', 'v1.0.1');
+  write('src/a.js', 'a later change\n');
+  git('commit', '-q', '-a', '-m', 'next');
+  assert.equal(checkFinalAfterRc('1.1.0', gitCli(root)), undefined, 'v1.0.1 is an ancestor now');
 });

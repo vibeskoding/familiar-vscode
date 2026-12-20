@@ -26,13 +26,6 @@ The official Claude Code extension gives you a chat panel. Familiar fills the ga
 | Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
 | Stopping or cleaning up sessions means terminal commands. | **Stop**, **Kill** and **Delete** buttons on every session and every folder. |
 
-
-- **Keeps work going.** Close a chat tab and the session does not stop. It moves to **Background** and carries on, even a step that was interrupted.
-- **One place for every session.** Saved conversations, running agents and archived work, grouped by project, each with a colour for its state.
-- **Find anything.** Search session titles and transcripts, with the matching sentences shown under each result.
-- **Pick up where you stopped.** Click a session to reopen it in the chat panel or a terminal.
-- **Stay in control.** Stop or kill a running session, archive old ones, and delete with a trash you can restore from.
-
 ## Getting started
 
 1. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar).
@@ -46,10 +39,21 @@ The official Claude Code extension gives you a chat panel. Familiar fills the ga
 | | Needed? | Why |
 |---|---|---|
 | VS Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
-| [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. Tested with Claude Code 2.1.348 and 2.1.353. |
+| [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. |
 | The official Claude Code extension for VS Code | Recommended | Sessions open in its chat panel. Without it, they open in a terminal. |
 
 Nothing else: no account, no server, no extra runtime.
+
+## Supported platforms
+
+| Platform | Status |
+|---|---|
+| Linux | Verified end to end by a human |
+| macOS, Windows | Verified by CI (unit tests, end-to-end tests with a fake `claude`, and a check with the real CLI), not yet by a human |
+
+Tested with Claude Code CLI 2.1.348 and 2.1.353. Other versions may show less detail: Familiar degrades and never refuses to run.
+
+**Testers welcome on macOS and Windows.** If you use Familiar there, a short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
 
 ## Settings
 
@@ -81,12 +85,12 @@ The `claude` CLI sends session content to Anthropic or your configured provider 
 
 - [Guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every view, button, command, setting and limit
 - [Getting started](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/getting-started.md): a 10-minute tutorial
-- [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md) and [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md)
+- [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)
 - [Changelog](CHANGELOG.md)
 
 ## Support, licence and sponsor
 
-- Questions: the Q&A tab of the Marketplace page. Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues). Security reports: [SECURITY.md](SECURITY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), under the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Questions: the Q&A tab of the Marketplace page. Bugs and ideas: [GitHub issues](https://github.com/vibeskoding/familiar-vscode/issues). What is supported: [SUPPORT.md](SUPPORT.md). Security reports: [SECURITY.md](SECURITY.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), under the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Licence: [MIT](LICENSE), copyright Vibeskoding.
 - Familiar is free and stays free. Sponsoring is optional and goes to its solo maintainer: [GitHub Sponsors](https://github.com/sponsors/ifundeasy) or [Saweria](https://saweria.co/ifundeasy) (QRIS and e-wallets, for supporters in Indonesia).
 

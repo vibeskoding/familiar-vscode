@@ -13,10 +13,12 @@ We aim to acknowledge a report within 7 days and to tell you the plan within 30 
 
 ## Supported versions
 
+Only the latest release is supported, and fixes are not backported. Before 1.0 that is the latest 0.x release; from 1.0 it is the latest 1.x release.
+
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
-| Older | No |
+| The latest release (see the [Marketplace page](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) or the [GitHub releases](https://github.com/vibeskoding/familiar-vscode/releases)) | Yes |
+| Any earlier release | No: update to the latest |
 
 ## Scope
 

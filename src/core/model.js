@@ -26,7 +26,7 @@ const STATES = {
   stopped: { label: 'Stopped or failed', icon: 'circle-filled', color: 'familiar.failed' },
   saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },
   interrupted: { label: 'Interrupted by you', icon: 'circle-filled', color: 'foreground' },
-  rewound: { label: 'Rewound or forked', icon: 'circle-filled', color: 'disabledForeground' },
+  rewound: { label: 'Rewound or forked', icon: 'circle-filled', color: 'descriptionForeground' },
 };
 const RING = 'circle-outline';
 const TOOLTIP_VALUE_CHARS = 120;

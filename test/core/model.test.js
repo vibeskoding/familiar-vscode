@@ -601,7 +601,7 @@ test('B3: interrupted and rewound across STATES, icon, state word, labels, count
   assert.equal(m.stateOf({ kind: 'background', state: 'failed', rewoundTo: SID }), 'stopped', 'only saved conversations are rewound');
   const icon = (s) => { const i = m.iconOf(s, folders); return `${i.icon} ${i.color}`; };
   assert.equal(icon(interrupted), 'circle-outline foreground');
-  assert.equal(icon(rewound), 'circle-outline disabledForeground');
+  assert.equal(icon(rewound), 'circle-outline descriptionForeground');
   assert.notEqual(icon(interrupted), icon(failed));
   assert.equal(m.stateWord(interrupted), 'interrupted');
   assert.equal(m.stateWord(rewound), 'rewound');

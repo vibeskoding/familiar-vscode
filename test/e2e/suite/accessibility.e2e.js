@@ -222,7 +222,7 @@ describe('Accessibility of the views', () => {
   });
 
   describe('Colour and zoom', () => {
-    it('the state bullets keep 3:1 contrast against the sidebar in the dark, light and both high-contrast themes (only a rewound chat, drawn dimmed on purpose, is exempt: it says "rewound" in text)', async () => {
+    it('the state bullets keep 3:1 contrast against the sidebar in the dark, light and both high-contrast themes', async () => {
       const cdp = session.cdp();
       session.addBackground(WAITING);
       await vscode.commands.executeCommand('familiar.refresh');
@@ -241,7 +241,6 @@ describe('Accessibility of the views', () => {
           return bullets.length ? { sidebar, bullets } : undefined;
         }, bodyClass));
         for (const { text, color } of measured.bullets) {
-          if (/rewound/.test(text)) continue;
           const ratio = contrast(color, measured.sidebar);
           assert.ok(ratio >= MIN_NON_TEXT_CONTRAST, `${theme}: the bullet of "${text}" is ${color} on ${measured.sidebar}: ${ratio.toFixed(2)}:1`);
         }

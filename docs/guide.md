@@ -81,7 +81,7 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | Bright red (`familiar.failed`) | Stopped or failed |
 | White (foreground colour) | Saved conversation |
 | White, `interrupted` | A saved conversation whose last turn you stopped yourself (Esc); it is not a failure |
-| Grey (`disabledForeground`), `rewound` | A conversation that was rewound or forked into a newer chat; the newer chat is the one to open (its first 8 characters are in the tooltip). It stays in the list |
+| Grey (`descriptionForeground`), `rewound` | A conversation that was rewound or forked into a newer chat; the newer chat is the one to open (its first 8 characters are in the tooltip). It stays in the list |
 | Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
 | Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
 

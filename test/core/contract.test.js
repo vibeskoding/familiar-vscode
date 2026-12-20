@@ -493,7 +493,7 @@ for (const field of caseNames) {
 for (const key of SILENT_UNDERCOUNT) {
   const [field, mode] = key.split(':');
   // WP01 finding, see the report: one change of Claude Code's launch record hides background tasks from the stop guard.
-  test.todo(`transcript: ${mode} "${field}" must not make pendingBackgroundWork return a number below the real one (return undefined, or keep the guard closed)`);
+  test.todo(`transcript: ${mode} "${field}" with a launch marker that yields no id: checkStop(...).ok === false for an idle session (it is not stopped without asking; an undefined count alone is not enough, it counts as idle)`);
 }
 
 test('transcript: when no record of the tail carries a type, the count is unknown (undefined), never 0', async () => {

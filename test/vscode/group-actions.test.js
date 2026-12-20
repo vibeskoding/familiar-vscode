@@ -126,8 +126,8 @@ test('Remove All from Background runs claude rm for each session after one quest
   }
 });
 
-test('Delete All Sessions skips the running ones, asks once naming the count, moves the files to the trash', async () => {
-  const t = window({ answers: ['Delete Permanently'] });
+test('Delete All Sessions stops the running jobs first, asks once naming how many, and moves every conversation to the trash', async () => {
+  const t = window({ answers: ['Stop and Delete'] });
   try {
     const a = projectA(t);
     t.write(a, sid(4));
@@ -135,12 +135,16 @@ test('Delete All Sessions skips the running ones, asks once naming the count, mo
     const node = await groupNode(t, 'proj-a');
     await t.command('familiar.group.delete', node);
     assert.equal(warnings(t).length, 1);
-    assert.ok(warnings(t)[0].message.startsWith('Delete 2 session(s) of "proj-a" permanently?'));
-    assert.match(warnings(t)[0].detail, /file\(s\) move to .*trash/);
-    assert.equal(fs.existsSync(t.transcriptIn(a, sid(3))), false);
-    assert.equal(fs.existsSync(t.transcriptIn(a, sid(4))), false);
-    assert.equal(fs.readdirSync(path.join(t.run.configDir, 'trash')).length, 2, 'both in Familiar\'s trash, restorable');
-    assert.equal(infos(t).at(-1).message, 'Deleted 2 of 4 sessions of "proj-a"; skipped 2 (2 running). Restore Deleted Session brings them back.');
+    const [ask] = warnings(t);
+    assert.ok(ask.message.startsWith('Delete 4 session(s) of "proj-a" permanently?'));
+    assert.deepEqual(ask.items, ['Stop and Delete']);
+    assert.match(ask.detail, /2 of them run in Background and are stopped first/);
+    assert.match(ask.detail, /· Chat 1 \(stopped first\)\n· Chat 2 \(stopped first\)\n· Chat 3\n· Chat 4/);
+    assert.match(ask.detail, /file\(s\) move to .*trash/);
+    assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop').map((c) => c.join(' ')).sort(), ['stop ab12cd01', 'stop ab12cd02'], 'only the running ones are stopped');
+    for (const n of [1, 2, 3, 4]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), false, `session ${n} deleted`);
+    assert.equal(fs.readdirSync(path.join(t.run.configDir, 'trash')).length, 4, 'all in Familiar\'s trash, restorable');
+    assert.equal(infos(t).at(-1).message, 'Deleted 4 of 4 sessions of "proj-a" (2 stopped first); skipped 0. Restore Deleted Session brings them back.');
   } finally {
     t.cleanup();
   }

@@ -179,7 +179,7 @@ test('Kill, Stop and Restart of one session act at once, without a question, bus
   }
 });
 
-test('Delete Permanently on a running session: the Stop it offers names the work in flight, and stops nothing unless chosen', async () => {
+test('Delete Permanently on a running session: the Stop and Delete question names the work in flight, and stops nothing unless chosen', async () => {
   const t = window({ answers: [] });
   try {
     const a = t.dir('proj-a');
@@ -187,7 +187,8 @@ test('Delete Permanently on a running session: the Stop it offers names the work
     await ready(t);
     await t.command('familiar.deletePermanently', { session: row });
     const ask = warnings(t)[0];
-    assert.deepEqual(ask.items, ['Stop']);
+    assert.deepEqual(ask.items, ['Stop and Delete']);
+    assert.match(ask.message, /^Stop and delete "Chat 1" permanently\?/);
     assert.match(ask.detail, new RegExp(`Still busy: ${TWO}\\.`));
     assert.deepEqual(t.stub.jobCalls(), []);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), true);

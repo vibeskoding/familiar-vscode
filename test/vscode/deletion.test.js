@@ -30,22 +30,28 @@ function setup(options = {}) {
   fs.mkdirSync(sessionDir, { recursive: true });
   fs.writeFileSync(transcript, '{"type":"user"}\n');
   fs.writeFileSync(path.join(sessionDir, 'note.txt'), 'note');
-  const calls = { claude: [], confirm: [], refresh: 0, forgotten: [] };
-  let rows = [];
+  const calls = { claude: [], confirm: [], refresh: 0, forgotten: [], order: [] };
+  let listing = () => [];
   let confirmAnswer = true;
+  let onStop = () => true;
   const deletion = new Deletion({
-    agents: { list: async () => rows },
+    agents: { list: async () => listing() },
     cwdFor: (s) => s.cwd,
     runClaude: async (args) => { calls.claude.push(args); return ''; },
     confirm: async (message, detail, button) => { calls.confirm.push({ message, detail, button }); return confirmAnswer; },
-    stopJob: async (r) => { calls.claude.push(['stop', r.id]); return true; },
+    stopJob: async (r) => { calls.claude.push(['stop', r.id]); calls.order.push('stop'); return onStop(r); },
+    claim: async () => { calls.order.push('claim'); },
     refresh: () => { calls.refresh += 1; },
     forget: (s) => calls.forgotten.push(s.sessionId),
   });
   return {
     fake, deletion, blockReason, calls, scratch, configDir, cwd, transcript, sessionDir,
     session: { sessionId: SESSION_ID, cwd, title: TITLE },
-    setRows: (r) => { rows = r; },
+    setRows: (r) => { listing = () => r; },
+    /** `fn(n)` answers the n-th agents listing (1 = the one before the question). */
+    setListing: (fn) => { let n = 0; listing = () => fn((n += 1)); },
+    /** `fn(row)` runs when a job is stopped and returns whether it ended; it may change the machine, as a dying process does. */
+    setStop: (fn) => { onStop = fn; },
     setConfirm: (answer) => { confirmAnswer = answer; },
     exists: (p) => fs.existsSync(p),
     cleanup() {
@@ -75,18 +81,17 @@ test('blockReason names where a running session lives and tells the user to stop
   }
 });
 
-test('delete is refused while the session runs in a panel, another window, a terminal or the background, and nothing moves', async () => {
+test('delete is refused while the session runs in a panel, another window or a terminal, and nothing moves', async () => {
   const t = setup();
   try {
-    const running = [{ inPanel: true }, { inOtherWindow: true }, { kind: 'interactive', pid: process.pid },
-      { kind: 'background', id: JOB_ID, pid: process.pid }];
+    const running = [{ inPanel: true }, { inOtherWindow: true }, { kind: 'interactive', pid: process.pid }];
     for (const row of running) {
       t.setRows([{ sessionId: SESSION_ID, ...row }]);
       await t.deletion.run(t.session);
     }
     assert.equal(messages(t, 'warning').length, running.length);
     assert.ok(messages(t, 'warning').every((m) => /Stop it first/.test(m.message)));
-    assert.equal(t.calls.confirm.length, 0, 'no delete dialog for a running session');
+    assert.equal(t.calls.confirm.length, 0, 'no question for a session that runs where Familiar cannot stop it');
     assert.deepEqual(t.calls.claude, [], 'nothing is stopped on the way');
     assert.equal(t.exists(t.transcript), true);
   } finally {
@@ -94,33 +99,218 @@ test('delete is refused while the session runs in a panel, another window, a ter
   }
 });
 
-test('a running background session offers a Stop button that only stops; nothing is deleted', async () => {
-  const t = setup({ answers: ['Stop'] });
+test('a session that runs as a background job and anywhere else is refused: Stop and Delete needs every process to be a job Familiar can stop', async () => {
+  const t = setup();
   try {
-    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
-    await t.deletion.run(t.session);
-    const [warning] = messages(t, 'warning');
-    assert.deepEqual(warning.items, ['Stop']);
-    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]], 'stop only, no rm');
-    assert.equal(t.calls.confirm.length, 0);
+    const job = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd };
+    for (const rows of [[job, { sessionId: SESSION_ID, inPanel: true }], [job, { sessionId: SESSION_ID, kind: 'interactive', pid: process.pid }],
+      [job, { sessionId: SESSION_ID, inOtherWindow: true }], [{ ...job, id: '--all' }]]) {
+      t.setRows(rows);
+      await t.deletion.run(t.session);
+    }
+    assert.equal(messages(t, 'warning').length, 4);
+    assert.equal(t.calls.confirm.length, 0, 'no question, so no Stop button');
+    assert.deepEqual(t.calls.claude, []);
     assert.equal(t.exists(t.transcript), true);
-    assert.ok(messages(t, 'info').some((m) => /Run Delete Permanently again/.test(m.message)));
   } finally {
     t.cleanup();
   }
 });
 
-test('dismissing the Stop dialog stops nothing, and a panel or terminal row never gets a Stop button', async () => {
-  const t = setup({ answers: [] });
+test('Delete on a running background job asks once, then cancels a waiting Remove, stops the job, lists again and deletes', async () => {
+  const t = setup();
+  try {
+    // Its state says it runs in the session's folder (no worktree of its own), so the stopped row is removed with claude rm.
+    fs.mkdirSync(path.join(t.configDir, 'jobs', JOB_ID), { recursive: true });
+    fs.writeFileSync(path.join(t.configDir, 'jobs', JOB_ID, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
+    const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, state: 'blocked' };
+    const listings = [];
+    t.setListing((n) => { listings.push(n); return [n === 1 ? running : { ...running, pid: undefined, state: 'stopped' }]; });
+    let filesAtStop;
+    t.setStop(() => { filesAtStop = t.exists(t.transcript); return true; });
+    await t.deletion.run(t.session);
+    assert.equal(t.calls.confirm.length, 1, 'one question');
+    const [ask] = t.calls.confirm;
+    assert.equal(ask.message, `Stop and delete "${TITLE}" permanently?`);
+    assert.equal(ask.button, 'Stop and Delete');
+    assert.match(ask.detail, /file\(s\) move to/);
+    assert.match(ask.detail, /transcript/);
+    assert.doesNotMatch(ask.detail, /Still busy/, 'an idle job loses nothing');
+    assert.deepEqual(t.calls.order, ['claim', 'stop'], 'the waiting Remove is cancelled before the stop');
+    assert.equal(filesAtStop, true, 'nothing is deleted before the job has stopped');
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID], ['rm', JOB_ID]], 'stop, then the stopped row is removed');
+    assert.ok(listings.length >= 2, 'a fresh listing after the stop');
+    assert.equal(t.exists(t.transcript), false);
+    assert.deepEqual(t.calls.forgotten, [SESSION_ID]);
+    assert.ok(messages(t, 'info').some((m) => m.items.includes('Restore')));
+    assert.deepEqual(messages(t, 'warning'), []);
+    assert.deepEqual(messages(t, 'error'), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the listing and the plan are taken again after the stop: a job that vanished while stopping neither fails the delete nor gets a claude rm', async () => {
+  const t = setup();
+  try {
+    const jobDir = path.join(t.configDir, 'jobs', JOB_ID);
+    fs.mkdirSync(jobDir, { recursive: true });
+    fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ sessionId: SESSION_ID, cwd: t.cwd, bgIsolation: 'none' }));
+    const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, state: 'blocked' };
+    t.setListing((n) => (n === 1 ? [running] : []));
+    t.setStop(() => { fs.rmSync(jobDir, { recursive: true }); return true; });
+    await t.deletion.run(t.session);
+    assert.deepEqual(messages(t, 'error'), [], 'the plan of the first listing would have named the vanished job folder');
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID]], 'no rm for a job the fresh listing no longer has');
+    assert.equal(t.exists(t.transcript), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('answering no, or closing the question, stops and deletes nothing and does not cancel a waiting Remove', async () => {
+  const t = setup();
   try {
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
+    t.setConfirm(false);
     await t.deletion.run(t.session);
+    assert.equal(t.calls.confirm.length, 1);
+    assert.deepEqual(t.calls.order, [], 'no claim, no stop');
     assert.deepEqual(t.calls.claude, []);
+    assert.equal(t.exists(t.transcript), true);
+    assert.deepEqual(t.calls.forgotten, []);
+    assert.deepEqual(messages(t, 'info'), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a job that is working or has background tasks is named in the question: stopping ends that work', async () => {
+  const t = setup();
+  try {
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd, state: 'working' }]);
+    t.setConfirm(false);
+    await t.deletion.run(t.session);
+    assert.match(t.calls.confirm[0].detail, /Still busy: it is working right now\. Stopping it ends that work and it is not restored\./);
+    assert.match(t.calls.confirm[0].detail, /file\(s\) move to/, 'the plan is there too');
+    assert.equal(t.calls.confirm[0].button, 'Stop and Delete');
+    assert.deepEqual(t.calls.claude, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a job that does not stop: nothing is deleted and the user is told', async () => {
+  const t = setup();
+  try {
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
+    t.setStop(() => false);
+    await t.deletion.run(t.session);
+    assert.match(messages(t, 'error')[0].message, /^Could not stop "Fix the login bug", so nothing was deleted: the process did not stop/);
+    assert.equal(t.exists(t.transcript), true);
+    assert.deepEqual(t.calls.forgotten, []);
+    assert.ok(t.calls.refresh >= 1, 'the views refresh');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('after the stop, a process that still runs ends the delete: nothing moves and the message says where it runs', async () => {
+  const t = setup();
+  try {
+    const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd };
+    for (const after of [{ ...running, pid: process.pid }, { sessionId: SESSION_ID, inPanel: true, kind: 'interactive', pid: process.pid }]) {
+      t.setListing((n) => (n === 1 ? [running] : [after]));
+      await t.deletion.run(t.session);
+    }
+    const warnings = messages(t, 'warning');
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0].message, /is stopped but was not deleted: "Fix the login bug" still runs in the background \(pid \d+\)\./);
+    assert.match(warnings[1].message, /still runs in a chat panel of this window/);
+    assert.equal(t.exists(t.transcript), true);
+    assert.deepEqual(t.calls.forgotten, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('after the stop, a new job of the session, or files the user was not shown, end the delete', async () => {
+  const t = setup();
+  try {
+    const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd };
+    const stopped = { ...running, pid: undefined, state: 'stopped' };
+    t.setListing((n) => (n === 1 ? [running] : [stopped, { sessionId: SESSION_ID, kind: 'background', id: 'cd34ef56', cwd: t.cwd }]));
+    await t.deletion.run(t.session);
+    assert.match(messages(t, 'warning')[0].message, /a new background job of "Fix the login bug" started while it was stopping/);
+    // The dying process wrote a file-history folder that the plan the user saw did not hold.
+    t.setListing((n) => (n === 1 ? [running] : [stopped]));
+    t.setStop(() => {
+      fs.mkdirSync(path.join(t.configDir, 'file-history', SESSION_ID), { recursive: true });
+      fs.writeFileSync(path.join(t.configDir, 'file-history', SESSION_ID, 'a.txt'), 'x');
+      return true;
+    });
+    await t.deletion.run(t.session);
+    assert.match(messages(t, 'warning')[1].message, new RegExp(`its files changed while it was stopping \\(new: file-history/${SESSION_ID}\\)`));
+    assert.equal(t.exists(t.transcript), true, 'nothing moved');
+    assert.equal(fs.existsSync(path.join(t.configDir, 'file-history', SESSION_ID)), true);
+    assert.deepEqual(t.calls.forgotten, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('after the stop, a listing or a plan that fails ends the delete with the reason', async () => {
+  const t = setup();
+  try {
+    const running = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd };
+    t.setListing((n) => { if (n === 1) return [running]; throw new Error('claude agents failed'); });
+    await t.deletion.run(t.session);
+    assert.match(messages(t, 'error')[0].message, /is stopped, but Delete cannot check that nothing else runs, so nothing was deleted: claude agents failed/);
+    assert.equal(t.exists(t.transcript), true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session that cannot be planned is refused before anything is asked or stopped', async () => {
+  const t = setup();
+  const { trash } = require(path.join(REPO, 'src', 'core'));
+  const original = trash.planDelete;
+  try {
+    trash.planDelete = async () => { throw new Error('boom'); };
+    t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd }]);
+    await t.deletion.run(t.session);
+    assert.equal(messages(t, 'error')[0].message, `Cannot delete "${TITLE}": boom`);
+    assert.equal(t.calls.confirm.length, 0);
+    assert.deepEqual(t.calls.order, []);
+  } finally {
+    trash.planDelete = original;
+    t.cleanup();
+  }
+});
+
+test('two background jobs of one session are both stopped before the delete', async () => {
+  const t = setup();
+  try {
+    const a = { sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, cwd: t.cwd };
+    const b = { ...a, id: 'cd34ef56' };
+    t.setListing((n) => (n === 1 ? [a, b] : [{ ...a, pid: undefined }, { ...b, pid: undefined }]));
+    await t.deletion.run(t.session);
+    assert.deepEqual(t.calls.claude, [['stop', JOB_ID], ['stop', 'cd34ef56']]);
+    assert.equal(t.exists(t.transcript), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('dismissing the question of a job that cannot be stopped from here never offers a button', async () => {
+  const t = setup();
+  try {
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: JOB_ID, pid: DEAD_PID, inPanel: true }]);
     await t.deletion.run(t.session);
     t.setRows([{ sessionId: SESSION_ID, kind: 'background', id: '--all', pid: DEAD_PID }]);
     await t.deletion.run(t.session);
-    assert.deepEqual(messages(t, 'warning').slice(1).map((m) => m.items), [[], []]);
+    assert.deepEqual(messages(t, 'warning').map((m) => m.items), [[], []]);
     assert.deepEqual(t.calls.claude, []);
   } finally {
     t.cleanup();
@@ -212,11 +402,7 @@ test('a stopped background row without a readable state is not given to claude r
 test('a process that appears between the dialog and the move aborts the delete', async () => {
   const t = setup();
   try {
-    let listings = 0;
-    t.deletion.deps.agents.list = async () => {
-      listings += 1;
-      return listings === 1 ? [] : [{ sessionId: SESSION_ID, kind: 'interactive', pid: process.pid }];
-    };
+    t.setListing((n) => (n === 1 ? [] : [{ sessionId: SESSION_ID, kind: 'interactive', pid: process.pid }]));
     await t.deletion.run(t.session);
     assert.equal(t.exists(t.transcript), true, 'executeDelete re-checked and refused');
     assert.ok(messages(t, 'error').some((m) => /Delete failed: .*still running/i.test(m.message)));

@@ -32,7 +32,7 @@ body:
   - type: input
     id: vscode-version
     attributes:
-      label: VS Code version
+      label: Visual Studio Code version
       description: Help > About
     validations:
       required: true
@@ -68,5 +68,5 @@ body:
     id: logs
     attributes:
       label: Logs or screenshots
-      description: Output from the Familiar output channel or Developer Tools, if relevant. Redact private text.
+      description: Messages from Help > Toggle Developer Tools > Console, if relevant. Redact private text.
       render: text

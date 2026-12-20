@@ -136,7 +136,7 @@ test('Delete All Sessions stops the running jobs first, asks once naming how man
     await t.command('familiar.group.delete', node);
     assert.equal(warnings(t).length, 1);
     const [ask] = warnings(t);
-    assert.ok(ask.message.startsWith('Delete 4 session(s) of "proj-a" permanently?'));
+    assert.ok(ask.message.startsWith('Delete 4 session(s) of "proj-a"?'));
     assert.deepEqual(ask.items, ['Stop and Delete']);
     assert.match(ask.detail, /2 of them run in Background and are stopped first/);
     assert.match(ask.detail, /· Chat 1 \(stopped first\)\n· Chat 2 \(stopped first\)\n· Chat 3\n· Chat 4/);

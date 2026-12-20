@@ -249,7 +249,7 @@ test('a Projects folder carries the sessions of its whole subtree, is marked run
 });
 
 test('Delete All Sessions… on a Projects folder says the folder stays, deletes only the conversations, and the folder is untouched', async () => {
-  const t = window({ answers: ['Delete Permanently'] });
+  const t = window({ answers: ['Delete'] });
   try {
     const project = t.dir('project-to-keep');
     fs.writeFileSync(path.join(project, 'keep.txt'), 'mine');
@@ -258,7 +258,7 @@ test('Delete All Sessions… on a Projects folder says the folder stays, deletes
     const folder = { section: 'projects', path: project, label: 'project-to-keep', sessions: [{ sessionId: sid(1), cwd: project, title: 'A' }, { sessionId: sid(2), cwd: project, title: 'B' }] };
     await t.command('familiar.group.delete', { folder });
     const ask = warnings(t)[0];
-    assert.match(ask.message, /Delete 2 session\(s\) of "project-to-keep" permanently\?/);
+    assert.match(ask.message, /Delete 2 session\(s\) of "project-to-keep"\?/);
     assert.ok(ask.detail.includes(`the folder ${project} and its files stay`), ask.detail);
     assert.equal(fs.existsSync(t.transcriptIn(project, sid(1))), false);
     assert.equal(fs.existsSync(t.transcriptIn(project, sid(2))), false);
@@ -269,7 +269,7 @@ test('Delete All Sessions… on a Projects folder says the folder stays, deletes
 });
 
 test('Delete never runs claude rm for a job with a worktree of its own (that would delete the folder); other jobs are removed', async () => {
-  const t = window({ answers: ['Delete Permanently'] });
+  const t = window({ answers: ['Delete'] });
   try {
     const project = t.dir('worktree-project');
     t.write(project, sid(1));
@@ -290,7 +290,7 @@ test('Delete never runs claude rm for a job with a worktree of its own (that wou
 });
 
 test('Delete fails closed: no claude rm for a job whose state cannot be read (missing, not JSON)', async () => {
-  const t = window({ answers: ['Delete Permanently'] });
+  const t = window({ answers: ['Delete'] });
   try {
     const project = t.dir('unreadable-state');
     t.write(project, sid(1));

@@ -7,7 +7,8 @@ const { host, ids, model, sources, tasks, text, trash, util } = require('../core
 const { cliMessage, jobCwd } = require('./cli');
 
 const RESTORE = 'Restore';
-const DELETE = 'Delete Permanently';
+const DELETE = 'Delete';
+const RESTORE_COMMAND_TITLE = 'Restore Deleted Session…';
 const MAX_PLAN_LINES = 12;
 const MAX_CONFLICTS = 3;
 
@@ -15,6 +16,9 @@ const STOP_AND_DELETE = 'Stop and Delete';
 const CONCURRENCY = 4;
 const MAX_TITLES_SHOWN = 8;
 const RECENT_LIST_MS = 1000;
+
+/** The detail line of every delete question: the files are moved, not erased, and where to get them back. */
+const trashLine = (files, root) => `${files} file(s) move to Familiar's trash (${root}); ${RESTORE_COMMAND_TITLE} brings them back:`;
 
 /** True while the row's process runs anywhere: a background pid, a terminal, or a chat panel here or in another window. */
 const isRunningRow = (r) => Boolean(r.inPanel || r.inOtherWindow || r.pid);
@@ -159,7 +163,7 @@ class Deletion {
     const plan = await this.plan(s, rows, title);
     if (!plan) return;
     const details = [this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE];
-    if (!await this.deps.confirm(`Delete "${title}" permanently?`, details.join('\n'), DELETE)) return;
+    if (!await this.deps.confirm(`Delete "${title}"?`, details.join('\n'), DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
     await this.execute(s, rows, plan, title);
   }
@@ -207,7 +211,7 @@ class Deletion {
     if (!plan) return;
     const guard = await this.busyGuard(running);
     const details = [guard && tasks.lossNote(guard), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
-    if (!await this.deps.confirm(`Stop and delete "${title}" permanently?`, details.join('\n'), STOP_AND_DELETE)) return;
+    if (!await this.deps.confirm(`Stop and delete "${title}"?`, details.join('\n'), STOP_AND_DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
     const { release, why } = await this.holdSession(s, title);
     if (!release) {
@@ -289,7 +293,7 @@ class Deletion {
   /** The count of files and where they go: the first line of the plan in the confirm dialog. */
   summaryOf(plan) {
     const files = plan.items.reduce((sum, i) => sum + i.files, 0);
-    return `${files} file(s) move to ${plan.trashRoot}, where Restore Deleted Session finds them:`;
+    return trashLine(files, plan.trashRoot);
   }
 
   /** Remove the stopped rows, move the files, forget the groups and marks of `s`; throws when it cannot (the caller reports it). */
@@ -339,7 +343,7 @@ class Deletion {
     }
     const busy = await this.busyOf(planned);
     const stops = planned.filter((i) => i.running.length).length;
-    const question = `Delete ${planned.length} session(s) of "${name}" permanently?`;
+    const question = `Delete ${planned.length} session(s) of "${name}"?`;
     if (!await this.deps.confirm(question, this.manyDetail(planned, busy, stops, folder), stops ? STOP_AND_DELETE : DELETE)) return;
     if (this.deps.claim) for (const i of planned) await this.deps.claim(i.s);
     let results;
@@ -392,7 +396,7 @@ class Deletion {
     const stopLine = stops ? [`${stops} of them run in Background and are stopped first: each process ends after its current step is interrupted.`] : [];
     const busyLine = busy.size ? [`${busy.size} of them ${busy.size === 1 ? 'is' : 'are'} still busy: stopping ends that work and it is not restored.`] : [];
     const kept = folder ? `Only the conversations are deleted: the folder ${folder} and its files stay.` : 'Only the conversations are deleted: no folder or project file is touched.';
-    return [...stopLine, ...busyLine, `${files} file(s) move to ${planned[0].plan.trashRoot}, where Restore Deleted Session finds them:`, ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
+    return [...stopLine, ...busyLine, trashLine(files, planned[0].plan.trashRoot), ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
   }
 
   /**

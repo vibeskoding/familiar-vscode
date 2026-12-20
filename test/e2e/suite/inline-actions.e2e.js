@@ -105,12 +105,12 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       await session.expand('Background', 'beta');
       const listed = session.agentsCalls();
       await session.clickAction('Background', NOTES.name, DELETE);
-      const text = `Delete "${NOTES.name}" permanently?`;
+      const text = `Delete "${NOTES.name}"?`;
       const question = await questionWith(text, listed);
-      assert.deepEqual(question.buttons.map((b) => b.label), ['Delete Permanently']);
+      assert.deepEqual(question.buttons.map((b) => b.label), ['Delete']);
       assert.equal((await session.ownNotices()).length, 1, 'one notification: the click on the button did not also open the session');
       assert.deepEqual(calls(), [], 'nothing runs before the answer');
-      assert.ok(await session.clickNoticeButton(text, 'Delete Permanently'));
+      assert.ok(await session.clickNoticeButton(text, 'Delete'));
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(NOTES.name)));
       const done = await questionWith(`Deleted "${NOTES.name}"`);
       assert.deepEqual(done.buttons.map((b) => b.label), ['Restore']);
@@ -126,7 +126,7 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       assert.deepEqual(await session.hoverActions('Background', LIVE.name), [STOP, KILL, DELETE]);
       const listed = session.agentsCalls();
       await session.clickAction('Background', LIVE.name, DELETE);
-      const text = `Stop and delete "${LIVE.name}" permanently?`;
+      const text = `Stop and delete "${LIVE.name}"?`;
       const question = await questionWith(text, listed);
       assert.deepEqual(question.buttons.map((b) => b.label), ['Stop and Delete']);
       assert.match(question.text, /Still busy: it is working right now/, 'the work that stopping ends is named');

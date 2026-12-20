@@ -11,6 +11,7 @@ const OTHER_SESSION_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
 const JOB_ID = 'ab12cd34';
 const DEAD_PID = 2147483646;
 const TITLE = 'Fix the login bug';
+const RESTORE_TITLE = require(path.join(REPO, 'package.json')).contributes.commands.find((c) => c.command === 'familiar.restoreDeleted').title;
 
 /** A scratch Claude config folder with one saved session, the Deletion class bound to a fresh fake, and its recordings. */
 function setup(options = {}) {
@@ -142,7 +143,7 @@ test('Delete on a running background job asks once, then cancels a waiting Remov
     await t.deletion.run(t.session);
     assert.equal(t.calls.confirm.length, 1, 'one question');
     const [ask] = t.calls.confirm;
-    assert.equal(ask.message, `Stop and delete "${TITLE}" permanently?`);
+    assert.equal(ask.message, `Stop and delete "${TITLE}"?`);
     assert.equal(ask.button, 'Stop and Delete');
     assert.match(ask.detail, /file\(s\) move to/);
     assert.match(ask.detail, /transcript/);
@@ -348,11 +349,13 @@ test('the confirm dialog shows the dry run: file count, trash folder and each it
     t.setConfirm(false);
     await t.deletion.run(t.session);
     const [ask] = t.calls.confirm;
-    assert.equal(ask.button, 'Delete Permanently');
-    assert.match(ask.message, new RegExp(`Delete "${TITLE}" permanently\\?`));
+    assert.equal(ask.button, 'Delete');
+    assert.match(ask.message, new RegExp(`Delete "${TITLE}"\\?`));
     assert.ok(ask.detail.includes(path.join(t.configDir, 'trash')), 'names the trash folder');
     assert.match(ask.detail, /2 file\(s\) move to/);
     assert.match(ask.detail, /transcript/);
+    assert.ok(ask.detail.includes(`Familiar's trash`) && ask.detail.includes(`${RESTORE_TITLE} brings them back`), 'says the files are moved and how to get them back');
+    assert.doesNotMatch(ask.message + ask.detail, /permanent/i, 'nothing says permanent: Delete moves the files to a restorable trash');
     assert.equal(t.exists(t.transcript), true);
     assert.equal(t.exists(t.sessionDir), true);
     assert.equal(t.calls.claude.length, 0);

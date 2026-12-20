@@ -188,7 +188,7 @@ test('Delete on a running session: the Stop and Delete question names the work i
     await t.command('familiar.deletePermanently', { session: row });
     const ask = warnings(t)[0];
     assert.deepEqual(ask.items, ['Stop and Delete']);
-    assert.match(ask.message, /^Stop and delete "Chat 1" permanently\?/);
+    assert.match(ask.message, /^Stop and delete "Chat 1"\?/);
     assert.match(ask.detail, new RegExp(`Still busy: ${TWO}\\.`));
     assert.deepEqual(t.stub.jobCalls(), []);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), true);

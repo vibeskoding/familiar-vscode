@@ -104,7 +104,7 @@ test('Delete All on a custom group stops its running jobs first and deletes ever
     const ungrouped = await nodeLabelled(t, 'background', 'Ungrouped');
     await t.command('familiar.group.delete', ungrouped);
     const [ask] = warnings(t);
-    assert.ok(ask.message.startsWith('Delete 2 session(s) of "Ungrouped" permanently?'));
+    assert.ok(ask.message.startsWith('Delete 2 session(s) of "Ungrouped"?'));
     assert.match(ask.detail, /1 of them run in Background and are stopped first/);
     assert.match(ask.detail, /Only the conversations are deleted: no folder or project file is touched\./, 'a group has no folder to name');
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop'), [['stop', 'ab12cd03']]);
@@ -119,7 +119,7 @@ test('Delete All on a custom group stops its running jobs first and deletes ever
 });
 
 test('an empty custom group says there is nothing to do, for Stop All, Kill All and Delete All', async () => {
-  const { t } = customWindow({ answers: ['Stop', 'Kill', 'Stop and Delete', 'Delete Permanently'] });
+  const { t } = customWindow({ answers: ['Stop', 'Kill', 'Stop and Delete', 'Delete'] });
   try {
     const empty = await nodeLabelled(t, 'background', 'empty');
     for (const id of ['stop', 'kill', 'delete']) await t.command(`familiar.group.${id}`, empty);
@@ -217,7 +217,7 @@ test('a running archived row is "archived.running"; Stop, Kill and Delete work o
     assert.deepEqual(kill.pids, [DEAD_PID], 'Kill acts at once, no question');
     assert.deepEqual(warnings(t), []);
     await t.command('familiar.deletePermanently', running);
-    assert.match(warnings(t)[0].message, /^Stop and delete "Chat 1" permanently\?/);
+    assert.match(warnings(t)[0].message, /^Stop and delete "Chat 1"\?/);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), false, 'deleted');
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(2))), true);
   } finally {
@@ -227,11 +227,11 @@ test('a running archived row is "archived.running"; Stop, Kill and Delete work o
 });
 
 test('Delete on a stopped archived row asks the plain question and deletes', async () => {
-  const { t, a } = archivedWindow({ answers: ['Delete Permanently'] });
+  const { t, a } = archivedWindow({ answers: ['Delete'] });
   try {
     const stopped = (await archivedRows(t)).find((r) => r.session.name === 'Chat 2');
     await t.command('familiar.deletePermanently', stopped);
-    assert.match(warnings(t)[0].message, /^Delete "Chat 2" permanently\?/);
+    assert.match(warnings(t)[0].message, /^Delete "Chat 2"\?/);
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop'), [], 'nothing to stop');
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(2))), false);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), true);
@@ -292,12 +292,12 @@ test('Delete All names the busy jobs first and says how many are busy', async ()
 });
 
 test('Delete All with nothing running keeps the plain question and button', async () => {
-  const t = window({ answers: ['Delete Permanently'] });
+  const t = window({ answers: ['Delete'] });
   try {
     const a = t.dir('proj-a');
     const sessions = [listed(t, 1, a, { pid: undefined, state: 'done' }), listed(t, 2, a, { pid: undefined, state: 'done' })];
     await t.command('familiar.group.delete', { folder: { section: 'background', label: 'proj-a', path: a, sessions } });
-    assert.deepEqual(warnings(t)[0].items, ['Delete Permanently']);
+    assert.deepEqual(warnings(t)[0].items, ['Delete']);
     assert.doesNotMatch(warnings(t)[0].detail, /stopped first/);
     assert.match(infos(t).at(-1).message, /^Deleted 2 of 2 sessions of "proj-a"; skipped 0\./);
   } finally {
@@ -319,7 +319,7 @@ test('Delete All skips and counts sessions open in a chat panel, a terminal or a
     const both = listed(t, 6, a);
     t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: a, name: 'Chat 6', pid: DEAD_PID, inPanel: true });
     await t.command('familiar.group.delete', { folder: { section: 'projects', label: 'proj-a', path: a, sessions: [saved, running, inPanel, terminal, otherWindow, both] } });
-    assert.ok(warnings(t)[0].message.startsWith('Delete 2 session(s) of "proj-a" permanently?'), warnings(t)[0].message);
+    assert.ok(warnings(t)[0].message.startsWith('Delete 2 session(s) of "proj-a"?'), warnings(t)[0].message);
     assert.deepEqual(t.stub.jobCalls().filter((c) => c[0] === 'stop'), [['stop', 'ab12cd02']]);
     for (const n of [1, 2]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), false, `session ${n} deleted`);
     for (const n of [3, 4, 5, 6]) assert.equal(fs.existsSync(t.transcriptIn(a, sid(n))), true, `session ${n} kept`);

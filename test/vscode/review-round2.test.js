@@ -12,8 +12,6 @@ const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
 const FOLDER = path.join(__dirname);
 const AGENTS = 'agents --json --all';
-// Longer than the 10 s timeout of a Windows process query, which a listing may wait for.
-const LISTING_WAIT_MS = 15000;
 const SESSIONS = 30;
 
 /** Replace `host.run` with a recorder that answers the agents listing with `listing()`. */
@@ -93,7 +91,7 @@ test('one render reads the store once, however many sessions there are', async (
     // The listing also takes a process snapshot, which can take seconds on Windows: wait for the rows, not a fixed delay.
     // A loading row stands in until the first listing arrives: wait for the session rows, which are what read the store. The
     // sessions of this window's only folder are top-level rows (no folder node).
-    await waitFor(async () => (await children('background')).some((n) => n.session), 'the listed rows', LISTING_WAIT_MS);
+    await waitFor(async () => (await children('background')).some((n) => n.session), 'the listed rows');
     const { globalState } = run.context;
     const original = globalState.keys;
     let reads = 0;

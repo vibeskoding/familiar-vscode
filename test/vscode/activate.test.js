@@ -9,8 +9,6 @@ const { activateExtension, spyOnTimers, waitFor } = require('./harness');
 const MISSING_TEXT = 'Claude Code CLI not found. Install Claude Code or set familiar.claudePath.';
 const SETTLE_MS = 150;
 const SECOND_MS = 1000;
-// Longer than the 10 s timeout of a Windows process query, which the first heartbeat may wait for.
-const HEARTBEAT_WAIT_MS = 15 * SECOND_MS;
 const MAX_POLL_MS = 3600 * SECOND_MS;
 const INDEX_DELAY_MS = 20000;
 const commandIds = MANIFEST.contributes.commands.map((c) => c.command);
@@ -163,9 +161,9 @@ test('poll intervals are clamped at runtime: hidden [10, 3600] s, bad values fal
       const run = activateExtension({ settings: { 'familiar.claudePath': path.join(__dirname, 'no-such'), ...settings } });
       try {
         // The next poll is armed only after the first one has finished, and that includes the heartbeat's process query, which
-        // a Windows runner can take up to its 10 s timeout to answer: bound each wait by that, not by the 5 s default.
-        await waitFor(() => errorsOf(run).length > 0, 'the first poll', HEARTBEAT_WAIT_MS);
-        await waitFor(() => delays.includes(expected), `a ${expected} ms timer for ${JSON.stringify(settings)} (saw ${delays})`, HEARTBEAT_WAIT_MS);
+        // a Windows runner can take up to its 10 s timeout to answer: the default bound (SLOWEST_RUNNER_MS, 15 s) covers it.
+        await waitFor(() => errorsOf(run).length > 0, 'the first poll');
+        await waitFor(() => delays.includes(expected), `a ${expected} ms timer for ${JSON.stringify(settings)} (saw ${delays})`);
       } finally {
         run.cleanup();
       }
@@ -259,7 +257,7 @@ test('hidden mode arms only the agents poll and the recovery timer: no heartbeat
       await waitFor(() => errorsOf(run).length > 0, 'the first agents poll');
       // The poll re-arms after its heartbeat, whose first process snapshot can take seconds on Windows (a PowerShell
       // query), so wait for the hidden poll itself instead of a fixed delay; then let anything else that would arm settle.
-      await waitFor(() => delays.includes(30 * SECOND_MS), 'the hidden poll to be armed', HEARTBEAT_WAIT_MS);
+      await waitFor(() => delays.includes(30 * SECOND_MS), 'the hidden poll to be armed');
       await delay(SETTLE_MS);
       assert.equal(timers.live.size, 2, `armed: ${[...delays]}`);
       assert.ok(delays.includes(30 * SECOND_MS), 'the hidden poll');

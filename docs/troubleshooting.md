@@ -23,6 +23,14 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 - Or use **Attach to Terminal**.
 - For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
+## "already runs" when I open a chat
+
+`"<name>" already runs (pid N) in a terminal or in a window Familiar cannot identify, so it is not opened a second time`: the chat has a live process that is not in this window's chat panel and not in a window Familiar recognises. A second process on the same conversation would fork it, so Familiar starts nothing.
+
+- Focus the window or terminal that runs it (a `claude` in a terminal, or a Visual Studio Code window where Familiar is off, or is a different profile or product).
+- Or stop it there first (exit the terminal session, or close the chat tab), then open it from Familiar. The row follows on the next refresh.
+- Familiar recognises another window only through a small heartbeat file that each window's Familiar writes (or an extension-host process that says `--type=extensionHost`, which Visual Studio Code 1.151.1 desktop does not have). If a warning says Familiar cannot record that this window is running, fix the permissions of Familiar's storage folder for this window; until then other windows cannot see this window's chats.
+
 ## A move refuses or fails
 
 - "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.

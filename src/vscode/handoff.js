@@ -147,6 +147,20 @@ class Handoff {
   }
 
   /**
+   * True, after a notice, when `s` runs as an interactive process whose window Familiar cannot identify (a `claude` in a
+   * terminal, or a chat of a window without Familiar): opening it again would start a second process on one conversation
+   * (a fork), so nothing is opened. The row is read as the latest listing shows it (a click from the bell can be old) and
+   * the process is probed once, so a chat that ended meanwhile opens as usual. The notice is not awaited and has no button:
+   * the way on is in the window or terminal that runs it. O(sessions) for the lookup, one signal-0 probe.
+   */
+  refuseUnidentified(s) {
+    const row = this.currentOf(s);
+    if (!model.runsInUnknownPlace(row) || !host.alive(row.pid)) return false;
+    notify.info(`"${model.labelOf(row)}" already runs (pid ${row.pid}) in a terminal or in a window Familiar cannot identify, so it is not opened a second time: two processes on one conversation would fork it. Focus the window or terminal that runs it, or stop it there first and then open it again.`);
+    return true;
+  }
+
+  /**
    * True, after offering a move, when opening `s` would start it in its own folder and that folder no longer exists (it was
    * renamed or deleted, or its drive is not mounted): a conversation continues only in its own folder, so moving it is the
    * way on. A background job that is running is attached by its id and is not affected. One `stat`. The offer is a
@@ -227,6 +241,7 @@ class Handoff {
    */
   async openInChatPanel(s) {
     await this.claim(s);
+    if (this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
@@ -263,6 +278,7 @@ class Handoff {
       notify.info(`"${model.labelOf(s)}" is open in a chat panel; send it to Background first.`);
       return;
     }
+    if (this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     let id = s.kind === 'background' ? s.id : undefined;
     // Starting the background job is what must happen once: a second click, or another window, that arrives meanwhile does nothing.
@@ -433,6 +449,7 @@ class Handoff {
       await this.deps.inFolderWindow(s.cwd, { action: 'focus', name: s.name, sessionId: s.sessionId });
       return;
     }
+    if (this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);
       return;

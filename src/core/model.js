@@ -411,9 +411,25 @@ function requireSessionId(sessionId) {
   return sessionId;
 }
 
-/** True for a VS Code extension host command line (NUL- or space-separated). */
+/**
+ * True for a VS Code extension host command line (NUL- or space-separated) that says `--type=extensionHost`: how older
+ * desktop builds and some other hosts name it. It is a fallback only. VS Code 1.151.1 desktop runs its extension hosts as
+ * `--type=utility --utility-sub-type=node.mojom.NodeService`, the same line as its pty host and other helpers, so this
+ * returns false there and no command-line rule can tell them apart (matching NodeService would also match the pty host
+ * whose child is a terminal's `claude`). A window is then recognised only through its registry heartbeat
+ * (`windows.js`); a chat in a window that is not recognised is an unknown-home row (`runsInUnknownPlace`).
+ */
 function isExtensionHost(cmdline) {
   return /(^|[\s\0])--type=extensionHost([\s\0]|$)/.test(String(cmdline || ''));
+}
+
+/**
+ * True for an interactive row with a live process that is neither in this window's chat panel nor in a window Familiar
+ * identified: a `claude` in a terminal, or a chat of a window without Familiar. Its home is unknown, so opening it again
+ * would start a second process on one conversation (a fork). O(1).
+ */
+function runsInUnknownPlace(s) {
+  return Boolean(s) && s.kind !== 'background' && Boolean(s.sessionId) && Number.isSafeInteger(s.pid) && s.pid > 0 && !s.inPanel && !s.inOtherWindow;
 }
 
 /** Claude Code's project folder name for a working directory. */
@@ -587,6 +603,6 @@ function countSessions(node) {
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
+  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

@@ -1,6 +1,6 @@
 # Notice
 
-Familiar for VS Code (extension id `vibeskoding.familiar`, repository `familiar-vscode`), version 0.1.0.
+Familiar for Visual Studio Code (extension id `vibeskoding.familiar`, repository `familiar-vscode`).
 
 ## Copyright and licence
 

@@ -1,6 +1,6 @@
 # Familiar documentation
 
-Familiar for VS Code is a companion to the Claude Code extension: it keeps your Claude Code sessions working when you close the chat tab, and lists, searches and organises your sessions in one sidebar. Familiar's main app is for mobile ([in development](https://github.com/vibeskoding/familiar-mobile)).
+Familiar for Visual Studio Code is a companion to the Claude Code extension: it keeps your Claude Code sessions working when you close the chat tab, and lists, searches and organises your sessions in one sidebar. Familiar's main app is for mobile ([in development](https://github.com/vibeskoding/familiar-mobile)).
 
 > Familiar is an independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic PBC.
 

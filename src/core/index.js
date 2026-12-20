@@ -1,5 +1,5 @@
 'use strict';
-// Platform-neutral core of Familiar for VS Code (no `vscode` import), so it is testable without VS Code.
+// Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
   grouping: require('./grouping'),
   host: require('./host'),

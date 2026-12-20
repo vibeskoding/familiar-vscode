@@ -1,6 +1,6 @@
 {
   "name": "familiar",
-  "displayName": "Familiar for VS Code",
+  "displayName": "Familiar for Visual Studio Code",
   "description": "A companion to the Claude Code extension: close the chat tab and the session keeps working in the background; search, resume and manage every session from one sidebar. The VS Code side of Familiar, whose main app is for mobile. Unofficial, no telemetry.",
   "version": "0.1.5",
   "publisher": "vibeskoding",

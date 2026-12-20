@@ -1,6 +1,8 @@
-# Familiar for VS Code
+<img src="https://raw.githubusercontent.com/vibeskoding/familiar-vscode/main/media/icon.png" alt="Familiar icon: a black cat with green eyes in front of an orange moon" width="96" height="96">
 
-**A companion to the Claude Code extension: every session in one sidebar, and a chat tab you close keeps working in the background.**
+# Familiar for Visual Studio Code
+
+**A companion to the Claude Code extension for Visual Studio Code: every session in one sidebar, and a chat tab you close keeps working in the background.**
 
 Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile). This extension is its VS Code side: it works next to the official Claude Code extension and does not replace it.
 
@@ -8,10 +10,22 @@ Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding
 [![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Open VSX](https://img.shields.io/open-vsx/v/vibeskoding/familiar?label=Open%20VSX)](https://open-vsx.org/extension/vibeskoding/familiar)
 [![License: MIT](https://img.shields.io/github/license/vibeskoding/familiar-vscode)](LICENSE)
+[![Sponsor](https://img.shields.io/github/sponsors/ifundeasy?label=Sponsor)](https://github.com/sponsors/ifundeasy)
 
 ![Familiar: a black cat with green eyes in front of a moon, and the line "Summon AI agents that never leave. Close the tab, they keep working."](docs/assets/social-preview.png)
 
-## What it does
+## Why Familiar
+
+The official Claude Code extension gives you a chat panel. Familiar fills the gaps around it:
+
+| Without Familiar | With Familiar |
+|---|---|
+| Closing a chat tab stops its session, even in the middle of a task. | The session moves to **Background** and keeps working, including the step that was interrupted. |
+| Background agents live in a terminal (`claude agents`), out of sight. | They are in the sidebar with a colour per state, and you get a notice when one needs your input. |
+| The chat panel lists and resumes only the sessions of the folder open in this window. | Every session of every folder and window in one place, grouped by project, and you can move a session to another folder. |
+| Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
+| Stopping or cleaning up sessions means terminal commands. | **Stop**, **Kill** and **Delete** buttons on every session and every folder. |
+
 
 - **Keeps work going.** Close a chat tab and the session does not stop. It moves to **Background** and carries on, even a step that was interrupted.
 - **One place for every session.** Saved conversations, running agents and archived work, grouped by project, each with a colour for its state.
@@ -27,11 +41,15 @@ Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding
 4. Close the chat tab. The session appears in **Background** and keeps working. Click it to bring it back.
 5. Point at a session row to see its buttons: **Stop** and **Kill** for a running session, and **Delete**. Delete asks first and moves the conversation to a trash that **Restore Deleted Session…** can recover.
 
-## Requirements
+## What you need
 
-- VS Code 1.94 or newer.
-- The Claude Code CLI, installed and signed in, with background sessions. Check in a terminal: `claude agents` opens the agent view.
-- Optional: the official Claude Code extension for VS Code. Without it, sessions open in a terminal.
+| | Needed? | Why |
+|---|---|---|
+| VS Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
+| [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. Tested with Claude Code 2.1.348 and 2.1.353. |
+| The official Claude Code extension for VS Code | Recommended | Sessions open in its chat panel. Without it, they open in a terminal. |
+
+Nothing else: no account, no server, no extra runtime.
 
 ## Settings
 

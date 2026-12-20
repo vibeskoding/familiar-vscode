@@ -1,6 +1,6 @@
-# Familiar for VS Code — project instructions
+# Familiar for Visual Studio Code — project instructions
 
-Familiar for VS Code (Marketplace id `vibeskoding.familiar`, package `familiar-vscode`) is a companion to the Claude Code
+Familiar for Visual Studio Code (Marketplace id `vibeskoding.familiar`, package `familiar-vscode`) is a companion to the Claude Code
 VS Code extension: it puts every Claude Code session in one VS Code sidebar and keeps a session working in the background
 after its chat tab closes. Familiar's main product is the mobile app (`familiar-mobile`); Familiar exists only as the mobile
 app and this extension (no separate core library or web app, decided 2026-12-21). Public, open source, MIT, copyright
@@ -44,6 +44,8 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   Plain-text references are fine ("works with Claude Code"). The setting `familiar.claudePath` names the CLI it points to.
 - Interop identifiers stay as they are: `anthropic.claude-code`, `claude-vscode.renameSessionTab`, webview id
   `claudeVSCodePanel`, `vscode://anthropic.claude-code/open`.
+- Microsoft brand rules (https://code.visualstudio.com/brand, read 2026-12-21): name it "Familiar for Visual Studio Code",
+  never "VS Code Familiar" or "Familiar for VS Code"; write "Visual Studio Code" at its first mention in user-facing text.
 - No spark, starburst or asterisk shapes (including codicons such as `sparkle`), no terracotta `#D97757` or cream palette.
 - The disclaimer stays in `README.md`, `docs/index.md` and the long Marketplace description: "Familiar is an
   independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and

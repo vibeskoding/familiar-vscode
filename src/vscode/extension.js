@@ -657,7 +657,9 @@ function activate(context) {
     }
     const guard = model.isRunningJob(s) ? await tasks.checkStop(s) : undefined;
     if (guard && !guard.ok) {
-      notify.warn(`"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
+      notify.warn(guard.unknown
+        ? `"${model.labelOf(s)}": ${guard.reason}, so it was not renamed. Stop it first (Stop), then rename it.`
+        : `"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
       return;
     }
     await renameViaCli(s, name);

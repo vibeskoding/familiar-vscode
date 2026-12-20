@@ -233,12 +233,47 @@ test('an unreadable launch record: Move and Stop All skip the idle session and s
     running(t, 2, a, 0);
     await ready(t);
     await t.command('familiar.moveHere', { session: row });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${UNKNOWN}), so it was not moved. Move it once it is idle.`);
+    assert.equal(warnings(t).at(-1).message, `"Chat 1": ${UNKNOWN}, so it was not moved. Stop it first (Stop), then move it.`);
     assert.deepEqual(t.stub.jobCalls(), []);
     const node = await groupNode(t, 'proj-a');
     await t.command('familiar.group.stop', node);
     assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')), ['stop ab12cd02'], 'only the session that can be read is stopped');
-    assert.equal(infos(t).at(-1).message, 'Stopped 1 of 2 sessions of "proj-a"; skipped 1 (still running background tasks).');
+    assert.equal(infos(t).at(-1).message, 'Stopped 1 of 2 sessions of "proj-a"; skipped 1 (background tasks Familiar cannot read).');
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const [command, answers, expected] of [
+  ['familiar.group.moveHere', ['Stop and Move'], 'Moved 1 of 3 sessions to "vscode". Skipped 2: 1 with background tasks Familiar cannot read, 1 working or still running background tasks.'],
+  ['familiar.group.stop', ['Stop'], 'Stopped 1 of 3 sessions of "proj-a"; skipped 1 (still running background tasks); skipped 1 (background tasks Familiar cannot read).'],
+]) {
+  test(`an unreadable launch record: ${command} counts the unreadable session apart from the busy one, and never says to wait`, async () => {
+    const t = window({ answers });
+    try {
+      const a = t.dir('proj-a');
+      unreadable(t, 1, a);
+      running(t, 2, a, 2);
+      running(t, 3, a, 0);
+      const node = await groupNode(t, 'proj-a');
+      await t.command(command, node);
+      assert.equal(infos(t).at(-1).message, expected);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('an unreadable launch record: Stop All with only that session asks nothing and names it', async () => {
+  const t = window({ answers: ['Stop'] });
+  try {
+    const a = t.dir('proj-a');
+    unreadable(t, 1, a);
+    const node = await groupNode(t, 'proj-a');
+    await t.command('familiar.group.stop', node);
+    assert.equal(warnings(t).length, 0);
+    assert.deepEqual(t.stub.jobCalls(), []);
+    assert.equal(infos(t).at(-1).message, 'Nothing to stop in "proj-a": 1 session(s) skipped (background tasks Familiar cannot read).');
   } finally {
     t.cleanup();
   }
@@ -282,7 +317,7 @@ test('an unreadable launch record: Rename refuses and stops nothing', async () =
     await ready(t);
     t.run.fake.state.input = 'A new name';
     await t.command('familiar.rename', { session: row });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${UNKNOWN}); rename it once it is idle.`);
+    assert.equal(warnings(t).at(-1).message, `"Chat 1": ${UNKNOWN}, so it was not renamed. Stop it first (Stop), then rename it.`);
     assert.deepEqual(t.stub.jobCalls(), []);
   } finally {
     t.cleanup();

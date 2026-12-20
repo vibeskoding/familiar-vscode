@@ -10,6 +10,8 @@ const { cliMessage } = require('./cli');
 const CONCURRENCY = 4;
 const MAX_TITLES_SHOWN = 8;
 const BUSY_WHY = 'still running background tasks';
+// An idle session whose background tasks cannot be read (the guard's `unknown`): waiting does not help, so it is counted apart.
+const UNREADABLE_WHY = 'background tasks Familiar cannot read';
 
 const isBackground = (s) => s.kind === 'background';
 const hasProcess = (s) => model.isRunningJob(s) && ids.isJobId(s.id);
@@ -36,19 +38,21 @@ class GroupActions {
     let list = folder.sessions.filter(spec.eligible);
     const notes = new Map();
     let held = 0;
+    let unreadable = 0;
     if (spec.guard && list.length) {
       const checks = await util.mapLimit(list, CONCURRENCY, (s) => tasks.checkStop(s));
       if (spec.guard === 'skip') {
         const free = list.filter((_, i) => checks[i].ok);
-        held = list.length - free.length;
+        unreadable = checks.filter((c) => !c.ok && c.unknown).length;
+        held = list.length - free.length - unreadable;
         list = free;
       } else {
         list.forEach((s, i) => { if (!checks[i].ok) notes.set(s, checks[i].reason); });
       }
     }
-    const skipped = total - list.length - held;
+    const skipped = total - list.length - held - unreadable;
     if (!list.length) {
-      const why = [skipped && spec.why, held && BUSY_WHY].filter(Boolean).join(', ');
+      const why = [skipped && spec.why, held && BUSY_WHY, unreadable && UNREADABLE_WHY].filter(Boolean).join(', ');
       notify.info(`Nothing to ${spec.verb.toLowerCase()} in "${label}": ${total} session(s) skipped (${why}).`);
       return;
     }
@@ -63,6 +67,7 @@ class GroupActions {
     const parts = [`${spec.past} ${list.length - failures.length} of ${total} sessions of "${label}"`];
     if (skipped) parts.push(`skipped ${skipped} (${spec.why})`);
     if (held) parts.push(`skipped ${held} (${BUSY_WHY})`);
+    if (unreadable) parts.push(`skipped ${unreadable} (${UNREADABLE_WHY})`);
     if (failures.length) parts.push(`${failures.length} failed: ${failures[0]}`);
     const message = `${parts.join('; ')}.`;
     if (failures.length) notify.warn(message);

@@ -156,8 +156,8 @@ class Moving {
   }
 
   /**
-   * Move the sessions that are working or still have background tasks running from `movable` to `skipped` (kind `working`):
-   * a move would stop them and end that work. One transcript read per running session, at most four at a time.
+   * Move the sessions that are working or still have background tasks running from `movable` to `skipped` (kind `working`), and
+   * those whose background tasks cannot be read (kind `unknown`: waiting does not help, they need a Stop first): a move would stop them and end that work. One transcript read per running session, at most four at a time.
    */
   async holdBusy({ movable, skipped }) {
     const checks = await util.mapLimit(movable, CONCURRENCY, (m) => (m.running.length ? tasks.checkStop(m.running[0]) : undefined));
@@ -166,6 +166,7 @@ class Moving {
     movable.forEach((m, i) => {
       const guard = checks[i];
       if (!guard || guard.ok) free.push(m);
+      else if (guard.unknown) held.push({ session: m.session, kind: 'unknown', reason: `"${titleOf(m.session)}": ${guard.reason}, so it was not moved. Stop it first (Stop), then move it.` });
       else held.push({ session: m.session, kind: 'working', reason: `"${titleOf(m.session)}" is still busy (${guard.reason}), so it was not moved. Move it once it is idle.` });
     });
     return { movable: free, skipped: [...skipped, ...held] };
@@ -435,7 +436,7 @@ class Moving {
 
   /** `2 open in a chat panel or a terminal, 1 already there` for skipped results. */
   countByKind(left) {
-    const label = { open: 'open in a chat panel or a terminal', same: 'already there', busy: 'being handled', invalid: 'without a valid id or folder', stuck: 'still running or did not stop', working: 'working or still running background tasks' };
+    const label = { open: 'open in a chat panel or a terminal', same: 'already there', busy: 'being handled', invalid: 'without a valid id or folder', stuck: 'still running or did not stop', working: 'working or still running background tasks', unknown: 'with background tasks Familiar cannot read' };
     const counts = new Map();
     for (const r of left) counts.set(r.kind, (counts.get(r.kind) || 0) + 1);
     return [...counts].map(([kind, n]) => `${n} ${label[kind]}`).join(', ');

@@ -9,7 +9,7 @@ const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
 const workbench = require('./workbench');
-const { removeTree, emptyTree } = require('../../support/remove-tree');
+const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
 
@@ -154,10 +154,49 @@ async function settle(polls = 2) {
 /** Opens the folder row of `title` whose text includes `text` when it is closed, and waits until its sessions are drawn. */
 const expand = (title, text) => workbench.expandRow(cdp, title, text);
 
-/** Waits until the row of `title` whose text includes `text` is drawn, then clicks it once (a click that is repeated could run a command twice). */
-async function openRow(title, text) {
-  await waitFor(`the row "${text}" in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => r.text.includes(text)));
-  if (!await workbench.clickRow(cdp, title, text)) throw new Error(`the row "${text}" of ${title} went away before the click`);
+// A click on a row or on one of its inline buttons can be lost, and on VS Code 1.94 under Xvfb it often is (5 of 6 CI runs of the 1.94.0 leg
+// failed on it, and one macOS run on 1.151.1 on an inline Delete; 2026-12-21; found with the 1.94.0 Xvfb runs, `familiar.open` traced in
+// the extension host). Both ways come from the view redrawing (every poll redraws, and so does each setting reset() restores) while the
+// window is slow to draw:
+//  1. The click lands on a row the view has already replaced. The extension host registered a delegating command for that row and
+//     dropped it, so VS Code answers `Actual command not found, wanted to execute familiar.open /N` (a notice; also in exthost.log).
+//  2. The row is replaced between the mouse press and the mouse release: the press selects and focuses it, but no `click` reaches
+//     the list, so nothing is opened and nothing is said (the extension host never receives the command).
+// In both the command did not run, so clicking again is safe.
+const STALE_ROW_NOTICE = 'Actual command not found';
+const LOST_CLICK = Symbol('the click did not reach the row');
+const MAX_CLICKS = 5;
+// Longer than any effect of a click takes on a slow runner (about 0.3 s measured, a second on a loaded Xvfb); only a lost click waits it out.
+const CLICK_EFFECT_MS = 5000;
+
+/**
+ * Makes `click()` (one click, that finds its target again each time) until `until()` (a probe for its effect, `what` names it) holds, and
+ * resolves what `until` returned. A click that did not reach its target, which shows as the notice above or as no effect within
+ * CLICK_EFFECT_MS, is repeated, at most MAX_CLICKS times in all; a click that had its effect is never repeated.
+ */
+async function clickUntilEffect(click, { until, what }) {
+  for (let attempt = 1; ; attempt += 1) {
+    await click();
+    const outcome = await waitFor(what, async () => (await until()) || ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0 ? LOST_CLICK : undefined), { timeoutMs: CLICK_EFFECT_MS })
+      .catch((e) => { if (/^timed out after/.test(e.message)) return LOST_CLICK; throw e; });
+    if (outcome !== LOST_CLICK) return outcome;
+    if (attempt === MAX_CLICKS) throw new Error(`${what}: ${MAX_CLICKS} clicks did not reach their target`);
+    await vscode.commands.executeCommand('notifications.clearAll');
+  }
+}
+
+/**
+ * Waits until the row of `title` whose text includes `text` is drawn, then clicks it. Without `until` the click is made once
+ * (a click that is repeated could run a command twice). With `until` (a probe for the effect, `what` names it) a lost click is
+ * repeated (see clickUntilEffect). Resolves what `until` returned.
+ */
+async function openRow(title, text, { until, what = 'the effect of the click' } = {}) {
+  const click = async () => {
+    await waitFor(`the row "${text}" in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => r.text.includes(text)));
+    if (!await workbench.clickRow(cdp, title, text)) throw new Error(`the row "${text}" of ${title} went away before the click`);
+  };
+  if (!until) return click();
+  return clickUntilEffect(click, { until, what });
 }
 
 /**
@@ -214,10 +253,11 @@ async function reset() {
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
   // Empty the two folders, do not remove them: a watcher may hold them, and Windows then refuses the removal (ENOTEMPTY, CI run 50683807130).
-  for (const folder of ['projects', 'jobs']) emptyTree(path.join(fixture.configDir, folder));
+  // Asynchronous: this runs inside the extension host, and a blocked thread cannot let go of a file that Familiar itself holds.
+  for (const folder of ['projects', 'jobs']) await emptyTreeAsync(path.join(fixture.configDir, folder));
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
-  removeTree(PENDING_FILE);
-  removeTree(fixture.panelLog);
+  await removeTreeAsync(PENDING_FILE);
+  await removeTreeAsync(fixture.panelLog);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');
@@ -261,11 +301,17 @@ module.exports = {
   async drawnActions(title, text) {
     return (await workbench.rowActions(cdp, title, text)) || [];
   },
-  /** Hovers the row, checks that its inline button `label` is drawn, then presses it (in the page: see workbench.clickRowAction). */
-  async clickAction(title, text, label) {
-    const drawn = await module.exports.hoverActions(title, text);
-    if (!drawn.includes(label)) throw new Error(`the row "${text}" draws ${JSON.stringify(drawn)}, not "${label}"`);
-    await waitFor(`the inline button "${label}" on "${text}" to be pressed`, () => workbench.clickRowAction(cdp, title, text, label));
+  /**
+   * Hovers the row, checks that its inline button `label` is drawn, then presses it (in the page: see workbench.clickRowAction). With
+   * `until` (a probe for the effect, `what` names it) a press that did not reach the row's command is repeated (see clickUntilEffect).
+   */
+  async clickAction(title, text, label, { until, what = 'the effect of the button' } = {}) {
+    const press = async () => {
+      const drawn = await module.exports.hoverActions(title, text);
+      if (!drawn.includes(label)) throw new Error(`the row "${text}" draws ${JSON.stringify(drawn)}, not "${label}"`);
+      await waitFor(`the inline button "${label}" on "${text}" to be pressed`, () => workbench.clickRowAction(cdp, title, text, label));
+    };
+    return until ? clickUntilEffect(press, { until, what }) : press();
   },
   quickRows: () => workbench.quickRows(cdp),
   /** Types into the quick input once it has the keyboard focus (a keystroke sent earlier would go to the sidebar). */

@@ -15,7 +15,7 @@ const { BACKGROUND, SAVED, MINUTE_MS } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
 const { rounds } = require('../lib/repeat');
-const { removeTree } = require('../../support/remove-tree');
+const { removeTreeAsync } = require('../../support/remove-tree');
 
 const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 const [STOP, KILL, DELETE] = ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently'].map(titleOf);
@@ -51,7 +51,7 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
   beforeEach(async () => {
     await session.reset();
     // reset() restores projects and jobs; a trash left by an earlier delete would let a later check pass for the wrong reason.
-    removeTree(path.join(session.fixture.configDir, 'trash'));
+    await removeTreeAsync(path.join(session.fixture.configDir, 'trash'));
   });
   afterEach(async (t) => {
     if (!t.passed) await session.screenshot(t.name);
@@ -104,10 +104,8 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
     // No polling: a redraw between reading a button's place and clicking it would send the click to the row.
     await session.withoutPolling(async () => {
       await session.expand('Background', 'beta');
-      const listed = session.agentsCalls();
-      await session.clickAction('Background', NOTES.name, DELETE);
       const text = `Delete "${NOTES.name}"?`;
-      const question = await questionWith(text, listed);
+      const question = await session.clickAction('Background', NOTES.name, DELETE, { what: `the notice "${text}"`, until: async () => (await session.notices(text))[0] });
       assert.deepEqual(question.buttons.map((b) => b.label), ['Delete']);
       assert.equal((await session.ownNotices()).length, 1, 'one notification: the click on the button did not also open the session');
       assert.deepEqual(calls(), [], 'nothing runs before the answer');
@@ -125,10 +123,8 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
     await session.settle();
     await session.withoutPolling(async () => {
       assert.deepEqual(await session.hoverActions('Background', LIVE.name), [STOP, KILL, DELETE]);
-      const listed = session.agentsCalls();
-      await session.clickAction('Background', LIVE.name, DELETE);
       const text = `Stop and delete "${LIVE.name}"?`;
-      const question = await questionWith(text, listed);
+      const question = await session.clickAction('Background', LIVE.name, DELETE, { what: `the notice "${text}"`, until: async () => (await session.notices(text))[0] });
       assert.deepEqual(question.buttons.map((b) => b.label), ['Stop and Delete']);
       assert.match(question.text, /Still busy: it is working right now/, 'the work that stopping ends is named');
       assert.deepEqual(calls(), [], 'nothing is stopped before the answer');

@@ -208,5 +208,5 @@ if (require.main === module) {
   });
 }
 
-// For tools/screenshots/capture.js, which opens the same kind of window.
-module.exports = { launchArgs, windowEnv, freePort, CHAT_PANEL_STUB, REPO };
+// For tools/screenshots/capture.js, which opens the same kind of window and stops it with `abortWindow` when it hangs.
+module.exports = { launchArgs, windowEnv, freePort, abortWindow, CHAT_PANEL_STUB, REPO };

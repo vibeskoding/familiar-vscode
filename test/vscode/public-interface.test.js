@@ -92,6 +92,36 @@ test('detector: a lost enum value, a changed type and a narrowed range are repor
   ].sort());
 });
 
+test('detector: a changed scope is reported in both directions, and an explicit default scope is no change', () => {
+  const { removed } = withManifest((c) => {
+    const p = c.configuration.properties;
+    p['familiar.notify'].scope = 'application';
+    p['familiar.pollSeconds'].scope = 'machine-overridable';
+    p['familiar.claudePath'].scope = 'window';
+    delete p['familiar.move.addPreviousFolder'].scope;
+    p['familiar.keepOnClose'].scope = 'window';
+  });
+  assert.deepEqual(removed.sort(), [
+    'setting familiar.notify: scope window -> application',
+    'setting familiar.pollSeconds: scope window -> machine-overridable',
+    'setting familiar.claudePath: scope machine -> window',
+    'setting familiar.move.addPreviousFolder: scope application -> window',
+  ].sort());
+});
+
+test('the snapshot pins the scope of the settings that are not window-scoped, and only those', () => {
+  const scoped = Object.entries(snapshot.settings).filter(([, shape]) => shape.scope).map(([key, shape]) => [key, shape.scope]);
+  assert.deepEqual(scoped, [['familiar.claudePath', 'machine'], ['familiar.move.addPreviousFolder', 'application']]);
+  for (const [key, shape] of Object.entries(snapshot.settings)) assert.notEqual(shape.scope, 'window', `${key}: the default scope is not stored`);
+});
+
+test('detector: a type given as an array is compared by content, not by reference', () => {
+  const now = (type) => ({ ...clone(noEmpty), settings: { 'familiar.t': { type } } });
+  assert.deepEqual(pi.compare(now(['string', 'null']), now(['string', 'null'])), { removed: [], added: [] });
+  assert.deepEqual(pi.compare(now(['string', 'null']), now(['string'])).removed, ['setting familiar.t: type ["string","null"] -> ["string"]']);
+  assert.deepEqual(pi.compare(now('string'), now(['string', 'null'])).removed, ['setting familiar.t: type string -> ["string","null"]']);
+});
+
 test('detector: new ids, a new enum value, a lower minimum and a dropped limit pass and are reported as additions', () => {
   const { removed, added } = withManifest((c) => {
     const p = c.configuration.properties;
@@ -116,6 +146,12 @@ test('detector: text changes (title, description, default, order) are not interf
     p.description = 'changed';
   });
   assert.deepEqual([removed, added], [[], []]);
+});
+
+test('--write keeps the scope the snapshot has and takes the scope of a new setting', () => {
+  const base = { ...clone(noEmpty), settings: { 'familiar.a': { type: 'string', scope: 'machine' }, 'familiar.b': { type: 'string' } } };
+  const now = { ...clone(noEmpty), settings: { 'familiar.a': { type: 'string', scope: 'window' }, 'familiar.b': { type: 'string', scope: 'application' }, 'familiar.c': { type: 'string', scope: 'application' } } };
+  assert.deepEqual(pi.merge(base, now).settings, { 'familiar.a': { type: 'string', scope: 'machine' }, 'familiar.b': { type: 'string' }, 'familiar.c': { type: 'string', scope: 'application' } });
 });
 
 test('--write merges: it adds and widens, and never drops an id, a value or a limit', () => {
@@ -167,6 +203,13 @@ test('docs/stability.md lists exactly the ids of the snapshot, once per kind', (
   assert.deepEqual(sortedUnique(own(sections['Context keys'])), snapshot.contextKeys, 'context keys');
   const keys = sections.Settings.split('\n').filter((l) => /^\| `familiar\./.test(l)).map((l) => ticks(l.split('|')[1])[0]);
   assert.deepEqual([...keys].sort(), Object.keys(snapshot.settings), 'settings, each once');
+});
+
+test('docs/stability.md names the settings that are not window-scoped, with their scope', () => {
+  const text = pageSections().Settings.split('\n').filter((l) => !l.startsWith('|')).join(' ');
+  for (const [key, shape] of Object.entries(snapshot.settings).filter(([, s]) => s.scope)) {
+    assert.ok(text.includes(`\`${key}\` is \`${shape.scope}\``), `${key} is ${shape.scope}`);
+  }
 });
 
 test('docs/stability.md gives each setting its type and its value set', () => {

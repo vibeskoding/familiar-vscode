@@ -287,8 +287,15 @@ Limits of this result:
   **[UNVERIFIED]**: it was run locally under an Xvfb 21.1 started from the Ubuntu package, not on GitHub.
 - On the real desktop display, a headed 1.94.0 window failed a toast test of `open-flow.e2e.js` in 3 of 3 runs (a toast that did not show, or did
   not hide within 45 s; a different test each time), a `--headless=new` run on that display passed, and both Xvfb runs passed. A headed
-  1.151.1 window on that display passed once. The likely cause is the window's focus and pointer on a shared screen, **[UNVERIFIED]**.
-  Run the floor on a virtual display only.
+  1.151.1 window on that display passed once. Run the floor on a virtual display only.
+- A click on a row or an inline button can be lost while the view redraws (cause found 2026-12-21 with `familiar.open` traced in the
+  extension host, under Xvfb on 1.94.0; the same failure hit the hosted 1.94.0 leg in 5 of 6 runs and once a macOS run on 1.151.1). Either the row
+  the window still shows has been replaced, so VS Code answers `Actual command not found, wanted to execute familiar.open /N` (the extension
+  host dropped that row's delegating command), or the row is replaced between mouse press and release, so nothing is opened and nothing is
+  said. The command did not run in either case. `session.openRow` and `session.clickAction` therefore take `{ until, what }`: a probe for the
+  effect; a click without it within 5 s (or with that notice) is made again, at most 5 clicks. Use them for any click whose effect can be
+  read; a click that must run once and has no readable effect is still made once. After a passed suite the window of 1 run in 15
+  did not exit (the 5 min suite watchdog fired); not understood, **[UNVERIFIED]** whether it is Xvfb or 1.94.0.
 
 ## Machine budget
 

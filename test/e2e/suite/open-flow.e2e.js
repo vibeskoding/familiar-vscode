@@ -12,6 +12,7 @@ const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
+const { rounds } = require('../lib/repeat');
 
 const NOTES = BACKGROUND[2];
 const QUESTION = 'which is not open in this window';
@@ -21,8 +22,7 @@ const NOTICE_HIDES_MS = 45000;
 /** Clicks the row of NOTES in Background and returns the question once it is shown. */
 async function openNotes() {
   await session.expand('Background', 'beta');
-  await session.openRow('Background', NOTES.name);
-  return waitFor('the question', async () => (await session.notices(QUESTION))[0]);
+  return session.openRow('Background', NOTES.name, { what: 'the question', until: async () => (await session.notices(QUESTION))[0] });
 }
 
 /** Everything Familiar could have done besides listing: calls to the CLI, terminals, window requests, chat panel URIs. */
@@ -37,7 +37,7 @@ function sideEffects() {
 
 const NOTHING = { cliOtherThanListing: [], terminals: [], windowRequests: [], panelRequests: [] };
 
-describe('Open on a session of a folder that is not open in this window', () => {
+for (const { title } of rounds('open-flow.e2e.js', 'Open on a session of a folder that is not open in this window')) describe(title, () => {
   before(() => session.open());
   beforeEach(() => session.reset());
   afterEach(async (t) => {

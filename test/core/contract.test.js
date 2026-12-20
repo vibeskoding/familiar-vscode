@@ -109,6 +109,8 @@ async function listTranscripts(cfg) {
 // Breaking the contract: remove or rename one field
 
 const MODES = ['remove', 'rename'];
+// The exact-effect tables below are written for remove and rename; a changed type is held to the invariants only (`retype` loops).
+const RETYPE = 'retype';
 const WILDCARD = '[]';
 
 /** Calls `fn(parent, key)` for the property at `segments` below `node`; `[]` walks the elements of an array. */
@@ -126,12 +128,22 @@ function walk(node, segments, fn) {
   if (node[head] !== undefined) walk(node[head], rest, fn);
 }
 
-/** Removes the property at `segments` below every object of `roots`, or renames it (`x` becomes `xRenamed`); returns how many it changed. */
+/** A value of another JSON type than `value`: a string becomes a number (`n`, different for each property, so retyped ids stay distinct), anything else becomes its JSON text. */
+const retyped = (value, n) => (typeof value === 'string' ? n : JSON.stringify(value));
+
+/**
+ * Removes the property at `segments` below every object of `roots`, renames it (`x` becomes `xRenamed`), or gives it a value of
+ * another type (`retype`: a string becomes a number, a number, boolean, array or object becomes its JSON text); returns how many it changed.
+ */
 function breakField(roots, segments, mode) {
   let changed = 0;
   for (const root of roots) {
     walk(root, segments, (parent, key) => {
       changed += 1;
+      if (mode === 'retype') {
+        parent[key] = retyped(parent[key], 1000 + changed);
+        return;
+      }
       if (mode === 'rename') parent[`${key}Renamed`] = parent[key];
       delete parent[key];
     });
@@ -280,7 +292,8 @@ const mayStopUnasked = (row) => model.isRunningJob(row) && tasks.canStopSafely(r
 
 let baselineCfg;
 for (const field of ROW_FIELDS) {
-  for (const mode of MODES) {
+  for (const mode of [...MODES, RETYPE]) {
+    // A `cwd` of another type than string once threw in `labelOf` (QA, 2026-12-21, fixed in src/core/model.js): now an ordinary case.
     test(`agent row: ${mode} "${field}" keeps every row, never invents a process to stop or kill`, async () => {
       baselineCfg = baselineCfg || materialise(fresh());
       const fx = fresh();
@@ -376,6 +389,25 @@ for (const segments of JOB_FIELDS) {
       }
     });
   }
+}
+
+for (const segments of JOB_FIELDS) {
+  const field = segments.join('.');
+  test(`job state: ${RETYPE} "${field}" keeps every row, takes the state from the listing, and never frees a worktree job for claude rm`, async () => {
+    const fx = fresh();
+    assert.ok(breakField(Object.values(fx.jobs), segments, RETYPE) > 0, 'the fixture has this field');
+    const cfg = materialise(fx);
+    const { rows } = await listAgents(fx.agents, cfg);
+    assert.equal(rows.length, ROW_NAMES.length);
+    for (const [name, index] of Object.entries(JOB_ROW_INDEX)) {
+      assert.equal(model.stateOf(rows[index]), BASE_STATES[index], `${name}: the state comes from the listing, not from the file`);
+      assert.ok(['string', 'undefined'].includes(typeof rows[index].summary), `${name}: the summary is text or absent`);
+      const shares = await sources.jobSharesFolder(cfg, JOB[name]);
+      // A value Familiar does not know may keep a job out of claude rm (the safe side); the worktree job is never given to it.
+      if (name === 'isolated') assert.equal(shares, false, 'a worktree job stays out of claude rm');
+      else assert.equal(typeof shares, 'boolean', name);
+    }
+  });
 }
 
 test('job state: any bgIsolation value but exactly "none" keeps the job out of claude rm', async () => {
@@ -503,6 +535,44 @@ for (const field of caseNames) {
     });
   }
 }
+
+for (const field of TRANSCRIPT_FIELDS.map((segments) => segments.join('.'))) {
+  test(`transcript: ${RETYPE} "${field}" never throws, and a session that is working in the listing stays guarded`, async () => {
+    const fx = fresh();
+    assert.ok(breakField(Object.values(fx.transcripts).flat(), field.split('.'), RETYPE) > 0, 'the fixture has this field');
+    const cfg = materialise(fx);
+    const views = await listTranscripts(cfg);
+    for (const view of Object.values(views)) assert.ok(typeof view.title === 'string' && Array.isArray(view.forkedFrom), 'a row is a row');
+    const pending = await tasks.pendingBackgroundWork(transcriptFile(cfg, S.working));
+    assert.ok(pending === undefined || (Number.isInteger(pending) && pending >= 0), 'a count, or unknown');
+    const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
+    assert.equal((await tasks.checkStop(working, { configDir: cfg })).ok, false);
+    assert.doesNotThrow(() => model.endStateOf(fs.readFileSync(transcriptFile(cfg, S.interrupted), 'utf8')));
+  });
+}
+
+// The key text of `forkedFrom` reaches the JSON parser (the line pre-filter looks for it), but the value is not an object that names a
+// parent: no fork parent is taken from it, and nothing throws (src/core/projects.js, forkParentsIn; review of WP01, W1-4).
+test('transcript: "forkedFrom" that is not a top-level object with a session id is never taken as a fork parent', async () => {
+  const lookalikes = [
+    { type: 'user', meta: { forkedFrom: { sessionId: S.parent } }, message: { role: 'user', content: 'nested one level down' } },
+    { type: 'user', forkedFrom: null, message: { role: 'user', content: 'null' } },
+    { type: 'user', forkedFrom: S.parent, message: { role: 'user', content: 'a string' } },
+    { type: 'user', forkedFrom: 7, message: { role: 'user', content: 'a number' } },
+    { type: 'user', forkedFrom: [{ sessionId: S.parent }], message: { role: 'user', content: 'an array' } },
+    { type: 'user', forkedFrom: { sessionId: 7 }, message: { role: 'user', content: 'a session id that is a number' } },
+    { type: 'user', forkedFrom: { sessionId: 'not-a-session-id' }, message: { role: 'user', content: 'text instead of an id' } },
+    { type: 'user', forkedFrom: {}, message: { role: 'user', content: 'an empty object' } },
+  ];
+  const fx = fresh();
+  fx.transcripts[S.done] = [...fx.transcripts[S.done], ...lookalikes];
+  const text = lookalikes.map((l) => JSON.stringify(l)).join('\n');
+  for (const line of [...text.split('\n'), '"forkedFrom"', '[{"forkedFrom":{"sessionId":"x"}}]']) assert.ok(line.includes('"forkedFrom"'), 'each line reaches the parser');
+  const views = await listTranscripts(materialise(fx));
+  assert.deepEqual(views.done.forkedFrom, [], 'nothing is taken from a look-alike');
+  assert.deepEqual(views.child.forkedFrom, [S.parent], 'the real fork still names its parent');
+  assert.deepEqual(projects.forkParentsIn(`${text}\n"forkedFrom"\n[{"forkedFrom":{"sessionId":"${S.parent}"}}]\n`, S.done), []);
+});
 
 test('transcript: when no record of the tail carries a type, the count is unknown (undefined), never 0', async () => {
   const fx = fresh();

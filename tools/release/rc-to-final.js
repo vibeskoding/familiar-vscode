@@ -1,7 +1,10 @@
 'use strict';
-// Guard for the step from the last release candidate to 1.0.0. The candidate soaked in the pre-release channel; the
-// regular 1.0.0 must be that same code with a new version string. Rule, for version 1.0.0 only (other versions pass):
-//   1. A tag v0.9.N must exist (the latest by N), and it must be an ancestor of the commit being released.
+// Guard for the step from the last release candidate to the first regular release. The candidate soaked in the pre-release
+// channel; the first regular release (1.0.0, but also 1.0.1 or 1.1.0 when 1.0.0 was skipped) must be that same code with a
+// new version string. Rule, for the first regular version at or above 1.0.0 (a version below 1.0.0, and any later regular
+// release, that is one that has an earlier tag v1.* or higher as a strict ancestor, passes):
+//   1. The candidate is the newest v0.9.N (by N) that is a STRICT ancestor of the commit being released. A tag v0.9.N on the
+//      release commit itself does not count: it would compare the commit with itself and pass any change (appsec F3).
 //   2. Every file that differs between that tag and the commit (renames shown as delete plus add) must be on the
 //      allow-list: CHANGELOG.md, README.md, anything under docs/, package.json when it differs only in its top-level
 //      "version", and package-lock.json when it differs only in its two root version fields ("version" and
@@ -15,19 +18,25 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { parseVersion } = require('./channel');
+const { compareVersions } = require('./channel');
 
-const FINAL_VERSION = '1.0.0';
+const FIRST_REGULAR = [1, 0, 0];
 const RC_TAG = /^v0\.9\.(0|[1-9]\d*)$/;
+const REGULAR_TAG = /^v([1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const ALLOWED_FILES = new Set(['CHANGELOG.md', 'README.md']);
 const ALLOWED_DIR = 'docs/';
 const GIT_TIMEOUT_MS = 30000;
 const MAX_LISTED = 20;
 
+/** The tags v0.9.N, highest N first. O(t log t) in the tags. */
+function rcTagsNewestFirst(tags) {
+  const numbered = tags.filter((t) => RC_TAG.test(t)).map((t) => ({ tag: t, n: Number(RC_TAG.exec(t)[1]) }));
+  return numbered.sort((a, b) => b.n - a.n).map((entry) => entry.tag);
+}
+
 /** The tag v0.9.N with the highest N, or undefined. */
 function latestRcTag(tags) {
-  const numbered = tags.filter((t) => RC_TAG.test(t)).map((t) => ({ tag: t, n: Number(RC_TAG.exec(t)[1]) }));
-  return numbered.sort((a, b) => b.n - a.n)[0]?.tag;
+  return rcTagsNewestFirst(tags)[0];
 }
 
 /** True for a path that may differ between the last candidate and 1.0.0 (package.json is judged by content). */
@@ -66,14 +75,19 @@ function manifestDiffersOnlyInVersion(git, rc, file) {
 
 /**
  * `git` is { tags(): string[], isAncestor(tag): boolean, changedFiles(tag): string[], show(rev, file): string }.
+ * `isAncestor` is strict: a tag on the commit being released is not an ancestor of it.
  * Returns the tag compared against, or undefined when the guard does not apply; throws when the release is refused.
+ * One `isAncestor` call per v0.9.N or v1+ tag at most; every call is bounded by the git timeout.
  */
 function checkFinalAfterRc(version, git) {
-  parseVersion(version);
-  if (version !== FINAL_VERSION) return undefined;
-  const rc = latestRcTag(git.tags());
-  if (!rc) throw new Error(`${FINAL_VERSION} needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first`);
-  if (!git.isAncestor(rc)) throw new Error(`${rc} is not an ancestor of this commit; ${FINAL_VERSION} must be built on the soaked candidate`);
+  if (compareVersions(version, FIRST_REGULAR.join('.')) < 0) return undefined;
+  const tags = git.tags();
+  // A regular release that is already behind this commit means the soak was done for the first one: later releases pass.
+  if (tags.some((t) => REGULAR_TAG.test(t) && git.isAncestor(t))) return undefined;
+  const candidates = rcTagsNewestFirst(tags);
+  if (candidates.length === 0) throw new Error(`${version} is the first regular release and needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first`);
+  const rc = candidates.find((t) => git.isAncestor(t));
+  if (!rc) throw new Error(`${candidates.join(', ')} ${candidates.length === 1 ? 'is' : 'are'} not an ancestor of this commit (a tag on the release commit itself does not count); ${version} must be built on the soaked candidate`);
   const outside = git.changedFiles(rc).filter((file) => {
     if (file === 'package.json' || file === 'package-lock.json') return !manifestDiffersOnlyInVersion(git, rc, file);
     return !isAllowedPath(file);
@@ -81,7 +95,7 @@ function checkFinalAfterRc(version, git) {
   if (outside.length > 0) {
     const shown = outside.slice(0, MAX_LISTED).join(', ');
     const more = outside.length > MAX_LISTED ? ` and ${outside.length - MAX_LISTED} more` : '';
-    throw new Error(`${FINAL_VERSION} differs from ${rc} outside the allow-list (version fields of package.json and package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead`);
+    throw new Error(`${version} differs from ${rc} outside the allow-list (version fields of package.json and package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead`);
   }
   return rc;
 }
@@ -90,9 +104,11 @@ function checkFinalAfterRc(version, git) {
 function gitCli(root) {
   const run = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   return {
-    tags: () => run(['tag', '--list', 'v0.9.*']).split('\n').filter(Boolean),
+    tags: () => run(['tag', '--list', 'v*']).split('\n').filter(Boolean),
     isAncestor(tag) {
       try {
+        // A tag on HEAD itself is its own ancestor to git; here it is not one.
+        if (run(['rev-parse', `refs/tags/${tag}^{commit}`]).trim() === run(['rev-parse', 'HEAD']).trim()) return false;
         run(['merge-base', '--is-ancestor', `refs/tags/${tag}`, 'HEAD']);
         return true;
       } catch (e) {
@@ -105,7 +121,7 @@ function gitCli(root) {
   };
 }
 
-module.exports = { latestRcTag, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli };
+module.exports = { latestRcTag, rcTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli };
 
 if (require.main === module) {
   try {
@@ -113,7 +129,7 @@ if (require.main === module) {
     const root = path.resolve(i >= 0 ? process.argv[i + 1] : process.cwd());
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
     const rc = checkFinalAfterRc(version, gitCli(root));
-    console.log(rc ? `${FINAL_VERSION} differs from ${rc} only in allow-listed files` : `${version}: the release-candidate guard does not apply`);
+    console.log(rc ? `${version} differs from ${rc} only in allow-listed files` : `${version}: the release-candidate guard does not apply`);
   } catch (e) {
     console.error(`::error::Release candidate guard: ${e.message}`);
     process.exit(1);

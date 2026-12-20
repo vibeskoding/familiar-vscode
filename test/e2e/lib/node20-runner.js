@@ -6,10 +6,15 @@
 // (the hooks of a suite apply to every test below it; an `afterEach` hook gets `{ name, passed }`). Tests run one at a time,
 // each bounded, and the stream emits `test:pass` / `test:fail` events `{ name, nesting, details: { duration_ms, error } }`
 // like Node's runner does, one per test and one per suite (a suite fails when a hook or a test in it failed).
+// An exception nobody catches or a promise nobody awaits that fails while a test (or one of its hooks) runs fails that test at
+// once, as `node:test` does. `it` accepts the option `timeout` (ms, bounds that test); any other option (`skip`, `todo`, `only`,
+// `concurrency`, ...) is refused when the test is registered, because ignoring it would run a test the author meant to skip.
 // Complexity: O(tests + hooks) time, O(suites) space.
 const { EventEmitter } = require('events');
 const Module = require('module');
 const { bounded } = require('./wait');
+
+const SUPPORTED_OPTIONS = new Set(['timeout']);
 
 const ROOT_NESTING = -1;
 const NO_ERROR = undefined;
@@ -40,9 +45,25 @@ function describe(name, fn) {
   }
 }
 
+/** Throws unless `options` holds only supported keys with valid values; returns the per-test bound in ms, or undefined. */
+function checkOptions(name, options) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) throw new Error(`it("${name}"): the options must be an object`);
+  const unsupported = Object.keys(options).filter((key) => !SUPPORTED_OPTIONS.has(key));
+  if (unsupported.length > 0) {
+    throw new Error(`it("${name}"): the Node 20 runner does not support the option ${unsupported.map((k) => `"${k}"`).join(', ')} (supported: ${[...SUPPORTED_OPTIONS].join(', ')}); it would be silently ignored`);
+  }
+  const { timeout } = options;
+  if (timeout !== undefined && !(Number.isFinite(timeout) && timeout > 0)) throw new Error(`it("${name}"): timeout must be a positive number of ms, got ${String(timeout)}`);
+  return timeout;
+}
+
 /** `it(name, [options,] fn)`: registers one test in the current suite. */
 function it(name, ...rest) {
-  current.children.push({ name, fn: rest[rest.length - 1], nesting: current.nesting + 1, parent: current });
+  if (rest.length === 0 || rest.length > 2) throw new Error(`it("${name}"): expected (name, fn) or (name, options, fn)`);
+  const fn = rest[rest.length - 1];
+  if (typeof fn !== 'function') throw new Error(`it("${name}"): the test needs a function`);
+  const timeout = rest.length === 2 ? checkOptions(name, rest[0]) : undefined;
+  current.children.push({ name, fn, timeout, nesting: current.nesting + 1, parent: current });
 }
 
 const hook = (kind) => (fn) => current.hooks[kind].push(fn);
@@ -57,14 +78,46 @@ function chainOf(test) {
 /** Runs one hook or test body, bounded by `limitMs`. */
 const call = (what, fn, context, limitMs) => bounded(what, Promise.resolve().then(() => fn(context)), limitMs);
 
+/**
+ * Listens for errors that nobody handles while a test runs, and charges them to that test as `node:test` does: `fault` rejects
+ * with the first one (so a test that waits on something else fails at once), `first()` returns it, `stop()` removes the listeners.
+ */
+function watchUnhandled(test) {
+  let first;
+  let fail;
+  const fault = new Promise((_, reject) => { fail = reject; });
+  fault.catch(() => undefined);
+  const charge = (kind) => (reason) => {
+    if (first) return;
+    first = new Error(`${kind} while "${test.name}" ran: ${reason instanceof Error ? reason.message : String(reason)}`, { cause: reason });
+    fail(first);
+  };
+  const [onException, onRejection] = [charge('uncaught exception'), charge('unhandled rejection')];
+  process.on('uncaughtException', onException);
+  process.on('unhandledRejection', onRejection);
+  return {
+    fault,
+    first: () => first,
+    // An unhandled rejection is reported once the microtask queue has drained: wait one turn so that one raised by the last
+    // statement of the test is still charged to it.
+    async stop() {
+      await new Promise((resolve) => setImmediate(resolve));
+      process.off('uncaughtException', onException);
+      process.off('unhandledRejection', onRejection);
+    },
+  };
+}
+
 async function runTest(test, emit, limitMs) {
   const started = Date.now();
   const context = { name: test.name, passed: false };
   const chain = chainOf(test);
+  const watch = watchUnhandled(test);
+  const guarded = (what, fn, bound) => Promise.race([call(what, fn, context, bound), watch.fault]);
   let error = NO_ERROR;
   try {
-    for (const s of chain) for (const fn of s.hooks.beforeEach) await call(`beforeEach of ${s.name}`, fn, context, limitMs);
-    await call(test.name, test.fn, context, limitMs);
+    for (const s of chain) for (const fn of s.hooks.beforeEach) await guarded(`beforeEach of ${s.name}`, fn, limitMs);
+    await guarded(test.name, test.fn, test.timeout || limitMs);
     context.passed = true;
   } catch (e) {
     error = e;
@@ -72,12 +125,14 @@ async function runTest(test, emit, limitMs) {
   for (const s of [...chain].reverse()) {
     for (const fn of s.hooks.afterEach) {
       try {
-        await call(`afterEach of ${s.name}`, fn, context, limitMs);
+        await guarded(`afterEach of ${s.name}`, fn, limitMs);
       } catch (e) {
         error = error || e;
       }
     }
   }
+  await watch.stop();
+  error = error || watch.first();
   emit(test, started, error);
   return !error;
 }

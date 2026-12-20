@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { channelFor, checkChannel } = require('./channel');
+const { checkInterfacePinned } = require('./interface-pinned');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -69,6 +70,13 @@ function checkChangelog() {
   }
 }
 
+/** Public ids that the snapshot does not pin yet: a problem in release mode, a warning otherwise. */
+function checkInterface() {
+  const result = checkInterfacePinned(MANIFEST, { release: RELEASE });
+  result.problems.forEach(fail);
+  warnings.push(...result.warnings);
+}
+
 /** Every image of the README (Markdown and <img>): an approved host, or a file of this checkout; and it must draw. */
 async function checkReadme() {
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
@@ -99,6 +107,7 @@ async function checkReadme() {
 
 (async () => {
   checkChangelog();
+  checkInterface();
   await checkReadme();
   try {
     await checkIdentity();

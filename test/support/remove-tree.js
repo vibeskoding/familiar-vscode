@@ -7,12 +7,37 @@
 const fs = require('fs');
 const path = require('path');
 
+// Windows lock codes: what a watcher or a scan holding a file for a moment makes the OS report (EACCES: a file Windows still
+// treats as in use). Only these are tolerated by `removeTreeBestEffort`; any other error is a real defect of the test.
+const LOCK_CODES = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES']);
+
 const MAX_RETRIES = 10;
 const RETRY_DELAY_MS = 100;
 
 /** Remove `target` and everything below it; a missing target is fine. Throws when a lock outlasts the retries. */
 function removeTree(target) {
   fs.rmSync(target, { recursive: true, force: true, maxRetries: MAX_RETRIES, retryDelay: RETRY_DELAY_MS });
+}
+
+/**
+ * The same removal without blocking the event loop, for code that runs inside the extension host (the E2E `reset()`): the
+ * synchronous retry sleeps the thread between tries, and a process that holds the file may be the extension host itself, which
+ * then cannot let go while it sleeps. `fs.promises.rm` takes the same bounded retry options and yields between tries.
+ */
+async function removeTreeAsync(target) {
+  await fs.promises.rm(target, { recursive: true, force: true, maxRetries: MAX_RETRIES, retryDelay: RETRY_DELAY_MS });
+}
+
+/** `emptyTree` without blocking the event loop; the entries are removed one after the other, each bounded. O(n) in the entries. */
+async function emptyTreeAsync(dir) {
+  let entries;
+  try {
+    entries = await fs.promises.readdir(dir);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    throw e;
+  }
+  for (const entry of entries) await removeTreeAsync(path.join(dir, entry));
 }
 
 /**
@@ -32,15 +57,18 @@ function emptyTree(dir) {
 }
 
 /**
- * Like `removeTree`, for a test's cleanup: what a lock keeps stays under the git-ignored `.cache` rather than failing a test
- * that passed. Use `removeTree` where leftovers would change what the next test sees.
+ * Like `removeTree`, for a test's cleanup: what a Windows lock keeps (`LOCK_CODES`, after the retries) stays under the
+ * git-ignored `.cache`, with a warning that names the leftover folder, rather than failing a test that passed. Any other error
+ * is thrown: a child process or handle the test left behind, or a permission mistake, must not pass silently.
+ * Use `removeTree` where leftovers would change what the next test sees.
  */
 function removeTreeBestEffort(target) {
   try {
     removeTree(target);
-  } catch {
-    // best effort, see above
+  } catch (e) {
+    if (!LOCK_CODES.has(e.code)) throw e;
+    process.emitWarning(`could not remove ${target} (${e.code}); left behind`, { code: 'FAMILIAR_TEST_LEFTOVER' });
   }
 }
 
-module.exports = { removeTree, emptyTree, removeTreeBestEffort, MAX_RETRIES, RETRY_DELAY_MS };
+module.exports = { removeTree, removeTreeAsync, emptyTree, emptyTreeAsync, removeTreeBestEffort, LOCK_CODES, MAX_RETRIES, RETRY_DELAY_MS };

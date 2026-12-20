@@ -921,22 +921,24 @@ test('LC-H01 familiar.archiveAfterDays decides what Archived holds: 14 (default)
   }
 });
 
-test('LC-H02 Archive moves a session out of Background at once, and Unarchive brings it back and keeps it there for another full period', async () => {
+test('LC-H02 An old idle session is archived after the next refresh; Archive and Unarchive take effect when the command returns, and Unarchive keeps a session out of the archive for another full period', async () => {
   const w = openWindow({ rows: [bgRow({ pid: undefined })] });
   try {
     const file = w.transcript(FOLDER, SID_A);
     const old = (Date.now() - 40 * DAY_MS) / 1000;
     fs.utimesSync(file, old, old);
     await w.refresh();
+    // A refresh returns once its poll is requested, not finished: the archive is read once the poll has been processed.
     await waitFor(async () => (await sessionsOf(w.view('archived'))).length === 1, 'the auto-archived row');
     assert.deepEqual(await sessionsOf(w.view('background')), []);
     const archivedRow = (await sessionsOf(w.view('archived')))[0];
     await w.command('familiar.unarchive', archivedRow);
-    await waitFor(async () => (await sessionsOf(w.view('background'))).length === 1, 'back in Background');
+    assert.equal((await sessionsOf(w.view('background'))).length, 1, 'back in Background when the command returns');
     assert.deepEqual(await sessionsOf(w.view('archived')), [], 'not archived again straight away');
     const back = (await sessionsOf(w.view('background')))[0];
     await w.command('familiar.archive', back);
-    await waitFor(async () => (await sessionsOf(w.view('archived'))).length === 1, 'archived by hand');
+    assert.equal((await sessionsOf(w.view('archived'))).length, 1, 'archived by hand when the command returns');
+    assert.deepEqual(await sessionsOf(w.view('background')), []);
   } finally {
     w.cleanup();
   }

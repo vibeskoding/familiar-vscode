@@ -5,9 +5,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { waitFor } = require('./harness');
+const { waitFor, refreshAndWait } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 
+// A bound for a condition, not a delay: waits end as soon as the condition holds. A slow runner (Windows in CI) needs more than 5 s for a poll, a project scan and a redraw.
+const WAIT_MS = 15000;
 const COLLAPSED = 1;
 const EXPANDED = 2;
 const VIEWS = ['projects', 'background', 'archived', 'search'];
@@ -64,7 +66,7 @@ async function ready(t, { custom = false } = {}) {
     const [projects, background, archived] = await Promise.all(['projects', 'background', 'archived'].map((v) => walk(provider(t, v))));
     return projects.some((n) => n.label === 'sub-a') && projects.some((n) => n.label === 'Chat Panel')
       && background.some((n) => (custom ? n.label === 'Ungrouped' : /other-project/.test(n.label))) && archived.some((n) => n.session);
-  }, 'every view to show its nodes');
+  }, 'every view to show its nodes', WAIT_MS);
 }
 
 const expandable = async (t, view) => (await walk(provider(t, view))).filter((n) => typeof n.children === 'function');
@@ -134,8 +136,9 @@ test('a node that appears later in the window session starts collapsed', async (
     const late = t.dir('late-project');
     t.write(late, sid(5));
     t.rows.push(job(5, { cwd: late, pid: DEAD_PID }));
-    await t.command('familiar.refresh');
-    const group = await waitFor(async () => (await expandable(t, 'background')).find((n) => /late-project/.test(n.label)), 'the new folder group');
+    // A poll that began after the row was added has been processed and redrawn, then the node is looked for (still a condition, not a delay).
+    await refreshAndWait(t.run, t.stub.listings, WAIT_MS);
+    const group = await waitFor(async () => (await expandable(t, 'background')).find((n) => /late-project/.test(n.label)), 'the new folder group', WAIT_MS);
     assert.equal(group.collapsibleState, COLLAPSED);
   } finally {
     t.cleanup();

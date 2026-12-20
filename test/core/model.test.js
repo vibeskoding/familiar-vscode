@@ -39,6 +39,11 @@ test('keyOf and labelOf fall back in order', () => {
   assert.equal(m.labelOf({ title: 't' }), 't');
   assert.equal(m.labelOf({ cwd: '/a/b' }), 'b');
   assert.equal(m.labelOf({}), 'session');
+  // D1: a `cwd` of another type than string (a changed shape of Claude Code's data) must not throw.
+  for (const cwd of [5, true, {}, [], ['/a/b'], null]) {
+    assert.equal(m.labelOf({ name: 'n', cwd }), 'n', JSON.stringify(cwd));
+    assert.equal(m.labelOf({ cwd }), 'session', JSON.stringify(cwd));
+  }
 });
 
 test('firstLine and summaryOf follow the terminal agent view', () => {

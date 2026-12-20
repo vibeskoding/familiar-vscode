@@ -134,7 +134,8 @@ function keyOf(s) {
 
 /** Label: the session name, else its title, else its id, else its folder. */
 function labelOf(s) {
-  const candidates = [s.name, s.title, s.id, path.basename(s.cwd || '')];
+  // `cwd` comes from Claude Code's data: a value that is not a string (a changed shape) must not break the tree.
+  const candidates = [s.name, s.title, s.id, typeof s.cwd === 'string' ? path.basename(s.cwd) : ''];
   return candidates.map((c) => text.cleanDisplay(c)).find(Boolean) || 'session';
 }
 

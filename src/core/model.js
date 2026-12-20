@@ -145,11 +145,15 @@ function firstLine(text) {
   return line.replace(/\*\*|__|`/g, '').replace(/^[#>*-]+\s*/, '').replace(/\s+/g, ' ').trim();
 }
 
-/** One-line summary from a background job's state file: the open question, the result once done, else the detail. */
-function summaryOf(job) {
+/**
+ * One-line summary from a background job's state file: the open question, the result once done, else the detail. The open
+ * question (`needs`) comes first when the file says `blocked` or when the listing says the session waits (`options.waiting`):
+ * real files hold `state: working` next to a `needs` string while the listing says `blocked`.
+ */
+function summaryOf(job, { waiting = false } = {}) {
   if (!job || typeof job !== 'object') return '';
   const result = firstLine(job.output && job.output.result);
-  if (job.state === 'blocked' && job.needs) return text.cleanDisplay(firstLine(job.needs));
+  if ((waiting || job.state === 'blocked') && job.needs) return text.cleanDisplay(firstLine(job.needs));
   if (job.state === 'done' && result) return text.cleanDisplay(result);
   return text.cleanDisplay(firstLine(job.detail) || result || firstLine(job.needs));
 }

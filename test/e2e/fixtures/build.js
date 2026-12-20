@@ -71,10 +71,10 @@ function writeTranscript(configDir, row, now) {
   return file;
 }
 
-/** The state file of a background job, the only job file Familiar reads (summary fields). */
+/** The state file of a background job, the only job file Familiar reads (summary fields, and `bgIsolation`: `none` = no worktree of its own, so `claude rm` may run for it). */
 function writeJob(configDir, row, now) {
   const dir = folderOf(path.join(configDir, 'jobs'), row.id);
-  const state = { state: row.state, detail: row.detail, updatedAt: new Date(now - row.ageMs).toISOString() };
+  const state = { state: row.state, detail: row.detail, updatedAt: new Date(now - row.ageMs).toISOString(), bgIsolation: 'none' };
   fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
 }
 

@@ -302,24 +302,24 @@ class Handoff {
     return notify.confirm(message, detail, OPEN_IN_PANEL, { life: this.deps.life });
   }
 
-  /** True only when the user explicitly chose to stop a session that is working or has background tasks running; closing the dialog keeps it. */
-  async confirmStopBusy(s, pending) {
-    const message = `"${model.labelOf(s)}" is running in the background: ${tasks.keptReason(pending)}.`;
+  /** True only when the user explicitly chose to stop a session that is working, has background tasks running or whose tasks cannot be read (`guard`); closing the dialog keeps it. */
+  async confirmStopBusy(s, guard) {
+    const message = `"${model.labelOf(s)}" is running in the background: ${guard.reason}.`;
     const detail = 'Stopping it kills its background agents and commands and interrupts the step in progress; they are not restored. Without it, the session stays alive and opens in a terminal.';
     return notify.confirm(message, detail, STOP_AND_OPEN, { life: this.deps.life });
   }
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
-  async keepRunning(s, pending) {
-    notify.info(tasks.keptNotice(model.labelOf(s), pending));
+  async keepRunning(s, guard) {
+    notify.info(tasks.keptNotice(model.labelOf(s), guard.pendingCount, guard));
     await this.openInTerminal(s);
   }
 
   /**
    * Background -> chat panel: stop the background process (the panel refuses a running one), reopen, drop the agent-view
    * row. A session that is working, or whose transcript shows background agents or commands still running, is never
-   * stopped unless the user picks "Stop and open in panel": it is kept alive and attached in a terminal. An unknown
-   * count (undefined) of an idle session changes nothing. `options.confirm` asks first even for an idle session (the
+   * stopped unless the user picks "Stop and open in panel": it is kept alive and attached in a terminal. So is an idle one
+   * whose background tasks cannot be read (an unknown count, fail closed). `options.confirm` asks first even for an idle session (the
    * trigger was a tab event, not a click). `options.ownCdJob`: the id of the job Familiar's own /cd just created, which the
    * guard treats as idle (see `tasks.canStopSafely`).
    */
@@ -342,8 +342,8 @@ class Handoff {
       if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s, { ownCdJob });
         if (!guard.ok) {
-          if (!await this.confirmStopBusy(s, guard.pendingCount)) {
-            await this.keepRunning(s, guard.pendingCount);
+          if (!await this.confirmStopBusy(s, guard)) {
+            await this.keepRunning(s, guard);
             return;
           }
         } else if (!await this.confirmStop(s, confirm)) {

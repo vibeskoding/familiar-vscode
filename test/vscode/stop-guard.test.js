@@ -211,3 +211,80 @@ test('Rename refuses a session with background tasks and stops nothing', async (
     t.cleanup();
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A session whose background work Familiar cannot read is guarded like a busy one (F2, fail closed); the explicit commands still act.
+
+const UNKNOWN = 'Familiar cannot read its background tasks';
+const UNREADABLE_LAUNCH = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: '', backgroundTaskId: 42 } };
+
+/** An idle running session whose transcript holds a launch record with no readable id (the shape change of F2). */
+function unreadable(t, n, cwd) {
+  const row = running(t, n, cwd, 0);
+  fs.appendFileSync(t.transcriptIn(cwd, sid(n)), `${JSON.stringify(UNREADABLE_LAUNCH)}\n`);
+  return row;
+}
+
+test('an unreadable launch record: Move and Stop All skip the idle session and stop nothing, Move All counts it', async () => {
+  const t = window({ answers: ['Stop and Move', 'Stop'] });
+  try {
+    const a = t.dir('proj-a');
+    const row = unreadable(t, 1, a);
+    running(t, 2, a, 0);
+    await ready(t);
+    await t.command('familiar.moveHere', { session: row });
+    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${UNKNOWN}), so it was not moved. Move it once it is idle.`);
+    assert.deepEqual(t.stub.jobCalls(), []);
+    const node = await groupNode(t, 'proj-a');
+    await t.command('familiar.group.stop', node);
+    assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')), ['stop ab12cd02'], 'only the session that can be read is stopped');
+    assert.equal(infos(t).at(-1).message, 'Stopped 1 of 2 sessions of "proj-a"; skipped 1 (still running background tasks).');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an unreadable launch record: Kill All and Delete say it in their one question, and the explicit Kill, Stop and Restart still act at once', async () => {
+  const stub = killed();
+  const t = window({ answers: [] });
+  try {
+    const a = t.dir('proj-a');
+    const row = unreadable(t, 1, a);
+    await ready(t);
+    const node = await groupNode(t, 'proj-a');
+    await t.command('familiar.group.kill', node);
+    assert.match(warnings(t)[0].detail, new RegExp(`\\(${UNKNOWN}\\)`));
+    assert.deepEqual(stub.calls, [], 'declined: nothing killed');
+    await t.command('familiar.deletePermanently', { session: row });
+    const ask = warnings(t).at(-1);
+    assert.deepEqual(ask.items, ['Stop and Delete']);
+    assert.match(ask.detail, new RegExp(`${UNKNOWN}\\. Stopping it may end work in flight and it is not restored\\.`));
+    assert.deepEqual(t.stub.jobCalls(), [], 'nothing stopped unless chosen');
+    const asked = warnings(t).length;
+    await t.command('familiar.kill', { session: row });
+    await t.command('familiar.stop', { session: row });
+    await t.command('familiar.respawn', { session: row });
+    assert.equal(warnings(t).length, asked, 'no further question');
+    assert.deepEqual(stub.calls, [DEAD_PID], 'Kill went ahead');
+    assert.deepEqual(t.stub.jobCalls().map((c) => c[0]), ['stop'], 'Stop went ahead');
+    assert.ok(t.stub.calls.some((c) => c[0] === 'respawn'), 'Restart went ahead');
+  } finally {
+    stub.restore();
+    t.cleanup();
+  }
+});
+
+test('an unreadable launch record: Rename refuses and stops nothing', async () => {
+  const t = window();
+  try {
+    const a = t.dir('proj-a');
+    const row = unreadable(t, 1, a);
+    await ready(t);
+    t.run.fake.state.input = 'A new name';
+    await t.command('familiar.rename', { session: row });
+    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${UNKNOWN}); rename it once it is idle.`);
+    assert.deepEqual(t.stub.jobCalls(), []);
+  } finally {
+    t.cleanup();
+  }
+});

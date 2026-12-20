@@ -79,8 +79,8 @@ test('a notification for another id, or a launch that is not async, is not count
   const sync = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { isAsync: false, agentId: 'a5' } };
   const plain = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: 'ok', stderr: '' } };
   const bad = { type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { backgroundTaskId: 'has space/..' } };
-  const file = transcript([sync, plain, bad, agentLaunch('a1'), delivered('zzz', 'completed')]);
-  assert.equal(await tasks.pendingBackgroundWork(file), 1);
+  assert.equal(await tasks.pendingBackgroundWork(transcript([sync, plain, agentLaunch('a1'), delivered('zzz', 'completed')])), 1);
+  assert.equal(await tasks.pendingBackgroundWork(transcript([sync, plain, bad, agentLaunch('a1')])), undefined, 'a launch whose id cannot be read is unknown, not skipped');
 });
 
 test('unknown is undefined, never 0: missing file, folder, empty file, text that is not a transcript, JSON without a record type', async () => {
@@ -111,6 +111,60 @@ test('CRLF line endings and multi-byte text across read boundaries are handled',
   const file = path.join(h.tempDir('test-tasks-'), 'crlf.jsonl');
   fs.writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\r\n')}\r\n`);
   assert.equal(await tasks.pendingBackgroundWork(file), 2);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A launch record whose id cannot be read: the count is unknown, never a number that is too low (F2, WP10)
+
+const backgroundUse = (toolUseId, name = 'Bash') => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name, input: { command: 'sleep 60', run_in_background: true } }] } });
+const foregroundUse = (toolUseId) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: 'ls', run_in_background: false } }] } });
+const result = (toolUseId, toolUseResult, item = {}) => ({
+  type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'ok', ...item }] }, ...(toolUseResult === undefined ? {} : { toolUseResult }),
+});
+
+test('a launch-like record whose id cannot be read makes the count unknown, with or without readable launches beside it', async () => {
+  const unreadable = {
+    'a number as shell id': { stdout: '', backgroundTaskId: 42 },
+    'an empty shell id': { stdout: '', backgroundTaskId: '' },
+    'a shell id with a space': { stdout: '', backgroundTaskId: 'a b' },
+    'a shell id over 128 characters': { stdout: '', backgroundTaskId: 'x'.repeat(129) },
+    'a null shell id': { stdout: '', backgroundTaskId: null },
+    'an async agent without agentId': { isAsync: true, status: 'async_launched' },
+    'an async agent with a number as id': { isAsync: true, status: 'async_launched', agentId: 7 },
+    'an async agent with an invalid id': { isAsync: true, status: 'async_launched', agentId: 'a b' },
+    'async_launched without isAsync': { status: 'async_launched', agentId: 'a1' },
+    'isAsync without status and agentId': { isAsync: true },
+  };
+  for (const [label, toolUseResult] of Object.entries(unreadable)) {
+    assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), result('toolu_x', toolUseResult), chat('idle')])), undefined, label);
+    assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), shellLaunch('bq7x3k9ab'), result('toolu_x', toolUseResult), chat('idle')])), undefined, `${label}, next to a readable launch`);
+  }
+});
+
+test('a record that only looks near a launch is not one: finished work, a synchronous agent and plain tool results keep their count', async () => {
+  const sync = { isAsync: false, status: 'completed', agentId: 'a1b2c3', content: [] };
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), result('toolu_x', sync), result('toolu_y', { stdout: 'x', stderr: '' }), result('toolu_z'), chat('idle')])), 0);
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), shellLaunch('bq7x3k9ab'), result('toolu_x', sync), chat('idle')])), 1);
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), result('toolu_x', { stdout: 'backgroundTaskId is a word here' }), chat('idle')])), 0, 'the word in an output is not a field');
+});
+
+test('a tool call that asked for the background whose result carries no readable launch makes the count unknown', async () => {
+  const bg = backgroundUse('toolu_bg');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_bg', { stdout: '', stderr: '' }), chat('idle')])), undefined, 'the launch fields are gone');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_bg'), chat('idle')])), undefined, 'the whole toolUseResult is gone');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), backgroundUse('toolu_ag', 'Task'), result('toolu_ag', { status: 'completed' }), chat('idle')])), undefined, 'an agent asked for the background');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_bg', { stdout: '', backgroundTaskId: 'bq7x3k9ab' }), chat('idle')])), 1, 'a readable launch: counted');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_bg', { stdout: '', backgroundTaskId: 'bq7x3k9ab' }), delivered('bq7x3k9ab', 'completed')])), 0, 'and finished');
+});
+
+test('a background call whose result is an error, still missing, or another call\'s does not make the count unknown', async () => {
+  const bg = backgroundUse('toolu_bg');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_bg', undefined, { is_error: true }), chat('idle')])), 0, 'the launch failed');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg])), 0, 'the result is not written yet');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), bg, result('toolu_other'), chat('idle')])), 0, 'another call\'s result');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), foregroundUse('toolu_fg'), result('toolu_fg', { stdout: 'x' }), chat('idle')])), 0, 'a foreground call');
+  const blob = { type: 'api-request-blob', hash: 'h1', sessionId: SID, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'x', run_in_background: true } }, { type: 'tool_result', tool_use_id: 'toolu_b', content: 'ok' }] } };
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), blob, chat('idle')])), 0, 'a copy of an API request (real transcripts hold them) is not a conversation record');
 });
 
 test('only the tail is read: a launch before it is not seen, one inside it is, and no byte before the tail is read', async () => {
@@ -162,8 +216,9 @@ test('pendingFor finds the transcript of a session in a config folder, and gives
   assert.equal(await tasks.pendingFor(undefined, { configDir }), undefined);
 });
 
-test('canStopSafely decision table: working or pending work is not safe, unknown or none on an idle session is', () => {
+test('canStopSafely decision table: working, pending or unknown work is not safe; none on an idle session is', () => {
   const row = (state, extra = {}) => ({ kind: 'background', pid: 1, state, ...extra });
+  const UNKNOWN = 'Familiar cannot read its background tasks';
   const cases = [
     [row('working'), undefined, false, 'it is working right now', undefined],
     [row('working'), 0, false, 'it is working right now', 0],
@@ -173,19 +228,43 @@ test('canStopSafely decision table: working or pending work is not safe, unknown
     [row('failed'), 1, false, '1 background task still running', 1],
     [row('done'), 1, false, '1 background task still running', 1],
     [row('blocked'), 0, true, '', 0],
-    [row('blocked'), undefined, true, '', undefined],
-    [row('failed'), undefined, true, '', undefined],
+    [row('blocked'), undefined, false, UNKNOWN, undefined, true],
+    [row('failed'), undefined, false, UNKNOWN, undefined, true],
     [{ kind: 'background', pid: 1, status: 'busy' }, undefined, false, 'it is working right now', undefined],
     [{ kind: 'interactive', inPanel: true }, 0, true, '', 0],
-    [row('blocked'), -1, true, '', undefined],
-    [row('blocked'), NaN, true, '', undefined],
-    [row('blocked'), 1.5, true, '', undefined],
-    [row('blocked'), '2', true, '', undefined],
+    [row('blocked'), -1, false, UNKNOWN, undefined, true],
+    [row('blocked'), NaN, false, UNKNOWN, undefined, true],
+    [row('blocked'), 1.5, false, UNKNOWN, undefined, true],
+    [row('blocked'), '2', false, UNKNOWN, undefined, true],
+    [row('blocked'), null, false, UNKNOWN, undefined, true],
     [undefined, 2, false, '2 background tasks still running', 2],
   ];
-  for (const [session, pending, ok, reason, pendingCount] of cases) {
-    assert.deepEqual(tasks.canStopSafely(session, pending), { ok, reason, pendingCount }, `${JSON.stringify(session)} / ${pending}`);
+  for (const [session, pending, ok, reason, pendingCount, unknown] of cases) {
+    assert.deepEqual(tasks.canStopSafely(session, pending), { ok, reason, pendingCount, ...(unknown ? { unknown } : {}) }, `${JSON.stringify(session)} / ${pending}`);
   }
+});
+
+test('canStopSafely: the own /cd job is exempt from its idle "working" status only, never from an unknown or positive count', () => {
+  const own = { kind: 'background', pid: 1, id: 'ee000001', state: 'working', status: 'idle' };
+  assert.deepEqual(tasks.canStopSafely(own, 0, { ownCdJob: 'ee000001' }), { ok: true, reason: '', pendingCount: 0 });
+  assert.equal(tasks.canStopSafely(own, undefined, { ownCdJob: 'ee000001' }).ok, false, 'unknown');
+  assert.equal(tasks.canStopSafely(own, 1, { ownCdJob: 'ee000001' }).ok, false, 'pending');
+  assert.equal(tasks.canStopSafely(own, 0, { ownCdJob: 'ee000002' }).ok, false, 'another job');
+});
+
+test('checkStop: a transcript that cannot be read (missing, empty, unrecognised) is unknown, so an idle session is not stopped without asking', async () => {
+  const configDir = h.tempDir('test-tasks-');
+  const cwd = path.join(configDir, 'work', 'proj');
+  const idle = { kind: 'background', pid: 1, state: 'blocked', sessionId: SID, cwd };
+  const missing = await tasks.checkStop(idle, { configDir });
+  assert.deepEqual([missing.ok, missing.pendingCount, missing.unknown], [false, undefined, true], 'no transcript');
+  const file = sources.transcriptOf(SID, cwd, configDir);
+  h.writeJsonl(file, ['not a transcript']);
+  assert.equal((await tasks.checkStop(idle, { configDir })).ok, false, 'unrecognised');
+  h.writeJsonl(file, [h.user('hi'), chat('hello')]);
+  assert.deepEqual(await tasks.checkStop(idle, { configDir }), { ok: true, reason: '', pendingCount: 0 }, 'readable, nothing running');
+  const noId = { kind: 'background', pid: 1, state: 'blocked', sessionId: 'bad', cwd };
+  assert.equal((await tasks.checkStop(noId, { configDir })).ok, false, 'a session whose transcript cannot even be placed');
 });
 
 test('the texts: kept notice, reason and the stopped suffix of the move notice', () => {
@@ -193,6 +272,11 @@ test('the texts: kept notice, reason and the stopped suffix of the move notice',
   assert.equal(tasks.keptNotice('Chat', 1), '"Chat" kept running in Background: 1 background task still running; open it in the chat panel after they finish');
   assert.equal(tasks.keptNotice('Chat', 0), '"Chat" kept running in Background: it is working right now; open it in the chat panel when it is idle');
   assert.equal(tasks.keptNotice('Chat', undefined), '"Chat" kept running in Background: it is working right now; open it in the chat panel when it is idle');
+  assert.equal(tasks.keptNotice('Chat', undefined, { unknown: true }), '"Chat" kept running in Background: Familiar cannot read its background tasks; open it in the chat panel once you have checked what it runs');
+  assert.equal(tasks.keptReason(undefined, { unknown: true }), 'Familiar cannot read its background tasks');
+  assert.equal(tasks.lossNote({ ok: true, reason: '', pendingCount: 0 }), '');
+  assert.equal(tasks.lossNote(tasks.canStopSafely({ kind: 'background', state: 'working' }, 2)), 'Still busy: 2 background tasks still running. Stopping it ends that work and it is not restored.');
+  assert.equal(tasks.lossNote(tasks.canStopSafely({ kind: 'background', state: 'blocked' }, undefined)), 'Familiar cannot read its background tasks. Stopping it may end work in flight and it is not restored.');
   assert.equal(tasks.stoppedSuffix(2), '; 2 background tasks it was running were stopped');
   assert.equal(tasks.stoppedSuffix(1), '; 1 background task it was running was stopped');
   assert.equal(tasks.stoppedSuffix(0), '');
@@ -233,7 +317,7 @@ test('canStopSafely: only the job a /cd just created, working but idle, is stopp
   const job = (over) => ({ kind: 'background', id: 'ee000001', state: 'working', status: 'idle', pid: 5, ...over });
   const own = { ownCdJob: 'ee000001' };
   assert.equal(tasks.canStopSafely(job(), 0, own).ok, true, 'the /cd job, idle');
-  assert.equal(tasks.canStopSafely(job(), undefined, own).ok, true, 'unknown pending count');
+  assert.equal(tasks.canStopSafely(job(), undefined, own).ok, false, 'unknown pending count: the exception covers the idle status only');
   assert.equal(tasks.canStopSafely(job({ status: undefined }), 0, own).ok, true, 'no status');
   assert.equal(tasks.canStopSafely(job(), 0).ok, false, 'a working and idle job without the option (a session that re-prompts itself)');
   assert.equal(tasks.canStopSafely(job({ id: 'ab12cd34' }), 0, own).ok, false, 'a different job');

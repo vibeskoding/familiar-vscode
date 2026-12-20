@@ -80,7 +80,7 @@ function cd(state, target, folder) {
   const id = crypto.createHash('sha1').update(`${target.sessionId}:${folder}`).digest('hex').slice(0, 8);
   const jobDir = path.join(configDir, 'jobs', id);
   fs.mkdirSync(jobDir, { recursive: true });
-  fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ state: 'working', detail: 'cd', updatedAt: new Date().toISOString() }));
+  fs.writeFileSync(path.join(jobDir, 'state.json'), JSON.stringify({ state: 'working', detail: 'cd', updatedAt: new Date().toISOString(), bgIsolation: 'none' }));
   state.sessions.push({
     kind: 'background', id, sessionId: target.sessionId, cwd: folder, name: target.name, state: 'working', status: 'idle', startedAt: Date.now(),
   });

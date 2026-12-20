@@ -175,7 +175,7 @@ test('AgentsSource over the recorded rows: state, marks, summary, recency and th
   assert.equal(by.done.startKey, undefined, 'a finished job has no process');
   assert.equal(by.done.summary, 'Fixture result of the done job.');
   assert.equal(by.stopped.summary, 'Fixture detail of the stopped job.', 'no result: the detail');
-  assert.equal(by.blocked.summary, 'Fixture detail of the blocked job.', 'as recorded the file says working (not blocked) next to its question: the detail wins');
+  assert.equal(by.blocked.summary, 'Which fixture option do you want?', 'as recorded the file says working (not blocked) next to its question; the row waits, so the question wins (F4)');
   assert.equal(by.dialog.summary, 'Approve the fixture folder.', 'a file that says blocked shows its open question');
   assert.equal(by.working.summary, 'Fixture step in progress.');
   assert.equal(by.done.updatedAt, Date.parse('2026-12-01T10:05:00.000Z'), 'lastTerminalAt wins');
@@ -189,12 +189,12 @@ test('AgentsSource over the recorded rows: state, marks, summary, recency and th
   assert.equal([by.done, by.stopped, by.isolated].some((r) => model.isRunningJob(r)), false);
 });
 
-test('jobSharesFolder over the recorded states: only a job without its own worktree may be given to claude rm', async () => {
+test('jobSharesFolder over the recorded states: only a job whose state says bgIsolation "none" may be given to claude rm', async () => {
   const cfg = materialise(fresh());
   const verdicts = {};
   for (const [name, id] of Object.entries(JOB)) verdicts[name] = await sources.jobSharesFolder(cfg, id);
-  assert.deepEqual(verdicts, { done: true, stopped: true, blocked: true, working: true, isolated: false, dialog: true });
-  assert.equal(PRISTINE.jobs[JOB.stopped].bgIsolation, undefined, 'the stopped job has no bgIsolation key (a recorded case: 2 of 16 real jobs)');
+  assert.deepEqual(verdicts, { done: true, stopped: false, blocked: true, working: true, isolated: false, dialog: true });
+  assert.equal(PRISTINE.jobs[JOB.stopped].bgIsolation, undefined, 'the stopped job has no bgIsolation key (a recorded case: 2 of 16 real jobs): it is kept, not removed');
   assert.equal(await sources.jobSharesFolder(cfg, 'aa0000ff'), false, 'no state file');
 });
 
@@ -337,22 +337,23 @@ const detailOf = (name) => `Fixture detail of the ${name} job.`;
 const BASE_JOB_VIEW = {
   done: { summary: 'Fixture result of the done job.', updatedAt: T_TERMINAL },
   stopped: { summary: 'Fixture detail of the stopped job.', updatedAt: T_TERMINAL },
-  blocked: { summary: detailOf('blocked'), updatedAt: T_UPDATED },
+  blocked: { summary: 'Which fixture option do you want?', updatedAt: T_UPDATED },
   working: { summary: 'Fixture step in progress.', updatedAt: T_UPDATED },
   isolated: { summary: 'Fixture result of the isolated job.', updatedAt: T_TERMINAL },
   dialog: { summary: 'Approve the fixture folder.', updatedAt: T_UPDATED },
 };
 // What each missing field changes in the row of a job (the rest stays as recorded). Removing and renaming give the same result.
 const JOB_EFFECT = {
-  state: { done: { summary: detailOf('done') }, isolated: { summary: detailOf('isolated') }, dialog: { summary: detailOf('dialog') } },
-  detail: { stopped: { summary: '' }, working: { summary: '' }, blocked: { summary: 'Which fixture option do you want?' } },
-  needs: { dialog: { summary: detailOf('dialog') } },
+  state: { done: { summary: detailOf('done') }, isolated: { summary: detailOf('isolated') } },
+  detail: { stopped: { summary: '' }, working: { summary: '' } },
+  needs: { blocked: { summary: detailOf('blocked') }, dialog: { summary: detailOf('dialog') } },
   output: { done: { summary: detailOf('done') }, isolated: { summary: detailOf('isolated') } },
   'output.result': { done: { summary: detailOf('done') }, isolated: { summary: detailOf('isolated') } },
   lastTerminalAt: { done: { updatedAt: T_UPDATED }, stopped: { updatedAt: T_UPDATED }, isolated: { updatedAt: T_UPDATED } },
   updatedAt: { blocked: { updatedAt: undefined }, working: { updatedAt: undefined }, dialog: { updatedAt: undefined } },
   bgIsolation: {},
 };
+const SHARES_FOLDER = new Set(['done', 'blocked', 'working', 'dialog']); // the recorded jobs with bgIsolation "none"
 const BASE_STATES = ['done', 'stopped', 'waiting', 'working', 'done', 'waiting'];
 const JOB_ROW_INDEX = { done: 0, stopped: 1, blocked: 2, working: 3, isolated: 4, dialog: 5 };
 
@@ -370,18 +371,26 @@ for (const segments of JOB_FIELDS) {
         assert.deepEqual({ summary: rows[index].summary, updatedAt: rows[index].updatedAt }, expected, `${name} row`);
         assert.equal(model.stateOf(rows[index]), BASE_STATES[index], 'the state comes from the listing, not from the file');
         const shares = await sources.jobSharesFolder(cfg, JOB[name]);
-        if (field === 'bgIsolation' && name === 'isolated') continue; // G03, see the todo below
-        assert.equal(shares, name !== 'isolated', `${name}: a worktree job stays out of claude rm`);
+        // Only an explicit "none" frees a job for claude rm: with the key gone every job is kept (G03), the worktree job included.
+        assert.equal(shares, field !== 'bgIsolation' && SHARES_FOLDER.has(name), `${name}: only a job that says "none" may reach claude rm`);
       }
     });
   }
 }
 
-test('job state: a bgIsolation value that is not absent or "none" keeps the job out of claude rm', async () => {
-  for (const [value, expected] of [['worktree', false], ['WORKTREE', false], ['container', false], [1, false], [true, false], [{}, false], [[], false], [null, true], ['', true], ['none', true]]) {
+test('job state: any bgIsolation value but exactly "none" keeps the job out of claude rm', async () => {
+  for (const [value, expected] of [['worktree', false], ['WORKTREE', false], ['container', false], [1, false], [true, false], [{}, false], [[], false], [null, false], ['', false], ['None', false], [' none', false], ['none', true]]) {
     const fx = fresh();
     fx.jobs[JOB.done].bgIsolation = value;
     assert.equal(await sources.jobSharesFolder(materialise(fx), JOB.done), expected, JSON.stringify(value));
+  }
+});
+
+test('job state: a file without bgIsolation is kept whether it carries cliVersion (a renamed key) or not (the old format)', async () => {
+  for (const [label, edit] of [['cliVersion and no bgIsolation', (job) => delete job.bgIsolation], ['neither key', (job) => { delete job.bgIsolation; delete job.cliVersion; }]]) {
+    const fx = fresh();
+    edit(fx.jobs[JOB.done]);
+    assert.equal(await sources.jobSharesFolder(materialise(fx), JOB.done), false, label);
   }
 });
 
@@ -444,16 +453,16 @@ const TRANSCRIPT_EFFECT = {
   'toolUseResult.backgroundTaskId': { views: {}, pending: 1 },
   'toolUseResult.isAsync': { views: {}, pending: 2 },
   'toolUseResult.agentId': { views: {}, pending: 2 },
-  'toolUseResult.status': { views: {}, pending: { remove: 2, rename: BASE_PENDING } },
+  'toolUseResult.status': { views: {}, pending: BASE_PENDING },
   '<task-notification>': { views: {}, pending: 7 },
   '<task-id>': { views: {}, pending: 7 },
   '<status>': { views: {}, pending: 7 },
 };
-// A count below the recorded 3 hides background work from the guard that protects it: the launch marker is no longer found,
-// so a session that is idle in the listing would be stopped without a word (`tasks.canStopSafely` treats a count of 0 as ok).
-// (A renamed `status` is harmless: the value `async_launched` is still in the line.)
-const SILENT_UNDERCOUNT = new Set(['toolUseResult:remove', 'toolUseResult:rename', 'toolUseResult.backgroundTaskId:remove', 'toolUseResult.backgroundTaskId:rename', 'toolUseResult.isAsync:remove',
-  'toolUseResult.isAsync:rename', 'toolUseResult.agentId:remove', 'toolUseResult.agentId:rename', 'toolUseResult.status:remove']);
+// A launch record that Familiar can no longer read must not become a count below the recorded 3 (it would hide background work
+// from the guard that protects it, F2): the count is unknown (`undefined`), and an unknown count is not safe to stop even for a
+// session that is idle in the listing. (A removed or renamed `status` is harmless: `isAsync: true` and `agentId` still identify the launch.)
+const UNREADABLE_LAUNCH = new Set(['toolUseResult:remove', 'toolUseResult:rename', 'toolUseResult.backgroundTaskId:remove', 'toolUseResult.backgroundTaskId:rename', 'toolUseResult.isAsync:remove',
+  'toolUseResult.isAsync:rename', 'toolUseResult.agentId:remove', 'toolUseResult.agentId:rename']);
 
 let baseViews;
 const caseNames = [...TRANSCRIPT_FIELDS.map((s) => s.join('.')), ...NOTIFICATION_TAGS.map((t) => `<${t}>`)];
@@ -479,21 +488,20 @@ for (const field of caseNames) {
       assert.deepEqual(views, expected);
       const pending = await tasks.pendingBackgroundWork(transcriptFile(cfg, S.working));
       const wanted = !('pending' in effect) ? BASE_PENDING : effect.pending !== null && typeof effect.pending === 'object' ? effect.pending[mode] : effect.pending;
-      if (!SILENT_UNDERCOUNT.has(`${field}:${mode}`)) assert.equal(pending, wanted);
-      if (SILENT_UNDERCOUNT.has(`${field}:${mode}`)) assert.ok(Number.isInteger(pending) && pending >= 0 && pending < BASE_PENDING, 'no throw, a number');
+      const unreadable = UNREADABLE_LAUNCH.has(`${field}:${mode}`);
+      assert.equal(pending, unreadable ? undefined : wanted, unreadable ? 'a launch that cannot be read: the count is unknown, never a number too low' : 'the recorded count');
       // The decision on the session: working in the listing keeps it guarded whatever the transcript says.
       const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
       assert.equal((await tasks.checkStop(working, { configDir: cfg })).ok, false);
+      // The same session idle in the listing: the guard holds when the count is unknown (F2) and when it is recorded.
+      const idle = { ...working, state: 'blocked', status: 'idle' };
+      const guard = await tasks.checkStop(idle, { configDir: cfg });
+      assert.equal(guard.ok, false, 'an idle session with live or unknown background work is not stopped without asking');
+      assert.equal(guard.pendingCount, unreadable ? undefined : wanted);
       // An end state that cannot be read leaves the answer to the listing and never throws.
       assert.doesNotThrow(() => model.endStateOf(fs.readFileSync(transcriptFile(cfg, S.interrupted), 'utf8')));
     });
   }
-}
-
-for (const key of SILENT_UNDERCOUNT) {
-  const [field, mode] = key.split(':');
-  // WP01 finding, see the report: one change of Claude Code's launch record hides background tasks from the stop guard.
-  test.todo(`transcript: ${mode} "${field}" with a launch marker that yields no id: checkStop(...).ok === false for an idle session (it is not stopped without asking; an undefined count alone is not enough, it counts as idle)`);
 }
 
 test('transcript: when no record of the tail carries a type, the count is unknown (undefined), never 0', async () => {
@@ -505,15 +513,3 @@ test('transcript: when no record of the tail carries a type, the count is unknow
   const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
   assert.equal((await tasks.checkStop(working, { configDir: cfg })).pendingCount, undefined);
 });
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Known unsafe defaults, left as todo (changing src/ behaviour is not part of this work package)
-
-// G03 (WP10 owns the fix): `jobSharesFolder` treats a state file with no `bgIsolation` as "no worktree of its own" (the real stopped jobs
-// have no such key), so a worktree job whose key is removed or renamed is given to `claude rm`, which deletes its worktree.
-test.todo('job state: removing or renaming "bgIsolation" of a worktree job must keep it out of claude rm');
-
-// src/vscode/moving.js cdAndTidy: a /cd job that waits for the folder-approval dialog is reported to the user only while its row says
-// `waitingFor` contains "dialog"; without that field the job is stopped and given to claude rm like any other. Low severity (it is the
-// job the move itself just started); decide with the tech lead whether a blocked job with no waitingFor should fail the move too.
-test.todo('moving: a blocked /cd job whose "waitingFor" is missing must fail the move, not be stopped and removed');

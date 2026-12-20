@@ -73,6 +73,18 @@ const rowsOf = (cdp, title) => cdp.evaluate((wanted) => {
   });
 }, title);
 
+/** Collapses the section `title` again (the sections start collapsed in Archived; a later file expects its default). */
+async function closePane(cdp, title) {
+  const point = await cdp.evaluate((wanted) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
+    if (!header || header.getAttribute('aria-expanded') !== 'true') return null;
+    const box = (header.querySelector('.title') || header).getBoundingClientRect();
+    return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+  }, title);
+  if (point) await cdp.click(point.x, point.y);
+}
+
 /** The text of the rows of section `title` that hold the list's focus marker (a list keeps its own marker while another list has the keyboard focus). */
 const focusedRows = (cdp, title) => cdp.evaluate((wanted) => {
   const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
@@ -129,7 +141,6 @@ describe('Accessibility of the views', () => {
   describe('Rows', () => {
     it('Projects, Background and Archived rows have the treeitem role and a name that starts with the visible label and says a stopped or failed state in text too', async () => {
       const cdp = session.cdp();
-      await session.expand('Projects', 'docs').catch(() => undefined);
       await workbench.openPane(cdp, 'Archived');
       await waitFor('rows in the three views', async () => {
         const found = await Promise.all(['Projects', 'Background', 'Archived'].map((t) => rowsOf(cdp, t)));
@@ -148,6 +159,7 @@ describe('Accessibility of the views', () => {
       }
       const archived = await rowsOf(cdp, 'Archived');
       assert.ok(archived.some((r) => /stopped/.test(r.text)), 'an archived stopped job says "stopped"');
+      await closePane(cdp, 'Archived');
     });
 
     it('a sub-folder of this window\'s folder is not announced as another folder', async () => {
@@ -215,7 +227,6 @@ describe('Accessibility of the views', () => {
       session.addBackground(WAITING);
       await vscode.commands.executeCommand('familiar.refresh');
       await waitFor('the job that needs input in Background', async () => ((await rowsOf(cdp, 'Background')) || []).some((r) => /needs input/.test(r.text)));
-      await session.expand('Projects', 'docs').catch(() => undefined);
       await waitFor('Projects rows', async () => ((await rowsOf(cdp, 'Projects')) || []).length > 3);
       for (const [theme, bodyClass] of Object.entries(THEMES)) {
         await setUser('workbench', 'colorTheme', theme);

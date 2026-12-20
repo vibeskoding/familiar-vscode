@@ -6,7 +6,7 @@
 const REPEAT = Math.max(1, Math.floor(Number(process.env.FAMILIAR_E2E_REPEAT)) || 1);
 const MAIN_FILE = 'familiar.e2e.js';
 // Files whose `describe` is written as a loop over `rounds(file)`.
-const REPEATABLE = new Set([MAIN_FILE, 'moving.e2e.js', 'inline-actions.e2e.js', 'remove-restore.e2e.js']);
+const REPEATABLE = new Set([MAIN_FILE, 'moving.e2e.js', 'inline-actions.e2e.js', 'remove-restore.e2e.js', 'open-flow.e2e.js']);
 
 /** How many `describe` blocks (rounds) the file registers: REPEAT for the main journeys, and for a repeatable file selected with FAMILIAR_E2E_ONLY; else 1. */
 function roundsOf(file) {

@@ -53,7 +53,7 @@ describe('Session states', () => {
       // The task was launched 20 minutes ago, 10 minutes before the process of the job started: stopping a process ends its tasks.
       session.addBackground(OLD, { extra: [launch(OLD.sessionId, 'bshell01', 2 * OPENED_MS)] });
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(OLD.name)));
-      await session.openRow('Background', OLD.name);
+      await session.openRow('Background', OLD.name, { what: 'the session sent to the chat panel', until: () => session.panelRequests().some((u) => u.includes(OLD.sessionId)) });
       await waitFor('the session sent to the chat panel', async () => {
         if (session.panelRequests().some((u) => u.includes(OLD.sessionId))) return true;
         const calls = session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args.join(' '));
@@ -69,8 +69,7 @@ describe('Session states', () => {
     it('still warns, and stops nothing, when the task was launched by the current process', async () => {
       session.addBackground(CURRENT, { extra: [launch(CURRENT.sessionId, 'bshell02', MINUTE_MS)] });
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(CURRENT.name)));
-      await session.openRow('Background', CURRENT.name);
-      const warning = await waitFor('the warning about the running task', async () => (await session.notices('1 background task still running'))[0]);
+      const warning = await session.openRow('Background', CURRENT.name, { what: 'the warning about the running task', until: async () => (await session.notices('1 background task still running'))[0] });
       assert.ok(warning.buttons.some((b) => b.label === 'Stop and open in panel'), 'the user decides whether to stop it');
       await vscode.commands.executeCommand('notifications.clearAll');
       await session.settle();
@@ -88,9 +87,8 @@ describe('Session states', () => {
     it('stops it and sends the panel a URI with the continue prompt pre-filled (not sent: the URI only carries it)', async () => {
       session.addBackground(WORKING);
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(WORKING.name)));
-      await session.openRow('Background', WORKING.name);
       const asked = 'it is working right now';
-      const warning = await waitFor('the question about the working session', async () => (await session.notices(asked))[0]);
+      const warning = await session.openRow('Background', WORKING.name, { what: 'the question about the working session', until: async () => (await session.notices(asked))[0] });
       assert.deepEqual(warning.buttons.map((b) => b.label), ['Stop and open in panel']);
       assert.deepEqual(session.panelRequests(), [], 'nothing reaches the panel before the answer');
       assert.ok(await session.clickNoticeButton(asked, 'Stop and open in panel'));

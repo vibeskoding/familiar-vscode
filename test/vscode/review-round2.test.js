@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { createFake, installFake, REPO } = require('./fake-vscode');
 const { activateExtension, waitFor } = require('./harness');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
@@ -70,7 +71,7 @@ test('toBackground lists afresh before it starts the process, so a session reope
     hook.uninstall();
     if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = previous;
-    fs.rmSync(scratch, { recursive: true, force: true });
+    removeTreeBestEffort(scratch);
   }
 });
 

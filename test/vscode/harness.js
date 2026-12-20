@@ -3,14 +3,20 @@
 const fs = require('fs');
 const path = require('path');
 const { createFake, installFake, createContext, REPO } = require('./fake-vscode');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 const SCRATCH_PREFIX = 'test-vscode-';
 const CLAUDE_DIR = 'claude-config';
 const STORAGE_DIR = 'global-storage';
 const TEMP_VARIABLES = ['TMPDIR', 'TEMP', 'TMP'];
 
+// The bound of a condition wait: what the slowest hosted runner needs, not what a developer machine does. A Windows runner takes
+// up to the 10 s timeout of its process query before an extension poll ends and the next one is armed (CI run 50481099597).
+// A wait returns the moment its condition holds, so the bound only decides how long a real failure takes to show.
+const SLOWEST_RUNNER_MS = 15000;
+
 /** Poll `check()` every 10 ms until it returns truthy or `timeoutMs` passes; resolves the value, rejects on timeout. */
-async function waitFor(check, what, timeoutMs = 5000) {
+async function waitFor(check, what, timeoutMs = SLOWEST_RUNNER_MS) {
   const { setTimeout: delay } = require('node:timers/promises');
   const end = Date.now() + timeoutMs;
   for (;;) {
@@ -26,7 +32,7 @@ async function waitFor(check, what, timeoutMs = 5000) {
  * last step of every poll, so the first redraw that follows a new listing marks the end of its run. `listings()` counts the
  * agents listings the test's stand-in has served. Replaces fixed sleeps, which a slow runner outgrows.
  */
-async function refreshAndWait(run, listings, timeoutMs = 15000) {
+async function refreshAndWait(run, listings, timeoutMs = SLOWEST_RUNNER_MS) {
   const provider = run.fake.state.views['familiar.background'].options.treeDataProvider;
   const before = listings();
   let done = false;
@@ -82,13 +88,8 @@ function activateExtension(options = {}) {
         if (previousTemp[k] === undefined) delete process.env[k];
         else process.env[k] = previousTemp[k];
       }
-      // Windows can still hold a file (PowerShell's policy probe in the redirected temp folder, a write in flight): retry, and
-      // leave what stays under the git-ignored .cache rather than fail a test that passed.
-      try {
-        fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-      } catch {
-        // best effort
-      }
+      // Windows can still hold a file (PowerShell's policy probe in the redirected temp folder, a write in flight).
+      removeTreeBestEffort(scratch);
     },
   };
 }
@@ -157,4 +158,4 @@ function ensurePanelTranscript(r, configDir, seen) {
   fs.writeFileSync(file, `${JSON.stringify({ type: 'user', cwd: r.cwd, sessionId: r.sessionId, message: { role: 'user', content: 'hello' } })}\n`);
 }
 
-module.exports = { activateExtension, spyOnTimers, waitFor, refreshAndWait, ensureJobStates };
+module.exports = { activateExtension, spyOnTimers, waitFor, refreshAndWait, ensureJobStates, SLOWEST_RUNNER_MS };

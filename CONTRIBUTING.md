@@ -18,6 +18,16 @@ npm run build
 
 Tests of Remove from Background shorten its 60 s restore window with the environment variable `FAMILIAR_RESTORE_WINDOW_MS` (a plain decimal integer of milliseconds from 1 to 59999, raised to at least 500; anything else is ignored, so it can only shorten the window). It is read only when the extension does not run as a production install (`ExtensionMode` is not `Production`), so the end-to-end tests must run the extension from a development or test host. It is a test hook, not a setting.
 
+### Flaky tests
+
+A test that passes and fails on the same commit is a defect: fix its cause, never skip it or raise a retry count. Prove a
+fix with `node tools/flake/rerun.js --runs 20 test/vscode/some.test.js`: it reruns each file one run at a time at low
+priority and prints the pass count and the first failure (`--cpus 0,1` pins the runs to two CPUs on Linux to imitate a slow
+runner). The rules: wait for a condition with `waitFor` (bounded by the slowest hosted runner, 15 s, never a fixed sleep for
+something that must appear); remove a scratch folder with `removeTree` or `removeTreeBestEffort` from
+`test/support/remove-tree.js`, which retry the errors Windows gives while another process holds a file; wait a fixed time only
+to prove that nothing happens.
+
 ## Debug
 
 Open the folder in VS Code and press **F5**. The launch configuration "Run Familiar (Extension Development Host)" (`.vscode/launch.json`) runs the task "familiar: build (dev)" and starts an Extension Development Host with Familiar loaded.

@@ -9,6 +9,7 @@ const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
 const workbench = require('./workbench');
+const { removeTree, emptyTree } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
 
@@ -212,10 +213,11 @@ async function reset() {
   await workbench.parkMouse(cdp);
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
-  for (const folder of ['projects', 'jobs']) fs.rmSync(path.join(fixture.configDir, folder), { recursive: true, force: true });
+  // Empty the two folders, do not remove them: a watcher may hold them, and Windows then refuses the removal (ENOTEMPTY, CI run 50683807130).
+  for (const folder of ['projects', 'jobs']) emptyTree(path.join(fixture.configDir, folder));
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
-  fs.rmSync(PENDING_FILE, { force: true });
-  fs.rmSync(fixture.panelLog, { force: true });
+  removeTree(PENDING_FILE);
+  removeTree(fixture.panelLog);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');

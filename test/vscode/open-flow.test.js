@@ -9,6 +9,7 @@ const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createFake, installFake } = require('./fake-vscode');
 const { waitFor } = require('./harness');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 const { handoffs, SESSION_ID } = require('./handoff-fixture');
 const { window, dataTransfer, job, sid, FOLDER } = require('./folders-fixture');
 
@@ -373,7 +374,7 @@ function inSubfolder(name, options = {}) {
     inFolderRow: async () => (await nodes()).find((n) => n.session && n.session.sessionId === sid(1) && n.session.cwd === FOLDER),
     cleanup() {
       t.cleanup();
-      fs.rmSync(sub, { recursive: true, force: true });
+      removeTreeBestEffort(sub);
     },
   };
 }

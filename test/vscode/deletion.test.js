@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { createFake, installFake, REPO } = require('./fake-vscode');
 const { waitFor } = require('./harness');
+const { removeTreeBestEffort } = require('../support/remove-tree');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const OTHER_SESSION_ID = '1e8d2a3f-4b5c-4d6e-9f70-8b9c0d1e2f30';
@@ -70,7 +71,7 @@ function setup(options = {}) {
       hook.uninstall();
       if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
       else process.env.CLAUDE_CONFIG_DIR = previous;
-      fs.rmSync(scratch, { recursive: true, force: true });
+      removeTreeBestEffort(scratch);
     },
   };
 }

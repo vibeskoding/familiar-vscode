@@ -162,8 +162,10 @@ test('poll intervals are clamped at runtime: hidden [10, 3600] s, bad values fal
     await withTimers(async (timers, delays) => {
       const run = activateExtension({ settings: { 'familiar.claudePath': path.join(__dirname, 'no-such'), ...settings } });
       try {
-        await waitFor(() => errorsOf(run).length > 0, 'the first poll');
-        await waitFor(() => delays.includes(expected), `a ${expected} ms timer for ${JSON.stringify(settings)} (saw ${delays})`);
+        // The next poll is armed only after the first one has finished, and that includes the heartbeat's process query, which
+        // a Windows runner can take up to its 10 s timeout to answer: bound each wait by that, not by the 5 s default.
+        await waitFor(() => errorsOf(run).length > 0, 'the first poll', HEARTBEAT_WAIT_MS);
+        await waitFor(() => delays.includes(expected), `a ${expected} ms timer for ${JSON.stringify(settings)} (saw ${delays})`, HEARTBEAT_WAIT_MS);
       } finally {
         run.cleanup();
       }

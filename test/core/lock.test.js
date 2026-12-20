@@ -14,8 +14,8 @@ const OTHER = '7c2d9e10-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
 const T0 = 1700000000000;
 const LOCK_MODULE = path.join(h.REPO, 'src', 'core', 'lock.js');
 const PROCESSES = 4;
-// Long enough that a child that starts late (a busy machine) still finds the first holder's lock.
-const HOLD_MS = 1500;
+// A child that does not answer within this is killed (a spawn always has a timeout); far above a slow runner's start-up.
+const CHILD_TIMEOUT_MS = 30000;
 
 const lockDir = () => path.join(h.tempDir(), 'locks');
 const lockFile = (dir, id = SID) => path.join(dir, id);
@@ -141,18 +141,34 @@ test('a lock folder that is a link is not used (a shared temp folder could hold 
 
 test('processes that race for one session: exactly one holds the lock at a time', async () => {
   const dir = lockDir();
+  // Each child reports what it got, then keeps the lock until its stdin closes: the holder lets go only after every child has
+  // answered, so no start-up delay of a slow runner can let a late child find the lock free.
   const script = `
     const { acquire } = require(${JSON.stringify(LOCK_MODULE)});
-    acquire(${JSON.stringify(SID)}, { dir: ${JSON.stringify(dir)} }).then(async (release) => {
+    acquire(${JSON.stringify(SID)}, { dir: ${JSON.stringify(dir)} }).then((release) => {
       process.stdout.write(release ? 'held' : 'skipped');
-      await new Promise((r) => setTimeout(r, ${HOLD_MS}));
-      if (release) await release();
+      process.stdin.resume();
+      process.stdin.on('end', async () => { if (release) await release(); });
     });`;
-  const runChild = () => new Promise((resolve, reject) => {
-    cp.execFile(process.execPath, ['-e', script], { timeout: 20000 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
-  });
-  const outputs = await Promise.all(Array.from({ length: PROCESSES }, runChild));
-  assert.equal(outputs.filter((o) => o === 'held').length, 1, outputs.join(','));
-  assert.equal(outputs.filter((o) => o === 'skipped').length, PROCESSES - 1);
-  assert.equal(fs.existsSync(lockFile(dir)), false, 'the holder released it');
+  const startChild = () => {
+    const child = cp.spawn(process.execPath, ['-e', script], { timeout: CHILD_TIMEOUT_MS, stdio: ['pipe', 'pipe', 'inherit'] });
+    const answer = new Promise((resolve, reject) => {
+      child.stdout.once('data', (chunk) => resolve(String(chunk)));
+      child.once('error', reject);
+      child.once('close', (code) => reject(new Error(`a child ended with ${code} before it answered`)));
+    });
+    const closed = new Promise((resolve) => child.once('close', (code) => resolve(code)));
+    return { child, answer, closed };
+  };
+  const children = Array.from({ length: PROCESSES }, startChild);
+  try {
+    const outputs = await Promise.all(children.map((c) => c.answer));
+    assert.equal(outputs.filter((o) => o === 'held').length, 1, outputs.join(','));
+    assert.equal(outputs.filter((o) => o === 'skipped').length, PROCESSES - 1);
+    for (const { child } of children) child.stdin.end();
+    assert.deepEqual(await Promise.all(children.map((c) => c.closed)), Array(PROCESSES).fill(0), 'every child ends cleanly');
+    assert.equal(fs.existsSync(lockFile(dir)), false, 'the holder released it');
+  } finally {
+    for (const { child } of children) child.kill();
+  }
 });

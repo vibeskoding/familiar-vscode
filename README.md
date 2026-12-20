@@ -53,7 +53,7 @@ Nothing else: no account, no server, no extra runtime.
 
 Tested with Claude Code CLI 2.1.348 and 2.1.353. Other versions may show less detail: Familiar degrades and never refuses to run.
 
-**Testers wanted on macOS and Windows.** A short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml). Version 1.0 waits for a human to pass it on each system.
+**Testers welcome on macOS and Windows.** If you use Familiar there, a short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
 
 ## Settings
 

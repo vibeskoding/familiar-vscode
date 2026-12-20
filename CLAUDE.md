@@ -76,6 +76,9 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
 - Every third-party action is pinned to a full commit SHA with its version in a comment; permissions are least privilege.
 
 Release procedure (only with the owner's go):
+0. Before every push meant to ship: `FAMILIAR_PREFLIGHT_RELEASE=1 npm run preflight` passes, the build is installed in
+   every VS Code the owner uses (local profiles Default and Lean, and the server), and the unit and E2E suites pass
+   locally. No problem a check could catch may reach CI or a tag (owner, 2026-12-21).
 1. One commit: bump `version` in `package.json` and `package-lock.json`, add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md`.
 2. Open a PR to `main`; merge once CI is green on all three operating systems.
 3. On the merged commit: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`.

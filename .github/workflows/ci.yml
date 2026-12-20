@@ -70,6 +70,12 @@ jobs:
       - name: Test
         run: npm test
 
+      # The README badges, images, disclaimer and display name, checked once against the live Marketplace and badge
+      # services (docs: CONTRIBUTING.md, "Releasing").
+      - name: Release preflight
+        if: runner.os == 'Linux'
+        run: npm run preflight
+
       - name: Package
         run: node tools/release/node_modules/@vscode/vsce/vsce package --out "familiar-vscode-${{ github.sha }}-${{ matrix.os }}.vsix"
 

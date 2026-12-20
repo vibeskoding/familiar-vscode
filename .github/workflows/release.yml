@@ -116,6 +116,13 @@ jobs:
       - name: Test
         run: npm test
 
+      # Also checks that this version is not published yet and has a dated CHANGELOG entry; a failure stops the release
+      # before anything is published.
+      - name: Release preflight
+        env:
+          FAMILIAR_PREFLIGHT_RELEASE: '1'
+        run: npm run preflight
+
       - name: Package
         env:
           VERSION: ${{ steps.meta.outputs.version }}

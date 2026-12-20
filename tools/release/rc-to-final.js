@@ -3,9 +3,11 @@
 // regular 1.0.0 must be that same code with a new version string. Rule, for version 1.0.0 only (other versions pass):
 //   1. A tag v0.9.N must exist (the latest by N), and it must be an ancestor of the commit being released.
 //   2. Every file that differs between that tag and the commit (renames shown as delete plus add) must be on the
-//      allow-list: CHANGELOG.md, README.md, package-lock.json, anything under docs/, and package.json when it differs
-//      only in its top-level "version". Anything else (src/, media/, .github/, tools/, a dependency in package.json)
-//      refuses the release: tag another candidate, soak it, then release.
+//      allow-list: CHANGELOG.md, README.md, anything under docs/, package.json when it differs only in its top-level
+//      "version", and package-lock.json when it differs only in its two root version fields ("version" and
+//      packages[""].version). Anything else (src/, media/, .github/, tools/, a dependency in either manifest) refuses
+//      the release: tag another candidate, soak it, then release. esbuild bundles dependencies into the shipped file,
+//      which is why a lockfile change is not allowed.
 //
 // CLI: `node tools/release/rc-to-final.js [--root <dir>]` reads the version from package.json and compares with HEAD.
 // Time O(tags + changed files), space the same; every git call has a 30 s timeout.
@@ -17,7 +19,7 @@ const { parseVersion } = require('./channel');
 
 const FINAL_VERSION = '1.0.0';
 const RC_TAG = /^v0\.9\.(0|[1-9]\d*)$/;
-const ALLOWED_FILES = new Set(['CHANGELOG.md', 'README.md', 'package-lock.json']);
+const ALLOWED_FILES = new Set(['CHANGELOG.md', 'README.md']);
 const ALLOWED_DIR = 'docs/';
 const GIT_TIMEOUT_MS = 30000;
 const MAX_LISTED = 20;
@@ -35,25 +37,28 @@ function isAllowedPath(file) {
   return ALLOWED_FILES.has(normal) || normal.startsWith(ALLOWED_DIR);
 }
 
-/** True when two package.json texts differ at most in the top-level "version". */
+/** The manifest without its own version fields: the top-level "version" and, in a lockfile, packages[""].version. */
+function withoutRootVersion(text) {
+  const manifest = JSON.parse(text);
+  delete manifest.version;
+  if (manifest.packages && manifest.packages['']) delete manifest.packages[''].version;
+  return manifest;
+}
+
+/** True when two package.json (or package-lock.json) texts differ at most in the root version fields; unparsable counts as different. */
 function sameButVersion(before, after) {
-  const strip = (text) => {
-    const manifest = JSON.parse(text);
-    delete manifest.version;
-    return manifest;
-  };
   try {
-    assert.deepStrictEqual(strip(before), strip(after));
+    assert.deepStrictEqual(withoutRootVersion(before), withoutRootVersion(after));
     return true;
   } catch {
     return false;
   }
 }
 
-/** package.json is allowed to differ only in its version; unreadable or deleted counts as different. */
-function manifestDiffersOnlyInVersion(git, rc) {
+/** package.json and package-lock.json may differ only in the root version; unreadable or deleted counts as different. */
+function manifestDiffersOnlyInVersion(git, rc, file) {
   try {
-    return sameButVersion(git.show(rc, 'package.json'), git.show('HEAD', 'package.json'));
+    return sameButVersion(git.show(rc, file), git.show('HEAD', file));
   } catch {
     return false;
   }
@@ -70,13 +75,13 @@ function checkFinalAfterRc(version, git) {
   if (!rc) throw new Error(`${FINAL_VERSION} needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first`);
   if (!git.isAncestor(rc)) throw new Error(`${rc} is not an ancestor of this commit; ${FINAL_VERSION} must be built on the soaked candidate`);
   const outside = git.changedFiles(rc).filter((file) => {
-    if (file === 'package.json') return !manifestDiffersOnlyInVersion(git, rc);
+    if (file === 'package.json' || file === 'package-lock.json') return !manifestDiffersOnlyInVersion(git, rc, file);
     return !isAllowedPath(file);
   });
   if (outside.length > 0) {
     const shown = outside.slice(0, MAX_LISTED).join(', ');
     const more = outside.length > MAX_LISTED ? ` and ${outside.length - MAX_LISTED} more` : '';
-    throw new Error(`${FINAL_VERSION} differs from ${rc} outside the allow-list (package.json version, package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead`);
+    throw new Error(`${FINAL_VERSION} differs from ${rc} outside the allow-list (version fields of package.json and package-lock.json, CHANGELOG.md, README.md, docs/**): ${shown}${more}. Tag and soak another candidate instead`);
   }
   return rc;
 }

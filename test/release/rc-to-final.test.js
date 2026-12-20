@@ -24,8 +24,8 @@ test('latestRcTag picks the highest v0.9.N numerically and ignores look-alikes',
 });
 
 test('isAllowedPath: the allow-list, and nothing that escapes it', () => {
-  for (const ok of ['CHANGELOG.md', 'README.md', 'package-lock.json', 'docs/guide.md', 'docs/assets/a/b.png']) assert.equal(isAllowedPath(ok), true, ok);
-  for (const bad of ['package.json', 'src/core/model.js', 'media/icon.png', '.github/workflows/release.yml', 'tools/release/ci-gate.js', 'docs', 'docs.md', 'documents/a.md', 'docs/../src/a.js', '../docs/a.md', '/docs/a.md', 'SECURITY.md', 'readme.md', 'test/a.test.js', '.vscodeignore', 'LICENSE', 'NOTICE.md']) {
+  for (const ok of ['CHANGELOG.md', 'README.md', 'docs/guide.md', 'docs/assets/a/b.png']) assert.equal(isAllowedPath(ok), true, ok);
+  for (const bad of ['package.json', 'package-lock.json', 'src/core/model.js', 'media/icon.png', '.github/workflows/release.yml', 'tools/release/ci-gate.js', 'docs', 'docs.md', 'documents/a.md', 'docs/../src/a.js', '../docs/a.md', '/docs/a.md', 'SECURITY.md', 'readme.md', 'test/a.test.js', '.vscodeignore', 'LICENSE', 'NOTICE.md']) {
     assert.equal(isAllowedPath(bad), false, bad);
   }
 });
@@ -38,13 +38,29 @@ test('sameButVersion ignores the version and nothing else', () => {
   assert.equal(sameButVersion(MANIFEST(), '{'), false);
 });
 
+const LOCK = (root = '0.9.0', packages = {}) => JSON.stringify({ name: 'x', version: root, lockfileVersion: 3, packages: { '': { name: 'x', version: root, dependencies: { a: '1.0.0' } }, 'node_modules/a': { version: '1.0.0', integrity: 'sha512-AAAA' }, ...packages } }, null, 2);
+
+test('sameButVersion on a lockfile ignores only the two root version fields', () => {
+  assert.equal(sameButVersion(LOCK('0.9.0'), LOCK('1.0.0')), true);
+  // A dependency's own version is not a root field.
+  assert.equal(sameButVersion(LOCK('0.9.0'), LOCK('1.0.0', { 'node_modules/a': { version: '1.0.1', integrity: 'sha512-AAAA' } })), false);
+  assert.equal(sameButVersion(LOCK('0.9.0'), LOCK('1.0.0', { 'node_modules/a': { version: '1.0.0', integrity: 'sha512-BBBB' } })), false);
+  assert.equal(sameButVersion(LOCK('0.9.0'), LOCK('1.0.0', { 'node_modules/b': { version: '2.0.0' } })), false);
+  const other = JSON.parse(LOCK('1.0.0'));
+  other.packages[''].dependencies.a = '2.0.0';
+  assert.equal(sameButVersion(LOCK('0.9.0'), JSON.stringify(other)), false);
+  other.packages[''].dependencies.a = '1.0.0';
+  other.lockfileVersion = 2;
+  assert.equal(sameButVersion(LOCK('0.9.0'), JSON.stringify(other)), false);
+});
+
 test('the guard applies to 1.0.0 only', () => {
   for (const v of ['0.9.0', '0.9.1', '0.1.7', '1.0.1', '1.1.0']) assert.equal(checkFinalAfterRc(v, fakeGit({ tags: [], changed: ['src/a.js'] })), undefined, v);
   assert.throws(() => checkFinalAfterRc('1.0', fakeGit()), /not plain/);
 });
 
 test('1.0.0 with only allow-listed changes passes and names the compared tag', () => {
-  const git = fakeGit({ tags: ['v0.9.0', 'v0.9.1'], changed: ['CHANGELOG.md', 'README.md', 'docs/guide.md', 'package-lock.json', 'package.json'], files: { 'v0.9.1:package.json': MANIFEST(), 'HEAD:package.json': MANIFEST({ version: '1.0.0' }) } });
+  const git = fakeGit({ tags: ['v0.9.0', 'v0.9.1'], changed: ['CHANGELOG.md', 'README.md', 'docs/guide.md', 'package-lock.json', 'package.json'], files: { 'v0.9.1:package.json': MANIFEST(), 'HEAD:package.json': MANIFEST({ version: '1.0.0' }), 'v0.9.1:package-lock.json': LOCK('0.9.1'), 'HEAD:package-lock.json': LOCK('1.0.0') } });
   assert.equal(checkFinalAfterRc('1.0.0', git), 'v0.9.1');
   assert.equal(checkFinalAfterRc('1.0.0', fakeGit({ changed: [] })), 'v0.9.0');
 });
@@ -52,6 +68,14 @@ test('1.0.0 with only allow-listed changes passes and names the compared tag', (
 test('1.0.0 is refused for a change outside the allow-list, naming the files', () => {
   assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed: ['CHANGELOG.md', 'src/core/model.js', 'media/icon.png'] })), /outside the allow-list.*src\/core\/model\.js, media\/icon\.png/);
   assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed: ['.github/workflows/release.yml'] })), /outside the allow-list/);
+});
+
+test('1.0.0 is refused when package-lock.json differs beyond its root version, or cannot be read', () => {
+  const dep = { 'node_modules/a': { version: '1.0.1', integrity: 'sha512-AAAA' } };
+  const files = { 'v0.9.0:package-lock.json': LOCK('0.9.0'), 'HEAD:package-lock.json': LOCK('1.0.0', dep) };
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed: ['package-lock.json'], files })), /outside the allow-list.*package-lock\.json/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed: ['package-lock.json'] })), /outside the allow-list.*package-lock\.json/);
+  assert.equal(checkFinalAfterRc('1.0.0', fakeGit({ changed: ['package-lock.json'], files: { 'v0.9.0:package-lock.json': LOCK('0.9.0'), 'HEAD:package-lock.json': LOCK('1.0.0') } })), 'v0.9.0');
 });
 
 test('1.0.0 is refused when package.json differs beyond the version, or cannot be read', () => {
@@ -77,6 +101,7 @@ function repoAtRc() {
   const write = (file, text) => { fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); fs.writeFileSync(path.join(root, file), text); };
   git('init', '-q');
   write('package.json', MANIFEST());
+  write('package-lock.json', LOCK('0.9.0'));
   write('CHANGELOG.md', 'old\n');
   write('src/a.js', 'a\n');
   write('docs/g.md', 'g\n');
@@ -89,6 +114,7 @@ function repoAtRc() {
 test('real git: allow-listed edits pass, a src edit, a rename out of src and a deletion are refused', () => {
   const { root, git, write } = repoAtRc();
   write('package.json', MANIFEST({ version: '1.0.0' }));
+  write('package-lock.json', LOCK('1.0.0'));
   write('CHANGELOG.md', 'new\n');
   write('docs/g.md', 'g2\n');
   write('docs/new/x.md', 'x\n');
@@ -97,6 +123,13 @@ test('real git: allow-listed edits pass, a src edit, a rename out of src and a d
   assert.equal(checkFinalAfterRc('1.0.0', gitCli(root)), 'v0.9.0');
   const cli = () => execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
   assert.match(cli(), /differs from v0\.9\.0 only in allow-listed files/);
+
+  write('package-lock.json', LOCK('1.0.0', { 'node_modules/a': { version: '9.9.9' } }));
+  git('commit', '-q', '-a', '-m', 'bump a dependency');
+  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /outside the allow-list.*package-lock\.json/);
+  write('package-lock.json', LOCK('1.0.0'));
+  git('commit', '-q', '-a', '-m', 'revert the dependency');
+  assert.equal(checkFinalAfterRc('1.0.0', gitCli(root)), 'v0.9.0');
 
   git('mv', 'src/a.js', 'docs/a.js');
   git('commit', '-q', '-m', 'move out of src');

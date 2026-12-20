@@ -13,7 +13,10 @@
 // polls; it fails after TIMEOUT_S (30 min) of waiting, or NO_RUN_GRACE_S (5 min) when no push run on main exists at all.
 // Every other outcome (a red or missing success) fails at once with the run URL.
 //
-// CLI: `node tools/release/ci-gate.js --sha <40 hex> --repo <owner/name>`, token in GH_TOKEN (needs `actions: read`).
+// CLI: `node tools/release/ci-gate.js --sha <40 hex> --repo <owner/name> [--dry]`, token in GH_TOKEN (needs `actions: read`).
+// --dry (a manual dispatch of the release workflow, no tag): one query, no waiting, and the verdict (pass, fail or wait)
+// is reported as a notice or warning without failing; an unreadable API (missing permission, 5xx) still fails, because
+// the dry run exists to show that the real gate can read the runs.
 // Time O(polls x runs), space O(runs). Every request has a 15 s timeout.
 const { parseArgs } = require('util');
 
@@ -98,8 +101,14 @@ async function waitForCi({ sha, fetchRunsOf, now = Date.now, sleep = (ms) => new
   }
 }
 
+/** The dry-run report for `sha`: one look at the runs, never throws for a red or missing result. */
+async function dryRun(sha, fetchRunsOf) {
+  const verdict = evaluateRuns(await fetchRunsOf(sha), sha);
+  return `::${verdict.state === 'pass' ? 'notice' : 'warning'}::CI gate (dry run, not enforced) would ${verdict.state === 'pass' ? 'PASS' : verdict.state === 'wait' ? 'WAIT' : 'FAIL'}: ${verdict.reason}`;
+}
+
 async function main(argv, env) {
-  const { values } = parseArgs({ args: argv, options: { sha: { type: 'string' }, repo: { type: 'string' }, 'timeout-s': { type: 'string' }, 'interval-s': { type: 'string' }, 'no-run-grace-s': { type: 'string' } } });
+  const { values } = parseArgs({ args: argv, options: { sha: { type: 'string' }, repo: { type: 'string' }, 'timeout-s': { type: 'string' }, 'interval-s': { type: 'string' }, 'no-run-grace-s': { type: 'string' }, dry: { type: 'boolean' } } });
   if (!/^[0-9a-f]{40}$/.test(values.sha || '')) throw new Error('--sha must be a full 40-character commit SHA');
   if (!/^[\w.-]+\/[\w.-]+$/.test(values.repo || '')) throw new Error('--repo must be owner/name');
   if (!env.GH_TOKEN) throw new Error('GH_TOKEN is not set');
@@ -109,10 +118,14 @@ async function main(argv, env) {
     if (key in limits && !(limits[key] > 0)) throw new Error(`--${flag} must be a positive number`);
   }
   const fetchRunsOf = (sha) => fetchRuns({ apiUrl: env.GITHUB_API_URL || 'https://api.github.com', repo: values.repo, sha, token: env.GH_TOKEN });
+  if (values.dry) {
+    console.log(await dryRun(values.sha, fetchRunsOf));
+    return;
+  }
   console.log(await waitForCi({ sha: values.sha, fetchRunsOf, log: console.log, ...limits }));
 }
 
-module.exports = { evaluateRuns, waitForCi, fetchRuns, DEFAULTS };
+module.exports = { evaluateRuns, waitForCi, dryRun, fetchRuns, DEFAULTS };
 
 if (require.main === module) {
   main(process.argv.slice(2), process.env).catch((e) => {

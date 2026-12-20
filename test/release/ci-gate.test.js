@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluateRuns, waitForCi } = require('../../tools/release/ci-gate');
+const { evaluateRuns, waitForCi, dryRun } = require('../../tools/release/ci-gate');
 
 const SHA = 'a'.repeat(40);
 let nextId = 100;
@@ -126,4 +126,16 @@ test('waitForCi: an error streak resets after a good answer', async () => {
     return step === 'wait' ? [run({ status: 'queued', conclusion: null })] : [run()];
   };
   assert.match(await waitForCi({ sha: SHA, fetchRunsOf, now: t.now, sleep: t.sleep }), /is green/);
+});
+
+test('dryRun reports pass as a notice and red, waiting or missing runs as warnings, without throwing', async () => {
+  assert.match(await dryRun(SHA, async () => [run()]), /^::notice::CI gate \(dry run, not enforced\) would PASS: .*is green/);
+  assert.match(await dryRun(SHA, async () => [run({ conclusion: 'failure' })]), /^::warning::.*would FAIL: .*no green push run/);
+  assert.match(await dryRun(SHA, async () => [run({ status: 'in_progress', conclusion: null })]), /^::warning::.*would WAIT: .*unfinished/);
+  assert.match(await dryRun(SHA, async () => []), /^::warning::.*would WAIT: no ci\.yml push run/);
+  assert.match(await dryRun(SHA, async () => [run({ at: 0 }), run({ conclusion: 'failure', event: 'pull_request', head_branch: 'f', at: 9 })]), /would FAIL: .*failed after/);
+});
+
+test('dryRun still fails when the runs cannot be read', async () => {
+  await assert.rejects(dryRun(SHA, async () => { throw Object.assign(new Error('GitHub answered 403'), { status: 403 }); }), /403/);
 });

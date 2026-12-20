@@ -41,7 +41,8 @@ const find = (state, key) => state.sessions.find((s) => s.id === key || s.sessio
 
 function main() {
   const [verb, ...rest] = args;
-  if (verb === '--version') return process.stdout.write('0.0.0-fake\n');
+  // A version Familiar was tested with, so the startup probe shows no "untested version" notice over the screens under test.
+  if (verb === '--version') return process.stdout.write('2.1.353 (Claude Code)\n');
   if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions)}\n`);
   if (verb === '--resume') return resume(rest);
   if (!['stop', 'rm', 'attach'].includes(verb)) return fail(`unsupported command: ${args.join(' ')}`);

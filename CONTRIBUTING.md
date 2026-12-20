@@ -34,7 +34,7 @@ This produces a `.vsix` you can install with `code --install-extension <file>.vs
 
 | Path | Contents |
 |---|---|
-| `src/core/` | Logic that does not depend on VS Code: session model, sources, search. Keep it free of `vscode` imports; it is planned to become `@vibeskoding/familiar-core`. |
+| `src/core/` | Logic that does not depend on VS Code: session model, sources, search. Keep it free of `vscode` imports, so it stays testable without VS Code. |
 | `src/vscode/` | The extension: commands, views, terminals, state. |
 | `test/` | Tests, run with the Node test runner. |
 | `media/` | Icons and walkthrough pages. |

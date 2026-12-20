@@ -189,13 +189,7 @@ More: [troubleshooting](troubleshooting.md) and [FAQ](faq.md). Ask questions in 
 
 ## Roadmap
 
-Planned sibling repositories. Nothing here is released or promised.
-
-| Repository | Purpose |
-|---|---|
-| `familiar-core` | `@vibeskoding/familiar-core`, extracted from `src/core` so other front ends can share it |
-| `familiar-web` | A web front end at familiar.vibeskoding.com |
-| `familiar-mobile` | A mobile app with bundle id `com.vibeskoding.familiar` |
+Familiar is two things: the main Familiar app for mobile, [in development](https://github.com/vibeskoding/familiar-mobile), and this extension, its companion for VS Code next to the Claude Code extension. There is no separate core library or web app. Nothing here is released or promised.
 
 ## Disclaimer
 

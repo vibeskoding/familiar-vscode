@@ -1,6 +1,8 @@
-# Familiar
+# Familiar for VS Code
 
-**Every Claude Code session in one sidebar; close the chat tab and it keeps working in the background.**
+**A companion to the Claude Code extension: every session in one sidebar, and a chat tab you close keeps working in the background.**
+
+Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile). This extension is its VS Code side: it works next to the official Claude Code extension and does not replace it.
 
 [![Marketplace version](https://img.shields.io/visual-studio-marketplace/v/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Marketplace installs](https://img.shields.io/visual-studio-marketplace/i/vibeskoding.familiar)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)

@@ -1,13 +1,15 @@
 # Familiar for VS Code — project instructions
 
-Familiar (Marketplace id `vibeskoding.familiar`, package `familiar-vscode`) puts every Claude Code session in one VS Code
-sidebar and keeps a session working in the background after its chat tab closes. Public, open source, MIT, copyright
+Familiar for VS Code (Marketplace id `vibeskoding.familiar`, package `familiar-vscode`) is a companion to the Claude Code
+VS Code extension: it puts every Claude Code session in one VS Code sidebar and keeps a session working in the background
+after its chat tab closes. Familiar's main product is the mobile app (`familiar-mobile`); Familiar exists only as the mobile
+app and this extension (no separate core library or web app, decided 2026-12-21). Public, open source, MIT, copyright
 "Vibeskoding". Repository `https://github.com/vibeskoding/familiar-vscode`.
 
 ## Layout
 | Path | Holds |
 |---|---|
-| `src/core/` | Platform-neutral logic, **no `vscode` import**: session model, states, sort and colour rules, transcript parsing and search index, agent-view and process helpers, native session listing, trash and restore. Kept extractable unchanged into `familiar-core`. |
+| `src/core/` | Platform-neutral logic, **no `vscode` import**: session model, states, sort and colour rules, transcript parsing and search index, agent-view and process helpers, native session listing, trash and restore. Kept free of `vscode` so it stays testable without VS Code. |
 | `src/vscode/` | Extension code that uses the VS Code API: activation, tree views, commands, terminals, chat-panel handoff. |
 | `test/` | `node:test` files mirroring `src/` (`test/core/`, `test/vscode/`). |
 | `media/` | Shipped assets: `activity.svg`, `icon.png`, `walkthrough/*.md`. |
@@ -81,7 +83,4 @@ Release procedure (only with the owner's go):
 | Name | Use |
 |---|---|
 | `familiar` | Lowercase id prefix for commands, settings, views, colours, context and storage keys |
-| `@vibeskoding` | npm scope (`@vibeskoding/familiar-core`) |
-| `familiar-core` | Future repo for `src/core/`, published as `@vibeskoding/familiar-core` |
-| `familiar-web` | Future web app at `familiar.vibeskoding.com` |
-| `familiar-mobile` | Future mobile app, bundle id `com.vibeskoding.familiar` |
+| `familiar-mobile` | The main Familiar app (mobile), bundle id `com.vibeskoding.familiar` |

@@ -112,8 +112,9 @@ Familiar keeps state in VS Code's memento storage, in Claude Code's config folde
 
 | Rule | Applies to |
 |---|---|
-| Only additive changes: a new key or field may appear; an existing one keeps its name, type and meaning | The trash `manifest.json`, the memento keys, the `pending/` files, the `windows.json.d/` files |
-| A reader ignores keys it does not know, and drops an entry that does not match the shape it knows instead of failing | All of them |
+| Only additive changes: a new key or field may appear; an existing one keeps its name, type and meaning | The trash `manifest.json` (except `items[].kind`, below), the memento keys, the `pending/` files, the `windows.json.d/` files |
+| A reader ignores keys it does not know, and drops an entry that does not match the shape it knows instead of failing | The memento keys, the `pending/` files, the `windows.json.d/` files |
+| `items[].kind` of the trash `manifest.json` is a closed set (`transcript`, `sessionDir`, `job`, `sessionEnv`, `fileHistory`, `tasks`). A new kind is not additive: it needs `manifest.json` `version: 2` and a major release. The trash reader fails closed: a manifest with an unknown kind, or another `version`, is rejected as a whole and its folder is not offered by Restore Deleted Session… (the files stay on disk) | The trash `manifest.json` |
 | A removed feature's data is left in place and ignored, never deleted by an upgrade | Memento keys |
 
 | State | Where | Format and version |

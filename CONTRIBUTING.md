@@ -74,11 +74,19 @@ Do this once per registry before the first tag.
 
 ### Each release
 
-1. In one commit, bump `version` in `package.json` and add the matching section to `CHANGELOG.md` (with its link reference at the bottom).
-2. Merge to `main`. CI has already run tests and `vsce package` on Ubuntu, macOS and Windows with Node 22.
+1. In one commit, bump `version` in `package.json` and `package-lock.json` and add the matching dated section to `CHANGELOG.md` (with its link reference at the bottom). The heading selects the channel: `## [X.Y.Z] - YYYY-MM-DD` is a regular release; `## [0.9.N] - YYYY-MM-DD - pre-release: <stage label>` (for example `release candidate 1`) is a pre-release.
+2. Merge to `main`. CI has already run tests and `vsce package` on Ubuntu, macOS and Windows with Node 22. Wait for the `ci.yml` push run on the merged commit to finish green.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The `package` job (read-only) checks that the tag equals `version`, runs the tests and builds the `.vsix` once. The `publish` job (environment `marketplace`, `id-token: write` only) publishes that file to the Marketplace and to Open VSX with `vsce` and `ovsx` installed from the lockfile in `tools/release/`. The `release` job (`contents: write` only, no npm) creates a GitHub Release with the `.vsix` and the CHANGELOG section. If Open VSX trusted publishing fails, `publish` falls back to `OVSX_PAT` when that secret exists, and the run ends red if Open VSX still has no new version.
+4. The `gate` job (`actions: read` and `contents: read` only) runs first and fails with a message unless: the tag equals `version`; the commit is on `main`; the CHANGELOG heading is valid for the version; a `1.0.0` differs from the latest `v0.9.N` tag only in the files named below; and the `ci.yml` push run on `main` for this commit is green with no later failed `ci.yml` run (it waits up to 30 minutes for a run that is still going). Then the `package` job (read-only) runs the tests and builds the `.vsix` once, with `--pre-release` for the pre-release channel. The `publish` job (environment `marketplace`, `id-token: write` only) publishes that file to the Marketplace and to Open VSX with `vsce` and `ovsx` installed from the lockfile in `tools/release/`. The `release` job (`contents: write` only, no npm) creates a GitHub Release with the `.vsix` and the CHANGELOG section; a pre-release is marked as such and its title carries the stage label. If Open VSX trusted publishing fails, `publish` falls back to `OVSX_PAT` when that secret exists, and the run ends red if Open VSX still has no new version.
 5. Verify the Marketplace page, the Open VSX page and the GitHub Release. After a partial failure, fix the cause and re-run the workflow: publishing skips versions that already exist.
+
+#### Pre-release channel and 1.0.0
+
+The Marketplace takes only `major.minor.patch`, so the stage is not in the version. Stages are `0.7.x` (alpha), `0.8.x` (beta) and `0.9.x` (release candidate); each is published with the marker above, which packages with `vsce package --pre-release` (the flag is stored in the `.vsix`, which both registries read). The regular channel is untouched, so regular users never receive a pre-release, and a later higher regular version (`1.0.0`) replaces the pre-release for everyone.
+
+The release workflow refuses: the marker on a version `>= 1.0.0` or `< 0.7.0`; a version from `0.7.0` up to `1.0.0` without the marker; any other heading suffix; a `1.0.0` for which no `v0.9.N` tag exists or whose changes since the latest `v0.9.N` include anything but `CHANGELOG.md`, `README.md`, `package-lock.json`, files under `docs/` and the `version` line of `package.json`. If the last candidate needs a code change, publish a new candidate (`0.9.N+1`) and let it soak first.
+
+The rules live in `tools/release/ci-gate.js`, `channel.js` and `rc-to-final.js`; `test/release/` covers them. Run `npm run preflight` with `FAMILIAR_PREFLIGHT_RELEASE=1` before tagging: it applies the same heading rules.
 
 ## Pull requests
 

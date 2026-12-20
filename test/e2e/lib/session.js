@@ -16,6 +16,8 @@ const EXTENSION_ID = 'vibeskoding.familiar';
 const MANIFEST = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
 // Settings the launcher sets on purpose (the fake CLI and a short poll); a reset leaves them alone.
 const OPEN_STEP_MS = 60000;
+// Notices of VS Code itself in the window under test, not of Familiar (docs/testing-e2e.md, observation O2).
+const VSCODE_NOTICES = /All installed extensions are temporarily disabled/;
 const LAUNCHER_SETTINGS = new Set(['claudePath', 'pollSeconds']);
 
 const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
@@ -226,6 +228,13 @@ module.exports = {
   titles,
   toasts: () => workbench.toasts(cdp),
   notices: (text) => workbench.notices(cdp, text),
+  /**
+   * The notices that contain `text`, without the ones VS Code raises by itself (the window runs with `--disable-extensions`, so it
+   * says so; it can say it again at any moment, also after reset() cleared it). A test that counts notices counts these.
+   */
+  async ownNotices(text = '') {
+    return (await workbench.notices(cdp, text)).filter((n) => !VSCODE_NOTICES.test(n.text));
+  },
   clickNoticeButton: (text, label) => workbench.clickNoticeButton(cdp, text, label),
   clickRow: (title, text, options) => workbench.clickRow(cdp, title, text, options),
   /** Moves the mouse over the row of `title` whose text includes `text`; resolves the labels of the inline buttons it draws, in drawn order. */

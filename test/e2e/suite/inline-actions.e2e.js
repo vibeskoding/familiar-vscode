@@ -108,7 +108,7 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
       const text = `Delete "${NOTES.name}" permanently?`;
       const question = await questionWith(text, listed);
       assert.deepEqual(question.buttons.map((b) => b.label), ['Delete Permanently']);
-      assert.equal((await session.notices('')).length, 1, 'one notification: the click on the button did not also open the session');
+      assert.equal((await session.ownNotices()).length, 1, 'one notification: the click on the button did not also open the session');
       assert.deepEqual(calls(), [], 'nothing runs before the answer');
       assert.ok(await session.clickNoticeButton(text, 'Delete Permanently'));
       await waitFor('the session to leave Background', async () => !((await session.rows('Background')) || []).some((r) => r.text.includes(NOTES.name)));

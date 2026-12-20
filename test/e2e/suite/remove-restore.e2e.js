@@ -8,10 +8,12 @@ const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor, waitPast } = require('../lib/wait');
+const { rounds } = require('../lib/repeat');
 
 const NOTES = BACKGROUND[2];
 const RESTORE_WINDOW_MS = Number(process.env.FAMILIAR_RESTORE_WINDOW_MS);
 const AFTER_WINDOW_MS = 2000;
+const SAFETY_MS = 1000;
 const rmCalls = () => session.callsSinceReset().filter((c) => c.args[0] === 'rm');
 const topLevel = async () => (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
 const betaIsListed = async () => (await topLevel()).some((t) => /^beta/.test(t));
@@ -24,7 +26,7 @@ async function removeNotes() {
   return waitFor('the removal notice', async () => (await session.notices(`Removed "${NOTES.name}" from Background`))[0]);
 }
 
-describe('Remove from Background', () => {
+for (const { title } of rounds('remove-restore.e2e.js', 'Remove from Background')) describe(title, () => {
   before(() => {
     assert.ok(RESTORE_WINDOW_MS > 0 && RESTORE_WINDOW_MS < 60000, 'the launcher sets FAMILIAR_RESTORE_WINDOW_MS');
     return session.open();
@@ -42,8 +44,10 @@ describe('Remove from Background', () => {
       assert.ok(await betaIsListed(), 'the session is listed before');
       const notice = await removeNotes();
       assert.deepEqual(notice.buttons.map((b) => b.label), ['Restore']);
-      assert.equal((await session.notices('')).length, 1, 'no question before or beside the notice');
-      assert.ok(!(await betaIsListed()), 'the row is gone at once, without a refresh');
+      assert.equal((await session.ownNotices()).length, 1, 'no question before or beside the notice');
+      // The notice and the redraw of the tree are two updates of the page: the toast can be drawn first. Nothing polls here, so a row
+      // that leaves within the restore window left because of the removal itself (after the window, `rm` would be the cause).
+      await waitFor('the row to leave Background by the removal itself, without a refresh', async () => !(await betaIsListed()), { timeoutMs: RESTORE_WINDOW_MS - SAFETY_MS });
 
       assert.ok(await session.clickNoticeButton('Removed', 'Restore'));
       await waitFor('the row back in Background', betaIsListed);

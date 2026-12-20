@@ -50,7 +50,7 @@ describe('Open on a session of a folder that is not open in this window', () => 
     assert.ok(question.text.includes(`"${NOTES.name}"`), question.text);
     assert.deepEqual(question.buttons.map((b) => b.label), BUTTONS, 'three buttons in this order');
     assert.deepEqual(question.buttons.map((b) => b.primary), [true, false, false], 'only the first is the primary button');
-    assert.equal((await session.notices('')).length, 1, 'one notification, not a question and an offer');
+    assert.equal((await session.ownNotices()).length, 1, 'one notification, not a question and an offer');
     assert.deepEqual(sideEffects(), NOTHING, 'asking starts nothing');
   });
 

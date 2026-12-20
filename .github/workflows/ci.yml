@@ -106,6 +106,8 @@ jobs:
           - { os: ubuntu-latest, vscode: pinned, experimental: false }
           - { os: macos-latest, vscode: pinned, experimental: false }
           - { os: windows-latest, vscode: pinned, experimental: false }
+          # The oldest VS Code Familiar claims to support (`engines.vscode` in package.json): a blocking leg so the floor stays true.
+          - { os: ubuntu-latest, vscode: '1.94.0', experimental: false }
           # One extra Linux leg on the newest stable VS Code: early warning that an upgrade will break a selector.
           - { os: ubuntu-latest, vscode: stable, experimental: true }
     defaults:

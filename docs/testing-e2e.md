@@ -19,8 +19,8 @@ nice -n 10 npm run test:e2e  # builds dist/extension.js, runs the suite in one w
 | Item | Detail |
 |---|---|
 | Needs | Node 22 or newer, network on the first run (VS Code download, about 364 MB on Linux, kept in `.vscode-test/`, git-ignored) |
-| Display | Linux locally: none, the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
-| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one |
+| Display | Linux locally: none (except VS Code 1.94.0, see [The floor](#the-floor-vs-code-194)), the window runs with Chromium's headless Ozone platform (`--ozone-platform=headless`), so `xvfb-run` is not needed. `FAMILIAR_E2E_HEADED=1` draws on the X display instead (CI uses it under `xvfb-run`). macOS and Windows draw a real window |
+| VS Code build | Pinned in `test/e2e/version.js` (`1.151.1`); `FAMILIAR_E2E_VSCODE=<version or stable>` tries another one. The floor, `1.94.0`, needs an X server on Linux: see [The floor](#the-floor-vs-code-194) |
 | Windows | `familiar.claudePath` points at an npm-style `claude.cmd` shim that runs the fake with `node`, the path Familiar takes for a real npm install. **Not run on Windows or macOS by the author**: those legs are first run in CI |
 | One window at a time | The suite runs in one window; the reload check starts a second window after the first has ended |
 | Duration | About 120 s in total on a warm machine (30 tests in 6 files, 68 s of tests, plus two window starts and the reload check; measured 2026-12-21) plus the first-run download |
@@ -178,13 +178,14 @@ lock file: MIT (60), ISC (3), `MIT OR GPL-3.0-or-later` (jszip), `MIT AND Zlib` 
 | ubuntu-latest, under `xvfb-run -a` | pinned `1.151.1` | Yes | The build the selectors were written against; the only leg run by the author (without xvfb: headless Ozone locally) |
 | macos-latest | pinned `1.151.1` | Yes | Real window on macOS. The first hosted run hung with no test output; the launcher now passes a mock keychain and no GPU there (see below) |
 | windows-latest | pinned `1.151.1` | Yes | Real window; the fake CLI goes through `claude.cmd`; green on the first hosted run |
+| ubuntu-latest, under `xvfb-run -a` | `1.94.0`, the floor (`engines.vscode`) | Yes | Keeps the stated minimum true: the whole suite passed on it twice on 2026-12-21 (see [The floor](#the-floor-vs-code-194)) |
 | ubuntu-latest | `stable` | No | One extra leg, about 2 minutes: early warning that a VS Code upgrade will break a selector |
 
 Choices and their reasons:
 
-- **Pinned build, not the `engines` minimum (`^1.94.0`).** The suite reads VS Code's own DOM and runs `node:test` in the extension
-  host, so it is tied to a recent build; the unit tests cover the API surface the minimum needs. Running the suite on 1.94.0 was
-  not tried: **[UNVERIFIED]** whether it would pass.
+- **Pinned build for the macOS and Windows legs, plus one Linux leg on the floor (`1.94.0`).** The suite reads VS Code's own DOM and
+  runs in the extension host; since 2026-12-21 it also runs on the `engines` minimum (see [The floor](#the-floor-vs-code-194)), so the
+  claim "VS Code 1.94 or newer" is tested, not assumed. Versions between the floor and the pinned build are not run one by one.
 - **`stable` leg on Linux only**, because the cost is one more download (about 350 MB, not cached since it moves) and about two minutes.
   The pinned version lives in `test/e2e/version.js`; CI reads it from there, so a bump is one edit.
 - **The three pinned legs block** (Familiar is verified on all three operating systems); only the moving `stable` leg does not.
@@ -243,6 +244,34 @@ When the weekly run fails: read which step failed. `version` or `agents` output 
 parses (fix `src/core/model.js` `parseAgents` or the listing, then move the pinned version in `ci.yml`); an install failure is usually
 the registry or a changed package layout. The canary lists nothing from an account, so it cannot see a changed row shape for real
 sessions: that part stays covered by the unit tests' fixtures.
+
+## The floor (VS Code 1.94.0)
+
+`engines.vscode` is `^1.94.0`. Result of 2026-12-21: **all 30 tests and the reload check pass on VS Code 1.94.0** (commit
+`286f582d285a0bc8cb4c5cf3217fc5811544b39a`, Electron 30, Node 20.16 in the extension host), two full runs in a row, on Linux under
+Xvfb with `FAMILIAR_E2E_HEADED=1`, the way the `e2e` CI leg runs. Familiar itself needed no change: every failure on the way was in
+the harness.
+
+| # | What failed on 1.94.0 | Cause (harness, not Familiar) | Fix |
+|---|---|---|---|
+| 1 | The window died with SIGSEGV one second after start, with `--disable-extensions` and without Familiar | Electron 30 crashes when it creates a window on Chromium's headless Ozone platform (`--ozone-platform=headless`, the local default); other headless flags (`--headless=new`, `--headless=old`) need a display connection | Run under an X server, as CI does: `xvfb-run -a env FAMILIAR_E2E_HEADED=1 FAMILIAR_E2E_VSCODE=1.94.0 node test/e2e/run.js`. No code change |
+| 2 | Every test file failed at load, with no message | `suite/index.js` calls `run({ isolation: 'none' })`, which exists from Node 22; the extension host of 1.94 runs Node 20.16, where the option is ignored and each file would run in a child process without the `vscode` module | `lib/node20-runner.js`: a small in-process runner with `describe`, `it`, `before`, `after`, `beforeEach` and `afterEach`, used only below Node 22 |
+| 3 | `no WebSocket` when the suite connected to DevTools | Node 20 has no global `WebSocket` (it arrives in Node 22) | `lib/websocket.js`: a 130-line client, used only when the global is missing |
+| 4 | Every section looked empty: `sections ["PROJECTS","BACKGROUND","ARCHIVED"], Background rows []` | 1.94 draws section titles in upper case with CSS, and `innerText` returns the transformed text | `lib/workbench.js` reads titles with `textContent` |
+
+`test/e2e/harness-compat.test.js` (part of `npm test`) tests the client at every frame length boundary and the runner's hook order, timeouts
+and failure reporting; two deliberate breakages of each were caught.
+
+Limits of this result:
+
+- Only `1.94.0` and the pinned `1.151.1` were run. Builds in between are **not** tested; Familiar's use of the extension API was not
+  compared version by version (the manifest test and the unit tests use a fake `vscode`).
+- On a local Linux machine without an X server the floor cannot be run (failure 1); the CI leg uses `xvfb-run`. The first hosted run of that leg is
+  **[UNVERIFIED]**: it was run locally under an Xvfb 21.1 started from the Ubuntu package, not on GitHub.
+- On the real desktop display, a headed 1.94.0 window failed a toast test of `open-flow.e2e.js` in 3 of 3 runs (a toast that did not show, or did
+  not hide within 45 s; a different test each time), a `--headless=new` run on that display passed, and both Xvfb runs passed. A headed
+  1.151.1 window on that display passed once. The likely cause is the window's focus and pointer on a shared screen, **[UNVERIFIED]**.
+  Run the floor on a virtual display only.
 
 ## Machine budget
 

@@ -7,11 +7,15 @@
 // of them has reported.
 const fs = require('fs');
 const path = require('path');
-const { run: runTests } = require('node:test');
+const { run: nodeRun } = require('node:test');
+const { run: node20Run } = require('../lib/node20-runner');
 const { roundsOf } = require('../lib/repeat');
 const { trace } = require('../lib/trace');
 
 const TOP_LEVEL = 0;
+// `run({ isolation: 'none' })` exists from Node 22; the extension host of VS Code 1.94 runs Node 20, where lib/node20-runner.js does the same job.
+const MIN_NODE_FOR_ISOLATION_NONE = 22;
+const runTests = Number(process.versions.node.split('.')[0]) >= MIN_NODE_FOR_ISOLATION_NONE ? nodeRun : node20Run;
 // Only the main journeys are repeated by FAMILIAR_E2E_REPEAT (the flake check), and with FAMILIAR_E2E_ONLY the repeatable files
 // selected (lib/repeat.js); every other file registers one describe.
 // Reload Window cannot be tested from here: it ends this extension host, and the window then quits because the host that

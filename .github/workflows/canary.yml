@@ -10,6 +10,8 @@ on:
     # Mondays 05:17 UTC; an off-the-hour minute avoids the busiest start time of GitHub's scheduler.
     - cron: '17 5 * * 1'
   workflow_dispatch:
+  push:
+    branches: [ci/real-cli-canary] # TEMPORARY: proves this file on the branch; removed in the next commit
 
 permissions:
   contents: read

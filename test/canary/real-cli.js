@@ -58,7 +58,7 @@ async function main(prefix) {
 
   // 1. What Familiar would execute for the launcher.
   const plan = await host.spawnPlan(launcher, ['--version']).catch((err) => {
-    if (err.code === 'ESHIM') console.log(`[canary] launcher text:\n${fs.readFileSync(launcher, 'utf8').slice(0, 2048)}`);
+    if (err.code === 'ESHIM' && fs.existsSync(launcher)) console.log(`[canary] launcher text:\n${fs.readFileSync(launcher, 'utf8').slice(0, 2048)}`);
     throw err;
   });
   log('spawnPlan', `${path.basename(launcher)} -> ${plan.file}${plan.args.length > 1 ? ` (+${plan.args.length - 1} leading args)` : ''}`);

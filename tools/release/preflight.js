@@ -6,6 +6,7 @@
 // Time O(badges) requests, space O(README).
 const fs = require('fs');
 const path = require('path');
+const { channelFor, checkChannel } = require('./channel');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -58,10 +59,14 @@ async function checkIdentity() {
   if (ovsx.status === 200) fail(`version ${MANIFEST.version} is already on Open VSX`);
 }
 
+/** The dated CHANGELOG entry of this version (a regular heading, or one with the pre-release marker), and its channel rules. */
 function checkChangelog() {
   if (!RELEASE) return;
-  const log = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
-  if (!new RegExp(`^## \\[${MANIFEST.version.replace(/\./g, '\\.')}\\] - \\d{4}-\\d{2}-\\d{2}$`, 'm').test(log)) fail(`CHANGELOG.md has no dated "## [${MANIFEST.version}]" entry`);
+  try {
+    checkChannel(MANIFEST.version, channelFor(fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8'), MANIFEST.version).preRelease);
+  } catch (e) {
+    fail(e.message);
+  }
 }
 
 /** Every image of the README (Markdown and <img>): an approved host, or a file of this checkout; and it must draw. */

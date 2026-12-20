@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const h = require('../core/helpers');
-const { removeTree, removeTreeBestEffort, MAX_RETRIES, RETRY_DELAY_MS } = require('../support/remove-tree');
+const { removeTree, emptyTree, removeTreeBestEffort, MAX_RETRIES, RETRY_DELAY_MS } = require('../support/remove-tree');
 
 test.after(h.cleanup);
 
@@ -25,6 +25,21 @@ test('removeTree removes a folder with its contents, a single file, and ignores 
   removeTree(file);
   assert.equal(fs.existsSync(file), false);
   removeTree(path.join(root, 'never-existed'));
+});
+
+test('emptyTree removes everything inside a folder and keeps the folder; a missing or empty folder is fine', () => {
+  const root = nested();
+  emptyTree(root);
+  assert.equal(fs.existsSync(root), true, 'the folder itself stays');
+  assert.deepEqual(fs.readdirSync(root), []);
+  emptyTree(root);
+  emptyTree(path.join(root, 'never-existed'));
+});
+
+test('emptyTree throws what is not "missing", for example a path that is a file', () => {
+  const file = path.join(h.tempDir('test-remove-'), 'plain.txt');
+  fs.writeFileSync(file, 'x');
+  assert.throws(() => emptyTree(file), (e) => e.code === 'ENOTDIR');
 });
 
 test('removeTree asks Node for a bounded retry of the errors Windows gives, and nothing unbounded', (t) => {

@@ -40,7 +40,7 @@ Claude Code can stop a background session and resume it in a chat panel on its o
 
 Press **Restore** in the notification `Removed "<title>" from Background.`; it works for 60 s and nothing was deleted before then. After that the job is removed; the conversation is still in Projects (and `claude --resume`).
 
-## Delete Permanently refuses
+## Delete refuses
 
 The session's process still runs: in Background, in a chat panel of this or another window, or in a terminal. Stop or close it, then delete again.
 
@@ -62,7 +62,7 @@ Familiar reads only regular transcript files, and does not follow a link for the
 
 ## Restricted Mode
 
-In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, Stop, Kill, Remove from Background and Delete Permanently. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
+In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, Stop, Kill, Remove from Background and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
 
 ## Search uses too much memory
 

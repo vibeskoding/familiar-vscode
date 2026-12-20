@@ -23,7 +23,7 @@ Familiar puts every Claude Code session in one sidebar. Close a chat tab and the
 
 - Sessions that outlive the tab, with an interrupted step carried on
 - Projects, Background, Archived and Search in one place, with a colour for each state
-- Groups, archive, and a safe Delete Permanently that moves files to a trash you can restore from
+- Groups, archive, and a safe Delete that moves files to a trash you can restore from
 - Works locally and over Remote-SSH and WSL on Linux, macOS and Windows
 - Free, MIT, no telemetry, no network calls of its own
 
@@ -59,7 +59,7 @@ Record with a clean profile, no private paths or prompts. Keep the GIF under 5 M
 | 2 | bullets | A tree with every bullet colour, full dot and ring | 1280x800 |
 | 3 | search | Search results with matching sentences | 1280x800 |
 | 4 | close-tab | Chat tab closing next to a Background row | 1280x800 |
-| 5 | delete-plan | The Delete Permanently plan dialog | 1280x800 |
+| 5 | delete-plan | The Delete plan dialog | 1280x800 |
 | 6 | restore | The Restore Deleted Session picker | 1280x800 |
 | 7 | settings | Familiar settings page | 1280x800 |
 

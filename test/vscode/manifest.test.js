@@ -200,7 +200,7 @@ test('familiar.move.addPreviousFolder is an application-scoped boolean, off by d
   assert.deepEqual([s.type, s.default, s.scope], ['boolean', false, 'application']);
 });
 
-test('Delete Permanently still matches a saved row that also carries the elsewhere flag', () => {
+test('Delete still matches a saved row that also carries the elsewhere flag', () => {
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.deletePermanently');
   const matches = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
   for (const yes of ['projects.saved', 'projects.saved.elsewhere', 'search.saved.elsewhere', 'projects.bg.running.elsewhere', 'projects.saved.retry', 'projects.saved.elsewhere.retry']) assert.ok(matches(yes), yes);

@@ -127,7 +127,7 @@ class GroupActions {
     });
   }
 
-  /** Delete Permanently for every session of the folder: the Deletion flow skips the running ones and asks once; the folder stays. */
+  /** Delete for every session of the folder: the Deletion flow skips the running ones and asks once; the folder stays. */
   deletePermanently(folder) {
     return this.deps.deletion.runMany(folder.sessions, folder.label, { folder: folder.path });
   }

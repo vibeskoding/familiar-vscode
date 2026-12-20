@@ -29,7 +29,7 @@ refers to the following identifiers of Anthropic's software only so that it can 
 | `claudeVSCodePanel` | View type of that extension's chat panel | To recognise its chat tabs (menus, hand-off to background) |
 | `vscode://anthropic.claude-code/open` | URI handler of that extension | To open a session in its chat panel |
 | `claude` | Anthropic's command-line program | Familiar starts the locally installed program to run, list, and resume sessions; the setting `familiar.claudePath` points to it |
-| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | Claude Code's local data folder | Familiar reads session files there to list and search sessions; **Delete Permanently…** moves a session's files to `~/.claude/trash/` and **Restore Deleted Session…** moves them back |
+| `~/.claude` (or `CLAUDE_CONFIG_DIR`) | Claude Code's local data folder | Familiar reads session files there to list and search sessions; **Delete…** moves a session's files to `~/.claude/trash/` and **Restore Deleted Session…** moves them back |
 
 - Familiar contains no code, images, or other material from Anthropic.
 - The code of Anthropic's Claude Code extension is proprietary. It is never read, copied, decompiled, or bundled by

@@ -8,10 +8,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const { spawn } = require('child_process');
 const { WebSocket, encode, decode } = require('./lib/websocket');
 const { run } = require('./lib/node20-runner');
 
 const REPO = path.resolve(__dirname, '..', '..');
+const RUNNER = path.join(__dirname, 'lib', 'node20-runner.js');
 const SCRATCH = fs.mkdtempSync(path.join(REPO, '.cache', 'test-e2e-compat-'));
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const WAIT_MS = 5000;
@@ -274,4 +276,134 @@ describe('Node 20 runner', () => {
     const events = await collect([file]);
     assert.deepEqual(events.map((e) => [e[0], e[2], e[3]]), [['fail', 0, 'cannot load']]);
   });
+
+  it('refuses an `it` option it does not support when the test is registered, so it is never silently dropped', async () => {
+    for (const option of ['skip', 'todo', 'only', 'concurrency', 'signal', 'plan']) {
+      const file = testFile(`option-${option}.js`, `
+        const { describe, it } = require('node:test');
+        describe('options', () => {
+          it('x', { ${option}: true }, () => { globalThis.RAN = true; });
+        });
+      `);
+      delete globalThis.RAN;
+      const events = await collect([file]);
+      assert.equal(globalThis.RAN, undefined, `${option}: the test body must not run`);
+      assert.equal(events.length, 1, option);
+      assert.equal(events[0][0], 'fail', option);
+      assert.match(events[0][3], new RegExp(`does not support the option "${option}"`), option);
+    }
+  });
+
+  it('refuses malformed registrations: a missing function, a non-object option, a bad timeout', async () => {
+    const bad = ["it('no function')", "it('text', 'not a function')", "it('array', [], () => {})", "it('null', null, () => {})", "it('zero', { timeout: 0 }, () => {})", "it('negative', { timeout: -5 }, () => {})", "it('string', { timeout: '50' }, () => {})", "it('nan', { timeout: NaN }, () => {})", "it('too many', {}, () => {}, 1)"];
+    for (const [i, call] of bad.entries()) {
+      const file = testFile(`bad-${i}.js`, `const { describe, it } = require('node:test'); describe('d', () => { ${call}; });`);
+      const events = await collect([file]);
+      assert.deepEqual(events.map((e) => e[0]), ['fail'], call);
+      assert.match(events[0][3], /^it\("/, call);
+    }
+  });
+
+  it('honours the timeout option as the bound of that test only, and accepts an empty options object', async () => {
+    const file = testFile('timeout.js', `
+      const { describe, it } = require('node:test');
+      describe('limits', () => {
+        it('short', { timeout: 40 }, () => new Promise(() => undefined));
+        it('empty options', {}, async () => undefined);
+        it('default bound', async () => new Promise((resolve) => setTimeout(resolve, 120)));
+      });
+    `);
+    const events = await collect([file], 1000);
+    assert.deepEqual(events.map((e) => `${e[0]} ${e[1]}`), ['fail short', 'pass empty options', 'pass default bound', 'fail limits']);
+    assert.match(events[0][3], /timed out after 40 ms/);
+  });
 });
+
+/**
+ * Runs `source` as a test file in a child process with only this runner (no node:test around it, which would charge a stray
+ * error to the unit test itself) and returns `{ events, exception, rejection }`: `events` are `[type, name, error message, ms since
+ * the start]`, the two counts are the process error listeners left after the run.
+ */
+function inChild(name, source, timeout = WAIT_MS) {
+  const file = testFile(name, source);
+  const driver = testFile(`${name}.driver.js`, `
+    const { run } = require(${JSON.stringify(RUNNER)});
+    const events = [];
+    const started = Date.now();
+    const stream = run({ files: [${JSON.stringify(file)}], timeout: ${timeout} });
+    const record = (type) => (d) => {
+      events.push([type, d.name, d.details.error && d.details.error.message, Date.now() - started]);
+      if (d.nesting === 0) setImmediate(() => {
+        console.log(JSON.stringify({ events, exception: process.listenerCount('uncaughtException'), rejection: process.listenerCount('unhandledRejection') }));
+        process.exit(0);
+      });
+    };
+    stream.on('test:pass', record('pass'));
+    stream.on('test:fail', record('fail'));
+  `);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [driver], { stdio: ['ignore', 'pipe', 'pipe'], timeout: WAIT_MS * 2 });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(`child exited ${code}: ${err.slice(0, 500)}`))));
+  });
+}
+
+describe('Node 20 runner: errors nobody handles', () => {
+  it('fails the running test, at once, on an uncaught exception from a timer, and runs the next test', async () => {
+    const result = await inChild('uncaught.js', `
+      const { describe, it } = require('node:test');
+      describe('s', () => {
+        it('timer throws', () => new Promise(() => { setTimeout(() => { throw new Error('async boom'); }, 20); }));
+        it('next', async () => undefined);
+      });
+    `);
+    const [first, second] = result.events;
+    assert.equal(first[0], 'fail');
+    assert.match(first[2], /uncaught exception while "timer throws" ran: async boom/);
+    assert.ok(first[3] < 2000, `failed after ${first[3]} ms, not at the ${WAIT_MS} ms bound`);
+    assert.deepEqual(second.slice(0, 2), ['pass', 'next']);
+    assert.deepEqual([result.exception, result.rejection], [0, 0], 'the listeners are removed after the run');
+  });
+
+  it('fails the running test on a rejection nobody awaits, also when it is the last thing the test does', async () => {
+    const result = await inChild('rejection.js', `
+      const { describe, it } = require('node:test');
+      describe('s', () => {
+        it('lost promise', () => { Promise.reject(new Error('lost')); });
+        it('lost later', async () => { setTimeout(() => Promise.reject(new Error('later')), 5); await new Promise((r) => setTimeout(r, 60)); });
+        it('handled rejection is fine', async () => { await Promise.reject(new Error('x')).catch(() => undefined); });
+        it('a thrown error is the test error', async () => { throw new Error('plain'); });
+      });
+    `);
+    assert.deepEqual(result.events.slice(0, 4).map((e) => [e[0], e[2]]), [
+      ['fail', 'unhandled rejection while "lost promise" ran: lost'],
+      ['fail', 'unhandled rejection while "lost later" ran: later'],
+      ['pass', null],
+      ['fail', 'plain'],
+    ]);
+  });
+
+  it('charges an error raised in a hook to the test that follows it', async () => {
+    const result = await inChild('hooks.js', `
+      const { describe, it, beforeEach } = require('node:test');
+      describe('s', () => {
+        beforeEach(() => { setTimeout(() => { throw new Error('from hook'); }, 5); });
+        it('waits', () => new Promise((r) => setTimeout(r, 100)));
+      });
+    `);
+    assert.match(result.events[0][2], /uncaught exception while "waits" ran: from hook/);
+  });
+
+  it('does not charge a non-Error rejection reason as a crash of the runner', async () => {
+    const result = await inChild('reason.js', `
+      const { describe, it } = require('node:test');
+      describe('s', () => { it('string reason', () => { Promise.reject('just text'); }); });
+    `);
+    assert.match(result.events[0][2], /unhandled rejection while "string reason" ran: just text/);
+  });
+});
+

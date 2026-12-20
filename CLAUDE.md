@@ -80,8 +80,11 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
     Release title and notes). Refused: the marker on a version >= 1.0.0 or < 0.7.0; a version in 0.7.0 to 1.0.0 without
     the marker; any other suffix; a missing, undated or repeated heading. `preflight.js` uses the same parser.
   - `rc-to-final.js`: a regular `1.0.0` is refused unless a tag `v0.9.N` exists, is an ancestor, and every file that
-    differs from the latest one is `CHANGELOG.md`, `README.md`, `package-lock.json`, under `docs/`, or `package.json`
-    with only its `version` changed. A change to anything else means a new candidate and a new soak.
+    differs from the latest one is `CHANGELOG.md`, `README.md`, under `docs/`, `package.json` with only its `version`
+    changed, or `package-lock.json` with only its two root version fields (`version`, `packages[""].version`) changed.
+    A change to anything else, a dependency in the lockfile included, means a new candidate and a new soak.
+  - Dry run: a manual dispatch of `release.yml` (Actions, Run workflow, a branch) runs `gate` and `package` with no
+    tag and never `publish` or `release` (no environment, no `id-token`); the CI verdict is reported, not enforced.
   - Stages (owner, 2026-12-21): `0.7.x` alpha, `0.8.x` beta, `0.9.x` release candidate, all pre-release; `1.0.0` regular.
 - One-time setup (owner): Marketplace publisher `vibeskoding` → Trusted Publishing → policy for owner `vibeskoding`,
   repo `familiar-vscode`, workflow `release.yml`, environment `marketplace`; GitHub environment `marketplace`; Open VSX

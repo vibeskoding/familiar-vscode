@@ -106,6 +106,14 @@ function panelRequests() {
   }
 }
 
+/**
+ * The query parameters of a URI recorded by the chat panel stand-in. VS Code's `Uri.toString()` escapes `=` and `&` of the query,
+ * so the recorded text is decoded once before it is read as `name=value&name=value`; only valid for a value without `&`, `=` or `%`.
+ */
+function panelQuery(uri) {
+  return new URL(decodeURIComponent(uri)).searchParams;
+}
+
 /** The requests Familiar queued for another window's folder (what Open Its Project leaves behind); empty when none. */
 function windowRequests() {
   try {
@@ -222,7 +230,7 @@ async function reset() {
 }
 
 module.exports = {
-  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, windowRequests, backgroundTexts,
+  fixture, MANIFEST, familiar, open, close, reset, screenshot, changeSessions, addBackground, startProcess, callsSinceReset, expand, openRow, withoutPolling, agentsCalls, settle, cliCalls, panelRequests, panelQuery, windowRequests, backgroundTexts,
   cdp: () => cdp,
   rows: (title) => workbench.paneRows(cdp, title),
   titles,

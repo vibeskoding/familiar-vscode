@@ -61,6 +61,9 @@ describe('Session states', () => {
       }, { timeoutMs: 30000 });
       assert.deepEqual(await session.notices('still running'), [], 'no warning about running tasks');
       assert.ok(session.callsSinceReset().some((c) => c.args[0] === 'stop' && c.args[1] === OLD.id), 'the idle process was stopped for the hand-off');
+      const [request] = session.panelRequests().filter((u) => u.includes(OLD.sessionId));
+      assert.equal(session.panelQuery(request).get('session'), OLD.sessionId);
+      assert.equal(session.panelQuery(request).has('prompt'), false, `an idle session opens in the panel without a pre-filled prompt: ${request}`);
     });
 
     it('still warns, and stops nothing, when the task was launched by the current process', async () => {
@@ -73,6 +76,35 @@ describe('Session states', () => {
       await session.settle();
       assert.deepEqual(session.callsSinceReset().filter((c) => c.args[0] === 'stop'), [], 'closing the warning stops nothing');
       assert.deepEqual(session.panelRequests(), [], 'and sends nothing to the chat panel');
+    });
+  });
+
+  describe('Stop and open in panel on a working background session', () => {
+    const WORKING = {
+      id: 'b8c9d0e1', sessionId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Working when opened', folder: 'alpha',
+      state: 'working', alive: true, ageMs: MINUTE_MS, detail: 'Working', reply: 'Working on it.',
+    };
+
+    it('stops it and sends the panel a URI with the continue prompt pre-filled (not sent: the URI only carries it)', async () => {
+      session.addBackground(WORKING);
+      await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(WORKING.name)));
+      await session.openRow('Background', WORKING.name);
+      const asked = 'it is working right now';
+      const warning = await waitFor('the question about the working session', async () => (await session.notices(asked))[0]);
+      assert.deepEqual(warning.buttons.map((b) => b.label), ['Stop and open in panel']);
+      assert.deepEqual(session.panelRequests(), [], 'nothing reaches the panel before the answer');
+      assert.ok(await session.clickNoticeButton(asked, 'Stop and open in panel'));
+      const request = await waitFor('the session sent to the chat panel', async () => {
+        const [found] = session.panelRequests().filter((u) => u.includes(WORKING.sessionId));
+        if (found) return found;
+        const calls = session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args.join(' '));
+        throw new Error(`no chat panel request yet; notices ${JSON.stringify(await session.toasts())}; calls ${JSON.stringify(calls)}`);
+      }, { timeoutMs: 30000 });
+      assert.ok(session.callsSinceReset().some((c) => c.args[0] === 'stop' && c.args[1] === WORKING.id), 'the working process was stopped');
+      const query = session.panelQuery(request);
+      assert.equal(query.get('session'), WORKING.sessionId);
+      assert.match(query.get('prompt') || '', /^Familiar \(VS Code extension\): .*while it was working\. Continue where you left off\.$/, `the prompt in ${request}`);
+      assert.equal(session.panelRequests().length, 1, 'one request');
     });
   });
 

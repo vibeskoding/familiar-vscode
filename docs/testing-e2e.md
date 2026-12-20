@@ -112,6 +112,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Without Restore the fake CLI receives `rm <job id>` once | background-ux | Exactly one `rm`, none while the window is open |
 | `states.e2e.js` | Projects: the original of a rewound chat says `rewound` (not `failed`), an interrupted turn says `interrupted` | core-states | A conversation with the same ending and no fork still says `failed`; the fork says none of the three |
 | | Open on an idle job whose background tasks were launched before its `startedAt`: no warning, `stop` for the job, the session sent to the panel | core-states | The same job with a task launched after `startedAt` warns ("1 background task still running", Stop and open in panel) and stops nothing |
+| | Stop and open in panel on a working job: the question appears, the panel receives nothing before the answer, then the fake CLI gets `stop` and the stand-in records one URI with the session and the pre-filled continue prompt | core-states | The idle hand-off test above also checks that its URI carries no `prompt` |
 | | A session open in a chat panel (a child process of the extension host, listed as `interactive`) is listed in Background with the in-chat-panel state | background-ux | |
 | `reload-check.js` | After Reload Window every expandable node of Projects, Background and Archived is collapsed | background-ux | A node is open in each section before the reload (otherwise the check proves nothing) |
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **A "continue" prompt after Stop and open in panel.** When Familiar had to stop a session that was working, or had background tasks running, because you chose **Stop and open in panel**, the chat panel opens with a message already typed in the prompt box ("Familiar (VS Code extension): this session was stopped so it could open in the chat panel while it was working. Continue where you left off."). It is pre-filled, not sent: press Enter to resume the interrupted step. Idle sessions, saved sessions, Retry in Chat Panel and the hand-off after a move open without a prompt. It uses the `prompt` parameter of the panel's documented open URL.
+
 ## [0.1.6] - 2026-12-21
 
 ### Fixed

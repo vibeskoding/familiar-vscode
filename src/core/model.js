@@ -308,10 +308,18 @@ function movedToPanel(before, sessions) {
   return sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId && before.has(s.sessionId));
 }
 
-/** Documented URL that opens the chat panel, on session `sessionId` when it is a valid session UUID; else the plain URL. */
-function panelUri(scheme, sessionId) {
+/**
+ * Documented URL that opens the chat panel, on session `sessionId` when it is a valid session UUID, with `prompt` pre-filled
+ * (not sent) in its prompt box when it is a non-blank string. A prompt is one line: every run of whitespace, newlines
+ * included, becomes one space, and a lone surrogate is replaced so encoding cannot throw. O(length of prompt) time and space.
+ */
+function panelUri(scheme, sessionId, prompt) {
   const base = `${scheme}://anthropic.claude-code/open`;
-  return ids.isSessionId(sessionId) ? `${base}?session=${encodeURIComponent(sessionId)}` : base;
+  const params = [];
+  if (ids.isSessionId(sessionId)) params.push(`session=${encodeURIComponent(sessionId)}`);
+  const line = typeof prompt === 'string' ? prompt.toWellFormed().replace(/\s+/g, ' ').trim() : '';
+  if (line) params.push(`prompt=${encodeURIComponent(line)}`);
+  return params.length ? `${base}?${params.join('&')}` : base;
 }
 
 /** Running background session that a chat tab labelled `label` was opened for, if exactly one matches. */

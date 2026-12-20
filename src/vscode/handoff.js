@@ -23,6 +23,8 @@ const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
 // who sent it and why, so neither the assistant nor the user reading the transcript mistakes it for the user's own words.
 const CONTINUE_PROMPT = 'Familiar (VS Code extension): the chat tab closed while you were working, so this session now runs in the background. Continue where you left off.';
+// Pre-filled (never sent) in the prompt box when a hand-off stopped a session while it was working, so one Enter resumes the interrupted step.
+const RESUME_PROMPT = 'Familiar (VS Code extension): this session was stopped so it could open in the chat panel while it was working. Continue where you left off.';
 
 /** True when the chat panel refused `s` (`unresolvable`: session id -> time of the refusal) after its last activity. */
 function panelRefused(unresolvable, s) {
@@ -127,12 +129,15 @@ class Handoff {
     return strangers.length ? { ok: false, tab } : { ok: true, unconfirmed: true };
   }
 
-  /** Open `sessionId` in the chat panel by its documented URL and check the panel really resumed it: true, UNCONFIRMED (nothing showed it) or false. */
-  async panelOpen(s) {
+  /**
+   * Open `sessionId` in the chat panel by its documented URL, with `prompt` pre-filled when given, and check the panel really
+   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL.
+   */
+  async panelOpen(s, prompt) {
     if (!ids.isSessionId(s.sessionId)) return false;
     const beforePids = this.panelPids();
     const beforeTabs = chatTabs();
-    const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId)));
+    const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId, prompt)));
     if (!opened) return false;
     const check = await this.verifyPanel(s, beforePids, beforeTabs);
     if (check.ok) return check.unconfirmed ? UNCONFIRMED : true;
@@ -323,6 +328,8 @@ class Handoff {
     await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
+    // True once this hand-off stopped a session that was working or had background tasks: the stop interrupted a step.
+    let interrupted = false;
     try {
       // The listing the click or tab event was based on can be a second old: look again before anything is stopped or closed.
       const listing = await this.deps.agents.list().catch(() => undefined);
@@ -346,11 +353,14 @@ class Handoff {
           notify.warn(`"${model.labelOf(s)}" did not stop, so it stays in the background.`);
           return;
         }
+        // A guard that is not ok means working or pending tasks, and only the user's "Stop and open in panel" got here; the
+        // own /cd job (idle for the guard) and an idle session pass with ok and are never interrupted.
+        interrupted = !guard.ok;
       }
       // A tab with this title may be another conversation's: only a tab no other chat of the panel carries is ours to close.
       const owned = listing && model.panelChatWithLabel(listing, s.name, s.sessionId) ? [] : chatTabs().filter((x) => x.label === s.name);
       for (const t of failedTab ? [failedTab] : owned) await this.closeOwnTab(t);
-      const opened = await this.panelOpen(s);
+      const opened = await this.panelOpen(s, interrupted ? RESUME_PROMPT : undefined);
       if (opened === UNCONFIRMED) {
         notify.info(`The chat panel did not show "${text.forNotice(model.labelOf(s))}" yet, so it stays in Background. Open it from there if the chat does not appear.`);
       } else if (opened) {
@@ -488,4 +498,4 @@ class Handoff {
   }
 }
 
-module.exports = { Handoff, backgroundArgs, panelRefused, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };
+module.exports = { Handoff, backgroundArgs, panelRefused, RESUME_PROMPT, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY };

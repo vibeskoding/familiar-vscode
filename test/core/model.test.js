@@ -198,6 +198,35 @@ test('panelUri with and without a session', () => {
   for (const bad of ['a b&c', '../x', SID.slice(1), `${SID}&x=1`, '', null, 42]) assert.equal(m.panelUri('vscode', bad), 'vscode://anthropic.claude-code/open', String(bad));
 });
 
+test('panelUri pre-fills a prompt: &prompt= after a session, ?prompt= without one, every special character encoded', () => {
+  const base = 'vscode://anthropic.claude-code/open';
+  assert.equal(m.panelUri('vscode', SID, 'Continue.'), `${base}?session=${SID}&prompt=Continue.`);
+  assert.equal(m.panelUri('vscode', undefined, 'Continue.'), `${base}?prompt=Continue.`);
+  assert.equal(m.panelUri('vscode', 'not a session', 'Continue.'), `${base}?prompt=Continue.`);
+  const cases = ['a b', 'a&b=c', 'tag #1', '100% sure', 'say "hi" and \'bye\'', 'caf\u00e9 \u65e5\u672c\u8a9e \u{1F600}', 'a+b?c/d', '<b>&amp;</b>'];
+  for (const prompt of cases) {
+    const uri = m.panelUri('vscode', SID, prompt);
+    assert.match(uri, /^vscode:\/\/anthropic\.claude-code\/open\?session=[0-9a-f-]+&prompt=[A-Za-z0-9._~%'!*()-]+$/, `only unreserved characters and escapes in ${prompt}`);
+    const parsed = new URL(uri);
+    assert.deepEqual([...parsed.searchParams.keys()], ['session', 'prompt'], `no parameter smuggled by ${prompt}`);
+    assert.equal(parsed.searchParams.get('prompt'), prompt, prompt);
+    assert.equal(parsed.hash, '', `no fragment from ${prompt}`);
+  }
+});
+
+test('panelUri keeps a prompt on one line (whitespace runs, newlines included, become one space) and drops a blank or non-string one', () => {
+  const base = `vscode://anthropic.claude-code/open?session=${SID}`;
+  assert.equal(new URL(m.panelUri('vscode', SID, ' one\ntwo\r\n\r\nthree\t four  ')).searchParams.get('prompt'), 'one two three four');
+  assert.doesNotMatch(m.panelUri('vscode', SID, 'a\nb'), /%0A|%0D|\n/i);
+  for (const blank of ['', ' ', '\n\t\r\n', undefined, null, 42, {}, ['x']]) assert.equal(m.panelUri('vscode', SID, blank), base, String(JSON.stringify(blank)));
+  assert.equal(m.panelUri('vscode', undefined, '\n'), 'vscode://anthropic.claude-code/open');
+});
+
+test('panelUri does not throw on a lone surrogate: it is replaced, the rest stays', () => {
+  const uri = m.panelUri('vscode', SID, 'a\ud800b');
+  assert.equal(new URL(uri).searchParams.get('prompt'), 'a\ufffdb');
+});
+
 test('backgroundForTab and dedupeBySession', () => {
   const s = bg({ name: 'n', pid: 9 });
   assert.equal(m.backgroundForTab([s], 'n', [P('/w/repo')]), s);

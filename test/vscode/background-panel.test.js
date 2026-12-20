@@ -223,8 +223,10 @@ test('a session that is open in a panel and still has a pending removal shows th
     t.rows.push(panel(1));
     await t.command('familiar.refresh');
     const contexts = async () => (await rowsOf(t)).map((r) => r.item.contextValue);
-    // However slow the machine is, the panel row is the only row, whether the removal is still waiting or has been dropped.
-    await waitFor(async () => (await contexts()).length === 1, 'the panel row');
+    // Wait for a listing that already holds the panel row: on a slow machine (Windows CI) the removal can reach its deadline,
+    // and be dropped, while the tree still draws a listing taken before the chat opened, which shows the job alone.
+    const panelOnly = async () => { const c = await contexts(); return c.length === 1 && c[0] === 'background.panelHere'; };
+    await waitFor(panelOnly, 'the panel row as the only row', 15000);
     assert.deepEqual(await contexts(), ['background.panelHere'], 'a removal of the background job never hides a chat open in a panel');
     await waitFor(() => t.run.fake.state.status.some((x) => /is open in a chat panel again, so it stays in Background/.test(x)), 'the removal to be dropped at its deadline', 15000);
     await t.command('familiar.refresh');

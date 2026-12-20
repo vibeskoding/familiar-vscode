@@ -9,7 +9,7 @@ const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
 const workbench = require('./workbench');
-const { removeTree, emptyTree } = require('../../support/remove-tree');
+const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
 const { agentRow, writeJob, writeTranscript } = require('../fixtures/build');
 
@@ -214,10 +214,11 @@ async function reset() {
   for (const terminal of vscode.window.terminals) terminal.dispose();
   for (const child of children) child.kill();
   // Empty the two folders, do not remove them: a watcher may hold them, and Windows then refuses the removal (ENOTEMPTY, CI run 50683807130).
-  for (const folder of ['projects', 'jobs']) emptyTree(path.join(fixture.configDir, folder));
+  // Asynchronous: this runs inside the extension host, and a blocked thread cannot let go of a file that Familiar itself holds.
+  for (const folder of ['projects', 'jobs']) await emptyTreeAsync(path.join(fixture.configDir, folder));
   fs.cpSync(CLAUDE_BACKUP, fixture.configDir, { recursive: true, preserveTimestamps: true });
-  removeTree(PENDING_FILE);
-  removeTree(fixture.panelLog);
+  await removeTreeAsync(PENDING_FILE);
+  await removeTreeAsync(fixture.panelLog);
   writeState(initialState);
   for (const key of settingKeys().filter((k) => !LAUNCHER_SETTINGS.has(k))) await familiar().update(key, undefined, vscode.ConfigurationTarget.Global);
   await vscode.commands.executeCommand('familiar.clearSearch');

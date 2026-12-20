@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-21
+
 ### Added
 
 - **A "continue" prompt after Stop and open in panel.** When Familiar had to stop a session that was working, or had background tasks running, because you chose **Stop and open in panel**, the chat panel opens with a message already typed in the prompt box ("Familiar (VS Code extension): this session was stopped so it could open in the chat panel while it was working. Continue where you left off."). It is pre-filled, not sent: press Enter to resume the interrupted step. Idle sessions, saved sessions, Retry in Chat Panel and the hand-off after a move open without a prompt. It uses the `prompt` parameter of the panel's documented open URL.
+- A release preflight (`npm run preflight`) runs in CI and before every publish: README images and badges, the disclaimer, data disclosures and display name are checked against the live Marketplace before anything is tagged.
+- 51 commands and 13 settings in total (unchanged).
 
 ## [0.1.6] - 2026-12-21
 
@@ -172,7 +176,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...v0.1.4

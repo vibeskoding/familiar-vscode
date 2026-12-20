@@ -67,7 +67,7 @@ test('an untested version shows one non-modal notice, and never again for the sa
     assert.deepEqual(note.items, [], 'no button: the notice only informs');
     assert.match(note.message, /2\.1\.348 and 2\.1\.353/);
     assert.match(note.message, /yours is 2\.9\.9\./);
-    assert.equal(w.run.context.globalState.get(NOTICED_KEY), '2.9.9');
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
     // A refresh runs more polls but not the probe, and shows nothing more.
     await refreshAndWait(w.run, () => agentCalls(w.calls).length);
     assert.equal(w.versionCalls().length, 1, 'one probe per activation');
@@ -78,7 +78,7 @@ test('an untested version shows one non-modal notice, and never again for the sa
 });
 
 test('the same untested version is not announced again in a later window or session', async () => {
-  const w = windowWith('2.9.9 (Claude Code)\n', { globalState: { [NOTICED_KEY]: '2.9.9' } });
+  const w = windowWith('2.9.9 (Claude Code)\n', { globalState: { [NOTICED_KEY]: ['2.9.9'] } });
   try {
     await w.settled();
     assert.deepEqual(w.notices(), []);
@@ -88,11 +88,11 @@ test('the same untested version is not announced again in a later window or sess
 });
 
 test('a different untested version after a noticed one is announced, and replaces the remembered one', async () => {
-  const w = windowWith('2.9.10 (Claude Code)\n', { globalState: { [NOTICED_KEY]: '2.9.9' } });
+  const w = windowWith('2.9.10 (Claude Code)\n', { globalState: { [NOTICED_KEY]: ['2.9.9'] } });
   try {
     await w.settled();
     assert.equal(w.notices().length, 1);
-    assert.equal(w.run.context.globalState.get(NOTICED_KEY), '2.9.10');
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9', '2.9.10']);
   } finally {
     w.cleanup();
   }
@@ -175,6 +175,143 @@ test('a probe that answers after the window closed shows nothing', async () => {
     await delay(SETTLE_MS);
     assert.deepEqual(w.notices(), []);
     assert.equal(w.run.context.globalState.get(NOTICED_KEY), undefined);
+  } finally {
+    w.cleanup();
+  }
+});
+
+/** Tell the extension that `keys` changed, as VS Code does: a section is affected when a changed key is it or below it. */
+const changeSettings = (run, ...keys) => run.fake.state.configChanged.fire({
+  affectsConfiguration: (section) => keys.some((key) => key === section || key.startsWith(`${section}.`)),
+});
+/** A claude whose `--version` gives the next of `versions` on each call (a function is called; the last entry repeats). */
+const versionsInTurn = (...versions) => {
+  let n = 0;
+  return () => {
+    const next = versions[Math.min(n, versions.length - 1)];
+    n += 1;
+    return typeof next === 'function' ? next() : next;
+  };
+};
+const diagnosticsOf = async (run) => {
+  await run.fake.vscode.commands.executeCommand('familiar.copyDiagnostics');
+  return run.fake.state.clipboard[run.fake.state.clipboard.length - 1];
+};
+
+test('changing familiar.claudePath runs one new probe, and Copy Diagnostics and the notice follow the new CLI', async () => {
+  const w = windowWith(versionsInTurn('2.1.353\n', '2.9.9\n'));
+  try {
+    await w.settled();
+    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.1\.353 \(tested\)$/m);
+    changeSettings(w.run, 'familiar.claudePath');
+    await waitFor(() => w.versionCalls().length === 2, 'the second probe');
+    await delay(SETTLE_MS);
+    assert.equal(w.versionCalls().length, 2, 'exactly one new probe');
+    assert.match(await diagnosticsOf(w.run), /^Claude Code CLI: 2\.9\.9 \(not in the tested list: 2\.1\.348 and 2\.1\.353\)$/m);
+    assert.equal(w.notices().length, 1);
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
+    const [first, second] = w.versionCalls();
+    assert.deepEqual([second.args, second.opts.cwd, second.opts.timeoutMs], [[VERSION], os.homedir(), first.opts.timeoutMs], 'the same safe call as the first');
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('a change of another familiar setting, or of another extension, runs no probe', async () => {
+  const w = windowWith('2.1.353\n');
+  try {
+    await w.settled();
+    changeSettings(w.run, 'familiar.pollSeconds');
+    changeSettings(w.run, 'familiar.claudePathology');
+    changeSettings(w.run, 'editor.fontSize');
+    await delay(SETTLE_MS);
+    assert.equal(w.versionCalls().length, 1);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('changes while a probe runs give at most one more probe, however many came', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const w = windowWith(versionsInTurn(() => gate.then(() => '2.1.353\n'), '2.1.353\n'));
+  try {
+    await waitFor(() => w.versionCalls().length === 1, 'the first probe');
+    for (let i = 0; i < 5; i += 1) changeSettings(w.run, 'familiar.claudePath');
+    await delay(SETTLE_MS);
+    assert.equal(w.versionCalls().length, 1, 'none in parallel with the one in flight');
+    release();
+    await waitFor(() => w.versionCalls().length === 2, 'the one waiting probe');
+    await delay(SETTLE_MS);
+    assert.equal(w.versionCalls().length, 2, 'five changes made one more probe');
+    changeSettings(w.run, 'familiar.claudePath');
+    await waitFor(() => w.versionCalls().length === 3, 'a change after both probes finished probes again');
+  } finally {
+    release();
+    w.cleanup();
+  }
+});
+
+test('one notice per version still holds when the path switches between CLIs', async () => {
+  const w = windowWith(versionsInTurn('2.9.9\n', '2.9.10\n', '2.9.9\n', '2.9.10\n', '2.1.353\n', '2.9.9\n'));
+  try {
+    await w.settled();
+    for (let n = 2; n <= 6; n += 1) {
+      changeSettings(w.run, 'familiar.claudePath');
+      await waitFor(() => w.versionCalls().length === n, `probe ${n}`);
+      await delay(SETTLE_MS);
+    }
+    assert.equal(w.notices().length, 2, 'one for 2.9.9 and one for 2.9.10, none for the repeats or the tested one');
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9', '2.9.10']);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('a probe that fails after a change is silent and Copy Diagnostics shows the failure', async () => {
+  const w = windowWith(versionsInTurn('2.1.353\n', fail('ENOENT')));
+  try {
+    await w.settled();
+    changeSettings(w.run, 'familiar.claudePath');
+    await waitFor(() => w.versionCalls().length === 2, 'the second probe');
+    await delay(SETTLE_MS);
+    assert.deepEqual(w.run.fake.state.messages, []);
+    assert.match(await diagnosticsOf(w.run), /^CLI probe: failed \(ENOENT\)$/m);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('after the window closed a path change runs no probe', async () => {
+  const w = windowWith('2.1.353\n');
+  try {
+    await w.settled();
+    w.run.dispose();
+    changeSettings(w.run, 'familiar.claudePath');
+    await delay(SETTLE_MS);
+    assert.equal(w.versionCalls().length, 1);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('a stored value of an older shape counts as nothing noticed', async () => {
+  const w = windowWith('2.9.9\n', { globalState: { [NOTICED_KEY]: 'not a list' } });
+  try {
+    await w.settled();
+    assert.equal(w.notices().length, 1);
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), ['2.9.9']);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('the list of noticed versions keeps the newest 20', async () => {
+  const old = Array.from({ length: 20 }, (_, i) => `3.0.${i}`);
+  const w = windowWith('2.9.9\n', { globalState: { [NOTICED_KEY]: old } });
+  try {
+    await w.settled();
+    assert.deepEqual(w.run.context.globalState.get(NOTICED_KEY), [...old.slice(1), '2.9.9']);
   } finally {
     w.cleanup();
   }

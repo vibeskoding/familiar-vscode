@@ -20,7 +20,7 @@ Reading is automatic, on a timer (`familiar.pollSeconds`, `familiar.hiddenPollSe
 
 | Program | Why |
 |---|---|
-| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` once when Familiar starts (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
+| `claude` CLI (path from `familiar.claudePath`, else `~/.local/bin/claude`, else `claude` on PATH); on Windows an npm `claude.cmd` launcher is run through `node.exe` | Listing, stop, restart, rename, background start; `claude --version` when Familiar starts and when you change `familiar.claudePath` (from your home folder, also in Restricted Mode), to tell you once per version when it is not one Familiar was tested with |
 | Integrated terminals running `claude` | Attach, new sessions without the official extension, agent view |
 | macOS: `/bin/ps`, read-only | Process lookup |
 | Windows: `powershell.exe` with `Get-CimInstance Win32_Process`, read-only | Process lookup |
@@ -55,7 +55,7 @@ Familiar starts your installed `claude` CLI. That CLI sends session content to A
 |---|---|
 | Familiar | Familiar's version |
 | Visual Studio Code | The editor's version and its product name |
-| Claude Code CLI | The version from the `claude --version` check at startup, and whether it is one Familiar was tested with; `unknown` when the check failed |
+| Claude Code CLI | The version from the latest `claude --version` check (at startup, or after you change `familiar.claudePath`), and whether it is one Familiar was tested with; `unknown` when the check failed |
 | CLI probe | `ok`, `failed (<code>)` (an error code such as `ENOENT`, `ETIMEDOUT`, `EXIT_1`, never a message), or `not finished` |
 | Operating system | Platform, CPU architecture and kernel or build version of the machine that runs the extension |
 | Remote | `local`, or the kind of remote window (for example `ssh-remote`, `wsl`); no host name |

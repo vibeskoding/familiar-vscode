@@ -188,7 +188,7 @@ function makeWorkspace(state, configuration) {
     getConfiguration: configuration,
     get workspaceFolders() { return state.folders.map((f) => ({ uri: FakeUri.file(f), name: path.basename(f) })); },
     get isTrusted() { return state.trusted; },
-    onDidChangeConfiguration: new FakeEmitter().event,
+    onDidChangeConfiguration: state.configChanged.event,
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
   };
@@ -207,6 +207,7 @@ function createFake(options = {}) {
     claudeInstalled: Boolean(options.claudeInstalled),
     input: options.input,
     trustGranted: new FakeEmitter(),
+    configChanged: new FakeEmitter(),
     windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
     tabGroups: options.tabGroups || [],

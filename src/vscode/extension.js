@@ -834,6 +834,7 @@ function activate(context) {
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration('familiar.searchIndexMaxMB')) searchIndex.setLimits(indexLimits());
     if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
+    if (e.affectsConfiguration('familiar.claudePath')) probe.start();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-21
+
+### Changed
+
+- A new face for the familiar: a round black cat with soft ears and big round phosphor eyes, each with one catch-light, in front of an orange harvest moon with craters. The Marketplace icon, the activity-bar mark, the Chat Panel marks and the social preview share it.
+- 51 commands and 13 settings in total (unchanged).
+
 ### Fixed
 
 - A chat-panel process that holds no conversation (no transcript and no tab, for example one the Claude Code extension starts when a window opens) no longer shows in Background and under **Chat Panel**. It offered no way to stop or remove it, since panel rows have the panel menu only. A new chat now shows up there once its first message is sent.
@@ -143,7 +150,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.1...v0.1.2

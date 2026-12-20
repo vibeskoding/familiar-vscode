@@ -1,0 +1,72 @@
+name: Platform test report
+description: Report the result of the manual journey on macOS or Windows (or Linux)
+title: "Platform test: <macOS | Windows | Linux>"
+labels: ["platform-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Familiar is checked by CI on Linux, macOS and Windows, but only Linux has been verified end to end by a human. This report helps close that gap.
+
+        Use a throwaway Claude Code session (for example "say hi"), not work you care about. Remove secrets and private text from anything you paste.
+  - type: input
+    id: familiar-version
+    attributes:
+      label: Familiar version
+      description: Extensions view, Familiar entry
+    validations:
+      required: true
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version
+      description: Help > About
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code CLI version
+      description: Output of `claude --version`
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system and version
+      placeholder: "for example macOS 15 on Apple silicon, or Windows 11 24H2"
+    validations:
+      required: true
+  - type: dropdown
+    id: remote
+    attributes:
+      label: Where does VS Code run the workspace?
+      options: [Local, Remote-SSH, WSL, Other]
+    validations:
+      required: true
+  - type: checkboxes
+    id: journey
+    attributes:
+      label: Journey (tick what worked as described in the guide)
+      description: Steps and buttons are described in docs/guide.md. Leave a box empty and explain below when a step failed or you skipped it.
+      options:
+        - label: "List: the Familiar sidebar lists my sessions"
+        - label: "Open: clicking a session opens it in the chat panel or a terminal"
+        - label: "Move: Move to Folder… works for a folder whose path contains a space (for example `My Projects`)"
+        - label: "Stop: Stop ends a running background session and keeps the conversation"
+        - label: "Kill: Kill ends a running background session at once"
+        - label: "Remove and restore: Remove from Background, then Restore within 60 seconds, brings the row back"
+        - label: "Delete and restore: Delete moves a throwaway conversation to the trash, and Restore Deleted Session… brings it back"
+  - type: textarea
+    id: details
+    attributes:
+      label: What failed, was skipped or looked wrong
+      description: For each step, what you did, what you expected and what you saw. Say "all passed" if nothing went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Output from the Familiar output channel or Developer Tools, if relevant. Redact private text.
+      render: text

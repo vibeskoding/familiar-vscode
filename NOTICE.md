@@ -50,9 +50,9 @@ provided by the editor at run time and is not bundled.
 
 | Tool | Version | Licence | Used for |
 |---|---|---|---|
-| [esbuild](https://github.com/evanw/esbuild) | 0.28.2 | MIT | Bundling the source into `dist/extension.js` |
-| [@vscode/vsce](https://github.com/microsoft/vscode-vsce) | 4.1.1 | MIT | Packaging the extension and publishing it to the Visual Studio Marketplace |
-| [ovsx](https://github.com/eclipse-openvsx/openvsx) | 1.5.0 | EPL-2.0 | Publishing the packaged extension to Open VSX, in CI only |
+| [esbuild](https://github.com/evanw/esbuild) | as pinned in `package.json` | MIT | Bundling the source into `dist/extension.js` |
+| [@vscode/vsce](https://github.com/microsoft/vscode-vsce) | as pinned in `tools/release/package.json` | MIT | Packaging the extension and publishing it to the Visual Studio Marketplace |
+| [ovsx](https://github.com/eclipse-openvsx/openvsx) | as pinned in `tools/release/package.json` | EPL-2.0 | Publishing the packaged extension to Open VSX, in CI only |
 | [actions/checkout](https://github.com/actions/checkout) | as pinned in `.github/workflows/` | MIT | CI only |
 | [actions/setup-node](https://github.com/actions/setup-node) | as pinned in `.github/workflows/` | MIT | CI only |
 | [actions/upload-artifact](https://github.com/actions/upload-artifact) | as pinned in `.github/workflows/` | MIT | CI only |

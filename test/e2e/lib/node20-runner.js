@@ -125,7 +125,8 @@ async function runTest(test, emit, limitMs) {
   for (const s of [...chain].reverse()) {
     for (const fn of s.hooks.afterEach) {
       try {
-        await guarded(`afterEach of ${s.name}`, fn, limitMs);
+        // Not `guarded`: after a stray error `fault` has rejected, and a hook that is abandoned would run on while the next test starts.
+        await call(`afterEach of ${s.name}`, fn, context, limitMs);
       } catch (e) {
         error = error || e;
       }

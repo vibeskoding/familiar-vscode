@@ -334,7 +334,7 @@ function inChild(name, source, timeout = WAIT_MS) {
     const record = (type) => (d) => {
       events.push([type, d.name, d.details.error && d.details.error.message, Date.now() - started]);
       if (d.nesting === 0) setImmediate(() => {
-        console.log(JSON.stringify({ events, exception: process.listenerCount('uncaughtException'), rejection: process.listenerCount('unhandledRejection') }));
+        console.log(JSON.stringify({ events, log: globalThis.LOG, exception: process.listenerCount('uncaughtException'), rejection: process.listenerCount('unhandledRejection') }));
         process.exit(0);
       });
     };
@@ -396,6 +396,21 @@ describe('Node 20 runner: errors nobody handles', () => {
       });
     `);
     assert.match(result.events[0][2], /uncaught exception while "waits" ran: from hook/);
+  });
+
+  it('lets the afterEach of a test that had a stray error finish before the next test starts', async () => {
+    const result = await inChild('after-each-order.js', `
+      const { describe, it, afterEach } = require('node:test');
+      globalThis.LOG = [];
+      describe('s', () => {
+        afterEach(async (t) => { LOG.push('afterEach start ' + t.name); await new Promise((r) => setTimeout(r, 100)); LOG.push('afterEach end ' + t.name); });
+        it('first', async () => { Promise.reject(new Error('stray')); await new Promise((r) => setTimeout(r, 50)); });
+        it('second', async () => { LOG.push('second body'); });
+      });
+    `);
+    assert.deepEqual(result.events.slice(0, 2).map((e) => e[0]), ['fail', 'pass']);
+    assert.match(result.events[0][2], /unhandled rejection while "first" ran: stray/);
+    assert.deepEqual(result.log, ['afterEach start first', 'afterEach end first', 'second body', 'afterEach start second', 'afterEach end second']);
   });
 
   it('does not charge a non-Error rejection reason as a crash of the runner', async () => {

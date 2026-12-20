@@ -749,10 +749,28 @@ test('LC-W01 bullets and menus for one folder seen from this window: same folder
     const colour = (name) => by[name].iconPath.color.id;
     assert.equal(colour('same'), 'charts.blue');
     assert.equal(colour('sub'), 'charts.blue', 'inside this window\'s folder: its state colour, not a warning colour');
-    assert.equal(colour('parent'), 'charts.purple', 'its folder contains this window\'s folder');
-    assert.equal(colour('unrelated'), 'familiar.otherFolder');
+    assert.equal(colour('parent'), 'charts.blue', 'Background shows the state colour, not the purple of a parent folder');
+    assert.equal(colour('unrelated'), 'charts.blue', 'Background shows the state colour, not the orange of an unrelated folder');
     assert.equal(by.same.contextValue.endsWith('.elsewhere'), false, 'the chat panel resumes it');
     for (const name of ['sub', 'parent', 'unrelated']) assert.equal(by[name].contextValue.endsWith('.elsewhere'), true, `${name}: Move to This Folder applies`);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test('LC-W02 Archived shows the state colour whatever the folder (a ring, as no process runs)', async () => {
+  const w = openWindow();
+  try {
+    const unrelated = path.join(w.run.scratch, 'elsewhere');
+    const old = (Date.now() - 20 * DAY_MS) / 1000;
+    const done = (id, sessionId, name, cwd) => bgRow({ id, sessionId, name, cwd, state: 'done', pid: undefined });
+    w.rows.push(done('a1a1a1a1', SID_A, 'same', FOLDER), done('c3c3c3c3', SID_C, 'parent', path.dirname(FOLDER)), done('d4d4d4d4', SID_D, 'unrelated', unrelated));
+    for (const [cwd, id] of [[FOLDER, SID_A], [path.dirname(FOLDER), SID_C], [unrelated, SID_D]]) fs.utimesSync(w.transcript(cwd, id), old, old);
+    await w.refresh();
+    await waitFor(async () => (await sessionsOf(w.view('archived'))).length === 3, 'three archived rows');
+    for (const item of await sessionsOf(w.view('archived'))) {
+      assert.deepEqual([item.iconPath.id, item.iconPath.color.id], ['circle-outline', 'charts.green'], item.label);
+    }
   } finally {
     w.cleanup();
   }

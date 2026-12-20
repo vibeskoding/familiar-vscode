@@ -18,6 +18,9 @@ function windowRow(session, section) {
   return shown ? [['Window', session.inPanel ? 'this one' : 'another VS Code window']] : [];
 }
 
+/** Views whose bullets show the state colour only; the orange and purple folder bullets are for the other views (owner decision D3, 2026-12-21). */
+const STATE_COLOURED = new Set(['background', 'archived']);
+
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
  * `root` is that group's root (a drop on the row means the group the user sees). A needs-input or failed session says so in
@@ -26,7 +29,7 @@ function windowRow(session, section) {
 class SessionItem extends vscode.TreeItem {
   constructor(session, section, folders, { opens = true, subpath = '', root, retry = false } = {}) {
     super(model.labelOf(session), vscode.TreeItemCollapsibleState.None);
-    const look = model.iconOf(session, folders);
+    const look = STATE_COLOURED.has(section) ? model.stateIconOf(session) : model.iconOf(session, folders);
     this.session = session;
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;

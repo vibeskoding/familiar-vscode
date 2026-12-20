@@ -29,7 +29,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Does it work in virtual workspaces?** No.
 
-**Why is a bullet orange or purple?** The session's folder is not open in this window (orange), or contains this window's folder (purple).
+**Why is a bullet orange or purple?** In the Chat Panel group and in Search, the session's folder is not open in this window (orange), or contains this window's folder (purple). Background and Archived show the state colour only.
 
 **Why is search missing a session?** Search covers the saved conversations of your open folders plus agent-view sessions, and matches titles, your prompts and the assistant's replies, not tool output. See also [search memory](troubleshooting.md#search-uses-too-much-memory).
 

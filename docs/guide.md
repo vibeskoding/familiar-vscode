@@ -82,10 +82,10 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | White (foreground colour) | Saved conversation |
 | White, `interrupted` | A saved conversation whose last turn you stopped yourself (Esc); it is not a failure |
 | Grey (`disabledForeground`), `rewound` | A conversation that was rewound or forked into a newer chat; the newer chat is the one to open (its first 8 characters are in the tooltip). It stays in the list |
-| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window |
-| Purple | Its folder contains the folder of this window |
+| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
+| Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
 
-Change the two Familiar colours with `workbench.colorCustomizations`.
+Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the two Familiar colours with `workbench.colorCustomizations`.
 
 ## Actions
 

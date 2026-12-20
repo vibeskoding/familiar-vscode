@@ -24,6 +24,9 @@ const DISCLAIMER = 'Familiar is an independent, unofficial extension. It is not 
 
 const problems = [];
 const fail = (msg) => problems.push(msg);
+const warnings = [];
+/** A network failure (timeout, refused, 5xx): fatal in release mode, where nothing may ship unchecked; a CI warning otherwise. */
+const unreachable = (msg) => (RELEASE ? fail(msg) : warnings.push(msg));
 
 async function get(url, options = {}) {
   const res = await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -80,10 +83,11 @@ async function checkReadme() {
     if (!APPROVED_BADGE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) fail(`README image host ${host} is not an approved badge provider (${src})`);
     try {
       const res = await get(src);
-      if (res.status !== 200 || !/^image\//.test(res.type)) fail(`README image ${src} answers ${res.status} ${res.type}`);
+      if (res.status >= 500) unreachable(`README image ${src} answers ${res.status}`);
+      else if (res.status !== 200 || !/^image\//.test(res.type)) fail(`README image ${src} answers ${res.status} ${res.type}`);
       else if (/svg/.test(res.type) && BROKEN_BADGE.test(res.body.replace(/<[^>]+>/g, ' '))) fail(`README badge ${src} draws "${(res.body.replace(/<[^>]+>/g, ' ').match(BROKEN_BADGE) || [''])[0]}"`);
     } catch (e) {
-      fail(`README image ${src} cannot be fetched: ${e.message}`);
+      unreachable(`README image ${src} cannot be fetched: ${e.message}`);
     }
   }
 }
@@ -91,7 +95,12 @@ async function checkReadme() {
 (async () => {
   checkChangelog();
   await checkReadme();
-  await checkIdentity();
+  try {
+    await checkIdentity();
+  } catch (e) {
+    unreachable(`the Marketplace or Open VSX could not be asked: ${e.message}`);
+  }
+  for (const w of warnings) console.log(`::warning::Release preflight: ${w}`);
   if (problems.length) {
     console.error(`Release preflight${RELEASE ? ' (release)' : ''} for ${ID} ${MANIFEST.version}: ${problems.length} problem(s)`);
     for (const p of problems) console.error(`- ${p}`);

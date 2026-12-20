@@ -595,7 +595,7 @@ test('the lock and the mark are let go when the stop fails and when the delete i
   }
 });
 
-test('the listing after the stop must have begun after the stop ended; the first listing needs no such bound', async () => {
+test('the listing after the stop must have begun after the stop ended, the check right before the move after that check began; the first listing needs no such bound', async () => {
   const t = setup();
   try {
     t.setRows([idle(t)]);
@@ -605,7 +605,8 @@ test('the listing after the stop must have begun after the stop ended; the first
     const [first, afterStop, ...rest] = t.calls.listArgs;
     assert.equal(first.startedAfter, undefined);
     assert.ok(afterStop.startedAfter >= stoppedBefore, `startedAfter ${afterStop.startedAfter} is not before the stop ended at ${stoppedBefore}`);
-    assert.ok(rest.length > 0 && rest.every((a) => a.startedAfter === afterStop.startedAfter), 'the check right before the move has the same bound');
+    assert.ok(rest.length > 0, 'a check right before the move');
+    assert.ok(rest.every((a) => a.startedAfter >= afterStop.startedAfter), 'the check right before the move asks for a listing no older than itself, so it never reuses the one taken after the stop');
   } finally {
     t.cleanup();
   }

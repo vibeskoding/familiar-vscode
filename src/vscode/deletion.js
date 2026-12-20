@@ -116,8 +116,13 @@ class Deletion {
   }
 
   /** True while any process of the session is alive; asked by `executeDelete` right before it moves files. */
+  /**
+   * True when a process of `sessionId` runs now. With `freshness.startedAfter` (after a stop) the listing must begin at this
+   * check, not merely after the stop: a listing taken between the stop and the move could miss a process started since.
+   */
   async isRunning(sessionId, freshness = {}) {
-    return (await this.liveRows(sessionId, freshness)).some((r) => r.pid && host.alive(r.pid));
+    const asked = freshness.startedAfter === undefined ? freshness : { ...freshness, startedAfter: Date.now() };
+    return (await this.liveRows(sessionId, asked)).some((r) => r.pid && host.alive(r.pid));
   }
 
   /**

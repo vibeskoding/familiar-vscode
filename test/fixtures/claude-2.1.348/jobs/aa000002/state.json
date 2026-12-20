@@ -1,0 +1,35 @@
+{
+  "backend": "fixture",
+  "children": null,
+  "cliVersion": "2.1.348",
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "cwd": "@@CWD@@",
+  "daemonShort": "fixture",
+  "detail": "Fixture detail of the stopped job.",
+  "firstTerminalAt": null,
+  "inFlight": {
+    "drainableMonitors": 0,
+    "kinds": [],
+    "queued": 0,
+    "tasks": 0
+  },
+  "intent": "fixture intent",
+  "interactiveLineage": false,
+  "lastTerminalAt": "2026-12-01T10:05:00.000Z",
+  "linkScanOffset": 0,
+  "linkScanPath": "synthetic/link-scan",
+  "name": "fixture stopped job",
+  "nameSource": "fixture",
+  "output": null,
+  "providerEnv": {},
+  "respawnFlags": [
+    "--fixture-flag"
+  ],
+  "resumeSessionId": "00000000-0000-4000-8000-000000000002",
+  "sessionId": "00000000-0000-4000-8000-000000000002",
+  "state": "stopped",
+  "template": "fixture",
+  "tempo": "fixture",
+  "tokens": 1234,
+  "updatedAt": "2026-12-01T10:04:00.000Z"
+}

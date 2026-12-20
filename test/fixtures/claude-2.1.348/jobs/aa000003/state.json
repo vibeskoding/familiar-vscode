@@ -1,0 +1,36 @@
+{
+  "backend": "fixture",
+  "bgIsolation": "none",
+  "children": null,
+  "cliVersion": "2.1.348",
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "cwd": "@@CWD@@",
+  "daemonShort": "fixture",
+  "detail": "Fixture detail of the blocked job.",
+  "firstTerminalAt": null,
+  "inFlight": {
+    "drainableMonitors": 0,
+    "kinds": [],
+    "queued": 0,
+    "tasks": 0
+  },
+  "intent": "fixture intent",
+  "interactiveLineage": false,
+  "linkScanOffset": 0,
+  "linkScanPath": "synthetic/link-scan",
+  "name": "fixture blocked job",
+  "nameSource": "fixture",
+  "output": {},
+  "providerEnv": {},
+  "respawnFlags": [
+    "--fixture-flag"
+  ],
+  "resumeSessionId": "00000000-0000-4000-8000-000000000003",
+  "sessionId": "00000000-0000-4000-8000-000000000003",
+  "state": "working",
+  "template": "fixture",
+  "tempo": "fixture",
+  "tokens": 1234,
+  "updatedAt": "2026-12-01T10:04:00.000Z",
+  "needs": "Which fixture option do you want?"
+}

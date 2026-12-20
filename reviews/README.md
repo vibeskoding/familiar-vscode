@@ -14,6 +14,7 @@ Independent reviews done before each release: application security, code review,
 | [2026-12-19-appsec-efcd900-66ecef2.md](2026-12-19-appsec-efcd900-66ecef2.md) | Application security | `efcd900...8666215`, re-verified at `66ecef2` | 2026-12-19 |
 | [2026-12-19-code-review-efcd900-66ecef2.md](2026-12-19-code-review-efcd900-66ecef2.md) | Code review | `efcd900..8666215`, re-reviewed at `66ecef2` | 2026-12-19 |
 | [2026-12-21-code-review-empty-panel-rows.md](2026-12-21-code-review-empty-panel-rows.md) | Code review | `6b52ccb` (hide chat-panel processes without a conversation), base `42bb355` | 2026-12-21 |
+| [2026-12-21-accessibility.md](2026-12-21-accessibility.md) | Accessibility (WCAG 2.2 AA) | Projects, Background, Archived and Search results at `7700060`, fixes on `feat/title-overflow-a11y` | 2026-12-21 |
 
 Several files cover a range of commits and contain a verdict per round; read the last section of a file for its final state. A review covers only the range it names.
 

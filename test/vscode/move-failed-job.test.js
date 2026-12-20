@@ -193,14 +193,13 @@ test('B-2: the invisible-character rule still refuses a move TARGET', async () =
   }
 });
 
-// B-1: a job the failed /cd left in the source folder that waits for the user, or is still working, is theirs: never stopped or removed.
+// B-1: a job the failed /cd left in the source folder that waits for the user, or is busy, is theirs: never stopped or removed.
 for (const cd of ['stalls', 'throws']) {
   for (const [name, patch, words] of [
     ['blocked with a dialog open', { state: 'blocked', waitingFor: 'dialog open' }, /waiting for you/],
     ['blocked without a reason', { state: 'blocked' }, /waiting for you/],
     ['waiting (status)', { state: 'working', status: 'waiting' }, /waiting for you/],
-    ['working with a process', { pid: DEAD_PID, state: 'working', status: 'busy' }, /still working/],
-    ['running with no state', { pid: DEAD_PID, state: undefined, status: undefined }, /still working/],
+    ['busy with a process', { pid: DEAD_PID, state: 'working', status: 'busy' }, /still working/],
   ]) {
     test(`B-1: /cd that ${cd === 'throws' ? 'fails' : 'never completes'} leaves a started job that is ${name} (no stop, no rm) and says so`, async () => {
       const x = setup({ cd });
@@ -215,6 +214,31 @@ for (const cd of ['stalls', 'throws']) {
         assert.deepEqual(x.calls.stop, [], 'not stopped');
         assert.deepEqual(x.calls.rm, [], 'not removed');
         assert.equal(x.t.rows.filter((r) => r.id === STARTED).length, 1, 'the job is still listed');
+      } finally {
+        x.t.cleanup();
+      }
+    });
+  }
+  // R-1: the job `--resume --bg -- "/cd …"` starts is listed `working` while it is idle (a local slash command never ends a model
+  // turn), with status `idle` or none: that is the job N-7 cleans up, so it is stopped, then removed.
+  for (const [name, patch] of [
+    ['working with status idle', { pid: DEAD_PID, state: 'working', status: 'idle' }],
+    ['working with no status', { pid: DEAD_PID, state: 'working' }],
+    ['a bare process, no state', { pid: DEAD_PID, state: undefined, status: undefined }],
+  ]) {
+    test(`R-1: /cd that ${cd === 'throws' ? 'fails' : 'never completes'} stops, then removes a started job that is ${name}`, async () => {
+      const x = setup({ cd });
+      try {
+        x.jobFolder(STARTED, 'none');
+        const list = x.moving.deps.agents.list;
+        x.moving.deps.agents.list = async () => (await list()).map((r) => (r.id === STARTED ? { ...r, ...patch } : r));
+        const result = await x.moving.moveOne(x.item(), x.target);
+        assert.equal(result.status, 'failed');
+        assert.doesNotMatch(result.reason, /left it as it is/);
+        assert.match(result.reason, cd === 'throws' ? /Unknown command: \/cd/ : /did not move "Chat" within \d+ s\.$/);
+        assert.deepEqual(x.calls.stop, [STARTED], 'stopped first');
+        assert.deepEqual(x.calls.rm, [STARTED], 'then removed');
+        assert.deepEqual(x.t.rows, [], 'no Background row is left');
       } finally {
         x.t.cleanup();
       }
@@ -237,5 +261,23 @@ test('B-1: of two started jobs, the one that waits stays and the finished one is
     assert.deepEqual(x.calls.stop, []);
   } finally {
     x.t.cleanup();
+  }
+});
+
+test('R-2: a job listed in the target that waits for the user by status (not state "blocked") is left too', async () => {
+  for (const patch of [{ state: 'working', status: 'waiting' }, { state: 'working', waitingFor: 'permission prompt' }]) {
+    const x = setup({ cd: 'moves' });
+    try {
+      x.jobFolder(STARTED, 'none');
+      const list = x.moving.deps.agents.list;
+      x.moving.deps.agents.list = async () => (await list()).map((r) => (r.id === STARTED ? { ...r, ...patch } : r));
+      const result = await x.moving.moveOne(x.item(), x.target);
+      assert.equal(result.status, 'failed', JSON.stringify(patch));
+      assert.match(result.reason, /left it as it is/);
+      assert.deepEqual(x.calls.rm, [], 'not removed');
+      assert.deepEqual(x.calls.stop, [], 'not stopped');
+    } finally {
+      x.t.cleanup();
+    }
   }
 });

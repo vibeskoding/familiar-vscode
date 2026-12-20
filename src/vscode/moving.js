@@ -32,10 +32,17 @@ function blockReason(rows, title) {
   return terminal ? `"${title}" is running in a terminal (pid ${terminal.pid}). Close it first, then move it.` : undefined;
 }
 
-/** Why a failed move leaves the job it started: it waits for the user or is still working, so it is theirs to finish, never stopped. */
+/**
+ * True for a job that is the user's to answer: it waits for them (a prompt, a dialog), or it is busy. A job that is `working`
+ * while its status is `idle` or missing is not: a local slash command such as the `/cd` never ends a model turn, so the idle job
+ * Familiar's own `--resume --bg -- "/cd …"` starts is listed that way (the exception `tasks.canStopSafely` grants its `ownCdJob`).
+ */
+const needsTheUser = (row) => model.stateOf(row) === 'waiting' || row.status === 'busy';
+
+/** Why a failed move leaves the job it started (`needsTheUser`): it is theirs to finish, never stopped. */
 function leftJobNote(row) {
-  const state = model.stateOf(row) === 'working' ? 'still working' : 'waiting for you';
-  return `its new job is ${state} and Familiar left it as it is: attach to it (Attach to Terminal) to ${state === 'still working' ? 'follow it' : 'see what it needs'}.`;
+  const waiting = model.stateOf(row) === 'waiting';
+  return `its new job is ${waiting ? 'waiting for you' : 'still working'} and Familiar left it as it is: attach to it (Attach to Terminal) to ${waiting ? 'see what it needs' : 'follow it'}.`;
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -241,7 +248,7 @@ class Moving {
   /**
    * Run /cd for `item` and wait until Claude Code lists the session in `target`; then tidy up. Resolves `{ row }` or
    * `{ fail: [kind, reason] }`. A saved session goes back to saved: the job /cd started is stopped (and waited for), then
-   * removed; a /cd that fails or never completes takes the same way back (`dropStartedJobs`), except a job that waits for the user or is still working, which is left. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
+   * removed; a /cd that fails or never completes takes the same way back (`dropStartedJobs`), except a job that waits for the user or is busy, which is left. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
    * same stopJob and removes it. A job is given to `claude rm` only when its state says it has no worktree of its own
    * (`claude rm` deletes that worktree); any other job stays listed, and `kept` counts it: `old` jobs of the session, and
    * the job the move `started` (then stopped), which leaves a saved session as a stopped Background row.
@@ -263,10 +270,10 @@ class Moving {
       const timedOut = `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s`;
       return { fail: ['failed', left ? `${timedOut}; ${leftJobNote(left)}` : `${timedOut}.`] };
     }
-    // `blocked` always means the session needs something from the user, and `waitingFor` is set only while a live process waits
-    // (https://code.claude.com/docs/en/agent-view, read 2026-12-21). So whatever it says, or does not say, the job is the user's to
+    // A waiting job (`blocked`, status `waiting`, or `waitingFor` set: `model.stateOf`) needs something from the user, and `waitingFor`
+    // is set only while a live process waits (https://code.claude.com/docs/en/agent-view, read 2026-12-21). So whatever it says, or does not say, the job is the user's to
     // answer (the folder dialog is the known case) and is never stopped and removed as a finished /cd job.
-    if (row.state === 'blocked') {
+    if (model.stateOf(row) === 'waiting') {
       const why = /dialog/i.test(String(row.waitingFor))
         ? `"${title}" is waiting for you to approve the folder: attach to it (Attach to Terminal) and approve.`
         : 'its new job is blocked and Familiar left it as it is: attach to it (Attach to Terminal) to see what it needs.';
@@ -288,8 +295,8 @@ class Moving {
   /**
    * After a /cd that failed or never showed the session in the target: stop (and wait for) and remove the jobs `--resume --bg`
    * started, so a saved session stays saved. Only for a session that was not a background job before the move, and never for
-   * a job with a worktree of its own (`claude rm` would delete it). A job that waits for the user or is still working is the
-   * user's (B-1, like a blocked job in `cdAndTidy`): it is left as it is and the first such row is returned, so the failure
+   * a job with a worktree of its own (`claude rm` would delete it). A job that waits for the user or is busy is the
+   * user's (B-1, `needsTheUser`, like a waiting job in `cdAndTidy`): it is left as it is and the first such row is returned, so the failure
    * says so. Best effort: a problem here never hides the failure being reported. O(listed rows).
    */
   async dropStartedJobs(item) {
@@ -300,7 +307,7 @@ class Moving {
     try {
       const started = (await this.deps.agents.list()).filter((r) => r.sessionId === s.sessionId && r.kind === 'background' && ids.isJobId(r.id) && !known.has(r.id));
       for (const r of started) {
-        if (['waiting', 'working'].includes(model.stateOf(r))) {
+        if (needsTheUser(r)) {
           left = left || r;
           continue;
         }

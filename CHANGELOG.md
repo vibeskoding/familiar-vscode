@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - A blocked `/cd` job fails the move and is left as it is, instead of being stopped and removed.
-- A failed or timed-out move no longer leaves a background job behind for a saved session; a job that waits for you or is still working is left as it is, and the message says so.
+- A failed or timed-out move no longer leaves a background job behind for a saved session; a job that waits for you or is busy is left as it is, and the message says so.
 - Rename no longer renames a session whose job did not stop.
 - Opening a session in the chat panel works on its own job when another window resumed it too.
 - A waiting row shows its open question even when the job file says "working".

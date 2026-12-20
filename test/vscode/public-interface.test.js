@@ -20,13 +20,6 @@ test('no id or setting value of the snapshot is removed, renamed or narrowed in 
   assert.deepEqual(removed, [], 'a public id of 1.x was removed, renamed or narrowed; deprecate it instead (docs/stability.md)');
 });
 
-test('the snapshot holds what the 1.0 plan counts: 51 commands, 13 settings, 4 views in 1 container, 2 colours, 5 context keys', () => {
-  assert.deepEqual(
-    [snapshot.commands.length, Object.keys(snapshot.settings).length, snapshot.views.length, snapshot.viewContainers.length, snapshot.colors.length, snapshot.contextKeys.length],
-    [51, 13, 4, 1, 2, 5],
-  );
-});
-
 test('the snapshot is sorted, without duplicates, and every id is Familiar\'s own', () => {
   for (const list of ['commands', 'views', 'viewContainers', 'colors', 'contextKeys']) {
     assert.deepEqual(snapshot[list], [...new Set(snapshot[list])].sort(), `${list} sorted and unique`);

@@ -3,7 +3,12 @@
 
 const MAX_DISPLAY_CHARS = 200;
 const MAX_ERROR_CHARS = 300;
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+// Characters that draw nothing or change how the text around them is drawn: C0/C1 controls, soft hyphen, Arabic letter mark,
+// zero-width space and the left-to-right and right-to-left marks (U+200B, U+200E, U+200F), the bidi embeddings, overrides
+// and isolates, the word joiner and invisible operators (U+2060-U+2064), the byte order mark and the tag characters. U+200C
+// and U+200D stay: emoji sequences and Persian and Indic words need them.
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+const HAS_INVISIBLE = new RegExp(INVISIBLE.source, 'u');
 const SECRETS = /sk-ant-[\w-]+|Bearer\s+[\w.~+/=-]+|api[_-]?key\s*[=:]\s*\S+|AKIA[0-9A-Z]{16}|ghp_\w+|xox[bp]-[\w-]+/gi;
 const HIGH_SURROGATE = /[\ud800-\udbff]$/;
 
@@ -143,4 +148,7 @@ function wrapLines(value, { width, firstWidth = width, maxLines = Infinity } = {
   return lines;
 }
 
-module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, forNotice, sanitizeError, wrapLines, displayWidth };
+/** True when `value` has a character `cleanDisplay` would remove (a path that shows differently from what it is). O(length). */
+const hasInvisible = (value) => HAS_INVISIBLE.test(String(value));
+
+module.exports = { MAX_DISPLAY_CHARS, cleanDisplay, hasInvisible, forNotice, sanitizeError, wrapLines, displayWidth };

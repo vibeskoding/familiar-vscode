@@ -234,7 +234,7 @@ class Moving {
   /**
    * Run /cd for `item` and wait until Claude Code lists the session in `target`; then tidy up. Resolves `{ row }` or
    * `{ fail: [kind, reason] }`. A saved session goes back to saved: the job /cd started is stopped (and waited for), then
-   * removed. When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
+   * removed; a /cd that fails or never completes takes the same way back (`dropStartedJobs`). When the caller opens the session in the panel (`keepJob`), it keeps the job: the hand-off stops it through the
    * same stopJob and removes it. A job is given to `claude rm` only when its state says it has no worktree of its own
    * (`claude rm` deletes that worktree); any other job stays listed, and `kept` counts it: `old` jobs of the session, and
    * the job the move `started` (then stopped), which leaves a saved session as a stopped Background row.
@@ -243,9 +243,17 @@ class Moving {
     const { session: s } = item;
     const title = titleOf(s);
     const wasBackground = item.rows.some((r) => r.kind === 'background');
-    await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
+    try {
+      await this.deps.runClaude(['--resume', s.sessionId, '--bg', '--', `/cd ${target}`], cwdFor(s));
+    } catch (err) {
+      await this.dropStartedJobs(item);
+      throw err;
+    }
     const row = await this.waitForTarget(s.sessionId, target);
-    if (!row) return { fail: ['failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`] };
+    if (!row) {
+      await this.dropStartedJobs(item);
+      return { fail: ['failed', `Claude Code did not move "${title}" within ${MOVE_TIMEOUT_MS / 1000} s.`] };
+    }
     // `blocked` always means the session needs something from the user, and `waitingFor` is set only while a live process waits
     // (https://code.claude.com/docs/en/agent-view, read 2026-12-21). So whatever it says, or does not say, the job is the user's to
     // answer (the folder dialog is the known case) and is never stopped and removed as a finished /cd job.
@@ -266,6 +274,27 @@ class Moving {
       await this.deps.runJob('rm', r.id, cwdFor(r)).catch(() => undefined);
     }
     return { row, kept };
+  }
+
+  /**
+   * After a /cd that failed or never showed the session in the target: stop (and wait for) and remove the jobs `--resume --bg`
+   * started, so a saved session stays saved. Only for a session that was not a background job before the move, and never for
+   * a job with a worktree of its own (`claude rm` would delete it). Best effort: a problem here never hides the failure being
+   * reported. O(listed rows).
+   */
+  async dropStartedJobs(item) {
+    const { session: s } = item;
+    if (item.rows.some((r) => r.kind === 'background')) return;
+    const known = new Set(item.rows.map((r) => r.id));
+    try {
+      const started = (await this.deps.agents.list()).filter((r) => r.sessionId === s.sessionId && r.kind === 'background' && ids.isJobId(r.id) && !known.has(r.id));
+      for (const r of started) {
+        if (model.isRunningJob(r) && !await this.deps.stopJob(r)) continue;
+        if (await sources.jobSharesFolder(host.configDir(), r.id)) await this.deps.runJob('rm', r.id, cwdFor(r));
+      }
+    } catch {
+      // The move already failed and says why; a job that stays is listed in Background and can be removed there.
+    }
   }
 
   /**

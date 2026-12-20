@@ -407,7 +407,8 @@ function activate(context) {
   const consumePending = async () => {
     if (life.disposed || !isTrusted()) return;
     try {
-      for (const p of await pendingStore.take(folders())) await handleRequest(p, requestDeps);
+      const stuck = (e) => status(`a request from another window could not be removed and stays for the next check: ${cliMessage(e)}`);
+      for (const p of await pendingStore.take(folders(), { onError: stuck })) await handleRequest(p, requestDeps);
     } catch (e) {
       status(`a request from another window failed: ${cliMessage(e)}`);
     }
@@ -576,7 +577,11 @@ function activate(context) {
   const renameViaCli = async (s, name) => {
     try {
       const saved = s.kind !== 'background';
-      if (model.isRunningJob(s)) await stopJob(s);
+      // `--resume --bg` on a session whose process is still alive forks a new id, so a job that did not stop is not renamed.
+      if (model.isRunningJob(s) && !await stopJob(s)) {
+        notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
+        return;
+      }
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
       // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
       const out = await runClaude(model.renameArgs(s.sessionId, name), s.cwd);

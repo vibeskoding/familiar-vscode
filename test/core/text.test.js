@@ -13,6 +13,19 @@ test('cleanDisplay: one clean line, controls and bidi overrides removed', () => 
   assert.equal(text.cleanDisplay(42), '42');
 });
 
+test('N-8: invisible format characters are removed (zero width, bidi marks, word joiners, tags, soft hyphen); the joiners of emoji and scripts stay', () => {
+  for (const cp of [0x200b, 0x200e, 0x200f, 0x061c, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x00ad, 0xe0000, 0xe0041, 0xe007f]) {
+    assert.equal(text.cleanDisplay(`a${String.fromCodePoint(cp)}b`), 'ab', `U+${cp.toString(16).toUpperCase()}`);
+  }
+  assert.equal(text.cleanDisplay('a\ufeffb'), 'a b', 'a byte order mark is already whitespace: it becomes one space, not an invisible gap');
+  assert.equal(text.cleanDisplay('\u200b\u200b'), '', 'a title of invisible characters is empty');
+  assert.equal(text.cleanDisplay('ab\u200b' + 'x'.repeat(10), 3), 'abx', 'removal comes before the length cut');
+  assert.equal(text.cleanDisplay('a\u200cb'), 'a\u200cb', 'ZWNJ is part of Persian and Indic words');
+  assert.equal(text.cleanDisplay('👨\u200d💻'), '👨\u200d💻', 'ZWJ joins an emoji sequence');
+  assert.equal(text.cleanDisplay('\u0645\u0631\u062d\u0628\u0627 \u200c\u0646'), '\u0645\u0631\u062d\u0628\u0627 \u200c\u0646');
+  assert.equal(text.forNotice('x\u200b](command:y)'), 'x] (command:y)');
+});
+
 test('cleanDisplay: limit and limit +- 1, never splits a surrogate pair', () => {
   assert.equal(text.cleanDisplay('x'.repeat(199)).length, 199);
   assert.equal(text.cleanDisplay('x'.repeat(200)).length, 200);

@@ -6,7 +6,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-21
+
+### Fixed
+
+- The Marketplace display name is **Familiar** again. The Marketplace refused to publish 0.1.5 under "Familiar for Visual Studio Code" because other "<name> for Visual Studio Code" extensions exist; the README still introduces it as Familiar for Visual Studio Code. 0.1.6 is the first published version with everything listed under 0.1.5.
+- 51 commands and 13 settings in total (unchanged).
+
 ## [0.1.5] - 2026-12-21
+
+Tagged but not published: the Marketplace refused its display name (see 0.1.6).
 
 ### Added
 
@@ -159,7 +168,8 @@ First public release. Familiar evolved from a private prototype.
 - Restricted Mode: listing, search and opening in the chat panel work; commands that start a terminal or run the CLI in the workspace folder are disabled.
 - Virtual workspaces are not supported.
 
-[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/vibeskoding/familiar-vscode/compare/v0.1.2...v0.1.3

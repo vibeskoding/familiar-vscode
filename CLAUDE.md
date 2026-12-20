@@ -44,8 +44,10 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   Plain-text references are fine ("works with Claude Code"). The setting `familiar.claudePath` names the CLI it points to.
 - Interop identifiers stay as they are: `anthropic.claude-code`, `claude-vscode.renameSessionTab`, webview id
   `claudeVSCodePanel`, `vscode://anthropic.claude-code/open`.
-- Microsoft brand rules (https://code.visualstudio.com/brand, read 2026-12-21): name it "Familiar for Visual Studio Code",
-  never "VS Code Familiar" or "Familiar for VS Code"; write "Visual Studio Code" at its first mention in user-facing text.
+- Microsoft brand rules (https://code.visualstudio.com/brand, read 2026-12-21): in text, call it "Familiar for Visual
+  Studio Code", never "VS Code Familiar" or "Familiar for VS Code"; write "Visual Studio Code" at its first mention in
+  user-facing text. The Marketplace display name stays plain "Familiar": the Marketplace refused "Familiar for Visual
+  Studio Code" as too similar to other "<X> for Visual Studio Code" names (0.1.5 publish, 2026-12-21).
 - No spark, starburst or asterisk shapes (including codicons such as `sparkle`), no terracotta `#D97757` or cream palette.
 - The disclaimer stays in `README.md`, `docs/index.md` and the long Marketplace description: "Familiar is an
   independent, unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude and

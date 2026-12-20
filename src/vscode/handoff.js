@@ -336,7 +336,8 @@ class Handoff {
       // Every row of the session counts: a panel row anywhere in the listing means it is already open.
       const rows = listing ? listing.filter((x) => x.sessionId === s.sessionId) : [];
       if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
-      const current = rows.find((x) => x.kind === 'background');
+      // The job this hand-off is about, not the first one of the session: a second job (another window resumed it) must not lend its state or process.
+      const current = rows.find((x) => x.kind === 'background' && x.id === s.id);
       if (rows.length && !current) return;
       if (current) s = { ...s, pid: current.pid, startKey: current.startKey, startedAt: current.startedAt, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {

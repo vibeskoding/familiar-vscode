@@ -219,7 +219,9 @@ path and the macOS process handling are proven with the real program. It is not 
 
 What a run does, with a timeout on every step and no secret:
 
-1. Installs `@anthropic-ai/claude-code@<version>` into a temporary npm prefix (never global, never in the repository). The npm
+1. Installs `@anthropic-ai/claude-code@<version>` with `npm install -g --prefix <temporary folder>`: the launcher a user's `npm i -g`
+   makes (`bin/claude` on macOS and Linux, `claude.cmd` on Windows), but nothing outside the temporary folder changes and nothing
+   lands in the repository. The npm
    package is a wrapper whose postinstall copies the native binary over `bin/claude.exe`; with `--ignore-scripts` that file stays a
    placeholder script, so the job runs the package's `install.cjs` itself after the install. It prints the package and `claude --version`.
 2. `node test/canary/real-cli.js <prefix>` with an empty `CLAUDE_CONFIG_DIR` (no account, no sessions, nothing started or removed):
@@ -231,10 +233,10 @@ What a run does, with a timeout on every step and no secret:
 Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
 
 ```sh
-prefix=.cache/claude-cli && mkdir -p "$prefix" && echo '{"private":true}' > "$prefix/package.json"
-npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund --no-package-lock @anthropic-ai/claude-code@2.1.353
-node "$prefix/node_modules/@anthropic-ai/claude-code/install.cjs"
-RUNNER_TEMP=.cache node test/canary/real-cli.js "$prefix"
+prefix="$PWD/.cache/claude-cli" && mkdir -p "$prefix"
+npm install -g --prefix "$prefix" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-code@2.1.353
+node "$(npm root -g --prefix "$prefix")/@anthropic-ai/claude-code/install.cjs"
+RUNNER_TEMP="$PWD/.cache" node test/canary/real-cli.js "$prefix"
 ```
 
 When the weekly run fails: read which step failed. `version` or `agents` output differences mean a new CLI release changed what Familiar

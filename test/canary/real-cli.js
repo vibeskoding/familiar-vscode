@@ -1,7 +1,7 @@
 'use strict';
 // Canary: Familiar's own listing code against the REAL Claude Code CLI binary (not the fake of test/e2e).
 //
-//   node test/canary/real-cli.js <npm prefix the CLI was installed into>
+//   node test/canary/real-cli.js <prefix the CLI was installed into with `npm install -g --prefix`>
 //
 // Not part of `npm test`: it needs the real CLI, which CI installs into a temporary npm prefix (.github/workflows/ci.yml,
 // job `real-cli`; .github/workflows/canary.yml runs it weekly against the newest release). What it proves, per operating system:
@@ -24,9 +24,13 @@ const { AgentsSource } = require('../../src/core/sources');
 
 const STEP_TIMEOUT_MS = 60_000;
 
-/** The launcher npm created for the CLI inside `prefix`: `.bin/claude` (a symlink), or `.bin/claude.cmd` on Windows. */
+/**
+ * The launcher a global npm install (`npm install -g --prefix <prefix>`) creates: `<prefix>/bin/claude` (a symlink), or
+ * `<prefix>\claude.cmd` on Windows. This is the layout a user's `npm i -g` makes; a project-local `node_modules\.bin\claude.cmd`
+ * reaches its target through `..` and is refused by spawnPlan on purpose.
+ */
 function launcherOf(prefix) {
-  return path.join(prefix, 'node_modules', '.bin', process.platform === 'win32' ? 'claude.cmd' : 'claude');
+  return process.platform === 'win32' ? path.join(prefix, 'claude.cmd') : path.join(prefix, 'bin', 'claude');
 }
 
 function log(step, detail) {
@@ -53,7 +57,10 @@ async function main(prefix) {
   for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) delete process.env[key];
 
   // 1. What Familiar would execute for the launcher.
-  const plan = await host.spawnPlan(launcher, ['--version']);
+  const plan = await host.spawnPlan(launcher, ['--version']).catch((err) => {
+    if (err.code === 'ESHIM') console.log(`[canary] launcher text:\n${fs.readFileSync(launcher, 'utf8').slice(0, 2048)}`);
+    throw err;
+  });
   log('spawnPlan', `${path.basename(launcher)} -> ${plan.file}${plan.args.length > 1 ? ` (+${plan.args.length - 1} leading args)` : ''}`);
   assert.ok(path.isAbsolute(plan.file), 'spawnPlan must give an absolute program');
   if (process.platform === 'win32') {
@@ -95,7 +102,7 @@ async function main(prefix) {
 
 const prefix = process.argv[2];
 if (!prefix) {
-  console.error('usage: node test/canary/real-cli.js <npm prefix holding @anthropic-ai/claude-code>');
+  console.error('usage: node test/canary/real-cli.js <npm global prefix holding @anthropic-ai/claude-code>');
   process.exit(2);
 }
 main(path.resolve(prefix)).catch((err) => {

@@ -3,9 +3,9 @@
 # (npm `.cmd` shim -> native `claude.exe`) and the macOS `ps` handling with the real program.
 #
 # Called by ci.yml with the pinned CLI version, and by canary.yml weekly with `latest`. It installs the CLI from the npm
-# registry into a temporary prefix (never global, never in the repository), runs test/canary/real-cli.js, and never
-# publishes anything. Secrets needed: none. The token is read-only (contents: read). The CLI runs with no account and an
-# empty config folder, so it starts, stops and removes no session.
+# registry into a temporary prefix (never in the repository), runs test/canary/real-cli.js, and never publishes anything.
+# Secrets needed: none. The token is read-only (contents: read). The CLI runs with no account and an empty config
+# folder, so it starts, stops and removes no session.
 name: Real CLI
 
 on:
@@ -54,25 +54,28 @@ jobs:
             exit 1
           fi
 
+      # A global-style install into a temporary prefix (`-g --prefix`, so nothing outside it changes) makes the launcher a
+      # user's `npm i -g` makes: `<prefix>/bin/claude` on macOS and Linux, `<prefix>\claude.cmd` on Windows.
       # The npm package is a thin wrapper: its postinstall copies the native binary over bin/claude.exe (a placeholder
       # script until then). Scripts stay off for the install (npm 12 and later skip them by default anyway) and the one
-      # package's own installer is run on the next line, so the log shows exactly what ran.
+      # package's own installer is run after it, so the log shows exactly what ran.
       - name: Install the CLI into a temporary prefix
         timeout-minutes: 12
         run: |
           prefix="$RUNNER_TEMP/claude-cli"
           mkdir -p "$prefix"
-          printf '{"private":true}\n' > "$prefix/package.json"
           # At most 3 attempts, 15 s apart: the registry download (about 250 MB) can hiccup; a real failure stays red.
           attempt=1
-          until npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund --no-package-lock "@anthropic-ai/claude-code@$CLI_VERSION"; do
+          until npm install -g --prefix "$prefix" --ignore-scripts --no-audit --no-fund "@anthropic-ai/claude-code@$CLI_VERSION"; do
             if [ "$attempt" -ge 3 ]; then echo "::error::npm install failed $attempt times"; exit 1; fi
             attempt=$((attempt + 1))
             echo "npm install failed, attempt $attempt of 3 in 15 s"
             sleep 15
           done
-          node "$prefix/node_modules/@anthropic-ai/claude-code/install.cjs"
+          package="$(npm root -g --prefix "$prefix")/@anthropic-ai/claude-code"
+          node "$package/install.cjs"
           echo "CLI_PREFIX=$prefix" >> "$GITHUB_ENV"
+          echo "CLI_PACKAGE=$package" >> "$GITHUB_ENV"
 
       - name: Print the CLI version
         timeout-minutes: 2
@@ -80,8 +83,9 @@ jobs:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-version-config
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
         run: |
-          node -p "'package ' + require(process.env.CLI_PREFIX + '/node_modules/@anthropic-ai/claude-code/package.json').version"
-          "$CLI_PREFIX/node_modules/.bin/claude" --version
+          node -p "'package ' + require(process.env.CLI_PACKAGE + '/package.json').version"
+          # macOS and Linux: <prefix>/bin/claude; Windows: <prefix>/claude (the bash launcher next to claude.cmd).
+          if [ -e "$CLI_PREFIX/bin/claude" ]; then "$CLI_PREFIX/bin/claude" --version; else "$CLI_PREFIX/claude" --version; fi
 
       # Familiar's spawnPlan and AgentsSource.list() against the installed launcher, an empty CLAUDE_CONFIG_DIR, and a
       # wrong path that must fail. Pinned versions must report exactly that version.

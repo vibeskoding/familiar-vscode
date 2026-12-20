@@ -11,20 +11,22 @@ async function prepare(cdp) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { ...WINDOW, deviceScaleFactor: 1, mobile: false });
 }
 
+// Section titles are read with `textContent`, not `innerText`: VS Code 1.94 draws them in upper case through CSS
+// (`text-transform`), and `innerText` returns the transformed text (`PROJECTS`), `textContent` the title as written.
 // A section whose `when` clause is false is not in the DOM. A lone section keeps its (hidden) header, so the header
 // elements of the sidebar are the sections that are on: their titles and rows are read whether the header is drawn or not.
 
 /** Titles of the sections of the sidebar that are on, in order. */
 function paneTitles(cdp) {
   return cdp.evaluate(() => [...document.querySelectorAll('.part.sidebar .pane-header')]
-    .map((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim()));
+    .map((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim()));
 }
 
 /** Opens the section titled `title` when it is collapsed (a collapsed section draws no rows), by clicking its header. */
 async function openPane(cdp, title) {
   const point = await cdp.evaluate((wanted) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     if (!header || header.getAttribute('aria-expanded') === 'true') return null;
     const box = (header.querySelector('.title') || header).getBoundingClientRect();
     return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
@@ -39,7 +41,7 @@ async function openPane(cdp, title) {
 function paneRows(cdp, title) {
   return cdp.evaluate((wanted) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     if (!header) return null;
     return [...header.closest('.pane').querySelectorAll('.monaco-list-row')].map((row) => ({
       level: Number(row.getAttribute('aria-level') || 1),
@@ -57,7 +59,7 @@ function paneRows(cdp, title) {
 function rowPoint(cdp, title, text, twistie) {
   return cdp.evaluate((wanted, needle, wantTwistie) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     if (!header) return null;
     const row = [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     if (!row) return null;
@@ -104,7 +106,7 @@ async function hoverRow(cdp, title, text) {
 function rowHovered(cdp, title, text) {
   return cdp.evaluate((wanted, needle) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     return Boolean(row && row.matches(':hover'));
   }, title, text);
@@ -118,7 +120,7 @@ function rowHovered(cdp, title, text) {
 function rowActions(cdp, title, text) {
   return cdp.evaluate((wanted, needle) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     if (!header) return null;
     const row = [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     if (!row) return null;
@@ -142,7 +144,7 @@ function rowActions(cdp, title, text) {
 function clickRowAction(cdp, title, text, label) {
   return cdp.evaluate((wanted, needle, name) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
-      .find((h) => (h.querySelector('.title') || h).innerText.split('\n')[0].trim() === wanted);
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     const button = row && [...row.querySelectorAll('.actions .action-label')].find((a) => (a.getAttribute('aria-label') || a.getAttribute('title')) === name);
     if (!button) return false;

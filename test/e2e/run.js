@@ -29,6 +29,8 @@ const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // Chromium's headless Ozone platform then draws without a display server, so no X server (xvfb) is needed locally; CI
 // sets FAMILIAR_E2E_HEADED=1 and runs under xvfb-run, as the VS Code documentation shows for extension tests.
 const LINUX_ARGS = ['--disable-gpu', '--no-sandbox'];
+// Electron 30 (VS Code 1.94) crashes with SIGSEGV on this platform when it creates a window, before any extension loads (verified
+// 2026-12-21 with `--disable-extensions`): run such a build under an X server with FAMILIAR_E2E_HEADED=1, as CI does (docs/testing-e2e.md, "The floor").
 const HEADLESS_ARG = '--ozone-platform=headless';
 // macOS: the fake home folder has no login keychain, and a runner has no one to answer a keychain prompt ("Code Safe Storage"),
 // so the mock keychain and the basic password store are used; no GPU, and no throttling of a window nobody looks at.
@@ -197,7 +199,12 @@ async function main() {
   fs.rmSync(root, { recursive: true, force: true });
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+// For tools/screenshots/capture.js, which opens the same kind of window.
+module.exports = { launchArgs, windowEnv, freePort, CHAT_PANEL_STUB, REPO };

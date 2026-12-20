@@ -1,7 +1,9 @@
 'use strict';
-// A minimal Chrome DevTools Protocol client (Node's global fetch and WebSocket, no dependency) for the VS Code window
-// under test. The extension API cannot read what a tree view shows, so the tests read the rendered workbench instead.
+// A minimal Chrome DevTools Protocol client (Node's global fetch and WebSocket, no dependency; lib/websocket.js stands in for
+// a Node without the global WebSocket) for the VS Code window under test. The extension API cannot read what a tree view shows, so the tests read the rendered workbench instead.
 const { bounded, pause } = require('./wait');
+// Node 22 and later have a global WebSocket; the extension host of VS Code 1.94 runs Node 20, which has none.
+const WebSocketClient = globalThis.WebSocket || require('./websocket').WebSocket;
 
 const CONNECT_TIMEOUT_MS = 30000;
 const RETRY_MS = 250;
@@ -39,7 +41,7 @@ class Cdp {
   /** Connects to the workbench page of the window on `port`. */
   static async connect(port, timeoutMs = CONNECT_TIMEOUT_MS) {
     const page = await findWorkbench(port, timeoutMs);
-    const socket = new WebSocket(page.webSocketDebuggerUrl);
+    const socket = new WebSocketClient(page.webSocketDebuggerUrl);
     await bounded('the DevTools socket to open', new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
       socket.addEventListener('error', () => reject(new Error('cannot open the DevTools socket')), { once: true });

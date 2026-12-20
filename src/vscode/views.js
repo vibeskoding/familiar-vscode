@@ -237,7 +237,7 @@ class ProjectsProvider extends BaseProvider {
    * inside this tree takes exactly its rows, where a separate view would keep VS Code's minimum pane height.
    */
   openGroup() {
-    const open = this.data.sessions.filter((s) => s.inPanel || s.inOtherWindow).sort(this.data.compare());
+    const open = this.data.sessions.filter(model.isOpenChat).sort(this.data.compare());
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
       () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',

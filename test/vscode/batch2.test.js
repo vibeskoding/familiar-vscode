@@ -77,6 +77,7 @@ for (const count of [1, 3]) {
     const table = stubPanel(pids);
     const t = window({ rows: pids.map((_, i) => panelChat(i + 1)) });
     try {
+      pids.forEach((_, i) => t.write(FOLDER, sid(i + 1)));
       const group = await waitFor(async () => (await roots(t, 'projects')).find((n) => n.contextValue === 'projects.openGroup'), 'the Chat Panel group');
       assert.equal(group.label, 'Chat Panel');
       assert.equal(group.description, `· ${count}`);
@@ -178,6 +179,7 @@ test('archived rows and chat-panel rows never carry ".retry", whatever the refus
   const table = stubPanel([PANEL_PID + 1]);
   const t = window({ rows: [panelChat(1)] });
   try {
+    t.write(FOLDER, sid(1));
     t.write(FOLDER, sid(2));
     t.rows.push(job(2, { cwd: FOLDER }));
     await archive(t, 2);

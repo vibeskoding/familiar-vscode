@@ -118,8 +118,9 @@ function activate(context) {
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)),
-    // The sessions open in a chat panel, here or in another window: Background lists them too, view only.
-    panelRows: () => data.sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId),
+    // The chats open in a chat panel, here or in another window: Background lists them too, view only. A panel process with
+    // no transcript yet (no tab, or no message sent) is not a chat and is not listed.
+    panelRows: () => data.sessions.filter(model.isOpenChat),
     // Every listed session except the background jobs waiting to be removed.
     visible: () => data.sessions.filter((s) => !removals.hides(s)),
     // `snapshot` is one store.get() the caller took for a whole list; without it each call reads the store itself.

@@ -243,3 +243,20 @@ test('a session that is open in a panel and still has a pending removal shows th
     t.cleanup();
   }
 });
+
+test('a chat-panel process with no transcript (no tab, no message: not a chat) is listed nowhere; a panel chat with one is', async () => {
+  const t = window();
+  try {
+    t.rows.push(panel(1, { noTranscript: true, name: 'ai-context-management-c5' }), elsewhere(2, { noTranscript: true, name: 'hidden-elsewhere' }), panel(3));
+    const rows = await shownRows(t, 1);
+    await t.command('familiar.refresh');
+    const names = (await rowsOf(t)).map((r) => r.item.session.name);
+    assert.deepEqual(names, ['Panel 3'], 'Background lists only the panel chat that has a transcript');
+    const group = await waitFor(async () => (await t.view('projects').options.treeDataProvider.getChildren()).find((n) => n.contextValue === 'projects.openGroup'), 'the Chat Panel group');
+    assert.equal(group.description, '· 1', 'the Chat Panel group counts the real chat only');
+    assert.deepEqual((await group.children()).map((i) => i.session.name), ['Panel 3']);
+    assert.equal(rows.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});

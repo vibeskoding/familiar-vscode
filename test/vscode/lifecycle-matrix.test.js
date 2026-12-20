@@ -244,10 +244,15 @@ test('LC-A04 a chat with no message sent is not continued; one with a real messa
   const slashOnly = [userLine('<command-name>/model</command-name>')];
   const cases = [['no transcript', undefined, 0], ['only a slash command', slashOnly, 0], ['one real message', [userLine('hello')], 1]];
   for (const [what, lines, expected] of cases) {
-    const w = openWindow({ rows: [panelRow()], tabs: [chatTab('Chat')] });
+    const w = openWindow({ rows: [panelRow({ noTranscript: true })], tabs: [chatTab('Chat')] });
     try {
       if (lines) w.transcript(FOLDER, SID_A, lines);
-      await w.inChat();
+      if (lines) await w.inChat();
+      else {
+        // A panel process with no transcript is no chat: Familiar lists it nowhere, and closing its tab starts nothing.
+        await w.idle();
+        assert.deepEqual(await w.inChatSessions(), [], 'no Chat Panel row for it');
+      }
       w.closeTab('Chat');
       await w.idle();
       assert.equal(w.starts().length, expected, what);

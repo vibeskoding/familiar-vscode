@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- A chat-panel process that holds no conversation (no transcript and no tab, for example one the Claude Code extension starts when a window opens) no longer shows in Background and under **Chat Panel**. It offered no way to stop or remove it, since panel rows have the panel menu only.
+
 ## [0.1.4] - 2026-12-19
 
 ### Added

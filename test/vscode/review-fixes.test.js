@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createFake, installFake, FakeTabInputWebview, REPO } = require('./fake-vscode');
-const { activateExtension, waitFor } = require('./harness');
+const { activateExtension, ensureJobStates, waitFor } = require('./harness');
 
 const SESSION_ID = '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f';
 const JOB_ID = 'ab12cd34';
@@ -232,6 +232,8 @@ test('a chat whose parent is another window\'s registered host shows as open in 
   const stub = stubRun(() => [chat]);
   const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [FOLDER] });
   try {
+    // A chat in a panel has a transcript; a panel process without one is not listed as a chat.
+    ensureJobStates([{ ...chat, inOtherWindow: true }], { configDir: run.configDir, seen: new Set() });
     await waitFor(() => stub.calls.length > 0, 'the first listing');
     await delay(SETTLE_MS);
     assert.equal(await inChatPanel(run), false, 'an unregistered parent is just a terminal process');

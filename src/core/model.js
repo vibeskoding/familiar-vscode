@@ -109,6 +109,15 @@ function endStateOf(text) {
   return tools.some((t) => QUESTION_TOOLS.has(t.name)) ? 'waiting' : 'failed';
 }
 
+/**
+ * True for a chat open in a chat panel of this or another window that is a conversation: it has a transcript. The chat
+ * panel also runs processes that no tab shows and that hold no conversation yet (for example one started when the window
+ * opens); they are listed by `claude agents` but are not chats, so Familiar shows them nowhere. O(1).
+ */
+function isOpenChat(s) {
+  return Boolean(s && (s.inPanel || s.inOtherWindow) && s.sessionId && !s.empty);
+}
+
 /** Stable key of a conversation across renames, moves and restarts. */
 function keyOf(s) {
   return String(s.sessionId || s.id || `pid:${s.pid}`);
@@ -555,7 +564,7 @@ function countSessions(node) {
 }
 
 module.exports = {
-  STATES, UNGROUPED, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
+  STATES, UNGROUPED, isOpenChat, stateOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,

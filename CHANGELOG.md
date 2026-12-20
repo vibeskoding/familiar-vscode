@@ -10,15 +10,34 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - The command **Delete Permanently…** is now **Delete…** (same command id), and its question no longer says "permanently": a deleted session's files move to Familiar's trash, and **Restore Deleted Session…** brings them back. The question now says so.
 - Rows in **Background** and **Archived** show the colour of their state, also for sessions of other folders (before, those rows were purple or orange by folder).
+- Every view title shows at most five icons: **Refresh**, **Open Agent View** and **Settings** moved to the `...` menu.
+- Familiar never opens a second process on a chat that already runs in a terminal or in a window it cannot identify: **Open**, **Retry in Chat Panel** and **Attach to Terminal** show a notice instead.
+- When Claude Code's data cannot be read with certainty, Familiar does not act on its own: a background job is given to `claude rm` only when its state file says it shares the folder (`bgIsolation: "none"`; an older job without the key stays in Background), and a session whose background tasks cannot be read is not stopped by a click, Move, Stop All or Rename. **Stop**, **Kill** and **Stop and open in panel** still work and name what they end.
 
 ### Added
 
+- **Familiar: Copy Diagnostics** copies a short report for bug reports to the clipboard: versions, operating system, Familiar's settings (the CLI path only as set or unset), session counts per state and the last error class. It holds no title, path, session id or job id; `docs/privacy.md` lists every line.
+- Familiar checks the Claude Code CLI version once per activation (and when `familiar.claudePath` changes) and tells you once per version when it is not one Familiar was tested with. It never refuses to run.
+- Familiar warns once when it cannot record this window for other windows, so their chats may not be recognised.
+- 52 commands and 13 settings in total.
 - README: screenshots, a "Supported platforms" table (Linux verified by a person; macOS and Windows by CI, including the real Claude Code CLI), the Claude Code CLI versions Familiar is tested with (2.1.348 and 2.1.353), and an optional platform test report for macOS and Windows users.
 - `docs/stability.md`: what counts as Familiar's public interface (command ids, settings, views, colours, context keys), the deprecation rule and how stored data may change; a test pins every public id.
 - `docs/known-issues.md`, `SUPPORT.md` support tiers, and the release reviews of 0.1.1 to 0.1.5 in `reviews/`.
 
+### Fixed
+
+- A blocked `/cd` job fails the move and is left as it is, instead of being stopped and removed.
+- A failed or timed-out move no longer leaves a background job behind for a saved session.
+- Rename no longer renames a session whose job did not stop.
+- Opening a session in the chat panel works on its own job when another window resumed it too.
+- A waiting row shows its open question even when the job file says "working".
+- Accessibility: stopped sessions say "stopped", search results and hits have complete names, a sub-folder is no longer announced as "other folder", and the needs-input bullet meets 3:1 contrast in the light themes.
+- Invisible characters are removed from displayed text and refused in move targets; transcript reads no longer follow links or block on a pipe; one request that cannot be deleted no longer drops the others.
+
 ### Internal
 
+- A reproducible performance benchmark (`tools/bench`) and `docs/performance.md`.
+- An accessibility review of the four views (`reviews/2026-12-21-accessibility.md`).
 - Recorded Claude Code 2.1.348 data shapes as synthetic fixtures, with contract tests that remove or rename every field Familiar reads and require a degraded row, never a crash or a destructive default.
 - CI runs Familiar's session listing against the real Claude Code CLI on Linux, macOS and Windows on every change (pinned 2.1.353), and weekly against the newest CLI in a separate workflow.
 - CI runs the end-to-end suite on VS Code 1.94.0, the lowest version Familiar supports.

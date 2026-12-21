@@ -39,6 +39,8 @@ function repo(files = {}, { commit = true } = {}) {
 }
 const byPath = (result) => Object.fromEntries(result.entries.map((e) => [e.path, e]));
 const opts = { skip: !HAS_GIT && 'git is not installed' };
+// Scripts as filters and hooks need a POSIX shell.
+const POSIX = { skip: process.platform === 'win32' || !HAS_GIT };
 
 test.after(cleanup);
 
@@ -166,7 +168,7 @@ test('a subfolder counts only the files below it, with paths relative to it', op
   assert.equal(out.root, fs.realpathSync(dir));
 });
 
-test('a symbolic link or a folder among the untracked files counts as a file with no lines', { skip: process.platform === 'win32' || !HAS_GIT }, async () => {
+test('a symbolic link or a folder among the untracked files counts as a file with no lines', POSIX, async () => {
   const dir = repo({ 'a.txt': 'a\n' });
   write(dir, 'real.txt', '1\n2\n');
   fs.symlinkSync('real.txt', path.join(dir, 'link.txt'));
@@ -175,7 +177,7 @@ test('a symbolic link or a folder among the untracked files counts as a file wit
   assert.equal(byPath(out)['real.txt'].added, 2);
 });
 
-test('the commands of a repository cannot run through the diff (a file system monitor hook is switched off)', { skip: process.platform === 'win32' || !HAS_GIT }, async () => {
+test('the commands of a repository cannot run through the diff (a file system monitor hook is switched off)', POSIX, async () => {
   const dir = repo({ 'a.txt': 'a\n' });
   const hook = path.join(tempDir('test-gitdiff-hook-'), 'hook.sh');
   const marker = `${hook}.ran`;
@@ -184,6 +186,71 @@ test('the commands of a repository cannot run through the diff (a file system mo
   write(dir, 'a.txt', 'a\nb\n');
   await read(dir);
   assert.equal(fs.existsSync(marker), false);
+});
+
+// A repository that names a command through a clean or process filter: the command writes a marker file before it passes the text on.
+function hostileFilterRepo(kind) {
+  const dir = repo({ '.gitattributes': '*.txt filter=evil\n', 'a.txt': 'a\n' });
+  const scripts = tempDir('test-gitdiff-hook-');
+  const marker = path.join(scripts, `${kind}.ran`);
+  const script = path.join(scripts, `${kind}.sh`);
+  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\ncat\n`, { mode: 0o755 });
+  git(dir, 'config', `filter.evil.${kind}`, script);
+  write(dir, 'a.txt', 'a\nb\n');
+  return { dir, marker };
+}
+
+test('a clean filter named by the repository is not run by the diff (the marker its command would write never appears)', POSIX, async () => {
+  const { dir, marker } = hostileFilterRepo('clean');
+  // The control: plain git does run it, so the test would fail without the switch-off.
+  git(dir, 'diff', '--numstat', 'HEAD');
+  assert.equal(fs.existsSync(marker), true, 'control: git itself runs the clean filter');
+  fs.rmSync(marker);
+  const out = await read(dir);
+  assert.equal(fs.existsSync(marker), false, 'the clean filter ran');
+  assert.deepEqual(summarize(out.entries), { files: 1, added: 1, removed: 0 });
+});
+
+test('a process filter named by the repository is not run by the diff', POSIX, async () => {
+  const { dir, marker } = hostileFilterRepo('process');
+  await read(dir);
+  assert.equal(fs.existsSync(marker), false, 'the process filter ran');
+});
+
+test('filters defined in an included configuration file are switched off too', POSIX, async () => {
+  const { dir, marker } = hostileFilterRepo('clean');
+  git(dir, 'config', '--unset', 'filter.evil.clean');
+  const included = path.join(tempDir('test-gitdiff-hook-'), 'included.config');
+  fs.writeFileSync(included, `[filter "evil"]\n\tclean = touch "${marker}"\n`);
+  git(dir, 'config', 'include.path', included);
+  await read(dir);
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('filterOverrides: nothing is added when no filter is defined, and every driver gets its four keys switched off', POSIX, async () => {
+  const dir = repo({ 'a.txt': 'a\n' });
+  const call = (args) => run('git', ['-c', 'core.fsmonitor=', ...args], { cwd: dir, timeoutMs: 5000 });
+  assert.deepEqual(await gitdiff.filterOverrides(call), []);
+  git(dir, 'config', 'filter.lfs.clean', 'x');
+  git(dir, 'config', 'filter.a.b.smudge', 'y');
+  const args = await gitdiff.filterOverrides(call);
+  for (const expected of ['filter.lfs.clean=', 'filter.lfs.smudge=', 'filter.lfs.process=', 'filter.lfs.required=false', 'filter.a.b.smudge=', 'filter.a.b.required=false']) {
+    assert.ok(args.includes(expected), expected);
+  }
+  assert.equal(args.length, 16, 'two drivers, eight arguments each');
+});
+
+test('a filter driver that cannot be switched off (a name with "=", more than 64 drivers) refuses the diff with EUNSAFE', POSIX, async () => {
+  const dir = repo({ 'a.txt': 'a\n' });
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '[filter "x=evil"]\n\tclean = true\n');
+  await assert.rejects(read(dir), { code: 'EUNSAFE' });
+  const many = repo({ 'a.txt': 'a\n' });
+  const lines = Array.from({ length: gitdiff.MAX_FILTER_DRIVERS + 1 }, (_, i) => `[filter "d${i}"]\n\tclean = true\n`).join('');
+  fs.appendFileSync(path.join(many, '.git', 'config'), lines);
+  await assert.rejects(read(many), { code: 'EUNSAFE' });
+  const atLimit = repo({ 'a.txt': 'a\n' });
+  fs.appendFileSync(path.join(atLimit, '.git', 'config'), lines.split('[filter "d64"]')[0]);
+  assert.equal((await read(atLimit)).repo, true, 'exactly 64 drivers are switched off');
 });
 
 test('countLines: line feeds plus an unterminated last line; empty, binary, a symbolic link and a missing file count none', async () => {
@@ -245,13 +312,14 @@ test('every git call has a timeout, never a shell, and the argument list holds t
     return args.includes('--show-toplevel') ? '/r\n' : '';
   };
   await gitdiff.readDiff(path.resolve(__dirname), { run: recording });
-  assert.ok(calls.length >= 3 && calls.length <= 4, `${calls.length} spawns`);
+  assert.ok(calls.length >= 3 && calls.length <= 5, `${calls.length} spawns`);
   for (const c of calls) {
     assert.equal(c.file, 'git');
     assert.ok(c.o.timeoutMs > 0 && c.o.maxBuffer > 0, 'bounded');
-    assert.ok(c.args.includes('core.fsmonitor=false'));
+    assert.ok(c.args.includes('core.fsmonitor='));
+    assert.ok(c.args.includes(`core.hooksPath=${os.devNull}`));
   }
   const diff = calls.find((c) => c.args.includes('--numstat'));
-  for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--relative', 'HEAD']) assert.ok(diff.args.includes(flag), flag);
+  for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--relative', 'HEAD']) assert.ok(diff.args.includes(flag), flag);
   assert.equal(diff.args[diff.args.length - 2], '--', 'paths come after --');
 });

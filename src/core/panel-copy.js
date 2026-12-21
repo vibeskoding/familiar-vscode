@@ -7,6 +7,8 @@ const COPY = Object.freeze({
   'hdr.diff.k': '{n}k',
   'hdr.diff.tip': '{files} files changed in {folder}: {added} added, {removed} removed. Click to review',
   'hdr.diff.tip.one': '1 file changed in {folder}: {added} added, {removed} removed. Click to review',
+  'hdr.diff.untrusted': 'Changes are not counted because this window is in Restricted Mode. Click to manage trust',
+  'hdr.diff.outside': 'Changes are not counted because this folder is not open in this window. Open it to see them',
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',

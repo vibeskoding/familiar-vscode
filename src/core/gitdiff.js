@@ -3,6 +3,7 @@
 // removed against the repository's last commit over the tracked files, plus every untracked file that is not ignored counted
 // as added lines. Only `git` is used (never a shell, always a timeout), and only files below the folder count. No `vscode` import.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
@@ -20,9 +21,22 @@ const BINARY_SNIFF_BYTES = 8000;
 const COUNT_CONCURRENCY = 8;
 const READ_CHUNK = 64 * 1024;
 const LF = 0x0a;
-/** Never run what a repository's own configuration names: a file system monitor hook, an external diff or a text filter. */
-const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'diff.external='];
-const DIFF_ARGS = ['diff', '--raw', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--no-color', '--relative'];
+/**
+ * Never run what a repository's own configuration names. A repository can name a command in four places that a diff reaches: a file
+ * system monitor hook (`core.fsmonitor`: an empty value switches it off in every git version, `false` only in 2.37 and later), an
+ * external diff, hooks (`git diff` runs none; `core.hooksPath` is switched off as defence in depth) and the clean, smudge and
+ * process filters that `.gitattributes` assigns (see `filterOverrides`). Text filters (textconv) and submodules are left out by
+ * flags of the diff call. `GIT_CONFIG_NOSYSTEM` is not set: the system file of Git for Windows holds `core.autocrlf`, and without
+ * it every line of a CRLF file would count as changed; the system file is written by the administrator, not by a repository.
+ */
+const SAFE_CONFIG = ['-c', 'core.fsmonitor=', '-c', 'diff.external=', '-c', `core.hooksPath=${os.devNull}`];
+const DIFF_ARGS = ['diff', '--raw', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--relative'];
+const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process)$';
+const FILTER_KEY = /^filter\.([\s\S]+)\.(?:clean|smudge|process)$/;
+/** A driver name that `-c <key>=<value>` cannot carry: the first `=` would end the key early and leave the driver switched on. */
+const UNSAFE_NAME = /[=\n\0]/;
+const MAX_FILTER_DRIVERS = 64;
+const NO_MATCH = 1;
 const DROPPED_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_COMMON_DIR'];
 
 /** The environment of a git call: the caller's, without variables that point git at another repository, and never a prompt or a lock. */
@@ -100,6 +114,39 @@ function git(args, { cwd, timeoutMs, signal, run }) {
   return run('git', [...SAFE_CONFIG, ...args], { cwd, timeoutMs, signal, maxBuffer: GIT_MAX_BUFFER, env: gitEnv() });
 }
 
+/**
+ * `-c` arguments that switch off every clean, smudge and process filter the configuration defines, in every scope (system, global,
+ * repository, included files): a diff of the working tree runs the clean filter of each modified file whose `.gitattributes` line
+ * names one, and the command is whatever `.git/config` says. An empty command is no filter in every git version, so this needs no
+ * minimum version (the `--attr-source` option would, git 2.40). Only the diff call gets these arguments.
+ * Throws code `EUNSAFE` when a driver cannot be switched off (a name with `=`, a line that cannot be read, more than 64 drivers):
+ * the caller then shows no count. One git spawn; O(drivers).
+ */
+async function filterOverrides(call) {
+  let listing;
+  try {
+    listing = await call(['config', '-z', '--get-regexp', FILTER_KEYS]);
+  } catch (err) {
+    if (err.code === NO_MATCH) return [];
+    throw err;
+  }
+  const unsafe = (why) => Object.assign(new Error(`a filter driver of this repository cannot be switched off (${why})`), { code: 'EUNSAFE' });
+  const names = new Set();
+  for (const record of listing.split('\0').filter(Boolean)) {
+    const match = FILTER_KEY.exec(record.split('\n', 1)[0]);
+    if (!match) throw unsafe('unreadable key');
+    if (UNSAFE_NAME.test(match[1])) throw unsafe('name');
+    names.add(match[1]);
+  }
+  if (names.size > MAX_FILTER_DRIVERS) throw unsafe('too many');
+  const args = [];
+  for (const name of names) {
+    for (const key of ['clean', 'smudge', 'process']) args.push('-c', `filter.${name}.${key}=`);
+    args.push('-c', `filter.${name}.required=false`);
+  }
+  return args;
+}
+
 /** Paths (relative to `cwd`) split from a `-z` listing. */
 const namesOf = (stdout) => String(stdout).split('\0').filter(Boolean);
 
@@ -107,8 +154,10 @@ const namesOf = (stdout) => String(stdout).split('\0').filter(Boolean);
  * The diff of folder `cwd`: `{ repo: false }` when it is not inside a git repository (or git is missing), else
  * `{ repo: true, root, entries, truncated }` with one entry per changed file below `cwd` (`{ status, path, oldPath?, added, removed,
  * binary, untracked? }`, paths relative to `cwd`). A repository without a commit counts every tracked and untracked file as added.
- * Rejects (so the caller keeps its last figures) on a timeout or an unexpected git failure.
- * At most 4 git spawns, each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped), space O(changed files).
+ * Rejects (so the caller keeps its last figures) on a timeout or an unexpected git failure, and with code `EUNSAFE` when the
+ * repository defines a filter that cannot be switched off (no count is shown then). The caller decides whether the folder is
+ * trusted before it calls: a repository's own files must never run code on behalf of a header figure.
+ * At most 5 git spawns, each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped), space O(changed files).
  */
 async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.run } = {}) {
   if (!ids.isAbsolutePath(cwd)) return { repo: false };
@@ -125,10 +174,10 @@ async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.ru
     throw err;
   });
   const tracked = hasHead
-    ? parseDiff(await call([...DIFF_ARGS, 'HEAD', '--', '.']))
+    ? parseDiff(await call([...await filterOverrides(call), ...DIFF_ARGS, 'HEAD', '--', '.']))
     : (await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--cached'])))).entries.map((e) => ({ ...e, untracked: false }));
   const others = await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--others', '--exclude-standard'])));
   return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated };
 }
 
-module.exports = { readDiff, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };
+module.exports = { readDiff, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };

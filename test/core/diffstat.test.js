@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseDiff, summarize, formatCount, pillView, MINUS } = require('../../src/core/diffstat');
+const { parseDiff, summarize, formatCount, pillView, offView, MINUS, NOT_COUNTED } = require('../../src/core/diffstat');
 
 const raw = (status, ...paths) => `:100644 100644 1111111 2222222 ${status}\0${paths.join('\0')}\0`;
 const num = (added, removed, ...paths) => (paths.length > 1 ? `${added}\t${removed}\t\0${paths.join('\0')}\0` : `${added}\t${removed}\t${paths[0]}\0`);
@@ -106,4 +106,14 @@ test('pillView: the tooltip names files, added, removed and the folder (HDR-D); 
   assert.equal(pillView({ files: 1, added: 1, removed: 0 }, '/w/x').tip, '1 file changed in x: 1 added, 0 removed. Click to review');
   assert.match(pillView({ files: 3, added: 12000, removed: 1 }, '/w/x').tip, /12000 added/, 'the tooltip keeps exact figures');
   assert.equal(pillView({ files: 2, added: 1, removed: 1 }, '/').tip.includes(' in /:'), true, 'a root folder has no base name: its path is shown');
+});
+
+test('offView: a muted dash with a tooltip that says why the folder is not read, and no removed figure', () => {
+  const untrusted = offView('untrusted');
+  assert.deepEqual([untrusted.added, untrusted.removed, untrusted.off], [NOT_COUNTED, null, true]);
+  assert.match(untrusted.tip, /Restricted Mode/);
+  assert.equal(untrusted.aria, untrusted.tip, 'the dash has no figures to read: the explanation is its name');
+  assert.match(offView('outside').tip, /not open in this window/);
+  assert.notEqual(offView('outside').tip, untrusted.tip);
+  assert.throws(() => offView('ok'), /unknown copy key/);
 });

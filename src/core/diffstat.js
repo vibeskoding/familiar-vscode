@@ -82,4 +82,17 @@ function pillView(summary, cwd) {
   };
 }
 
-module.exports = { parseDiff, summarize, formatCount, pillView, MINUS };
+/** The dash shown in place of the figures while the folder is not read. */
+const NOT_COUNTED = '\u2013';
+const NOT_COUNTED_COPY = { untrusted: 'hdr.diff.untrusted', outside: 'hdr.diff.outside' };
+
+/**
+ * What the header shows where the figures would be when the folder is not read (`reason` from panel-trust: `untrusted` or
+ * `outside`): a muted dash with a tooltip that says why. `off: true` tells the webview to draw it muted. O(1).
+ */
+function offView(reason) {
+  const tip = copy(NOT_COUNTED_COPY[reason]);
+  return { added: NOT_COUNTED, removed: null, aria: tip, tip, off: true };
+}
+
+module.exports = { parseDiff, summarize, formatCount, pillView, offView, MINUS, NOT_COUNTED };

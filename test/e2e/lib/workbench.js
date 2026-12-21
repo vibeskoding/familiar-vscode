@@ -68,6 +68,36 @@ function rowPoint(cdp, title, text, twistie) {
   }, title, text, Boolean(twistie));
 }
 
+/**
+ * Remembers the row of section `title` whose text includes `text`, in the page, so that `trackedRowReplaced` can tell whether the view
+ * has replaced its element since (a MutationObserver sees the removal even when the same element is put back later). One row is
+ * tracked at a time. False when there is no such row.
+ */
+function trackRow(cdp, title, text) {
+  return cdp.evaluate((wanted, needle) => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
+      .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
+    const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
+    if (!row) return false;
+    if (window.familiarRowTrack) window.familiarRowTrack.observer.disconnect();
+    const track = { row, replaced: false };
+    track.observer = new MutationObserver((records) => {
+      for (const record of records) for (const node of record.removedNodes) if (node === row || (node.contains && node.contains(row))) track.replaced = true;
+    });
+    track.observer.observe(document.querySelector('.part.sidebar'), { childList: true, subtree: true });
+    window.familiarRowTrack = track;
+    return true;
+  }, title, text);
+}
+
+/** True when the row remembered by `trackRow` has been removed from the page since (or is not in it); undefined when none is tracked. */
+function trackedRowReplaced(cdp) {
+  return cdp.evaluate(() => {
+    const track = window.familiarRowTrack;
+    return track ? track.replaced || !track.row.isConnected : undefined;
+  });
+}
+
 /** Clicks the row of section `title` whose text includes `text` (a single click runs the row's default action); false when absent. */
 async function clickRow(cdp, title, text, { twistie = false } = {}) {
   const point = await rowPoint(cdp, title, text, twistie);
@@ -229,4 +259,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };

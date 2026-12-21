@@ -162,37 +162,54 @@ const expand = (title, text) => workbench.expandRow(cdp, title, text);
 //     dropped it, so VS Code answers `Actual command not found, wanted to execute familiar.open /N` (a notice; also in exthost.log).
 //  2. The row is replaced between the mouse press and the mouse release: the press selects and focuses it, but no `click` reaches
 //     the list, so nothing is opened and nothing is said (the extension host never receives the command).
-// In both the command did not run, so clicking again is safe.
+// In both the command did not run, so clicking again is safe. A click that did reach the row and had no effect is a product failure,
+// which a retry must not hide (it could be the kind of defect that only works on the second click): it is repeated only with evidence
+// that it was lost, and fails otherwise.
 const STALE_ROW_NOTICE = 'Actual command not found';
-const LOST_CLICK = Symbol('the click did not reach the row');
 const MAX_CLICKS = 5;
-// Longer than any effect of a click takes on a slow runner (about 0.3 s measured, a second on a loaded Xvfb); only a lost click waits it out.
+// Longer than the first observable effect of a click takes on a slow runner (about 0.3 s measured, a second on a loaded Xvfb); only a
+// click without any effect waits it out. The probe names the FIRST effect (a notice, a call to the CLI), never the end of a long chain.
 const CLICK_EFFECT_MS = 5000;
+const STALE = Symbol('the stale-row notice appeared');
+const NO_EFFECT = Symbol('no effect within the bound');
+
+/** One line per repeated click, in the progress log and on stderr (CI shows how often it happens, and why). */
+const noteRetry = (what, attempt, reason) => {
+  const line = `click retry ${attempt} of ${MAX_CLICKS - 1} for ${what}: ${reason}`;
+  trace(fixture.root, `suite: ${line}`);
+  console.error(`# e2e ${line}`);
+};
 
 /**
- * Makes `click()` (one click, that finds its target again each time) until `until()` (a probe for its effect, `what` names it) holds, and
- * resolves what `until` returned. A click that did not reach its target, which shows as the notice above or as no effect within
- * CLICK_EFFECT_MS, is repeated, at most MAX_CLICKS times in all; a click that had its effect is never repeated.
+ * Makes `click()` until `until()` (a probe for its FIRST observable effect, `what` names it) holds, and resolves what `until` returned.
+ * `click` must call `workbench.trackRow` for its target before it presses. A click is repeated, at most MAX_CLICKS times in all, only
+ * with evidence that it was lost: the notice above, or no effect within CLICK_EFFECT_MS while the clicked row has been replaced by
+ * the view. A click with no effect whose row is still the one that was clicked reached it and failed: that throws. Every repeat is noted.
  */
 async function clickUntilEffect(click, { until, what }) {
   for (let attempt = 1; ; attempt += 1) {
     await click();
-    const outcome = await waitFor(what, async () => (await until()) || ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0 ? LOST_CLICK : undefined), { timeoutMs: CLICK_EFFECT_MS })
-      .catch((e) => { if (/^timed out after/.test(e.message)) return LOST_CLICK; throw e; });
-    if (outcome !== LOST_CLICK) return outcome;
+    const outcome = await waitFor(what, async () => (await until()) || ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0 ? STALE : undefined), { timeoutMs: CLICK_EFFECT_MS })
+      .catch((e) => { if (/^timed out after/.test(e.message)) return NO_EFFECT; throw e; });
+    if (outcome !== STALE && outcome !== NO_EFFECT) return outcome;
+    if (outcome === NO_EFFECT && !await workbench.trackedRowReplaced(cdp)) {
+      throw new Error(`${what}: the click reached its row (the row was not replaced) but had no effect within ${CLICK_EFFECT_MS} ms`);
+    }
     if (attempt === MAX_CLICKS) throw new Error(`${what}: ${MAX_CLICKS} clicks did not reach their target`);
+    noteRetry(what, attempt, outcome === STALE ? `the notice "${STALE_ROW_NOTICE}" appeared` : `no effect within ${CLICK_EFFECT_MS} ms and the clicked row was replaced`);
     await vscode.commands.executeCommand('notifications.clearAll');
   }
 }
 
 /**
  * Waits until the row of `title` whose text includes `text` is drawn, then clicks it. Without `until` the click is made once
- * (a click that is repeated could run a command twice). With `until` (a probe for the effect, `what` names it) a lost click is
- * repeated (see clickUntilEffect). Resolves what `until` returned.
+ * (a click that is repeated could run a command twice). With `until` (a probe for the first observable effect, `what` names it) a lost
+ * click is repeated (see clickUntilEffect). Resolves what `until` returned.
  */
 async function openRow(title, text, { until, what = 'the effect of the click' } = {}) {
   const click = async () => {
     await waitFor(`the row "${text}" in ${title}`, async () => ((await workbench.paneRows(cdp, title)) || []).some((r) => r.text.includes(text)));
+    if (until) await workbench.trackRow(cdp, title, text);
     if (!await workbench.clickRow(cdp, title, text)) throw new Error(`the row "${text}" of ${title} went away before the click`);
   };
   if (!until) return click();
@@ -303,12 +320,13 @@ module.exports = {
   },
   /**
    * Hovers the row, checks that its inline button `label` is drawn, then presses it (in the page: see workbench.clickRowAction). With
-   * `until` (a probe for the effect, `what` names it) a press that did not reach the row's command is repeated (see clickUntilEffect).
+   * `until` (a probe for the first observable effect, `what` names it) a press that did not reach the row's command is repeated (see clickUntilEffect).
    */
   async clickAction(title, text, label, { until, what = 'the effect of the button' } = {}) {
     const press = async () => {
       const drawn = await module.exports.hoverActions(title, text);
       if (!drawn.includes(label)) throw new Error(`the row "${text}" draws ${JSON.stringify(drawn)}, not "${label}"`);
+      if (until) await workbench.trackRow(cdp, title, text);
       await waitFor(`the inline button "${label}" on "${text}" to be pressed`, () => workbench.clickRowAction(cdp, title, text, label));
     };
     return until ? clickUntilEffect(press, { until, what }) : press();

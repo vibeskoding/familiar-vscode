@@ -53,7 +53,8 @@ describe('Session states', () => {
       // The task was launched 20 minutes ago, 10 minutes before the process of the job started: stopping a process ends its tasks.
       session.addBackground(OLD, { extra: [launch(OLD.sessionId, 'bshell01', 2 * OPENED_MS)] });
       await waitFor('the session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(OLD.name)));
-      await session.openRow('Background', OLD.name, { what: 'the session sent to the chat panel', until: () => session.panelRequests().some((u) => u.includes(OLD.sessionId)) });
+      // The first observable effect of the click is the stop of the idle process; the panel URI at the end of the chain is awaited below with the normal bound.
+      await session.openRow('Background', OLD.name, { what: 'the idle process to be stopped for the hand-off', until: () => session.callsSinceReset().some((c) => c.args[0] === 'stop' && c.args[1] === OLD.id) });
       await waitFor('the session sent to the chat panel', async () => {
         if (session.panelRequests().some((u) => u.includes(OLD.sessionId))) return true;
         const calls = session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args.join(' '));

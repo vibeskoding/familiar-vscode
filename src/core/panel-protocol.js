@@ -1,8 +1,9 @@
 'use strict';
 // The typed, versioned message protocol between the extension host and the Familiar chat panel webview (no `vscode` import).
-// Every message is a plain JSON object `{ v, type, ...payload }`. The host trusts nothing that comes from the webview or from
-// the state VS Code hands back after a reload: `parseInbound` and `parseState` validate shape, size and version and never throw.
-// The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
+// Every message is a plain JSON object `{ v, type, ...payload }`. The payload of each type is described by a small schema (below), so
+// a later epic adds a message or a field by adding a line, never by rewriting the parser. The host trusts nothing that comes from the
+// webview or from the state VS Code hands back after a reload: `parseInbound` and `parseState` validate shape, size and version and
+// never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
 
@@ -13,29 +14,80 @@ const STATE_VERSION = 1;
 const MAX_TITLE_CHARS = 200;
 const MAX_FIELD_CHARS = 4096;
 
-/** Webview to host. The payload keys of each type; an empty list means the message carries nothing else. */
+/**
+ * A field schema: `'boolean'`, `'string'` (at most MAX_FIELD_CHARS), `'uuid'`, `'object'` (a plain object, whose content the sender
+ * owns), `{ string: max }`, `{ int: [min, max] }`, `{ enum: [...] }`, `{ shape: { key: schema } }` (a plain object with those keys),
+ * `{ nullable: schema }` and `{ optional: schema }` (the key may be missing).
+ */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const SCALARS = {
+  boolean: (value) => typeof value === 'boolean',
+  string: (value) => typeof value === 'string' && value.length <= MAX_FIELD_CHARS,
+  uuid: (value) => ids.isSessionId(value),
+  object: isObject,
+};
+
+/** True when `value` fits `spec`. An unknown spec fits nothing (a mistake in a schema shows at once in its test). O(size of the value). */
+function check(spec, value) {
+  if (typeof spec === 'string') return Object.prototype.hasOwnProperty.call(SCALARS, spec) && SCALARS[spec](value);
+  if (!isObject(spec)) return false;
+  if ('optional' in spec) return value === undefined || check(spec.optional, value);
+  if ('nullable' in spec) return value === null || check(spec.nullable, value);
+  if ('string' in spec) return typeof value === 'string' && value.length <= spec.string;
+  if ('int' in spec) return Number.isInteger(value) && value >= spec.int[0] && value <= spec.int[1];
+  if ('enum' in spec) return spec.enum.includes(value);
+  if ('shape' in spec) return isObject(value) && Object.entries(spec.shape).every(([key, inner]) => check(inner, value[key]));
+  return false;
+}
+
+/** The payload keys of `schema` taken from `raw`, or undefined when one does not fit its spec. Extra keys are dropped. */
+function pick(schema, raw) {
+  const out = {};
+  for (const [key, spec] of Object.entries(schema)) {
+    // Own properties only: a key inherited from a prototype is not something the sender wrote.
+    const value = Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined;
+    if (!check(spec, value)) return undefined;
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/** States of the Add folder and New chat buttons: `soon` while the backend of the button is a stub (a later epic), `noLive` without a live chat. */
+const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
+const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
+const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
+
+/** Webview to host: the payload schema of each type. */
 const INBOUND = Object.freeze({
-  ready: [],
-  'diff.open': [],
-  'bookmarks.toggle': ['open'],
-  'history.open': [],
-  'addDir.pick': [],
-  'chat.new': [],
+  ready: {},
+  'diff.open': {},
+  'bookmarks.toggle': { open: 'boolean' },
+  'history.open': {},
+  'addDir.pick': {},
+  'chat.new': {},
 });
 
 /** Host to webview. */
-const OUTBOUND = Object.freeze(['init', 'diff', 'title', 'canAddDir']);
+const OUTBOUND = Object.freeze({
+  init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
+  diff: { diff: { nullable: 'object' } },
+  title: { title: { string: MAX_TITLE_CHARS } },
+  controls: CONTROLS,
+});
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
 const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested' });
 
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const refused = (reason) => ({ ok: false, reason });
+const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-/** `{ v, type, ...payload }`: the one way a host message is made. */
+/** `{ v, type, ...payload }`: the one way a host message is made. A payload that does not fit its schema is a programming error. */
 function message(type, payload = {}) {
-  if (!OUTBOUND.includes(type)) throw new Error(`unknown host message type ${type}`);
-  return { ...payload, v: PROTOCOL_VERSION, type };
+  if (typeof type !== 'string' || !has(OUTBOUND, type)) throw new Error(`unknown host message type ${type}`);
+  const body = pick(OUTBOUND[type], payload);
+  if (!body) throw new Error(`the payload of host message ${type} does not fit its schema`);
+  return { ...body, v: PROTOCOL_VERSION, type };
 }
 
 /**
@@ -45,14 +97,9 @@ function message(type, payload = {}) {
 function parseInbound(raw) {
   if (!isObject(raw)) return refused('shape');
   if (raw.v !== PROTOCOL_VERSION) return refused('version');
-  if (typeof raw.type !== 'string' || !Object.prototype.hasOwnProperty.call(INBOUND, raw.type)) return refused('type');
-  const keys = INBOUND[raw.type];
-  const msg = { v: PROTOCOL_VERSION, type: raw.type };
-  for (const key of keys) {
-    if (typeof raw[key] !== 'boolean') return refused('payload');
-    msg[key] = raw[key];
-  }
-  return { ok: true, msg };
+  if (typeof raw.type !== 'string' || !has(INBOUND, raw.type)) return refused('type');
+  const body = pick(INBOUND[raw.type], raw);
+  return body ? { ok: true, msg: { ...body, v: PROTOCOL_VERSION, type: raw.type } } : refused('payload');
 }
 
 /** A title the panel may show: a clean one-liner of at most MAX_TITLE_CHARS, never empty. */
@@ -62,23 +109,42 @@ function cleanTitle(value, fallback) {
 }
 
 /**
- * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, title, cwd?, bookmarksOpen }`. A panel is either a session
- * (`sessionId`) or an empty new chat (`draftId`). Returns the cleaned state, or undefined when it cannot be trusted (another
- * version, no identity, a bad id or path); the caller then closes the restored tab. O(fields).
+ * Steps from one state version to the next: `MIGRATIONS[n](state)` returns the state of version n + 1. None yet. A change of the state
+ * shape bumps STATE_VERSION and adds one step, so a tab saved by the previous version is migrated on restore instead of closed.
  */
-function parseState(raw) {
-  if (!isObject(raw) || raw.v !== STATE_VERSION) return undefined;
-  const hasSession = raw.sessionId !== undefined;
-  const hasDraft = raw.draftId !== undefined;
+const MIGRATIONS = Object.freeze({});
+
+/** `raw` brought to STATE_VERSION through `migrations`, or undefined when a step is missing or does not move up by one. O(versions). */
+function migrate(raw, migrations = MIGRATIONS) {
+  let state = raw;
+  for (let steps = 0; isObject(state) && Number.isInteger(state.v) && state.v < STATE_VERSION; steps += 1) {
+    const step = migrations[state.v];
+    const next = steps <= STATE_VERSION && typeof step === 'function' ? step(state) : undefined;
+    if (!isObject(next) || next.v !== state.v + 1) return undefined;
+    state = next;
+  }
+  return state;
+}
+
+/**
+ * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, title, cwd?, bookmarksOpen }`. A panel is either a session
+ * (`sessionId`) or an empty new chat (`draftId`). An older version is migrated first. Returns the cleaned state, or undefined when it
+ * cannot be trusted (a newer version, a missing step, no identity, a bad id or path); the caller then closes the restored tab. O(fields).
+ */
+function parseState(raw, { migrations } = {}) {
+  const current = migrate(raw, migrations);
+  if (!isObject(current) || current.v !== STATE_VERSION) return undefined;
+  const hasSession = current.sessionId !== undefined;
+  const hasDraft = current.draftId !== undefined;
   if (hasSession === hasDraft) return undefined;
-  if (hasSession && !ids.isSessionId(raw.sessionId)) return undefined;
-  if (hasDraft && !(typeof raw.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.draftId))) return undefined;
-  if (raw.cwd !== undefined && !ids.isAbsolutePath(raw.cwd)) return undefined;
-  if (typeof raw.title !== 'string' || raw.title.length > MAX_FIELD_CHARS) return undefined;
-  const state = { v: STATE_VERSION, title: cleanTitle(raw.title, hasDraft ? 'New chat' : 'session'), bookmarksOpen: raw.bookmarksOpen === true };
-  if (hasSession) state.sessionId = raw.sessionId;
-  else state.draftId = raw.draftId;
-  if (raw.cwd !== undefined) state.cwd = raw.cwd;
+  if (hasSession && !ids.isSessionId(current.sessionId)) return undefined;
+  if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
+  if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
+  if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
+  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New chat' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
+  if (hasSession) state.sessionId = current.sessionId;
+  else state.draftId = current.draftId;
+  if (current.cwd !== undefined) state.cwd = current.cwd;
   return state;
 }
 
@@ -88,4 +154,7 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 /** `{ type, ...payload }` of a host-side event (see EVENTS). */
 const event = (type, payload) => ({ ...payload, type });
 
-module.exports = { PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, INBOUND, OUTBOUND, EVENTS, message, parseInbound, parseState, cleanTitle, keyOfState, event };
+module.exports = {
+  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  check, message, parseInbound, parseState, migrate, cleanTitle, keyOfState, event,
+};

@@ -14,6 +14,8 @@ const COPY = Object.freeze({
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
   'hdr.new': 'New chat',
+  'hdr.new.soon': 'New chat is coming soon',
+  'hdr.addDir.soon': 'Adding a folder is coming soon',
   'hdr.addDir': 'Add a folder to this chat',
   'hdr.addDir.off': 'No live chat to add a folder to',
   'addDir.pick.title': 'Choose a folder to add to this chat',
@@ -39,7 +41,7 @@ const COPY = Object.freeze({
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
-  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.addDir', 'hdr.addDir.off',
+  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
 ]);
 

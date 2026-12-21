@@ -1,7 +1,7 @@
 'use strict';
 // Familiar chat panel, webview side: header and Bookmarks pane. Talks to the extension host only through the typed, versioned
 // messages of src/core/panel-protocol.js; the version comes from the page (`data-protocol`). It never builds markup from a
-// message: every string reaches the page as text (textContent, title, aria-label).
+// message: every string reaches the page as text (textContent, title, aria-label), and a message of the wrong shape is ignored.
 (function panel() {
   const api = acquireVsCodeApi();
   const PROTOCOL = Number(document.body.dataset.protocol);
@@ -14,6 +14,7 @@
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
   let state = api.getState() || {};
 
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const post = (type, payload) => api.postMessage({ ...payload, v: PROTOCOL, type });
 
   function remember(change) {
@@ -40,14 +41,14 @@
   }
 
   function showDiff(diff) {
-    el.pill.hidden = !diff;
-    if (!diff) return;
-    el.added.textContent = diff.added;
-    el.removed.textContent = diff.removed || '';
+    el.pill.hidden = !isObject(diff);
+    if (!isObject(diff)) return;
+    el.added.textContent = String(diff.added);
+    el.removed.textContent = diff.removed ? String(diff.removed) : '';
     el.removed.hidden = !diff.removed;
     el.pill.classList.toggle('off', diff.off === true);
-    el.pill.title = diff.tip;
-    el.pill.setAttribute('aria-label', diff.aria);
+    el.pill.title = String(diff.tip);
+    el.pill.setAttribute('aria-label', String(diff.aria));
   }
 
   function showTitle(text) {
@@ -56,38 +57,51 @@
     remember({ title: text });
   }
 
-  function showCanAddDir(can) {
-    el.addDir.setAttribute('aria-disabled', String(!can));
-    setLabel(el.addDir, can ? el.addDir.dataset.label : el.addDir.dataset.labelOff);
+  /** A button the host can switch off: `aria-disabled` keeps it focusable and its tooltip readable; the tooltip says why. */
+  function showButton(button, on, offLabel) {
+    button.setAttribute('aria-disabled', String(!on));
+    setLabel(button, on ? button.dataset.label : offLabel);
+  }
+
+  function showControls(controls) {
+    if (!isObject(controls)) return;
+    showButton(el.addDir, controls.addDir === 'enabled', controls.addDir === 'noLive' ? el.addDir.dataset.labelOff : el.addDir.dataset.labelSoon);
+    showButton(el.newChat, controls.newChat === 'enabled', el.newChat.dataset.labelSoon);
   }
 
   const handlers = {
     init(msg) {
+      if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
       state = msg.state;
       api.setState(state);
       showTitle(state.title);
       showPane(state.bookmarksOpen === true);
       showDiff(msg.diff);
-      showCanAddDir(msg.canAddDir === true);
+      showControls(msg.controls);
     },
     diff: (msg) => showDiff(msg.diff),
-    title: (msg) => showTitle(msg.title),
-    canAddDir: (msg) => showCanAddDir(msg.value === true),
+    title(msg) {
+      if (typeof msg.title === 'string') showTitle(msg.title);
+    },
+    controls: (msg) => showControls(msg),
   };
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
-    if (!msg || typeof msg !== 'object' || msg.v !== PROTOCOL || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
+    if (!isObject(msg) || msg.v !== PROTOCOL || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
     handlers[msg.type](msg);
   });
 
+  const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
   el.history.addEventListener('click', () => post('history.open'));
   el.addDir.addEventListener('click', () => {
-    if (el.addDir.getAttribute('aria-disabled') !== 'true') post('addDir.pick');
+    if (enabled(el.addDir)) post('addDir.pick');
   });
-  el.newChat.addEventListener('click', () => post('chat.new'));
+  el.newChat.addEventListener('click', () => {
+    if (enabled(el.newChat)) post('chat.new');
+  });
   el.paneClose.addEventListener('click', () => {
     togglePane(false);
     el.bookmark.focus();

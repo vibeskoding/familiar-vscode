@@ -88,3 +88,77 @@ test('copy: fills placeholders, keeps an unfilled one, refuses an unknown key; t
 test('copy: no trademark word and no spark shape in a string', () => {
   for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value, /claude|anthropic|\u2728|sparkle/i, key);
 });
+
+// ---------- schemas ----------
+
+test('check: every spec kind accepts what it describes and refuses its edges', () => {
+  const { check } = protocol;
+  assert.equal(check('boolean', true) && check('boolean', false), true);
+  for (const bad of [0, 'true', null, undefined]) assert.equal(check('boolean', bad), false, String(bad));
+  assert.equal(check('string', 'x'.repeat(4096)), true);
+  assert.equal(check('string', 'x'.repeat(4097)), false, 'limit + 1');
+  assert.equal(check({ string: 3 }, 'abc'), true);
+  assert.equal(check({ string: 3 }, 'abcd'), false);
+  assert.equal(check('uuid', SID) && !check('uuid', 'nope'), true);
+  assert.equal(check({ int: [0, 1000] }, 0) && check({ int: [0, 1000] }, 1000), true);
+  for (const bad of [-1, 1001, 1.5, '5', NaN]) assert.equal(check({ int: [0, 1000] }, bad), false, String(bad));
+  assert.equal(check({ enum: ['a', 'b'] }, 'a'), true);
+  assert.equal(check({ enum: ['a', 'b'] }, 'c'), false);
+  assert.equal(check({ nullable: 'object' }, null) && check({ nullable: 'object' }, {}), true);
+  assert.equal(check({ nullable: 'object' }, undefined), false);
+  assert.equal(check({ optional: 'boolean' }, undefined) && check({ optional: 'boolean' }, true), true);
+  assert.equal(check({ optional: 'boolean' }, 'x'), false);
+  assert.equal(check({ shape: { a: 'boolean' } }, { a: true, extra: 1 }), true);
+  assert.equal(check({ shape: { a: 'boolean' } }, { a: 1 }), false);
+  assert.equal(check({ shape: { a: 'boolean' } }, null), false);
+  for (const unknown of ['constructor', 'toString', '__proto__', undefined, null, 5, {}, { bogus: 1 }]) assert.equal(check(unknown, {}), false, `unknown spec ${String(unknown)}`);
+});
+
+test('every schema of the protocol uses only specs that exist (a typo shows here)', () => {
+  const probe = (spec) => protocol.check(spec, {}) || protocol.check(spec, null) || protocol.check(spec, 'x') || protocol.check(spec, true) || protocol.check(spec, 0) || protocol.check(spec, undefined);
+  for (const [type, schema] of [...Object.entries(protocol.INBOUND), ...Object.entries(protocol.OUTBOUND)]) {
+    for (const [key, spec] of Object.entries(schema)) assert.ok(probe(spec) || spec.enum || spec.shape, `${type}.${key} has a known spec`);
+  }
+});
+
+test('host messages: each type validates its payload; init and controls carry the button states', () => {
+  const controls = { addDir: 'soon', newChat: 'enabled' };
+  assert.deepEqual(protocol.message('controls', controls), { ...controls, v: 1, type: 'controls' });
+  const init = protocol.message('init', { state: { v: 1 }, diff: null, controls, extra: 'dropped' });
+  assert.deepEqual(Object.keys(init).sort(), ['controls', 'diff', 'state', 'type', 'v']);
+  assert.throws(() => protocol.message('controls', { addDir: 'maybe', newChat: 'enabled' }), /does not fit its schema/);
+  assert.throws(() => protocol.message('controls', { addDir: 'soon' }), /does not fit its schema/);
+  assert.throws(() => protocol.message('title', { title: 'x'.repeat(protocol.MAX_TITLE_CHARS + 1) }), /does not fit/);
+  assert.doesNotThrow(() => protocol.message('title', { title: 'x'.repeat(protocol.MAX_TITLE_CHARS) }));
+  assert.throws(() => protocol.message('diff', { diff: 'text' }), /does not fit/);
+  assert.throws(() => protocol.message('constructor'), /unknown host message type/);
+  assert.throws(() => protocol.message(undefined), /unknown host message type/);
+});
+
+test('parseInbound reads own properties only (an inherited key is not something the sender wrote)', () => {
+  const inherited = Object.create({ open: true });
+  inherited.v = 1;
+  inherited.type = 'bookmarks.toggle';
+  assert.deepEqual(protocol.parseInbound(inherited), { ok: false, reason: 'payload' });
+});
+
+// ---------- state versions ----------
+
+test('migrate: an older state is brought up one version at a time; a missing or wrong step refuses', () => {
+  const steps = { 0: (state) => ({ ...state, v: 1, title: state.name, name: undefined }) };
+  const old = { v: 0, sessionId: SID, name: 'Docs sweep', bookmarksOpen: true };
+  const restored = protocol.parseState(old, { migrations: steps });
+  assert.deepEqual(restored, { v: 1, sessionId: SID, title: 'Docs sweep', bookmarksOpen: true });
+  assert.equal(protocol.parseState(old), undefined, 'no step for version 0: the tab cannot be trusted');
+  assert.equal(protocol.parseState(old, { migrations: { 0: (state) => ({ ...state, v: 5 }) } }), undefined, 'a step must move up by exactly one');
+  assert.equal(protocol.parseState(old, { migrations: { 0: () => 'not a state' } }), undefined);
+  assert.equal(protocol.parseState(old, { migrations: { 0: (state) => ({ ...state, v: 0 }) } }), undefined, 'a step that stays put cannot loop');
+  assert.equal(protocol.parseState({ ...old, v: 2 }, { migrations: steps }), undefined, 'a newer state (a downgrade) is not understood');
+});
+
+test('migrate: a migrated state is validated like any other (a bad id after the step is refused)', () => {
+  const steps = { 0: (state) => ({ ...state, v: 1, sessionId: 'broken' }) };
+  assert.equal(protocol.parseState({ v: 0, sessionId: SID, title: 't' }, { migrations: steps }), undefined);
+  assert.deepEqual(Object.keys(protocol.MIGRATIONS), [], 'no migration is defined yet: add one with the first bump of STATE_VERSION');
+  for (const bad of [{ v: -1 }, { v: 0.5 }, { v: '0' }, { v: NaN }]) assert.equal(protocol.parseState({ ...bad, sessionId: SID, title: 't' }, { migrations: { 0: (x) => ({ ...x, v: 1 }) } }), undefined, JSON.stringify(bad));
+});

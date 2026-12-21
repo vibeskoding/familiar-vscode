@@ -13,15 +13,34 @@ const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'
 /** `value` safe in element text and in a double-quoted attribute. O(length). */
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 
-/** The policy: nothing by default; scripts only with the nonce; styles from the extension's own folder and the nonce'd tokens. */
-function policy(cspSource, nonce) {
-  return [
+/** The directives a later epic may widen (transcript images, fonts), and nothing else: `default-src 'none'` and the script rule stay. */
+const EXTRA_DIRECTIVES = Object.freeze(['img-src', 'font-src']);
+/** One CSP source: the two keywords, or a scheme (`data:`) or a host or address made of URL characters (no space, quote, `;` or `,`). */
+const SOURCE_TOKEN = /^(?:'self'|'none'|[A-Za-z0-9*.:/_+%@-]+)$/;
+
+/** True when `value` is a non-empty, space-separated list of CSP source tokens, none of them an `unsafe-` keyword. */
+const isSourceList = (value) => typeof value === 'string' && value.split(/\s+/).every((t) => SOURCE_TOKEN.test(t)) && !/unsafe/i.test(value);
+
+/**
+ * The policy: nothing by default; scripts only with the nonce; styles from the extension's own folder and the nonce'd tokens.
+ * `extra` widens one of EXTRA_DIRECTIVES at a time with a list of source tokens, for example `{ 'img-src': [cspSource, 'data:'] }`;
+ * any other directive, a token with a space or a quote, and anything unsafe is refused.
+ */
+function policy(cspSource, nonce, extra = {}) {
+  const directives = [
     "default-src 'none'",
     `style-src ${cspSource} 'nonce-${nonce}'`,
     `script-src 'nonce-${nonce}'`,
     "base-uri 'none'",
     "form-action 'none'",
-  ].join('; ');
+  ];
+  for (const [name, sources] of Object.entries(extra)) {
+    if (!EXTRA_DIRECTIVES.includes(name) || !Array.isArray(sources) || !sources.length || !sources.every((t) => isSourceList(t) && !/\s/.test(t))) {
+      throw new Error(`the policy cannot be widened with ${name}`);
+    }
+    directives.push(`${name} ${sources.join(' ')}`);
+  }
+  return directives.join('; ');
 }
 
 /** A header icon button: the name is on the button, the glyph is decorative. */
@@ -31,26 +50,33 @@ function iconButton({ id, icon, label, extra = '' }) {
 
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
- * random-looking token or the addresses hold anything that could leave an attribute (`cspSource` goes into a meta attribute).
+ * random-looking token, `cspSource` is not a list of CSP source tokens, or an address holds anything that could leave its attribute.
+ * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en' }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
-  for (const value of [cspSource, scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  if (!isSourceList(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
     extra: ` aria-pressed="false" aria-controls="pane" data-label="${escapeHtml(t('hdr.bookmark'))}" data-label-on="${escapeHtml(t('hdr.bookmark.on'))}"`,
   });
+  // Both start disabled: the host says in `init` which of them works (the folder button needs a live chat, and both need their backend).
   const addDir = iconButton({
-    id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir'),
-    extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}"`,
+    id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir.soon'),
+    extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
+  });
+  const newChat = iconButton({
+    id: 'new-chat', icon: 'add', label: t('hdr.new.soon'),
+    extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.new'))}" data-label-soon="${escapeHtml(t('hdr.new.soon'))}"`,
   });
   return `<!DOCTYPE html>
 <html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${policy(cspSource, nonce)}">
+<meta http-equiv="Content-Security-Policy" content="${policy(cspSource, nonce, csp)}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
@@ -67,7 +93,7 @@ ${toCss()}</style>
         ${bookmark}
         ${iconButton({ id: 'history', icon: 'history', label: t('hdr.history') })}
         ${addDir}
-        ${iconButton({ id: 'new-chat', icon: 'add', label: t('hdr.new') })}
+        ${newChat}
       </div>
     </div>
   </header>

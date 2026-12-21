@@ -1,0 +1,233 @@
+'use strict';
+// The webview script (media/panel/panel.js) run in a node:vm context against a small stand-in for the page: what it posts, what it
+// shows and what it remembers, for the messages and clicks of the header and the Bookmarks pane. No browser and no dependency.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('node:vm');
+
+const SOURCE = fs.readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', 'panel.js'), 'utf8');
+const V = 1;
+
+/** One element: attributes, dataset, listeners and the few properties the script writes. */
+class Element {
+  constructor(page, id, dataset = {}, attributes = {}) {
+    this.page = page;
+    this.id = id;
+    this.dataset = { ...dataset };
+    this.attributes = { ...attributes };
+    this.hidden = false;
+    this.textContent = '';
+    this.title = '';
+    this.listeners = {};
+    this.classes = new Set();
+    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)) };
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+
+  getAttribute(name) {
+    return name in this.attributes ? this.attributes[name] : null;
+  }
+
+  addEventListener(type, fn) {
+    (this.listeners[type] = this.listeners[type] || []).push(fn);
+  }
+
+  focus() {
+    this.page.focused = this;
+  }
+
+  /** Dispatch a DOM event to this element's listeners. */
+  emit(type, event = {}) {
+    for (const fn of this.listeners[type] || []) fn(event);
+  }
+}
+
+/** The page the markup of panel-html.js would make, with the script loaded; `host(message)` plays a message from the extension. */
+function load({ stored, version = V } = {}) {
+  const page = { posted: [], saved: [], focused: undefined };
+  const labels = { bookmark: { label: 'Bookmarks', labelOn: 'Hide bookmarks' }, addDir: { label: 'Add', labelOff: 'No live chat', labelSoon: 'Add soon' }, newChat: { label: 'New', labelSoon: 'New soon' } };
+  const elements = {
+    panel: new Element(page, 'panel', { pane: 'closed' }),
+    title: new Element(page, 'title'),
+    pill: new Element(page, 'pill'),
+    'pill-added': new Element(page, 'pill-added'),
+    'pill-removed': new Element(page, 'pill-removed'),
+    bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
+    history: new Element(page, 'history'),
+    'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
+    'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
+    pane: new Element(page, 'pane'),
+    'pane-close': new Element(page, 'pane-close'),
+  };
+  elements.pane.hidden = true;
+  elements['pill-removed'].hidden = true;
+  elements.pill.hidden = true;
+  const windowListeners = [];
+  let state = stored;
+  const context = vm.createContext({
+    document: { body: { dataset: { protocol: String(version) } }, getElementById: (id) => elements[id] },
+    window: { addEventListener: (type, fn) => windowListeners.push([type, fn]) },
+    acquireVsCodeApi: () => ({
+      // Objects made inside the context have another Object prototype: a JSON round trip makes them comparable.
+      postMessage: (message) => page.posted.push(JSON.parse(JSON.stringify(message))),
+      getState: () => state,
+      setState: (next) => { state = JSON.parse(JSON.stringify(next)); page.saved.push(state); },
+    }),
+  });
+  vm.runInContext(SOURCE, context);
+  const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
+  return { page, el: elements, host, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
+}
+
+const INIT = (extra = {}) => ({
+  v: V, type: 'init', state: { v: 1, sessionId: '00000000-0000-4000-8000-000000000001', title: 'Docs sweep', bookmarksOpen: false },
+  diff: null, controls: { addDir: 'enabled', newChat: 'enabled' }, ...extra,
+});
+
+test('the page says ready once, with the version it was built for', () => {
+  const t = load();
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'ready' }]);
+  assert.deepEqual(load({ version: 7 }).page.posted, [{ v: 7, type: 'ready' }]);
+});
+
+test('init shows the title, the pane state, the pill and the buttons, and remembers the state for a reload; it posts nothing', () => {
+  const t = load();
+  t.clear();
+  t.host(INIT({ state: { ...INIT().state, bookmarksOpen: true }, diff: { added: '+12', removed: '\u22123', aria: 'a', tip: 'tip' } }));
+  assert.equal(t.el.title.textContent, 'Docs sweep');
+  assert.equal(t.el.title.title, 'Docs sweep');
+  assert.equal(t.el.panel.dataset.pane, 'open');
+  assert.equal(t.el.pane.hidden, false);
+  assert.equal(t.el.bookmark.getAttribute('aria-pressed'), 'true');
+  assert.equal(t.el.bookmark.getAttribute('aria-label'), 'Hide bookmarks');
+  assert.equal(t.el.pill.hidden, false);
+  assert.deepEqual([t.el['pill-added'].textContent, t.el['pill-removed'].textContent, t.el['pill-removed'].hidden], ['+12', '\u22123', false]);
+  assert.equal(t.state().bookmarksOpen, true);
+  assert.equal(t.state().title, 'Docs sweep');
+  assert.deepEqual(t.page.posted, []);
+});
+
+test('messages of another version, another shape or an unknown type are ignored', () => {
+  const t = load();
+  t.host(INIT());
+  t.clear();
+  for (const bad of [undefined, null, 'init', 5, [], { v: 2, type: 'title', title: 'x' }, { type: 'title', title: 'x' }, { v: V, type: 'constructor', title: 'x' },
+    { v: V, type: '__proto__' }, { v: V, type: 'toString' }, { v: V, type: 'title', title: 5 }, { v: V, type: 'title', title: { a: 1 } }]) t.host(bad);
+  assert.equal(t.el.title.textContent, 'Docs sweep', 'unchanged');
+  t.host({ v: V, type: 'init', state: 'not an object', diff: null, controls: {} });
+  t.host({ v: V, type: 'init', state: { title: 5 }, diff: null, controls: {} });
+  assert.equal(t.el.title.textContent, 'Docs sweep');
+});
+
+test('a title or tooltip with markup is shown as text and never as markup', () => {
+  const t = load();
+  const hostile = '<img src=x onerror=alert(1)>';
+  t.host(INIT({ state: { ...INIT().state, title: hostile }, diff: { added: hostile, removed: hostile, aria: hostile, tip: hostile } }));
+  assert.equal(t.el.title.textContent, hostile);
+  assert.equal(t.el['pill-added'].textContent, hostile);
+  for (const element of Object.values(t.el)) assert.equal('innerHTML' in element, false, `${element.id} has no innerHTML written`);
+});
+
+test('the pill: hidden without a diff, only the added figure when nothing was removed, muted when it is the not-counted dash', () => {
+  const t = load();
+  t.host(INIT({ diff: { added: '+4', removed: null, aria: 'a', tip: 't' } }));
+  assert.deepEqual([t.el.pill.hidden, t.el['pill-removed'].hidden, t.el['pill-removed'].textContent], [false, true, '']);
+  t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
+  assert.equal(t.el.pill.classes.has('off'), true);
+  assert.equal(t.el.pill.attributes['aria-label'], 'why');
+  t.host({ v: V, type: 'diff', diff: { added: '+1', removed: '\u22122', aria: 'a', tip: 't' } });
+  assert.equal(t.el.pill.classes.has('off'), false);
+  t.host({ v: V, type: 'diff', diff: null });
+  assert.equal(t.el.pill.hidden, true);
+});
+
+test('clicks: the pill asks for the changes, History asks for the list', () => {
+  const t = load();
+  t.clear();
+  t.el.pill.emit('click');
+  t.el.history.emit('click');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'history.open' }]);
+});
+
+test('the bookmark button toggles the pane, swaps its tooltip, remembers the state and tells the host', () => {
+  const t = load();
+  t.host(INIT());
+  t.clear();
+  t.el.bookmark.emit('click');
+  assert.deepEqual([t.el.panel.dataset.pane, t.el.pane.hidden, t.el.bookmark.getAttribute('aria-pressed'), t.el.bookmark.title], ['open', false, 'true', 'Hide bookmarks']);
+  assert.equal(t.state().bookmarksOpen, true);
+  t.el.bookmark.emit('click');
+  assert.deepEqual([t.el.panel.dataset.pane, t.el.pane.hidden, t.el.bookmark.getAttribute('aria-pressed'), t.el.bookmark.title], ['closed', true, 'false', 'Bookmarks']);
+  assert.deepEqual(t.page.posted, [{ open: true, v: 1, type: 'bookmarks.toggle' }, { open: false, v: 1, type: 'bookmarks.toggle' }]);
+});
+
+test('Escape inside the pane closes it and returns focus to the bookmark button; other keys do nothing; the close button does the same', () => {
+  const t = load();
+  t.host(INIT({ state: { ...INIT().state, bookmarksOpen: true } }));
+  t.clear();
+  t.el.pane.emit('keydown', { key: 'a' });
+  t.el.pane.emit('keydown', { key: 'Enter' });
+  assert.equal(t.el.panel.dataset.pane, 'open');
+  assert.deepEqual(t.page.posted, []);
+  t.el.pane.emit('keydown', { key: 'Escape' });
+  assert.equal(t.el.panel.dataset.pane, 'closed');
+  assert.equal(t.page.focused, t.el.bookmark);
+  assert.deepEqual(t.page.posted, [{ open: false, v: 1, type: 'bookmarks.toggle' }]);
+  t.el.bookmark.emit('click');
+  t.page.focused = undefined;
+  t.el['pane-close'].emit('click');
+  assert.equal(t.el.panel.dataset.pane, 'closed');
+  assert.equal(t.page.focused, t.el.bookmark);
+});
+
+test('Add folder and New chat do nothing while disabled, and post once the host enables them', () => {
+  const t = load();
+  t.clear();
+  t.el['add-dir'].emit('click');
+  t.el['new-chat'].emit('click');
+  assert.deepEqual(t.page.posted, [], 'disabled from the start');
+  t.host({ v: V, type: 'controls', addDir: 'enabled', newChat: 'enabled' });
+  t.el['add-dir'].emit('click');
+  t.el['new-chat'].emit('click');
+  assert.deepEqual(t.types(), ['addDir.pick', 'chat.new']);
+  assert.equal(t.el['add-dir'].getAttribute('aria-disabled'), 'false');
+  assert.equal(t.el['add-dir'].title, 'Add');
+});
+
+test('the disabled buttons say why: no live chat, or coming soon (the backend is a later epic)', () => {
+  const t = load();
+  t.host({ v: V, type: 'controls', addDir: 'noLive', newChat: 'soon' });
+  assert.deepEqual([t.el['add-dir'].getAttribute('aria-disabled'), t.el['add-dir'].title, t.el['add-dir'].getAttribute('aria-label')], ['true', 'No live chat', 'No live chat']);
+  assert.deepEqual([t.el['new-chat'].getAttribute('aria-disabled'), t.el['new-chat'].title], ['true', 'New soon']);
+  t.host({ v: V, type: 'controls', addDir: 'soon', newChat: 'soon' });
+  assert.equal(t.el['add-dir'].title, 'Add soon');
+  t.host({ v: V, type: 'controls', addDir: 'unknown value', newChat: 5 });
+  assert.equal(t.el['add-dir'].getAttribute('aria-disabled'), 'true', 'an unknown state disables');
+  assert.equal(t.el['new-chat'].getAttribute('aria-disabled'), 'true');
+  t.host({ v: V, type: 'controls', addDir: 'soon', newChat: 'soon' });
+  t.clear();
+  t.host({ v: V, type: 'init', state: INIT().state, diff: null, controls: 'not an object' });
+  t.el['add-dir'].emit('click');
+  assert.deepEqual(t.page.posted, [], 'a bad controls object leaves the buttons as they were: still disabled');
+});
+
+test('a title message updates the shown title and the remembered state', () => {
+  const t = load();
+  t.host(INIT());
+  t.host({ v: V, type: 'title', title: 'Renamed' });
+  assert.deepEqual([t.el.title.textContent, t.el.title.title, t.state().title], ['Renamed', 'Renamed', 'Renamed']);
+  assert.equal(t.state().sessionId, '00000000-0000-4000-8000-000000000001', 'the rest of the state stays');
+});
+
+test('a state saved before a reload is read back by the script, and init replaces it', () => {
+  const t = load({ stored: { v: 1, title: 'old', bookmarksOpen: true } });
+  assert.equal(t.state().title, 'old');
+  t.host(INIT());
+  assert.equal(t.state().title, 'Docs sweep');
+  assert.equal(t.state().bookmarksOpen, false);
+});

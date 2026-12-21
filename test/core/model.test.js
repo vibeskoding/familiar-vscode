@@ -116,8 +116,8 @@ test('bullets per state', () => {
   assert.equal(icon(inside), 'circle-filled charts.green');
   assert.equal(icon({ ...inside, pid: undefined }), 'circle-outline charts.green');
   assert.equal(icon(bg({ state: 'stopped' })), 'circle-outline familiar.failed');
-  assert.equal(icon(bg({ state: 'blocked' })), 'circle-outline charts.yellow');
-  assert.equal(icon(bg({ state: 'blocked', pid: 2 })), 'circle-filled charts.yellow');
+  assert.equal(icon(bg({ state: 'blocked' })), 'circle-outline familiar.needsInput');
+  assert.equal(icon(bg({ state: 'blocked', pid: 2 })), 'circle-filled familiar.needsInput');
   assert.equal(icon(bg({ state: 'working', pid: 2 })), 'loading~spin charts.blue');
   assert.equal(icon({ ...inside, cwd: P('/w/repo2') }), 'circle-filled familiar.otherFolder');
   assert.equal(icon({ ...inside, cwd: P('/w') }), 'circle-filled charts.purple');
@@ -128,7 +128,7 @@ test('bullets per state', () => {
   assert.equal(m.relationOf({ cwd: P('/w/repo2') }, f), 'outside');
   assert.equal(m.relationOf({ cwd: P('/x') }, [P('/w/a'), P('/x/b')]), 'overlap');
   assert.equal(m.relationOf({ cwd: P('/w/repo2') }, []), 'inside');
-  assert.equal(icon(bg({ state: 'blocked', pid: 2 })).split(' ')[1], 'charts.yellow');
+  assert.equal(icon(bg({ state: 'blocked', pid: 2 })).split(' ')[1], 'familiar.needsInput');
   assert.equal(icon({ ...inside, cwd: P('/elsewhere'), pid: undefined }), 'circle-outline familiar.otherFolder');
   assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo') }), 'circle-filled foreground');
   assert.equal(icon({ sessionId: 'x', cwd: P('/w/repo'), endState: 'failed' }), 'circle-outline familiar.failed');

@@ -93,6 +93,9 @@ function userSettings(claudePath) {
     'familiar.pollSeconds': FAKE_POLL_SECONDS,
     // The chat panel stand-in receives the open URIs; without this VS Code asks first whether it may open them.
     'extensions.confirmedUriHandlerExtensionIds': ['anthropic.claude-code'],
+    // HTML context menus on Linux and Windows (a native title bar, the Linux default under X, makes them native: not in the page, so a
+    // test cannot read them). macOS always draws native context menus.
+    'window.titleBarStyle': 'custom',
     'workbench.startupEditor': 'none',
     'workbench.tips.enabled': false,
     'update.mode': 'none',

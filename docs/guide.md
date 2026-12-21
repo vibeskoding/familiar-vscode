@@ -74,7 +74,7 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 
 | Bullet | Meaning |
 |---|---|
-| Yellow | Needs your input |
+| Yellow (`familiar.needsInput`) | Needs your input |
 | Blue, spinning | Working |
 | Blue | Open in a chat panel |
 | Green | Completed |
@@ -85,7 +85,7 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
 | Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
 
-Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the two Familiar colours with `workbench.colorCustomizations`.
+Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the three Familiar colours with `workbench.colorCustomizations`.
 
 ## Actions
 

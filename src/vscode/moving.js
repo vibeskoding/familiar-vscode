@@ -56,7 +56,7 @@ function keptJobsNote({ old = 0, started = 0 }) {
   const notes = [];
   if (old) notes.push(`${plural(old, 'old background job')} ${why.replace('its', old === 1 ? 'its' : 'their')} ${old === 1 ? 'stays' : 'stay'} in Background, so no worktree was deleted.`);
   if (started) notes.push(`${started === 1 ? 'The background job the move started' : `${started} background jobs the move started`} ${why.replace('its', started === 1 ? 'its' : 'their')} ${started === 1 ? 'stays' : 'stay'} stopped in Background instead of going back to saved.`);
-  return notes.length ? `${notes.join(' ')} Use Remove from Background when you no longer need ${old + started === 1 ? 'it' : 'them'}.` : '';
+  return notes.length ? `${notes.join(' ')} Use Dismiss when you no longer need ${old + started === 1 ? 'it' : 'them'}.` : '';
 }
 /** A path in a dialog or notice: clean, and unable to form a Markdown link. */
 const shown = (p) => text.forNotice(p);

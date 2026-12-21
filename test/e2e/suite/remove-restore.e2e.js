@@ -1,5 +1,5 @@
 'use strict';
-// Remove from Background asks nothing, hides the row at once and offers Restore (needs the background-ux change). The
+// Dismiss asks nothing, hides the row at once and offers Restore (needs the background-ux change). The
 // launcher shortens the restore window from 60 s to RESTORE_WINDOW_MS through FAMILIAR_RESTORE_WINDOW_MS, so the test
 // does not wait a minute; without a Restore the fake CLI must then receive `rm <job id>` exactly once, with one, never.
 const assert = require('node:assert/strict');
@@ -18,15 +18,15 @@ const rmCalls = () => session.callsSinceReset().filter((c) => c.args[0] === 'rm'
 const topLevel = async () => (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
 const betaIsListed = async () => (await topLevel()).some((t) => /^beta/.test(t));
 
-/** Runs Remove from Background for NOTES through the quick pick and returns its notice. */
+/** Runs Dismiss for NOTES through the quick pick and returns its notice. */
 async function removeNotes() {
   const running = vscode.commands.executeCommand('familiar.remove');
   await session.choose(NOTES.name);
   await running;
-  return waitFor('the removal notice', async () => (await session.notices(`Removed "${NOTES.name}" from Background`))[0]);
+  return waitFor('the removal notice', async () => (await session.notices(`Dismissed "${NOTES.name}" from Background`))[0]);
 }
 
-for (const { title } of rounds('remove-restore.e2e.js', 'Remove from Background')) describe(title, () => {
+for (const { title } of rounds('remove-restore.e2e.js', 'Dismiss')) describe(title, () => {
   before(() => {
     assert.ok(RESTORE_WINDOW_MS > 0 && RESTORE_WINDOW_MS < 60000, 'the launcher sets FAMILIAR_RESTORE_WINDOW_MS');
     return session.open();
@@ -49,7 +49,7 @@ for (const { title } of rounds('remove-restore.e2e.js', 'Remove from Background'
       // that leaves within the restore window left because of the removal itself (after the window, `rm` would be the cause).
       await waitFor('the row to leave Background by the removal itself, without a refresh', async () => !(await betaIsListed()), { timeoutMs: RESTORE_WINDOW_MS - SAFETY_MS });
 
-      assert.ok(await session.clickNoticeButton('Removed', 'Restore'));
+      assert.ok(await session.clickNoticeButton('Dismissed', 'Restore'));
       await waitFor('the row back in Background', betaIsListed);
       await waitPast(RESTORE_WINDOW_MS + AFTER_WINDOW_MS, `the ${RESTORE_WINDOW_MS} ms restore window is over, and a late rm would have been sent`);
       assert.deepEqual(rmCalls(), [], 'the fake CLI never received rm');

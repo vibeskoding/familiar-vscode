@@ -113,7 +113,7 @@ Result marks: PASS, **FAIL** (a real failing test, section 3).
 | F2 | Two stopped jobs of one conversation | One row ("one row per conversation": `src/core/sources.js` list doc, `src/core/model.js:287`) | **FAIL** D5: two rows | M | LC-F03 |
 | F3 | Two running jobs of one conversation | Both listed (a running process is never hidden) with unique tree ids (VS Code `TreeItem.id` "has to be unique across tree") | Rows kept (LC-F04 PASS). **FAIL** D6: both rows get the id `background:<session id>` | M | LC-F04, LC-F01 |
 | F4 | Different conversations | Never merged | PASS | M | LC-F05 |
-| F5 | Remove from Background on a row that has hidden duplicates | undefined in the documents (question Q4) | code read: removes one job; a hidden duplicate appears in its place | M | none |
+| F5 | Dismiss on a row that has hidden duplicates | undefined in the documents (question Q4) | code read: removes one job; a hidden duplicate appears in its place | M | none |
 
 ### G. Empty chats
 
@@ -196,7 +196,7 @@ Run `npm test` (all files, about 10 s). Minimum when only the hand-off code chan
 | Q1 | Incident 4: a session of another folder opens in a terminal by default and the user is not told why | (a) keep the default, add a one-line status naming the reason and Move to This Window's Folder; (b) default to `move` (asks once); (c) default to `folderWindow` | (a): no behaviour change, removes the surprise |
 | Q2 | Incident 3: a click on a working background session stops its sub-agents and the panel does not restore them | (a) the modal names the risk and offers "Attach in terminal" next to "Open in Chat Panel"; (b) leave as is; (c) hand over only when idle | (a), after a spike on whether the listing or `state.json` exposes running sub-agents; `stopJob` is now the single hook for a guard |
 | Q3 | The panel accepted the URL but no chat appears after 8 s: the row is removed | (a) keep the row and tell the user; (b) remove | (a): the row is the user's only handle |
-| Q4 | Remove from Background on a session with hidden duplicate jobs | (a) remove every row of the session after one confirmation that shows the count; (b) only the shown row | (a) |
+| Q4 | Dismiss on a session with hidden duplicate jobs | (a) remove every row of the session after one confirmation that shows the count; (b) only the shown row | (a) |
 | Q5 | A session archived by hand, used again, returns straight into Archived | (a) clear the mark when the transcript is newer than the mark; (b) keep | (a) |
 | Q6 | Acceptance for drag-and-drop and batch actions | Resolved: the proposal in section 2 I and J is met by `main` (all J rows pass) | Accept as the acceptance record |
 

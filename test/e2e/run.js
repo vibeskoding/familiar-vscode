@@ -91,7 +91,7 @@ function windowEnv(fixture) {
     FAKE_CLAUDE_STATE: fixture.stateFile,
     FAKE_CLAUDE_LOG: fixture.logFile,
     FAMILIAR_E2E_PANEL_LOG: fixture.panelLog,
-    // Shortens the window in which Remove from Background can still be undone (default 60 s; Familiar accepts only a shorter one).
+    // Shortens the window in which Dismiss can still be undone (default 60 s; Familiar accepts only a shorter one).
     FAMILIAR_RESTORE_WINDOW_MS: String(RESTORE_WINDOW_MS),
   };
 }

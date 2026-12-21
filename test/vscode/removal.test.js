@@ -1,5 +1,5 @@
 'use strict';
-// Remove from Background as a true undo: no question, the row hides at once, `claude rm` runs only when the restore window ends
+// Dismiss as a true undo: no question, the row hides at once, `claude rm` runs only when the restore window ends
 // without a Restore, a Restore brings the row back untouched, and a pending removal survives a Reload Window. The window is
 // shortened with FAMILIAR_RESTORE_WINDOW_MS (the real one is 60 s); the claude CLI is a stub.
 const test = require('node:test');
@@ -16,7 +16,7 @@ const RELOAD_REMAINING_MS = 3000;
 const AFTER_MS = WINDOW_MS + 1000;
 const PREFIX = 'familiar.removal.';
 const LOCAL = 'familiar.removedHere';
-const SHOWN = 'Removed "Chat 1" from Background.';
+const SHOWN = 'Dismissed "Chat 1" from Background.';
 const TOO_LATE = 'The time to restore "Chat 1" has passed, so nothing was done.';
 
 const running = (n, over = {}) => job(n, { cwd: FOLDER, pid: DEAD_PID, state: 'working', ...over });
@@ -402,14 +402,14 @@ test('an overdue removal at activation: within the window it runs after the chec
     assert.deepEqual((await labels(t)).sort(), ['Chat 1', 'Chat 2'], 'the lapsed ones are shown again');
     const told = infoTexts(t).filter((m) => /did not finish before the last session ended/.test(m));
     assert.equal(told.length, 1, 'once');
-    assert.match(told[0], /removal of 2 sessions from Background/);
+    assert.match(told[0], /Dismissing 2 sessions did not finish/);
   } finally {
     t.cleanup();
   }
   const one = window({ restoreWindowMs: WINDOW_MS, globalState: { [PREFIX + sid(1)]: entry(1) } });
   try {
     one.rows.push(running(1));
-    await waitFor(() => infoTexts(one).some((m) => /The removal of "Chat 1" from Background did not finish/.test(m)), 'the notice');
+    await waitFor(() => infoTexts(one).some((m) => /Dismissing "Chat 1" did not finish/.test(m)), 'the notice');
     assert.deepEqual(rmCalls(one), []);
   } finally {
     one.cleanup();
@@ -439,7 +439,7 @@ test('a failed save of the removal shows an error, hides nothing and offers no R
     const row = await firstRow(t);
     t.run.context.globalState.update = async () => { throw new Error('disk full'); };
     await t.command('familiar.remove', row);
-    assert.equal(t.messages('error').filter((m) => /Could not remove "Chat 1" from Background: Familiar could not save the removal/.test(m.message)).length, 1);
+    assert.equal(t.messages('error').filter((m) => /Could not dismiss "Chat 1": Familiar could not save the removal/.test(m.message)).length, 1);
     assert.deepEqual(infoTexts(t).filter((m) => m === SHOWN), []);
     assert.deepEqual(await labels(t), ['Chat 1'], 'the row stays');
     await delay(AFTER_MS);
@@ -538,7 +538,7 @@ test('settle reports a failed rm of a hidden job that is still listed behind ano
     assert.equal(u.removals.settling.size, 1, 'a listing from before the rm settles nothing');
     u.removals.settle(1000, [row({ id: 'ee00ee00', hiddenJobs: ['cafe0001'] })]);
     assert.equal(u.removals.settling.size, 0);
-    assert.equal(u.run.fake.state.messages.filter((m) => m.level === 'warning' && /Could not remove "Chat 1" from Background: refused/.test(m.message)).length, 1);
+    assert.equal(u.run.fake.state.messages.filter((m) => m.level === 'warning' && /Could not dismiss "Chat 1": refused/.test(m.message)).length, 1);
     u.removals.settling.set(sid(1), { title: 'Chat 1', jobs: ['ab12cd01', 'cafe0001'], doneAt: 1000, failure: 'refused' });
     u.removals.settle(2000, [row({ id: 'ee00ee00' })]);
     assert.equal(u.run.fake.state.messages.filter((m) => m.level === 'warning').length, 1, 'jobs that are gone are not reported');
@@ -607,7 +607,7 @@ test('the row never flashes back while claude rm runs or between polls, and a fa
     await refresh(t);
     const second = await waitFor(async () => (await sessionsOf(t)).find((i) => i.session.name === 'Chat 2'), 'the row of Chat 2');
     await t.command('familiar.remove', second);
-    await waitFor(() => t.messages('warning').some((m) => /Could not remove "Chat 2" from Background: .*rm refused/.test(m.message)), 'the failure notice');
+    await waitFor(() => t.messages('warning').some((m) => /Could not dismiss "Chat 2": .*rm refused/.test(m.message)), 'the failure notice');
     assert.deepEqual(await labels(t), ['Chat 2'], 'the job is still listed, so the row is shown again');
   } finally {
     t.cleanup();

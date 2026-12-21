@@ -53,7 +53,7 @@ class Handoff {
     this.suppressed = new Map();
   }
 
-  /** Any use of a session cancels its waiting Remove from Background (`deps.claim`), here, where the work starts, not per command. */
+  /** Any use of a session cancels its waiting Dismiss (`deps.claim`), here, where the work starts, not per command. */
   claim(s) {
     return this.deps.claim ? this.deps.claim(s) : undefined;
   }
@@ -466,7 +466,7 @@ class Handoff {
       } else if (opened) {
         // The panel has the conversation: drop its Background row, unless `claude rm` would also delete a worktree of its own.
         if (await sources.jobSharesFolder(host.configDir(), s.id)) await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
-        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Remove from Background when you no longer need it.`);
+        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss when you no longer need it.`);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
         await this.openInTerminal({ ...s, pid: undefined });

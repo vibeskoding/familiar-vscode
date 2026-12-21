@@ -1,5 +1,5 @@
 'use strict';
-// Remove from Background as a true undo. The row leaves Background at once, but `claude rm` runs only when the restore
+// Dismiss as a true undo. The row leaves Background at once, but `claude rm` runs only when the restore
 // window ends without a Restore: `rm` kills running work and deletes a job's own worktree when Claude Code finds that safe,
 // and a job created afterwards could bring neither back. Pending removals are kept in global state (one key each, with their
 // deadline), so a reload of the window inside the window loses none of them and a removal never waits longer than promised.
@@ -136,18 +136,18 @@ class Removals {
     const lapsed = [...this.entries.values()].filter((e) => this.lapsed(e));
     for (const entry of this.entries.values()) {
       if (entry.dueAt > now && mine[entry.key] === entry.dueAt) this.offer(entry);
-      else if (entry.dueAt <= now && !this.lapsed(entry)) this.deps.status(`removing "${entry.title}" from Background, as you asked just before this window closed`);
+      else if (entry.dueAt <= now && !this.lapsed(entry)) this.deps.status(`dismissing "${entry.title}" from Background, as you asked just before this window closed`);
     }
     const keep = Object.fromEntries(Object.entries(mine).filter(([key, dueAt]) => this.entries.has(key) && this.entries.get(key).dueAt === dueAt));
     if (Object.keys(keep).length !== Object.keys(mine).length) this.deps.local.update(LOCAL_KEY, keep);
     if (!lapsed.length) return;
     await Promise.all(lapsed.map((e) => this.drop(e)));
     const what = lapsed.length === 1 ? `"${lapsed[0].title}"` : `${lapsed.length} sessions`;
-    notify.info(`The removal of ${what} from Background did not finish before the last session ended, so ${lapsed.length === 1 ? 'it stays' : 'they stay'} in Background. Remove ${lapsed.length === 1 ? 'it' : 'them'} again if you still want that.`);
+    notify.info(`Dismissing ${what} did not finish before the last session ended, so ${lapsed.length === 1 ? 'it stays' : 'they stay'} in Background. Dismiss ${lapsed.length === 1 ? 'it' : 'them'} again if you still want that.`);
   }
 
   /**
-   * Remove from Background: hide the row at once, persist the removal and tell the user, with a Restore button. Refuses a row
+   * Dismiss: hide the row at once, persist the removal and tell the user, with a Restore button. Refuses a row
    * without a valid job id (the id goes into argv), and one whose removal could not be saved (nothing is hidden then).
    */
   async remove(s) {
@@ -161,7 +161,7 @@ class Removals {
       key: model.keyOf(s), title: model.labelOf(s), jobs, sessionId: s.sessionId, pid: s.pid, startKey: s.startKey, dueAt: this.now() + this.windowMs,
     };
     if (!await this.write(entry.key, entry)) {
-      notify.error(`Could not remove "${entry.title}" from Background: Familiar could not save the removal, so nothing was changed.`);
+      notify.error(`Could not dismiss "${entry.title}": Familiar could not save the removal, so nothing was changed.`);
       return;
     }
     // Only the offer after a reload depends on this record: a failed write must not undo a removal that is saved.
@@ -174,7 +174,7 @@ class Removals {
   /** The notification with the Restore button. Its click is checked against the stored deadline, never trusted on its own. */
   offer(entry) {
     const { life } = this.deps;
-    Promise.resolve(notify.info(`Removed "${entry.title}" from Background.`, RESTORE))
+    Promise.resolve(notify.info(`Dismissed "${entry.title}" from Background.`, RESTORE))
       .then((choice) => (choice === RESTORE && !life.disposed ? this.restore(entry) : undefined))
       .catch(() => undefined);
   }
@@ -313,7 +313,7 @@ class Removals {
     for (const [key, task] of this.settling) {
       if (task.doneAt === undefined || task.doneAt > freshSince) continue;
       this.settling.delete(key);
-      if (task.failure && task.jobs.some((id) => present.has(id))) notify.warn(`Could not remove "${task.title}" from Background: ${task.failure}`);
+      if (task.failure && task.jobs.some((id) => present.has(id))) notify.warn(`Could not dismiss "${task.title}": ${task.failure}`);
     }
   }
 }

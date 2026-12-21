@@ -1,7 +1,7 @@
 'use strict';
 // L-1 (security review of the release candidate): when the process query fails (on Windows, the 10 s PowerShell query times out),
 // no listed row says "open in a chat panel", which must not be read as "open in no panel". The two checks that act on that
-// (the tab hand-off and the Remove from Background deadline) do nothing, and the next listing that can be read acts normally.
+// (the tab hand-off and the Dismiss deadline) do nothing, and the next listing that can be read acts normally.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -74,7 +74,7 @@ test('a tab opened with the title of a Background session while the process quer
   }
 });
 
-test('Remove from Background: at the deadline a listing whose process query failed removes nothing and says so; a later removal with a readable table runs rm', async () => {
+test('Dismiss: at the deadline a listing whose process query failed removes nothing and says so; a later removal with a readable table runs rm', async () => {
   const query = queryTimeout();
   const t = window({ restoreWindowMs: WINDOW_MS });
   const rm = () => t.stub.jobCalls().filter((c) => c[0] === 'rm');

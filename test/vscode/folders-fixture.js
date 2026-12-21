@@ -80,7 +80,7 @@ function dataTransfer() {
 
 /**
  * `options`: listing (array, mutable), onCall, folders (default [FOLDER]), settings, answers, quickPick, openDialog, globalState (keys
- * present before activation), workspaceState, extensionMode (the context's), restoreWindowMs (a shorter restore window for Remove from Background; the real one is 60 s).
+ * present before activation), workspaceState, extensionMode (the context's), restoreWindowMs (a shorter restore window for Dismiss; the real one is 60 s).
  * Returns the window `run`, helpers to write sessions, and `cleanup`.
  */
 function window(options = {}) {

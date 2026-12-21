@@ -73,6 +73,11 @@ function expectedAdded(value) {
   return [];
 }
 
+/** Commands taken out of an item's menu on purpose: Dismiss is offered only on a job that has ended (1.0.1, owner request). */
+function expectedLost(value) {
+  return /\.bg\.running/.test(value) ? ['familiar.remove'] : [];
+}
+
 /** The contextValue the same item had before this change (`.running` was added to archived rows and to custom groups). */
 const oldValue = (value) => (value === 'archived.running' ? 'archived' : value.replace(/^(background\.(?:group|ungrouped))\.running$/, '$1'));
 
@@ -99,13 +104,13 @@ test('inline buttons on parents: Delete All always, Stop All and Kill All only w
   }
 });
 
-test('nothing that showed in a context menu before is gone, and the only additions are the documented ones', () => {
+test('nothing that showed in a context menu before is gone except the documented removals, and the only additions are the documented ones', () => {
   for (const { view, value } of DOMAIN) {
     for (const flags of FLAGS) {
       const before = menuFor(oldValue(value), { view, flags, manifest: BASE }).context;
       const now = menuFor(value, { view, flags }).context;
       const lost = before.filter((c) => !now.includes(c));
-      assert.deepEqual(lost, [], `${view} ${value}: lost ${lost}`);
+      assert.deepEqual(lost.sort(), expectedLost(value), `${view} ${value}: lost ${lost}`);
       assert.deepEqual(now.filter((c) => !before.includes(c)), expectedAdded(value).sort(), `${view} ${value}: added`);
     }
   }

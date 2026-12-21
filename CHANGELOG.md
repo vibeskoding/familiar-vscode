@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 - A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.
 - A saved conversation whose recorded end state is an inherited object key (such as `constructor`) shows as saved instead of breaking its row.
+- A chat open in a chat panel is listed once in Projects, in the Chat Panel group, instead of also in its folder; it returns to its folder when the panel closes.
+
+### Changed
+- **Remove from Background** is now **Dismiss** (**Remove All from Background** and **Remove All from Archived** are **Dismiss All**). The menus offer it only on a job that has ended: Stop and Kill end a running job, Dismiss clears an ended job from Background (the conversation stays in Projects), Delete moves the conversation to the trash.
 
 52 commands and 13 settings in total (unchanged since 1.0.0).
 

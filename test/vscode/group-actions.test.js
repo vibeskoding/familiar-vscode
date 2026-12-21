@@ -104,7 +104,7 @@ test('Archive All archives the sessions of the group without a question; Unarchi
   }
 });
 
-test('Remove All from Background runs claude rm for each session after one question; from Archived the same', async () => {
+test('Dismiss All runs claude rm for each session after one question; from Archived the same', async () => {
   const t = window({ answers: ['Remove'] });
   try {
     projectA(t);
@@ -265,7 +265,7 @@ test('the batch menu entries have their own titles and match only groups that ca
   const { contributes } = MANIFEST;
   const title = Object.fromEntries(contributes.commands.map((c) => [c.command, c.title]));
   assert.deepEqual(['stop', 'kill', 'archive', 'unarchive', 'remove', 'removeArchived', 'delete', 'moveHere', 'moveToFolder'].map((k) => title[`familiar.group.${k}`]), [
-    'Stop All Sessions', 'Kill All Sessions…', 'Archive All Sessions', 'Unarchive All Sessions', 'Remove All from Background', 'Remove All from Archived',
+    'Stop All Sessions', 'Kill All Sessions…', 'Archive All Sessions', 'Unarchive All Sessions', 'Dismiss All', 'Dismiss All',
     'Delete All Sessions…', 'Move All to This Project', 'Move All to Folder…',
   ]);
   assert.equal(title['familiar.moveHere'], 'Move to This Project');

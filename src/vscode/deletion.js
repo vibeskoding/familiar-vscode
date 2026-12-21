@@ -84,7 +84,7 @@ function restoreFailure(e) {
  * The deletion flow. `deps`: agents (AgentsSource), handing (Set of the sessions this window is opening or moving: `Handoff.handing`),
  * acquireLock(sessionId) (the cross-window session lock: a release function, or undefined when another window holds it), cwdFor(s), runClaude(args, cwd), confirm(message, detail, button) (one question, true
  * only when the button was chosen), stopJob(row) (stops a job and waits for it to end), forget(s) (drop groups and archive marks),
- * refresh(), and optionally claim(s) (cancels a waiting Remove from Background).
+ * refresh(), and optionally claim(s) (cancels a waiting Dismiss).
  */
 class Deletion {
   constructor(deps) {

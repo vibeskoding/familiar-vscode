@@ -74,7 +74,7 @@ version is pinned; an upgrade is a deliberate change that may need selector fixe
 notification are pressed in the page, because toasts stack and slide.
 
 Test files end in `.e2e.js`, so `npm test` (`test/**/*.test.js`) never loads them. The only test hook in the product is
-`FAMILIAR_RESTORE_WINDOW_MS`, which shortens the 60 s restore window of Remove from Background and is honoured only when the
+`FAMILIAR_RESTORE_WINDOW_MS`, which shortens the 60 s restore window of Dismiss and is honoured only when the
 extension runs from a development or test host.
 
 ## Tests
@@ -108,7 +108,7 @@ thing to show (`waitPast`, with the timer it outwaits named) and no retries. A f
 | | Attach to Terminal opens a terminal and the fake CLI receives `attach <job id>` | open-flow | That is the only call; no other window, no chat panel |
 | `moving.e2e.js` | Move to This Project (palette, session picked in the quick pick) runs `/cd <folder of this window>` | open-flow | No terminal, no panel URI, no `attach`; the row is at the top of Background and in Projects with polling switched off |
 | | Move to Folder... (session, then folder picked) runs `/cd` | open-flow | Same |
-| `remove-restore.e2e.js` | Remove from Background asks nothing, the row leaves at once, the notice has one Restore button; Restore returns the row | background-ux | The fake CLI never receives `rm`, also after the restore window |
+| `remove-restore.e2e.js` | Dismiss asks nothing, the row leaves at once, the notice has one Restore button; Restore returns the row | background-ux | The fake CLI never receives `rm`, also after the restore window |
 | | Without Restore the fake CLI receives `rm <job id>` once | background-ux | Exactly one `rm`, none while the window is open |
 | `states.e2e.js` | Projects: the original of a rewound chat says `rewound` (not `failed`), an interrupted turn says `interrupted` | core-states | A conversation with the same ending and no fork still says `failed`; the fork says none of the three |
 | | Open on an idle job whose background tasks were launched before its `startedAt`: no warning, `stop` for the job, the session sent to the panel | core-states | The same job with a task launched after `startedAt` warns ("1 background task still running", Stop and open in panel) and stops nothing |

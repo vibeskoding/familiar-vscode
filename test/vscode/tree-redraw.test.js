@@ -170,7 +170,7 @@ function bigTree(groups, per) {
   return { roots: () => Array.from({ length: groups }, (_, g) => node(g)), built, state };
 }
 
-test('listSignature: the hidden jobs of a row (the jobs Remove from Background records) are part of it, in a session row and in a folder\'s sessions', () => {
+test('listSignature: the hidden jobs of a row (the jobs Dismiss records) are part of it, in a session row and in a folder\'s sessions', () => {
   const row = (session) => ({ id: 'a', label: 'A', session });
   assert.notEqual(listSignature([row({ id: 'j1' })]), listSignature([row({ id: 'j1', hiddenJobs: ['j2'] })]));
   assert.notEqual(listSignature([row({ id: 'j1', hiddenJobs: ['j2'] })]), listSignature([row({ id: 'j1', hiddenJobs: ['j2', 'j3'] })]));

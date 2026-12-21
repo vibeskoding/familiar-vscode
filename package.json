@@ -259,7 +259,7 @@
       },
       {
         "command": "familiar.remove",
-        "title": "Remove from Background",
+        "title": "Dismiss",
         "category": "Familiar"
       },
       {
@@ -407,12 +407,12 @@
       },
       {
         "command": "familiar.group.remove",
-        "title": "Remove All from Background",
+        "title": "Dismiss All",
         "category": "Familiar"
       },
       {
         "command": "familiar.group.removeArchived",
-        "title": "Remove All from Archived",
+        "title": "Dismiss All",
         "category": "Familiar"
       },
       {
@@ -663,7 +663,7 @@
         },
         {
           "command": "familiar.remove",
-          "when": "viewItem =~ /\\.bg\\./",
+          "when": "viewItem =~ /\\.bg\\.stopped/",
           "group": "4_delete@1"
         },
         {

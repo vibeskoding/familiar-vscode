@@ -290,7 +290,7 @@ function activate(context) {
     tick();
     projectsLoop.trigger();
   };
-  // Remove from Background waits out its restore window before `claude rm` runs; its rows stay hidden meanwhile.
+  // Dismiss waits out its restore window before `claude rm` runs; its rows stay hidden meanwhile.
   const removals = new Removals({
     life,
     memento: context.globalState,
@@ -304,7 +304,7 @@ function activate(context) {
     status,
     windowMs: restoreWindowMs(process.env, { allowEnv: context.extensionMode !== vscode.ExtensionMode.Production }),
   });
-  /** Any use of a session cancels its waiting Remove from Background: the one hook, called where the work happens. */
+  /** Any use of a session cancels its waiting Dismiss: the one hook, called where the work happens. */
   const claim = (s) => removals.cancel(s);
   /** Search needs the projects once, even when the user never opened the Projects view. */
   const ensureProjects = () => (data.projectsLoaded ? Promise.resolve() : projectsLoop.trigger());
@@ -635,7 +635,7 @@ function activate(context) {
         await runJob('stop', id, s.cwd).catch(() => undefined);
         // `claude rm` would also delete a worktree of the job's own: such a job stays (stopped) in Background.
         if (await sources.jobSharesFolder(host.configDir(), id)) await runJob('rm', id, s.cwd).catch(() => undefined);
-        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Remove from Background when you no longer need it.`);
+        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss when you no longer need it.`);
       }
       status(`renamed to "${name}"`);
     } catch (e) {
@@ -811,10 +811,12 @@ function activate(context) {
     // Remove acts at once like Stop, Kill and Restart: the row leaves Background, `claude rm` of its jobs runs when the restore window
     // ends, and Restore in the notification brings the row back untouched (see removal.js).
     'familiar.remove': async (arg) => {
+      // The menus offer Dismiss only on a job that has ended (Stop and Kill are for a running one); the command itself still
+      // takes a running job, and `claude rm` ends it.
       const s = await pick(arg, bg);
       if (!s) return;
       if (!bg(s)) {
-        notify.warn(`"${model.labelOf(s)}" is not a background session (it is open in a chat panel or only saved), so there is nothing to remove from Background.`);
+        notify.warn(`"${model.labelOf(s)}" is not a background session (it is open in a chat panel or only saved), so there is nothing to dismiss.`);
         return;
       }
       await removals.remove(s);

@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
-const { renderSignature } = require('./render-signature');
+const { listSignature, unitSignatures, sameUnits } = require('./render-signature');
 
 // Folders, Chat Panel and groups of Projects, Background and Archived always start collapsed, also after Reload Window; Expand All is the
 // user's choice and lasts for the window session. Search results are a fresh user action: they start expanded (SearchProvider).
@@ -164,8 +164,10 @@ class BaseProvider {
     this.generation = 0;
     /** True while the view is on screen (the extension sets it from the tree view); a hidden view is not compared, it just fires. */
     this.isVisible = () => false;
-    /** Fingerprint of the rows as of the last fire; undefined until the first one, or after a fire while hidden. */
-    this.signature = undefined;
+    /** Ids of the rows whose children VS Code has fetched: only these are hashed below the root list (see `changed`). */
+    this.fetched = new Set();
+    /** Fingerprints of the root list and of every fetched row's children as of the last fire; undefined until the first one, or after a fire while hidden. */
+    this.units = undefined;
   }
 
   /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
@@ -191,23 +193,26 @@ class BaseProvider {
 
   /**
    * Tell VS Code to rebuild the view, but only when what a row shows (or a command reads from it) changed since the last time: VS Code
-   * rebuilds every row on a fire, and a click that lands in that moment loses its row. A hidden view fires as before (VS Code ignores it
-   * and builds the view when it is shown). O(rows) per call for a visible view, one walk and one hash (`renderSignature`).
+   * rebuilds every row on a fire, and a click that lands in that moment loses its row. Only what VS Code has materialised is compared:
+   * the root rows and the children of every row it asked children for (`getChildren`); a row it never expanded is built fresh on expand.
+   * A hidden view fires as before (VS Code ignores it and builds the view when it is shown); a render that throws fires.
+   * O(root rows + rows under fetched rows) per call for a visible view, not the whole tree; ids that no longer exist leave `fetched`.
    */
   changed() {
     if (!this.isVisible()) {
-      this.signature = undefined;
+      this.units = undefined;
       this.emitter.fire();
       return;
     }
     let next;
     try {
-      next = renderSignature(this.getChildren());
+      next = unitSignatures(this.getChildren(), this.fetched);
     } catch {
       next = undefined;
     }
-    if (next !== undefined && next === this.signature) return;
-    this.signature = next;
+    if (next) this.fetched = new Set([...this.fetched].filter((id) => next.has(id)));
+    if (next && sameUnits(next, this.units)) return;
+    this.units = next;
     this.emitter.fire();
   }
 
@@ -253,8 +258,21 @@ class BaseProvider {
     return element;
   }
 
+  /**
+   * The children of `element`, remembering that VS Code fetched them (`fetched`). The first fetch of a row also records the fingerprint of
+   * those children as their baseline, so expanding a row does not by itself make the next poll fire. O(children).
+   */
+  childrenOf(element) {
+    const children = element.children();
+    if (element.id !== undefined && !this.fetched.has(element.id)) {
+      this.fetched.add(element.id);
+      if (this.units && Array.isArray(children)) this.units.set(element.id, listSignature(children));
+    }
+    return children;
+  }
+
   getChildren(element) {
-    if (element && element.children) return element.children();
+    if (element && element.children) return this.childrenOf(element);
     if (this.error) return [errorRow(this.error)];
     return this.notice ? [errorRow(this.notice), ...this.roots()] : this.roots();
   }

@@ -1,0 +1,76 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const tokens = require('../../src/core/panel-tokens');
+const { PANE_OVERLAY_BELOW_PX } = tokens;
+
+const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
+const css = fs.readFileSync(path.join(MEDIA, 'panel.css'), 'utf8');
+const px = (name) => Number.parseFloat(tokens.SIZES[name]);
+
+test('the measured values of the layout contract (LC rows) are the token values', () => {
+  const expected = {
+    'header-height': 36, 'header-pill-height': 22, 'header-pill-radius': 4, 'header-pill-size': 12, 'header-figure-gap': 8,
+    'header-pill-gap': 6, 'header-button-size': 28, 'header-button-pitch': 30, 'header-icon-size': 16, 'header-title-size': 13,
+    'column-max': 775, 'column-margin': 25, 'pane-width': 362, 'pane-header-height': 30,
+    'header-glyph-inset-column': 7, 'header-glyph-inset-wide': 28, 'header-title-inset-wide': 11,
+  };
+  for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
+  assert.equal(tokens.SIZES['header-title-weight'], '600');
+  assert.equal(PANE_OVERLAY_BELOW_PX, 640);
+});
+
+test('geometry derived from the tokens matches the contract (buttons 30 apart, glyph centres, pane icon and title)', () => {
+  assert.equal(px('header-button-pitch') - px('header-button-size'), 2, 'a 2 px gap gives centres 30 apart');
+  assert.equal(px('header-glyph-inset-column') - px('header-button-size') / 2, -7, 'LC-012: the last box reaches 7 past the column edge');
+  assert.equal(px('header-glyph-inset-wide') - px('header-button-size') / 2, 14, 'LC-025: the last box ends 14 from the panel edge');
+  assert.equal(px('pane-icon-inset') + px('header-icon-size') + px('pane-title-gap'), 39, 'LC-121: the pane title starts 39 from the pane left');
+  assert.equal(px('pane-icon-inset') + px('header-icon-size') / 2, 25, 'LC-121: the pane glyph centre is 25 from the pane left');
+});
+
+test('every colour is a Visual Studio Code theme variable, none a value', () => {
+  for (const [name, value] of Object.entries(tokens.COLOURS)) assert.match(value, /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+  for (const [name, value] of Object.entries(tokens.ALL)) assert.deepEqual(tokens.literalColours(value), [], name);
+});
+
+test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
+  const out = tokens.toCss();
+  assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
+  const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
+  assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
+  assert.equal(new Set(names).size, names.length, 'no token twice');
+  assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
+});
+
+test('literalColours: finds hex colours, colour functions and the reference terracotta; leaves variables and keywords', () => {
+  for (const bad of ['#fff', '#D97757', '#d97757', 'color: #00112233;', 'rgb(1,2,3)', 'rgba(0 0 0 / 5%)', 'hsl(10 20% 30%)', 'oklch(0.5 0.1 20)', 'color(srgb 1 0 0)']) {
+    assert.ok(tokens.literalColours(bad).length > 0, bad);
+  }
+  for (const fine of ['var(--vscode-foreground)', 'transparent', 'currentColor', 'ButtonText', 'inherit', '#anchor-id-too-long-but-not-hex', 'border: 1px solid']) {
+    assert.deepEqual(tokens.literalColours(fine), [], fine);
+  }
+});
+
+test('the stylesheet has no literal colour, no literal length for the measured values, and uses only tokens that exist', () => {
+  assert.deepEqual(tokens.literalColours(css), []);
+  const used = new Set([...css.matchAll(/var\((--[a-z-]+)/g)].map((m) => m[1]));
+  const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));
+  for (const name of used) assert.ok(known.has(name), `${name} is not a token`);
+  assert.ok(!/var\(--vscode-/.test(css), 'colours reach the stylesheet only through tokens');
+  for (const [name, value] of Object.entries(tokens.SIZES)) {
+    if (/px$/.test(value) && px(name) > 5) assert.ok(!new RegExp(`:\\s*${value}\\b`).test(css), `${name} (${value}) is written out in the stylesheet`);
+  }
+});
+
+test('the pane overlay breakpoint in the stylesheet is the constant minus one pixel', () => {
+  assert.match(css, new RegExp(`@container \\(max-width: ${PANE_OVERLAY_BELOW_PX - 1}px\\)`));
+});
+
+test('no spark, star or asterisk shape and no reference palette anywhere in the panel assets', () => {
+  const files = ['panel.css', 'panel.js'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8'));
+  for (const source of [...files, require('../../src/core/panel-icons').svg('bookmark')]) {
+    assert.doesNotMatch(source, /sparkle|starburst|star-full|asterisk|d97757|terracotta|cream/i);
+  }
+});

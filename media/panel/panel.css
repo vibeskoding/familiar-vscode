@@ -1,0 +1,241 @@
+/* Familiar chat panel: layout of the header and the Bookmarks pane (contract layout-contract.md 0.2).
+   Only the custom properties of src/core/panel-tokens.js are used: no literal colour and no literal measure. */
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--familiar-fg);
+  background: var(--familiar-bg);
+  font-family: var(--familiar-font-family);
+  font-size: var(--familiar-font-size);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Header: 36 high, a 1 px divider across the panel, content aligned to the column (LC-010 to LC-012). */
+.header {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--familiar-header-height);
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin-inline: auto;
+}
+
+/* Pane open: the header spans the whole panel, title 11 from the left, last glyph centre 28 from the right (LC-025). */
+.panel[data-pane="open"] .header-inner {
+  width: 100%;
+  padding-inline-start: var(--familiar-header-title-inset-wide);
+  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-header-title-size);
+  font-weight: var(--familiar-header-title-weight);
+  color: var(--familiar-fg);
+}
+
+/* Diff pill (LC-015 to LC-019). */
+.pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-header-figure-gap);
+  box-sizing: border-box;
+  height: var(--familiar-header-pill-height);
+  margin-inline-start: var(--familiar-header-pill-gap);
+  margin-inline-end: var(--familiar-header-pill-gap);
+  padding: 0 var(--familiar-header-pill-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-header-pill-radius);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--familiar-header-pill-size);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill .added {
+  color: var(--familiar-added);
+}
+
+.pill .removed {
+  color: var(--familiar-removed);
+}
+
+.pill.off .figure {
+  color: var(--familiar-muted);
+}
+
+.pill:hover {
+  background: var(--familiar-hover);
+}
+
+/* Buttons: 28 square, centres 30 apart, glyph 16 (LC-020 to LC-023). */
+.actions {
+  flex: none;
+  display: flex;
+  gap: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+  /* The last glyph centre sits 7 inside the column edge, so its box reaches 7 past it (LC-012). */
+  margin-inline-end: calc(var(--familiar-header-glyph-inset-column) - var(--familiar-header-button-size) / 2);
+}
+
+.panel[data-pane="open"] .actions {
+  margin-inline-end: 0;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--familiar-header-button-size);
+  height: var(--familiar-header-button-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-header-button-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.icon {
+  width: var(--familiar-header-icon-size);
+  height: var(--familiar-header-icon-size);
+  flex: none;
+}
+
+.icon-button:hover {
+  background: var(--familiar-hover);
+}
+
+.icon-button:active,
+.pill:active {
+  background: var(--familiar-pressed);
+}
+
+.icon-button[aria-pressed="true"] {
+  background: var(--familiar-pressed);
+  color: var(--familiar-accent);
+}
+
+.icon-button[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+.icon-button:focus-visible,
+.pill:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The body holds the chat column and, beside it, the Bookmarks pane. */
+.body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.column {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pane {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--familiar-pane-width);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-divider);
+  background: var(--familiar-bg);
+}
+
+/* Below 640 px of panel width the pane covers the chat area (FC-BMK-11); keep in step with PANE_OVERLAY_BELOW_PX. */
+@container (max-width: 639px) {
+  .pane {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    border-inline-start: 0;
+  }
+}
+
+.pane-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--familiar-pane-header-height);
+  gap: var(--familiar-pane-title-gap);
+  padding-inline-start: var(--familiar-pane-icon-inset);
+  padding-inline-end: calc(var(--familiar-header-glyph-inset-wide) - var(--familiar-header-button-size) / 2);
+  color: var(--familiar-icon);
+}
+
+.pane-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--familiar-header-title-size);
+  font-weight: var(--familiar-header-title-weight);
+  color: var(--familiar-fg);
+}
+
+.pane-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
+}
+
+.pane-text {
+  margin: 0 0 var(--familiar-pane-title-gap);
+  color: var(--familiar-muted);
+}
+
+@media (forced-colors: active) {
+  .icon-button:hover,
+  .pill:hover,
+  .icon-button[aria-pressed="true"] {
+    outline: var(--familiar-focus-width) solid ButtonText;
+  }
+}

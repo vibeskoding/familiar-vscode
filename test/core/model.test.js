@@ -642,3 +642,11 @@ test('B3: interrupted and rewound across STATES, icon, state word, labels, count
   assert.ok(m.STATUS_ORDER.every((k) => m.STATES[k]), 'every sorted state has a look');
   assert.deepEqual(Object.keys(m.STATES).sort(), [...m.STATUS_ORDER].sort());
 });
+
+test('shared corpus: a field of the wrong type counts as absent, and only objects are agent rows', () => {
+  const sup = { kind: 'background', sessionId: 'old', state: 'stopped', rewoundTo: 'new', continued: true };
+  assert.equal(m.stateOf(sup), 'rewound');
+  for (const continued of [1, 'true', 'yes', {}, []]) assert.equal(m.stateOf({ ...sup, continued }), 'stopped', JSON.stringify(continued));
+  for (const rewoundTo of [5, '', null, {}, ['new']]) assert.equal(m.stateOf({ ...sup, rewoundTo }), 'stopped', JSON.stringify(rewoundTo));
+  assert.deepEqual(m.parseAgents('[{"id":"a"},[],[{"id":"b"}],null,1,"x",true]'), [{ id: 'a' }]);
+});

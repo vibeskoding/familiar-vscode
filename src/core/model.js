@@ -48,7 +48,8 @@ function stateOf(s) {
   if (!s) return 'saved';
   if (s.inPanel || s.inOtherWindow) return 'panel';
   // Continued in a newer session after a compaction: the old row is superseded, its stopped job record too (continuation.js).
-  const superseded = Boolean(s.continued && s.rewoundTo && !s.pid);
+  // Shared corpus rule (FORMAT.md "Wrong types"): a field of the wrong type counts as absent.
+  const superseded = s.continued === true && typeof s.rewoundTo === 'string' && s.rewoundTo !== '' && !s.pid;
   if (s.kind !== 'background') return s.rewoundTo ? 'rewound' : endStateKey(s.endState);
   const state = backgroundStateOf(s);
   return superseded && state !== 'working' && state !== 'waiting' ? 'rewound' : state;
@@ -504,7 +505,8 @@ function parseAgents(stdout) {
     throw new Error('claude agents --json did not return valid JSON');
   }
   if (!Array.isArray(data)) throw new Error('claude agents --json did not return an array');
-  return data.filter((s) => s && typeof s === 'object');
+  // Only JSON objects are rows: null, scalars and nested arrays are dropped (shared corpus `parseAgents/drops-array-entries`).
+  return data.filter((s) => s !== null && typeof s === 'object' && !Array.isArray(s));
 }
 
 /** By name (natural order, case-insensitive), then most recent first. */

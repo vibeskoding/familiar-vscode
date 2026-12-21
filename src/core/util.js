@@ -24,12 +24,19 @@ async function mapLimit(items, limit, fn) {
 /** Resolves on the next turn of the event loop, after the I/O callbacks and timers that are due have run. */
 const yieldToLoop = () => new Promise((resolve) => setImmediate(resolve));
 
+/** Throws a RangeError unless `size` is a positive integer: a chunk loop that steps by 0, a negative number or NaN never ends. */
+function requireChunkSize(size) {
+  if (!Number.isInteger(size) || size < 1) throw new RangeError('the chunk size must be a positive integer');
+}
+
 /**
  * `mapLimit`, but in chunks of `chunkSize` items with `yieldToLoop()` between them, so work that never waits for I/O (a pass
  * over cached data) cannot hold the event loop for longer than one chunk. Results in input order, as `mapLimit`; `limit` calls
  * in flight inside a chunk (a chunk is finished before the next starts). O(n) time and space; n / chunkSize event-loop turns.
+ * Rejects with a RangeError when `chunkSize` is not a positive integer.
  */
 async function mapChunked(items, chunkSize, limit, fn) {
+  requireChunkSize(chunkSize);
   const results = new Array(items.length);
   for (let from = 0; from < items.length; from += chunkSize) {
     const part = await mapLimit(items.slice(from, from + chunkSize), limit, (item, i) => fn(item, from + i));
@@ -154,4 +161,4 @@ function decodeLine(parts) {
   return text.endsWith('\r') ? text.slice(0, -1) : text;
 }
 
-module.exports = { MAX_LINE_BYTES, openRegular, mapLimit, mapChunked, yieldToLoop, createLimiter, SingleFlight, readLines, isOwnFolder };
+module.exports = { MAX_LINE_BYTES, openRegular, mapLimit, mapChunked, yieldToLoop, requireChunkSize, createLimiter, SingleFlight, readLines, isOwnFolder };

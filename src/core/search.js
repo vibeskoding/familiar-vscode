@@ -2,7 +2,7 @@
 // Full-text search over session titles and transcripts (your prompts and Claude's replies; no tool output).
 // Pure text helpers are exported for tests; SearchIndex streams transcripts once and re-reads only changed files.
 const fs = require('fs');
-const { readLines, MAX_LINE_BYTES, mapLimit, yieldToLoop } = require('./util');
+const { readLines, MAX_LINE_BYTES, mapLimit, yieldToLoop, requireChunkSize } = require('./util');
 const display = require('./text');
 
 const MIB = 1024 * 1024;
@@ -102,9 +102,11 @@ function searchEntries(entries, query) {
 /**
  * `searchEntries` with a turn of the event loop after every `chunk` entries (250), so no step holds it for long. The same
  * results in the same order. `isCancelled` is polled between chunks: resolves undefined when it turned true, so a stale search
- * stops at once. Same time as `searchEntries` plus E / chunk loop turns; O(E) space.
+ * stops at once. Same time as `searchEntries` plus E / chunk loop turns; O(E) space. Rejects with a RangeError when `chunk` is not a
+ * positive integer (a step of 0 would never end).
  */
 async function searchEntriesChunked(entries, query, { chunk = MATCH_CHUNK, isCancelled } = {}) {
+  requireChunkSize(chunk);
   const tokens = tokenize(query);
   if (!tokens.length) return [];
   const out = [];
@@ -316,8 +318,11 @@ class SearchIndex {
    * already held first. A pass over more files than the budget holds finds nothing in a plain LRU (each load evicts what the
    * pass needs next); touching the held files first keeps them, so a pass re-reads only the files that do not fit (10,000
    * transcripts, 5,645 held: 4,355 reads instead of 10,000 to 14,355). `onProgress(done, total)` after each file; when
-   * `isCancelled()` turns true no further file is started and the files not read give []. Time: one `messages` per file,
-   * O(F) stats plus the loads; space O(F) for the answer plus the index.
+   * `isCancelled()` turns true no further file is started and the files not read give []. A file that cannot be read (it was
+   * renamed or deleted after its stat, is a link or not a regular file, or is not readable) gives [] and the others go on: one
+   * bad transcript never fails the search. Time: one `messages` per file, O(F) stats plus the loads; space: the answer keeps every
+   * file's messages returned, up to F x `maxFileBytes` (4 MiB each), also those the index evicted later in the pass, so it can
+   * exceed the index budget (`familiar.searchIndexMaxMB`) while a search runs.
    */
   async gather(files, { isCancelled, onProgress, concurrency = GATHER_CONCURRENCY } = {}) {
     const held = [];
@@ -328,7 +333,7 @@ class SearchIndex {
     let done = 0;
     await mapLimit(order, concurrency, async (i) => {
       if (isCancelled && isCancelled()) return;
-      out[i] = await this.messages(files[i], { isCancelled });
+      out[i] = await this.messages(files[i], { isCancelled }).catch(() => []);
       done += 1;
       if (onProgress) onProgress(done, files.length);
     });

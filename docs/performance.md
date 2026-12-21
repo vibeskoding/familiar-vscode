@@ -68,10 +68,10 @@ Two sets of five runs of `run.js`, each as the range of its five runs; three run
 | Longest block in a warm refresh | **74 to 133 ms** | **2 to 16 ms** |
 | Warm refresh after 25 transcripts grew | 163 to 189 ms | 160 to 227 ms |
 | Warm agent refresh | 6 to 17 ms | 5 to 7 ms |
-| Search index build (64 MB budget; the background prebuild, unchanged) | 3,655 to 4,327 ms | 3,655 to 4,016 ms; holds 5,645 of 10,000 files |
+| Search index build (64 MB budget; the background prebuild, unchanged) | 3,655 to 4,327 ms | 3,655 to 4,016 ms; holds 5,645 to 5,647 of 10,000 files |
 | Search, common word `function` | **5,123 to 5,819 ms** (a repeat 3,570 to 4,023 ms) | **1,598 to 1,679 ms** (a repeat 1,608 to 1,737 ms) |
 | Search, rare word `quokkaflux` | 3,358 to 3,716 ms | **1,384 to 1,454 ms** |
-| Files read from disk per search | 10,000 to 14,355 | **4,353 to 4,526** (10,000 minus the 5,645 that fit) |
+| Files read from disk per search | 10,000 to 14,355 | **4,353 to 4,526** (10,000 minus the 5,474 to 5,647 files the budget holds) |
 | Longest event-loop block, any phase | **375 to 419 ms** (in every search: 354 to 419 ms) | **32 to 41 ms** (in a search; rare word 14 to 26 ms) |
 | Peak heap | 224 to 236 MB | **188 to 196 MB** (77 MB after GC, both) |
 | Peak resident memory | 574 to 619 MB | 412 to 425 MB |
@@ -106,7 +106,7 @@ Before the fixes both findings exceeded the longest-block threshold. Profiles (`
 |---|---|---|
 | The gather started 10,000 `fs.stat` calls and loads at once; their completions run back to back in one loop turn | longest gap between 1 ms timer ticks in the gather: 437 and 472 ms | block of about 440 ms |
 | `searchEntries` ran synchronously over all 9,068 matching sessions (`splitSentences`, `normalize`, `cleanDisplay` per hit) | match step 298 to 331 ms; the gap after it 313 ms | block of about 310 ms for a common word |
-| The index holds 64 MB, 5,474 of 10,000 files; `build` read every file in turn (LRU, so a pass over more files than fit hits nothing), then the gather read the evicted ones again | 10,000 to 14,355 files read per search; `indexedMessage` is 2,031 of 5,641 ms of CPU (JSON.parse of tool-result lines) | 3.5 to 5.8 s per search, 2 GB read and parsed each time |
+| The index holds 64 MB, 5,474 to 5,645 of 10,000 files; `build` read every file in turn (LRU, so a pass over more files than fit hits nothing), then the gather read the evicted ones again | 10,000 to 14,355 files read per search; `indexedMessage` is 2,031 of 5,641 ms of CPU (JSON.parse of tool-result lines) | 3.5 to 5.8 s per search, 2 GB read and parsed each time |
 
 Fix experiments (scratch copy of `src/core/`, 3 searches each: common, rare, common; block and time are per search):
 

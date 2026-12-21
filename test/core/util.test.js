@@ -174,7 +174,7 @@ test('createLimiter: at most N calls at once across all callers, results and err
   assert.equal(await limit(async () => 'still works'), 'still works', 'a failure frees its slot');
 });
 
-test('mapChunked: order and index kept, concurrency capped inside a chunk, a turn of the event loop between chunks only', async () => {
+test('mapChunked: order and index kept, concurrency capped inside a chunk, a turn of the event loop between chunks', async () => {
   let running = 0;
   let peak = 0;
   const seen = [];
@@ -199,6 +199,7 @@ test('mapChunked: order and index kept, concurrency capped inside a chunk, a tur
   assert.deepEqual(await util.mapChunked([], 5, 3, async () => 1), []);
   assert.deepEqual(await util.mapChunked([7], 5, 3, async (x) => x), [7]);
   assert.deepEqual(await util.mapChunked([1, 2, 3, 4, 5], 5, 2, async (x) => x), [1, 2, 3, 4, 5], 'exactly one chunk: no yield needed');
+  for (const bad of [0, -1, NaN, 1.5, Infinity, undefined, '5']) await assert.rejects(() => util.mapChunked([1, 2], bad, 2, async (x) => x), RangeError, String(bad));
   await assert.rejects(() => util.mapChunked([1, 2, 3], 2, 2, async (x) => { if (x === 3) throw new Error('boom'); return x; }), /boom/);
 });
 

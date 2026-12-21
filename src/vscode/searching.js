@@ -43,12 +43,13 @@ class Searching {
 
   /** Search `query`; an empty query clears the results. A newer call or a dispose cancels this one between files. */
   async run(query) {
-    const { life, provider, view, index, setContext } = this.deps;
+    const { life, provider, view, setContext } = this.deps;
     const seq = ++this.seq;
     this.query = query;
     const active = Boolean(query.trim());
     await setContext('familiar.searching', active);
     if (!active) {
+      view.message = undefined;
       provider.results = [];
       provider.changed();
       return;
@@ -56,6 +57,23 @@ class Searching {
     await this.deps.ensureProjects();
     const list = this.searchable();
     const cancelled = () => life.disposed || seq !== this.seq;
+    try {
+      await this.gatherAndMatch(query, list, cancelled);
+    } catch (e) {
+      // The progress text must not outlive a failed search; a newer search owns it already.
+      if (!cancelled()) view.message = undefined;
+      throw e;
+    }
+  }
+
+  /** `run` from a timer or a button: nobody awaits it, so a failure ends the search quietly instead of reaching the host as an unhandled rejection. */
+  runQuietly(query) {
+    return this.run(query).catch(() => undefined);
+  }
+
+  /** The gather, the match and the results of `run` for `list`; returns without a trace when `cancelled()` turns true. */
+  async gatherAndMatch(query, list, cancelled) {
+    const { provider, view, index } = this.deps;
     // One pass: at most 16 files at once, the files already indexed first, no separate build pass (index.gather); then the
     // match in chunks with a turn of the event loop between them. Neither step holds it for long.
     const found = await index.gather(list.map((x) => x.file), {
@@ -104,9 +122,9 @@ class Searching {
       box.onDidChangeValue((v) => {
         this.invalidate();
         life.clearTimeout(timer);
-        timer = life.setTimeout(() => this.run(v), SEARCH_DEBOUNCE_MS);
+        timer = life.setTimeout(() => this.runQuietly(v), SEARCH_DEBOUNCE_MS);
       }),
-      box.onDidAccept(() => { life.clearTimeout(timer); this.run(box.value); box.hide(); }),
+      box.onDidAccept(() => { life.clearTimeout(timer); this.runQuietly(box.value); box.hide(); }),
       box.onDidHide(() => this.closeBox()),
     ];
     let closed = false;

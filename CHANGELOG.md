@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A blocked `/cd` job fails the move and is left as it is, instead of being stopped and removed.
 - A failed or timed-out move no longer leaves a background job behind for a saved session; a job that waits for you or is busy is left as it is, and the message says so.
 - Rename no longer renames a session whose job did not stop.
+- Move, Move All and Rename check every running job of a conversation before they stop them: with two jobs on one conversation, an idle one next to a working one is now a busy session (before, only the first listed job was checked and the working one was interrupted without a question).
 - Opening a session in the chat panel works on its own job when another window resumed it too.
 - A waiting row shows its open question even when the job file says "working".
 - Accessibility: stopped sessions say "stopped", search results and hits have complete names, a sub-folder is no longer announced as "other folder", and the needs-input bullet meets 3:1 contrast in the light themes.

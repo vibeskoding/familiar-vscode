@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+53 commands and 13 settings in total.
+
 ## [1.0.1] - 2026-12-22
 
 ### Fixed

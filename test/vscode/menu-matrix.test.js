@@ -16,6 +16,7 @@ const STOP = 'familiar.stop';
 const KILL = 'familiar.kill';
 const DELETE = 'familiar.deletePermanently';
 const UNARCHIVE = 'familiar.unarchive';
+const OPEN_PANEL = 'familiar.openPanel';
 const ALL_STOP = 'familiar.group.stop';
 const ALL_KILL = 'familiar.group.kill';
 const ALL_DELETE = 'familiar.group.delete';
@@ -66,11 +67,13 @@ function expectedInline(view, value) {
 
 /** The context-menu commands the change adds on top of the baseline for a value: only where a row or group could not use them before. */
 function expectedAdded(value) {
-  if (value === 'archived') return [DELETE];
-  if (value === 'archived.running') return [DELETE, KILL, STOP];
+  // Open in Familiar Panel (chat panel epic E2) is on every session row, and on no folder or group row.
+  const panel = isParent(value) || value === 'projects.openGroup' ? [] : [OPEN_PANEL];
+  if (value === 'archived') return [DELETE, ...panel];
+  if (value === 'archived.running') return [DELETE, KILL, STOP, ...panel];
   if (/^folderGroup\.archived.*\.running$/.test(value)) return [ALL_KILL, ALL_STOP];
   if (/^background\.(group|ungrouped)/.test(value)) return /\.running$/.test(value) ? [ALL_DELETE, ALL_KILL, ALL_STOP] : [ALL_DELETE];
-  return [];
+  return panel;
 }
 
 /** Commands taken out of an item's menu on purpose: Dismiss is offered only on a job that has ended (1.0.1, owner request). */
@@ -111,7 +114,7 @@ test('nothing that showed in a context menu before is gone except the documented
       const now = menuFor(value, { view, flags }).context;
       const lost = before.filter((c) => !now.includes(c));
       assert.deepEqual(lost.sort(), expectedLost(value), `${view} ${value}: lost ${lost}`);
-      assert.deepEqual(now.filter((c) => !before.includes(c)), expectedAdded(value).sort(), `${view} ${value}: added`);
+      assert.deepEqual(now.filter((c) => !before.includes(c)).sort(), expectedAdded(value).sort(), `${view} ${value}: added`);
     }
   }
 });

@@ -72,7 +72,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:familiar.panel"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -164,6 +165,12 @@
         "title": "Open",
         "category": "Familiar",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "familiar.openPanel",
+        "title": "Open in Familiar Panel",
+        "category": "Familiar",
+        "icon": "$(comment-discussion)"
       },
       {
         "command": "familiar.moveHere",
@@ -595,6 +602,11 @@
           "command": "familiar.open",
           "when": "viewItem =~ /^(active|projects|background|search)\\./",
           "group": "1_open@1"
+        },
+        {
+          "command": "familiar.openPanel",
+          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem =~ /^archived(\\.running)?$/",
+          "group": "1_open@7"
         },
         {
           "command": "familiar.openInChatPanel",

@@ -28,6 +28,7 @@ const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
+const { ChatPanels } = require('./panel');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
@@ -162,6 +163,8 @@ function activate(context) {
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
   };
+  // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
+  const panels = new ChatPanels({ context, life, data, folders });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -177,7 +180,10 @@ function activate(context) {
   const views = Object.fromEntries(Object.entries(providers).map(([k, p]) => [k,
     vscode.window.createTreeView(`familiar.${k}`, treeOptions(k, p))]));
   for (const [k, p] of Object.entries(providers)) p.isVisible = () => views[k].visible === true;
-  const redraw = () => Object.values(providers).forEach((p) => p.changed());
+  const redraw = () => {
+    Object.values(providers).forEach((p) => p.changed());
+    panels.sync();
+  };
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.
   const projectsWanted = () => views.projects.visible || views.search.visible;
@@ -741,6 +747,10 @@ function activate(context) {
       else terminals.open(`new:${Date.now()}`, `claude · ${path.basename(dir)}`, [], dir);
     },
     'familiar.open': async (arg) => { const s = await pick(arg); if (s) await handoff.open(s); },
+    'familiar.openPanel': async (arg) => {
+      const s = await pick(arg, (x) => x.sessionId);
+      if (s) await panels.open(s);
+    },
     'familiar.openInChatPanel': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);
@@ -888,6 +898,7 @@ function activate(context) {
     registry.remove(process.pid).catch(() => undefined);
     searching.closeBox();
     terminals.dispose();
+    panels.dispose();
     Object.values(providers).forEach((p) => p.dispose());
   };
   teardownCurrent = teardown;
@@ -901,6 +912,7 @@ function activate(context) {
 
   for (const [id, fn] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(id, fn));
   context.subscriptions.push(
+    ...panels.register(),
     ...Object.values(views),
     ...Object.values(views).map((v) => v.onDidChangeVisibility(onVisibility)),
     vscode.window.onDidCloseTerminal((t) => terminals.closed(t)),
@@ -908,7 +920,7 @@ function activate(context) {
     vscode.window.onDidChangeWindowState((w) => { if (w.focused) consumePending(); }),
     vscode.workspace.onDidChangeConfiguration(onConfigChanged),
     vscode.workspace.onDidChangeWorkspaceFolders(() => refreshAll()),
-    vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { refreshAll(); redraw(); consumePending(); panels.refreshAll(); }),
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);

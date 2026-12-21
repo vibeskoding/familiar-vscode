@@ -37,6 +37,7 @@
     "familiar.open",
     "familiar.openAgentView",
     "familiar.openInChatPanel",
+    "familiar.openPanel",
     "familiar.openSettings",
     "familiar.refresh",
     "familiar.remove",

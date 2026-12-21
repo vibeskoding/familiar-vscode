@@ -61,9 +61,9 @@ test('sessions open in a chat panel of this or another window are listed in Back
 });
 
 test('the context menu of a panel row has the panel menu only: never Attach, Stop, Kill, Remove, Move, Delete, Archive or a group', () => {
-  const allowedHere = ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.rename', 'familiar.sendToBackground'];
+  const allowedHere = ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.openPanel', 'familiar.rename', 'familiar.sendToBackground'];
   assert.deepEqual(commandsFor('background.panelHere'), allowedHere);
-  assert.deepEqual(commandsFor('background.panelOther'), ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open'], 'another window\'s chat cannot be renamed or sent from here');
+  assert.deepEqual(commandsFor('background.panelOther'), ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.openPanel'], 'another window\'s chat cannot be renamed or sent from here');
   const dangerous = ['attach', 'logs', 'stop', 'kill', 'respawn', 'remove', 'deletePermanently', 'archive', 'unarchive', 'moveToFolder', 'moveHere', 'moveToGroup', 'ungroup', 'openInChatPanel'];
   for (const value of ['background.panelHere', 'background.panelOther']) {
     for (const flags of [{ isWorkspaceTrusted: true }, { isWorkspaceTrusted: true, 'familiar.grouping.custom': true }]) {

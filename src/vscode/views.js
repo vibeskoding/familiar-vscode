@@ -204,6 +204,9 @@ class BaseProvider {
     /** The root rows built for `key`, and the build in flight for `inFlight.key` (one build serves the redraw check and VS Code's fetch). */
     this.memo = undefined;
     this.inFlight = undefined;
+    /** The group and folder nodes of the latest build by id, with the round (`check`) that saw them: VS Code can hold older node objects (see `childrenOf`). */
+    this.nodes = new Map();
+    this.round = 0;
   }
 
   /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
@@ -248,9 +251,11 @@ class BaseProvider {
   /**
    * Tell VS Code to rebuild the view, but only when what a row shows (or a command reads from it) changed since the last time: VS Code
    * rebuilds every row on a fire, and a click that lands in that moment loses its row. Only what VS Code has materialised is compared:
-   * the root rows and the children of every row it asked children for (`getChildren`); a row it never expanded is built fresh on expand.
+   * the root rows and the children of every row it asked children for (`getChildren`); the rows below a row it never expanded are neither built nor compared: when it expands one, its children are built then, from the node of the latest build with that id (`childrenOf`), so they show the current data even if no fire happened since.
    * A hidden view fires as before (VS Code ignores it and builds the view when it is shown); a failing build fires. The rows are built in
    * time slices (no block longer than about 20 ms) and shared with VS Code's own fetch; a newer call overtakes an older, still running one.
+   * A check that finds nothing changed fires nothing, so VS Code keeps the node objects of the last fire: the nodes of the latest build are
+   * remembered by id (`nodes`) and `childrenOf` builds the children of a held node from them.
    * Resolves when the check is over. Same key as at the last fire: O(store), nothing built. Otherwise O(rows built).
    */
   changed() {
@@ -272,8 +277,12 @@ class BaseProvider {
       if (this.units && key === this.firedKey) return;
       const roots = await this.rootsFor(key, overtaken);
       if (roots === STALE || overtaken()) return;
-      const next = await unitSignaturesAsync(roots, this.fetched, { stale: overtaken });
+      const round = this.round + 1;
+      this.round = round;
+      this.register(roots);
+      const next = await unitSignaturesAsync(roots, this.fetched, { stale: overtaken, onRows: (rows) => this.register(rows) });
       if (next === STALE || overtaken()) return;
+      for (const [id, entry] of this.nodes) if (entry.round < round) this.nodes.delete(id);
       this.fetched = new Set([...this.fetched].filter((id) => next.has(id)));
       this.firedKey = key;
       if (sameUnits(next, this.units)) return;
@@ -296,11 +305,19 @@ class BaseProvider {
     if (this.inFlight && this.inFlight.key === key) return this.inFlight.promise;
     const flight = { key };
     flight.promise = drainAsync(this.rootItemsGen(), { stale }).then((rows) => {
-      if (rows !== STALE && this.inputKey() === key) this.memo = { key, rows };
+      if (rows !== STALE && this.inputKey() === key) {
+        this.memo = { key, rows };
+        this.register(rows);
+      }
       return rows;
     }).finally(() => { if (this.inFlight === flight) this.inFlight = undefined; });
     this.inFlight = flight;
     return flight.promise;
+  }
+
+  /** Remember the group and folder nodes of `rows` (the latest build) by id. O(rows). */
+  register(rows) {
+    for (const row of rows) if (row.id !== undefined && typeof row.children === 'function') this.nodes.set(row.id, { node: row, round: this.round });
   }
 
   /** The root rows as VS Code asks for them: shared with the redraw check, never an overtaken build. */
@@ -392,10 +409,15 @@ class BaseProvider {
 
   /**
    * The children of `element`, remembering that VS Code fetched them (`fetched`). The first fetch of a row also records the fingerprint of
-   * those children as their baseline, so expanding a row does not by itself make the next poll fire. O(children).
+   * those children as their baseline, so expanding a row does not by itself make the next poll fire. A poll that changed nothing a root row
+   * shows fires nothing, so VS Code can hold a node of an older build: its children come from the node of the latest build with the same
+   * id (`nodes`), never from the data the held node captured; the held node is used only when its id is gone. O(children).
    */
   async childrenOf(element) {
-    const children = await (typeof element.childrenAsync === 'function' ? element.childrenAsync() : element.children());
+    const latest = element.id !== undefined && this.nodes.get(element.id);
+    const node = latest ? latest.node : element;
+    const children = await (typeof node.childrenAsync === 'function' ? node.childrenAsync() : node.children());
+    if (Array.isArray(children)) this.register(children);
     if (element.id !== undefined && !this.fetched.has(element.id)) {
       this.fetched.add(element.id);
       if (this.units && Array.isArray(children)) this.units.set(element.id, listSignature(children));

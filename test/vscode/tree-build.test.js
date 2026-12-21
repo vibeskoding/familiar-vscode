@@ -189,3 +189,87 @@ test('a changed poll builds the rows once for the redraw check and VS Code; a po
     t.cleanup();
   }
 });
+
+// S-1: a poll that changes nothing a root row shows fires nothing, so VS Code keeps the node objects of the last fire. Expanding such a node
+// must still show the current data (a renamed session, a panel chat under a new pid), not the data the held node captured.
+const ROOT_FOLDER = path.join(FOLDER, 'work');
+const sessionId = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const saved = (i, cwd, extra = {}) => ({ sessionId: sessionId(i), title: `Saved ${i}`, lastActivity: 1797800000000 - i * 60000, cwd, file: `/x/${i}.jsonl`, kind: 'saved', ...extra });
+const panelChat = (i, pid, cwd, extra = {}) => ({ kind: 'interactive', sessionId: sessionId(i), name: `Chat ${i}`, cwd, pid, startKey: `K${pid}`, inPanel: true, status: 'idle', ...extra });
+const labelOf = (x) => (typeof x.label === 'string' ? x.label : x.label && x.label.label);
+
+test('S-1: expanding a held Projects folder and the Chat Panel group shows the current title and pid after a poll that fired nothing', async () => {
+  const t = window();
+  try {
+    const { ProjectsProvider } = require('../../src/vscode/views');
+    const { model } = require('../../src/core');
+    const { stableRows: stable } = require('../../src/vscode/stable-rows');
+    const store = { alias: {}, assign: {}, archived: {}, unarchivedAt: {}, groups: [] };
+    const data = {
+      sessions: [panelChat(100, 4001, ROOT_FOLDER)], projects: [saved(1, `${ROOT_FOLDER}/a`), saved(2, `${ROOT_FOLDER}/a`), saved(3, `${ROOT_FOLDER}/b`)],
+      projectsLoading: false, agentsLoaded: true, folders: [ROOT_FOLDER], store: () => store, compare: () => model.comparator('lastActive'), retryable: () => false,
+      setProjects(rows) { data.projects = stable(data.projects, rows); }, setSessions(rows) { data.sessions = stable(data.sessions, rows); },
+    };
+    const provider = new ProjectsProvider(data);
+    provider.isVisible = () => true;
+    let fires = 0;
+    provider.onDidChangeTreeData(() => { fires += 1; });
+    await provider.changed();
+    const held = await provider.getChildren();
+    const before = fires;
+    data.setProjects([saved(1, `${ROOT_FOLDER}/a`, { title: 'Renamed title' }), saved(2, `${ROOT_FOLDER}/a`), saved(3, `${ROOT_FOLDER}/b`)]);
+    data.setSessions([panelChat(100, 4999, ROOT_FOLDER)]);
+    await provider.changed();
+    assert.equal(fires, before, 'nothing a root row shows changed: no fire, VS Code keeps the old nodes');
+    const folderA = held.find((x) => labelOf(x) === 'a');
+    const group = held.find((x) => labelOf(x) === 'Chat Panel');
+    assert.ok(folderA && group);
+    assert.ok((await provider.getChildren(folderA)).map(labelOf).includes('Renamed title'), 'the folder shows the new title');
+    const [chat] = await provider.getChildren(group);
+    assert.equal(chat.session.pid, 4999, 'the Chat Panel row carries the current pid');
+  } finally {
+    t.cleanup();
+  }
+});
+
+for (const view of ['background']) {
+  // Archived folder groups are built by the same code (`folderNodesGen`, `groupRowsGen`), but Archived lists no panel rows.
+  test(`S-1: a panel chat row inside a ${view} folder group carries the current pid when its held group is expanded after a poll that fired nothing`, async () => {
+    const archivedKey = `familiar.archived.${sessionId(200)}`;
+    const t = window({ globalState: view === 'archived' ? { [archivedKey]: Date.now() } : {} });
+    try {
+      const { BackgroundProvider, ArchivedProvider } = require('../../src/vscode/views');
+      const { model, grouping } = require('../../src/core');
+      const { stableRows: stable } = require('../../src/vscode/stable-rows');
+      const other = path.join(FOLDER, 'other-project');
+      const store = { alias: {}, assign: {}, archived: view === 'archived' ? { [sessionId(200)]: Date.now() } : {}, unarchivedAt: {}, groups: [] };
+      const job200 = { kind: 'background', id: 'ab12cd00', sessionId: sessionId(200), cwd: other, name: 'Job', state: 'done' };
+      const compare = model.comparator('lastActive');
+      const data = {
+        sessions: [job200, panelChat(100, 4001, other)], projects: [], projectsLoading: false, agentsLoaded: true, folders: [ROOT_FOLDER], store: () => store, compare: () => compare,
+        retryable: () => false, groupBy: () => 'folder', background: () => data.sessions.filter((s) => s.kind === 'background'), panelRows: () => data.sessions.filter((s) => s.inPanel),
+        archived: (s) => Boolean(store.archived[s.sessionId]),
+        folderGroups: (sessions, aliases) => grouping.folderGroups(sessions, { folders: [ROOT_FOLDER], finder: new grouping.RootFinder(), compare, home: '/h', aliases }),
+        setSessions(rows) { data.sessions = stable(data.sessions, rows); },
+      };
+      const provider = new (view === 'background' ? BackgroundProvider : ArchivedProvider)(data);
+      provider.isVisible = () => true;
+      let fires = 0;
+      provider.onDidChangeTreeData(() => { fires += 1; });
+      await provider.changed();
+      const held = await provider.getChildren();
+      const group = held.find((x) => typeof x.children === 'function');
+      assert.ok(group, `a folder group in ${view}`);
+      const before = fires;
+      data.setSessions([job200, panelChat(100, 4999, other)]);
+      await provider.changed();
+      assert.equal(fires, before, 'the group fingerprint holds the jobs only: no fire');
+      const rows = await provider.getChildren(group);
+      const chat = rows.find((r) => r.session && r.session.inPanel);
+      if (view === 'background') assert.equal(chat.session.pid, 4999, 'the panel row carries the current pid');
+      else assert.equal(rows.some((r) => r.session && r.session.pid === 4001), false, 'no row carries the old pid');
+    } finally {
+      t.cleanup();
+    }
+  });
+}

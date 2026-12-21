@@ -87,7 +87,8 @@ const ROOTS = '';
 /**
  * The fingerprints of what VS Code has materialised: the root list (key `ROOTS`) and, for every row whose id is in `fetched` (VS Code asked
  * for its children), the list of its children, found by descending only through fetched rows. A row VS Code never expanded is not
- * built below its own line: VS Code fetches its children fresh when the user expands it. A row that was expanded and collapsed again
+ * built or hashed below its own line: when the user expands it, the provider builds its children from the latest build of that node
+ * (`BaseProvider.childrenOf`), not from the node object VS Code holds. A row that was expanded and collapsed again
  * stays in `fetched`, so a change below it is still seen and VS Code cannot show a stale cached child.
  * Returns a Map from id to fingerprint. O(roots + rows under fetched rows) time and space, never the whole tree.
  */
@@ -108,9 +109,10 @@ function unitSignatures(roots, fetched) {
 
 /**
  * `unitSignatures` for a provider: rows are built by `childrenAsync` (memoised per row, in time slices) and hashed in time slices, so no
- * block exceeds about one slice. `stale()` true after a pause drops the walk (`STALE`). Same result as `unitSignatures`.
+ * block exceeds about one slice. `stale()` true after a pause drops the walk (`STALE`); `onRows(rows)` sees every list of rows it built below a
+ * fetched row. Same result as `unitSignatures`.
  */
-async function unitSignaturesAsync(roots, fetched, { stale } = {}) {
+async function unitSignaturesAsync(roots, fetched, { stale, onRows } = {}) {
   const rootSignature = await drainAsync(listSignatureGen(roots), { stale });
   if (rootSignature === STALE) return STALE;
   const units = new Map([[ROOTS, rootSignature]]);
@@ -120,6 +122,7 @@ async function unitSignaturesAsync(roots, fetched, { stale } = {}) {
       const below = await (typeof item.childrenAsync === 'function' ? item.childrenAsync() : item.children());
       if (stale && stale()) return false;
       if (!Array.isArray(below)) continue;
+      if (onRows) onRows(below);
       const signature = await drainAsync(listSignatureGen(below), { stale });
       if (signature === STALE) return false;
       units.set(item.id, signature);

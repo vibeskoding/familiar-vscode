@@ -3,8 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { latestRcTag, regularTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli } = require('../../tools/release/rc-to-final');
+const { execFileSync, spawnSync } = require('child_process');
+const { latestRcTag, regularTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli, runCli } = require('../../tools/release/rc-to-final');
 const { tempDir, cleanup } = require('../core/helpers');
 
 const SCRIPT = path.resolve(__dirname, '..', '..', 'tools', 'release', 'rc-to-final.js');
@@ -213,10 +213,28 @@ test('the command line fails closed when the releases cannot be looked up (no re
   const { root, git, write } = repoAtRc();
   write('package.json', MANIFEST({ version: '1.0.0' }));
   git('commit', '-q', '-a', '-m', 'final');
-  const env = { ...process.env };
-  delete env.GITHUB_REPOSITORY;
-  delete env.GH_REPO;
-  assert.throws(() => execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8', timeout: 20000, env, stdio: ['ignore', 'pipe', 'pipe'] }), (e) => e.status === 1 && /^::error::Release candidate guard: .*published as a pre-release.*v0\.9\.0: could not be checked/.test(e.stderr));
+  // A stand-in for `gh` that fails the way a runner without a token or network does: no real gh, process or network is ever reached.
+  const calls = [];
+  const runGh = (args) => { calls.push(args); throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'HTTP 401: Bad credentials' }); };
+  const { code, out, err } = runCli(['--root', root], { runGh });
+  assert.equal(code, 1);
+  assert.equal(out, '');
+  assert.match(err, /^::error::Release candidate guard: .*published as a pre-release.*v0\.9\.0: could not be checked/);
+  assert.ok(calls.length > 0 && calls.every((args) => args[0] === 'release' && args[1] === 'view'), 'only releases were looked up');
+});
+
+test('the command line runs as a program: exit 1 with ::error:: on a refusal, exit 0 and a line when the guard does not apply (no gh reached)', () => {
+  const { root, git, write } = repoAtRc();
+  // Below 1.0.0 the guard does not look at releases, so the real script needs no gh, token or network.
+  write('package.json', MANIFEST({ version: '0.9.1' }));
+  git('commit', '-q', '-a', '-m', 'next candidate');
+  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ok = run('--root', root);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /0\.9\.1: the release-candidate guard does not apply/);
+  const missing = run('--root', path.join(root, 'nowhere'));
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /^::error::Release candidate guard: /);
 });
 
 test('real git: a tag that is not an ancestor is refused', () => {
@@ -297,4 +315,17 @@ test('L-2 with real git and a fake gh: published pre-release, never published, d
   assert.throws(() => check({ 'v0.9.0': {} }), /v0\.9\.0: no published pre-release/, 'an answer without the fields');
   const down = fakeGh({ down: true });
   assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root, { runGh: down.runGh, repo: 'owner/name' })), /v0\.9\.0: could not be checked \(Command failed: gh release view\)/, 'a token or network failure fails closed');
+});
+
+test('no test starts the real gh: a runner without a token or network would make it slow or fail (CI run 50731474545)', () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js') && full !== __filename && /\b(execFile|spawn|exec)(Sync)?\(\s*['"`]gh['"`]/.test(fs.readFileSync(full, 'utf8'))) found.push(path.relative(path.resolve(__dirname, '..'), full));
+    }
+  };
+  walk(path.resolve(__dirname, '..'));
+  assert.deepEqual(found, [], 'use a stand-in runGh (fakeGh) instead');
 });

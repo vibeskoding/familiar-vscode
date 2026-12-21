@@ -208,17 +208,27 @@ function gitCli(root, { runGh = runGhCli, repo = process.env.GITHUB_REPOSITORY }
   };
 }
 
-module.exports = { latestRcTag, rcTagsNewestFirst, regularTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli };
+/**
+ * The command line: `{ code, out, err }` instead of printing and exiting, so that a test can drive it with a stand-in `runGh` and no
+ * process, `gh` or network. `argv` is the argument list after the script name; `cwd` the folder `--root` defaults to.
+ */
+function runCli(argv, { cwd = process.cwd(), runGh = runGhCli } = {}) {
+  try {
+    const i = argv.indexOf('--root');
+    const root = path.resolve(i >= 0 ? argv[i + 1] : cwd);
+    const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    const rc = checkFinalAfterRc(version, gitCli(root, { runGh }));
+    return { code: 0, out: rc ? `${version} differs from ${rc} only in allow-listed files` : `${version}: the release-candidate guard does not apply`, err: '' };
+  } catch (e) {
+    return { code: 1, out: '', err: `::error::Release candidate guard: ${e.message}` };
+  }
+}
+
+module.exports = { latestRcTag, rcTagsNewestFirst, regularTagsNewestFirst, isAllowedPath, sameButVersion, checkFinalAfterRc, gitCli, runCli };
 
 if (require.main === module) {
-  try {
-    const i = process.argv.indexOf('--root');
-    const root = path.resolve(i >= 0 ? process.argv[i + 1] : process.cwd());
-    const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-    const rc = checkFinalAfterRc(version, gitCli(root));
-    console.log(rc ? `${version} differs from ${rc} only in allow-listed files` : `${version}: the release-candidate guard does not apply`);
-  } catch (e) {
-    console.error(`::error::Release candidate guard: ${e.message}`);
-    process.exit(1);
-  }
+  const { code, out, err } = runCli(process.argv.slice(2));
+  if (out) console.log(out);
+  if (err) console.error(err);
+  process.exit(code);
 }

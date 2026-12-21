@@ -23,13 +23,12 @@ function relativeTime(ms, now = Date.now()) {
   return copy('hist.time.day', { n: Math.floor(hours / HOURS_PER_DAY) });
 }
 
-/** The name a row gives its session, if any: its own name, else its title; `''` when it has neither. */
-const nameOf = (row) => text.cleanDisplay(row.name) || text.cleanDisplay(row.title);
 
 /**
  * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
  * newest activity first (ties by label), at most `max`. A row of another shape, a session a newer one continued, and a chat with no
- * conversation yet are left out. The label is the first name found among the rows of the session, else its folder's name.
+ * conversation yet are left out. The label is the first name found among the rows of the session, else the first title, else its
+ * folder's name.
  * O(n log n) time, O(n) space.
  */
 function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
@@ -38,15 +37,17 @@ function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
     if (!row || !ids.isSessionId(row.sessionId) || row.continued || (row.empty && !row.pid)) continue;
     const at = model.lastActive(row, now);
     const seen = bySession.get(row.sessionId);
+    const cwd = typeof row.cwd === 'string' ? row.cwd : undefined;
     if (!seen) {
-      bySession.set(row.sessionId, { sessionId: row.sessionId, label: nameOf(row), cwd: typeof row.cwd === 'string' ? row.cwd : undefined, at });
+      bySession.set(row.sessionId, { sessionId: row.sessionId, name: text.cleanDisplay(row.name), title: text.cleanDisplay(row.title), cwd, at });
       continue;
     }
     seen.at = Math.max(seen.at, at);
-    seen.label = seen.label || nameOf(row);
-    seen.cwd = seen.cwd || (typeof row.cwd === 'string' ? row.cwd : undefined);
+    seen.name = seen.name || text.cleanDisplay(row.name);
+    seen.title = seen.title || text.cleanDisplay(row.title);
+    seen.cwd = seen.cwd || cwd;
   }
-  const entries = [...bySession.values()].map((e) => ({ ...e, label: e.label || model.labelOf({ cwd: e.cwd }), time: relativeTime(e.at, now) }));
+  const entries = [...bySession.values()].map(({ name, title, ...e }) => ({ ...e, label: name || title || model.labelOf({ cwd: e.cwd }), time: relativeTime(e.at, now) }));
   entries.sort((a, b) => b.at - a.at || a.label.localeCompare(b.label));
   return entries.slice(0, max);
 }

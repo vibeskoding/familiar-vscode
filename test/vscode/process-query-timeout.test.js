@@ -38,12 +38,14 @@ function stubRun(rows) {
   const { host } = require('../../src/core');
   const original = host.run;
   const calls = [];
+  const state = { listFails: false };
   host.run = async (file, args) => {
     calls.push(args);
+    if (args.join(' ') === AGENTS && state.listFails) throw Object.assign(new Error('claude agents failed'), { code: 'ETIMEDOUT' });
     if (args.join(' ') === AGENTS) ensureJobStates(rows());
     return args.join(' ') === AGENTS ? JSON.stringify(rows()) : '';
   };
-  return { stops: () => calls.filter((a) => a[0] === 'stop'), restore: () => { host.run = original; } };
+  return { state, stops: () => calls.filter((a) => a[0] === 'stop'), restore: () => { host.run = original; } };
 }
 
 const idleJob = () => ({ kind: 'background', id: 'ab12cd34', sessionId: SESSION_ID, cwd: path.join(__dirname), name: 'Same title', pid: DEAD_PID, status: 'waiting' });
@@ -101,5 +103,27 @@ test('Remove from Background: at the deadline a listing whose process query fail
   } finally {
     query.restore();
     t.cleanup();
+  }
+});
+
+test('a tab opened with the title of a Background session while `claude agents` itself fails: nothing is stopped or closed; the next opened tab, with a listing, hands over (L-5)', async () => {
+  const stub = stubRun(() => [idleJob()]);
+  const other = { label: 'Same title', input: new FakeTabInputWebview(CHAT_TAB) };
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, folders: [__dirname], claudeInstalled: true, tabGroups: [{ viewColumn: 1, tabs: [other] }] });
+  try {
+    await delay(SETTLE_MS);
+    stub.state.listFails = true;
+    const opened = { label: 'Same title', input: new FakeTabInputWebview(CHAT_TAB) };
+    run.fake.state.tabGroups[0].tabs.push(opened);
+    run.fake.state.tabsChanged.fire({ opened: [opened], closed: [], changed: [] });
+    await waitFor(() => run.fake.state.messages.some((m) => /could not list the sessions just now/.test(m.message)), 'the notice that nothing was done');
+    assert.deepEqual(stub.stops(), [], 'no job stopped');
+    assert.deepEqual(run.fake.state.closedTabs, [], 'no chat tab closed, neither the new one nor the other chat with the same title');
+    stub.state.listFails = false;
+    run.fake.state.tabsChanged.fire({ opened: [opened], closed: [], changed: [] });
+    await waitFor(() => stub.stops().length === 1, 'the hand-off once the listing works');
+  } finally {
+    stub.restore();
+    run.cleanup();
   }
 });

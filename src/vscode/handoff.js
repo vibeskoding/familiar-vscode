@@ -399,10 +399,11 @@ class Handoff {
       // Every row of the session counts: a panel row anywhere in the listing means it is already open.
       const rows = listing ? listing.filter((x) => x.sessionId === s.sessionId) : [];
       if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
-      // The process query failed (a timeout): no row says "in a panel", which proves nothing. Nothing is stopped or closed on that
-      // (a tab of another chat with the same title would be closed); the user opens it again once the next listing can tell (L-1).
-      if (listing && model.panelStateUnknown(listing)) {
-        notify.info(`"${text.forNotice(model.labelOf(s))}" was left as it is: Familiar could not read the process list just now, so it cannot tell whether a chat of that name is open in a panel. Open it again in a moment.`);
+      // A listing that is missing (`claude agents` failed) or whose process query failed (a timeout) proves nothing: no row says "in a panel".
+      // Nothing is stopped or closed on that (a tab of another chat with the same title would be closed); the user opens it again once the
+      // next listing can tell (security review L-1, L-5).
+      if (!listing || model.panelStateUnknown(listing)) {
+        notify.info(`"${text.forNotice(model.labelOf(s))}" was left as it is: Familiar could not ${listing ? 'read the process list' : 'list the sessions'} just now, so it cannot tell whether a chat of that name is open in a panel. Open it again in a moment.`);
         return;
       }
       // The job this hand-off is about, not the first one of the session: a second job (another window resumed it) must not lend its state or process.

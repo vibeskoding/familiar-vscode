@@ -205,7 +205,7 @@ test('Rename refuses a session with background tasks and stops nothing', async (
     await ready(t);
     t.run.fake.state.input = 'A new name';
     await t.command('familiar.rename', { session: busy });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${TWO}); rename it once it is idle.`);
+    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${TWO}), so it was not renamed. Rename it once it is idle.`);
     assert.deepEqual(t.stub.jobCalls(), []);
   } finally {
     t.cleanup();
@@ -379,7 +379,7 @@ for (const idleFirst of [true, false]) {
       await ready(t);
       t.run.fake.state.input = 'A new name';
       await t.command('familiar.rename', { session: idle });
-      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now); rename it once it is idle.');
+      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now), so it was not renamed. Rename it once it is idle.');
       assert.deepEqual(t.stub.jobCalls(), []);
       assert.deepEqual(t.stub.calls.filter((c) => c[0] === '--resume'), []);
     } finally {

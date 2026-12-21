@@ -286,6 +286,22 @@ test('checkStopAll: every row counts, in any order; known work is named before a
   assert.deepEqual([unreadable.ok, unreadable.unknown], [false, true]);
 });
 
+test('isIdleStatus: idle or no status is idle; busy, waiting, an unknown word and null are busy', () => {
+  assert.equal(tasks.isIdleStatus({}), true);
+  assert.equal(tasks.isIdleStatus({ status: 'idle' }), true);
+  for (const status of ['busy', 'waiting', 'thinking', '', null]) assert.equal(tasks.isIdleStatus({ status }), false, String(status));
+});
+
+test('refusalText: one sentence for every caller; unreadable work says Stop it first, busy work says once it is idle', () => {
+  const busy = tasks.canStopSafely({ kind: 'background', pid: 1, state: 'working' }, 0);
+  const counted = tasks.canStopSafely({ kind: 'background', pid: 1, state: 'blocked' }, 2);
+  const unreadable = tasks.canStopSafely({ kind: 'background', pid: 1, state: 'blocked' }, undefined);
+  assert.equal(tasks.refusalText(busy, 'Fix it', 'move'), '"Fix it" is still busy (it is working right now), so it was not moved. Move it once it is idle.');
+  assert.equal(tasks.refusalText(counted, 'Fix it', 'rename'), '"Fix it" is still busy (2 background tasks still running), so it was not renamed. Rename it once it is idle.');
+  assert.equal(tasks.refusalText(unreadable, 'Fix it', 'rename'), '"Fix it": Familiar cannot read its background tasks, so it was not renamed. Stop it first (Stop), then rename it.');
+  assert.doesNotMatch(tasks.refusalText(unreadable, 'Fix it', 'move'), /idle|wait/);
+});
+
 test('the texts: kept notice, reason and the stopped suffix of the move notice', () => {
   assert.equal(tasks.keptNotice('Chat', 3), '"Chat" kept running in Background: 3 background tasks still running; open it in the chat panel after they finish');
   assert.equal(tasks.keptNotice('Chat', 1), '"Chat" kept running in Background: 1 background task still running; open it in the chat panel after they finish');

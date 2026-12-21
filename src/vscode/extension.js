@@ -664,9 +664,7 @@ function activate(context) {
     const running = await runningRowsOf(s);
     const guard = await tasks.checkStopAll(running);
     if (guard) {
-      notify.warn(guard.unknown
-        ? `"${model.labelOf(s)}": ${guard.reason}, so it was not renamed. Stop it first (Stop), then rename it.`
-        : `"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
+      notify.warn(tasks.refusalText(guard, model.labelOf(s), 'rename'));
       return;
     }
     await renameViaCli(s, name, running);

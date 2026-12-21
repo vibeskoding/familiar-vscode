@@ -9,9 +9,7 @@ const { cliMessage } = require('./cli');
 
 const CONCURRENCY = 4;
 const MAX_TITLES_SHOWN = 8;
-const BUSY_WHY = 'still running background tasks';
-// An idle session whose background tasks cannot be read (the guard's `unknown`): waiting does not help, so it is counted apart.
-const UNREADABLE_WHY = 'background tasks Familiar cannot read';
+const { BUSY_WHY, UNREADABLE_WHY } = tasks;
 
 const isBackground = (s) => s.kind === 'background';
 const hasProcess = (s) => model.isRunningJob(s) && ids.isJobId(s.id);

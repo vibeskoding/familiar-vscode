@@ -218,6 +218,14 @@ function keptReason(pending, { unknown = false } = {}) {
 }
 
 /**
+ * True when a job's `status` says no turn is in progress: `idle`, or no status at all. Any other value (`busy`, `waiting`, one
+ * Familiar does not know) counts as busy. The one "busy" rule of the stop guard and of Move's `needsTheUser`. O(1).
+ */
+function isIdleStatus(row) {
+  return row.status === undefined || row.status === 'idle';
+}
+
+/**
  * The guard every path that stops a background job uses (hand-off to the panel, move, batch stop or kill): `ok` is false
  * while the session is working, `pending` (a count from `pendingBackgroundWork`, undefined = unknown) is above 0, or the count is
  * unknown (fail closed, F2: a shape Familiar cannot read is never taken for "nothing is running"). `reason` says why when not ok,
@@ -233,7 +241,7 @@ function keptReason(pending, { unknown = false } = {}) {
  */
 function canStopSafely(session, pending, { ownCdJob } = {}) {
   const pendingCount = typeof pending === 'number' && Number.isSafeInteger(pending) && pending >= 0 ? pending : undefined;
-  const ownIdle = Boolean(ownCdJob) && session.id === ownCdJob && (session.status === undefined || session.status === 'idle');
+  const ownIdle = Boolean(ownCdJob) && session.id === ownCdJob && isIdleStatus(session);
   const busy = (model.stateOf(session) === 'working' && !ownIdle) || (pendingCount !== undefined && pendingCount > 0);
   if (busy) return { ok: false, reason: keptReason(pendingCount), pendingCount };
   if (pendingCount === undefined) return { ok: false, reason: UNKNOWN_REASON, pendingCount, unknown: true };
@@ -273,6 +281,21 @@ async function checkStopAll(rows, options = {}) {
     unreadable = unreadable || guard;
   }
   return unreadable;
+}
+
+/** The reasons a batch counts the sessions its guard skipped: still busy, or idle with tasks Familiar cannot read (waiting does not help). */
+const BUSY_WHY = 'still running background tasks';
+const UNREADABLE_WHY = 'background tasks Familiar cannot read';
+
+/**
+ * The sentence that says why an action that would stop the session was not done, for a guard that is not ok. `verb` is the action
+ * in its base form, a regular verb that ends in `e` ("move", "rename"). A session whose tasks cannot be read is told to be stopped
+ * first (waiting does not help, G-1); a busy one to be tried again once it is idle. Pure, O(1).
+ */
+function refusalText(guard, label, verb) {
+  const done = `${verb}d`;
+  if (guard.unknown) return `"${label}": ${guard.reason}, so it was not ${done}. Stop it first (Stop), then ${verb} it.`;
+  return `"${label}" is still busy (${guard.reason}), so it was not ${done}. ${verb[0].toUpperCase()}${verb.slice(1)} it once it is idle.`;
 }
 
 /** The sentence a confirmation adds when stopping or killing would end work in flight (or may, when the work cannot be read); '' when the guard is ok. */
@@ -318,5 +341,5 @@ class PendingTracker {
 }
 
 module.exports = {
-  pendingBackgroundWork, pendingFor, canStopSafely, checkStop, checkStopAll, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
+  pendingBackgroundWork, pendingFor, isIdleStatus, canStopSafely, checkStop, checkStopAll, refusalText, BUSY_WHY, UNREADABLE_WHY, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
 };

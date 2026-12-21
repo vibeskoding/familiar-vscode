@@ -94,6 +94,8 @@ async function measure(name, report, watch, fn) {
   watch.take();
   const histogram = monitorEventLoopDelay({ resolution: RESOLUTION_MS });
   histogram.enable();
+  // Let the sampler tick once before the work starts: a block that begins in the same turn as `enable()` is not seen by its first sample.
+  await sleep(2 * RESOLUTION_MS);
   const started = performance.now();
   const detail = (await fn()) || {};
   const ms = performance.now() - started;
@@ -180,6 +182,60 @@ function treeOf(manifest, dir) {
   return paths;
 }
 
+/**
+ * The view path of a poll (src/vscode/views.js, on the fake `vscode` of the tests): a poll that brought changed rows makes the provider build
+ * its root rows in time slices, compare them with the last ones and answer VS Code's fetch (`getChildren`); a poll with the same rows builds
+ * nothing. Per view (Projects, Background), with only the roots fetched and with Expand All (every folder fetched). Each phase is one poll:
+ * its wall time and longest event-loop block. `rows` is what the view lists; `rootRows` how many rows it has at the top.
+ */
+async function viewPollPhases(phase, { workRoot, projectRows, agentRows }) {
+  const { createFake, installFake } = require('../../test/vscode/fake-vscode');
+  const hook = installFake(createFake());
+  try {
+    const { ProjectsProvider, BackgroundProvider } = require('../../src/vscode/views');
+    const { stableRows } = require('../../src/vscode/stable-rows');
+    const compare = model.comparator('timeDesc');
+    const finder = new grouping.RootFinder();
+    const store = { groups: [], assign: {}, archived: {}, unarchivedAt: {}, alias: {} };
+    const data = {
+      folders: [workRoot], sessions: agentRows, projects: projectRows, projectsLoading: false, agentsLoaded: true, store: () => store, compare: () => compare,
+      retryable: () => false, groupBy: () => 'folder', background: () => data.sessions.filter((s) => s.kind === 'background'), panelRows: () => [], archived: () => false,
+      folderGroups: (sessions, aliases) => grouping.folderGroups(sessions, { folders: [workRoot], finder, compare, home: os.homedir(), aliases }),
+      setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
+      setProjects(rows) { data.projects = stableRows(data.projects, rows); },
+    };
+    // The same rows as new objects (what a poll returns), and the same with one row changed.
+    const copy = (rows) => rows.map((r) => ({ ...r }));
+    const changed = (rows) => rows.map((r, i) => (i === 0 ? { ...r, name: `${r.name || 'session'} (changed)` } : { ...r }));
+    for (const [name, Provider, key] of [['Projects', ProjectsProvider, 'projects'], ['Background', BackgroundProvider, 'sessions']]) {
+      const provider = new Provider(data);
+      provider.isVisible = () => true;
+      let fires = 0;
+      provider.onDidChangeTreeData(() => { fires += 1; });
+      const poll = async (rows) => {
+        data[key === 'projects' ? 'setProjects' : 'setSessions'](rows);
+        await provider.changed();
+        const top = await provider.getChildren();
+        return { rows: data[key].length, rootRows: top.length, fires };
+      };
+      await phase(`viewPoll${name}Roots`, () => poll(changed(data[key])));
+      await phase(`viewPoll${name}Idle`, () => poll(copy(data[key])));
+      const top = await provider.getChildren();
+      let fetched = 0;
+      const stack = [...top];
+      while (stack.length) {
+        const node = stack.pop();
+        if (typeof node.children !== 'function') continue;
+        fetched += 1;
+        stack.push(...await provider.getChildren(node));
+      }
+      await phase(`viewPoll${name}Expanded`, async () => ({ ...(await poll(changed(data[key]))), fetchedRows: fetched }));
+    }
+  } finally {
+    hook.uninstall();
+  }
+}
+
 /** Runs every phase and returns the report. */
 async function bench(options) {
   const manifest = JSON.parse(fs.readFileSync(path.join(options.dir, 'manifest.json'), 'utf8'));
@@ -214,6 +270,7 @@ async function bench(options) {
     const groups = grouping.folderGroups(agentRows.filter((s) => s.cwd), { folders: [workRoot], finder: new grouping.RootFinder(), compare: model.comparator('timeDesc'), home: os.homedir() });
     return { sessions: model.countSessions(tree), groups: groups.length };
   });
+  await viewPollPhases(phase, { workRoot, projectRows, agentRows });
   const times = { projects: [], agents: [] };
   for (let i = 1; i <= WARM_RUNS; i += 1) {
     await phase(`projectsWarm${i}`, async () => ({ rows: (await projectsSource.list([workRoot])).length }));
@@ -253,6 +310,7 @@ async function bench(options) {
     searchRareMs: p.searchRare.ms,
     peakHeapMB: Math.max(...all.map((x) => x.peakHeapMB)),
     peakRssMB: Math.max(...all.map((x) => x.peakRssMB)),
+    viewPollMaxBlockMs: Math.max(...Object.keys(p).filter((k) => k.startsWith('viewPoll')).map((k) => p[k].maxBlockMs)),
     maxBlockMs: Math.max(...all.map((x) => x.maxBlockMs)),
     maxBlockPhase: Object.keys(p).reduce((best, k) => (p[k].maxBlockMs > p[best].maxBlockMs ? k : best)),
   };

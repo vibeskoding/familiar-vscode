@@ -33,3 +33,42 @@ test('folderTrust: case folds on Windows and macOS only', () => {
   assert.equal(folderTrust('/WORK/Docs/x', { ...OPEN, platform: 'darwin' }), TRUSTED);
   assert.equal(folderTrust('/WORK/Docs/x', { ...OPEN, platform: 'linux' }), OUTSIDE);
 });
+
+// ---------- rootTrusted: the repository git opened, after realpath ----------
+
+const { rootTrusted } = require('../../src/core/panel-trust');
+
+/** A realpath that maps some paths (a symbolic link) and refuses the paths in `missing`. */
+const fakeRealpath = (links = {}, missing = []) => async (p) => {
+  if (missing.includes(p)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+  return links[p] || p;
+};
+
+test('rootTrusted: the root equal to a trusted folder, or below it, is trusted', async () => {
+  const realpath = fakeRealpath();
+  assert.equal(await rootTrusted('/work/docs', ['/work/docs'], { platform: 'linux', realpath }), true);
+  assert.equal(await rootTrusted('/work/docs/sub/repo', ['/other', '/work/docs'], { platform: 'linux', realpath }), true);
+});
+
+test('rootTrusted: a root above the trusted folder, a sibling with a shared prefix and an empty list are not trusted', async () => {
+  const realpath = fakeRealpath();
+  for (const root of ['/work', '/work/docs-old', '/', '/work/docsx']) assert.equal(await rootTrusted(root, ['/work/docs'], { platform: 'linux', realpath }), false, root);
+  assert.equal(await rootTrusted('/work/docs', [], { platform: 'linux', realpath }), false);
+});
+
+test('rootTrusted: both sides go through realpath, so a link out of the trusted folder does not count and a link into it does', async () => {
+  const realpath = fakeRealpath({ '/work/docs/link': '/elsewhere/repo', '/alias': '/work/docs' });
+  assert.equal(await rootTrusted('/work/docs/link', ['/work/docs'], { platform: 'linux', realpath }), false, 'resolves outside');
+  assert.equal(await rootTrusted('/work/docs/sub', ['/alias'], { platform: 'linux', realpath }), true, 'a trusted folder given by its alias');
+});
+
+test('rootTrusted: a root or a folder that cannot be resolved is not trusted; one bad folder does not hide a good one', async () => {
+  assert.equal(await rootTrusted('/gone', ['/gone'], { platform: 'linux', realpath: fakeRealpath({}, ['/gone']) }), false);
+  assert.equal(await rootTrusted('/work/docs', ['/gone', '/work/docs'], { platform: 'linux', realpath: fakeRealpath({}, ['/gone']) }), true);
+});
+
+test('rootTrusted: case folds on macOS and Windows only', async () => {
+  const realpath = fakeRealpath();
+  assert.equal(await rootTrusted('/WORK/Docs/x', ['/work/docs'], { platform: 'darwin', realpath }), true);
+  assert.equal(await rootTrusted('/WORK/Docs/x', ['/work/docs'], { platform: 'linux', realpath }), false);
+});

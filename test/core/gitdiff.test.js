@@ -20,7 +20,8 @@ const GIT_ENV = {
 const ceiling = (o) => ({ ...o, env: { ...o.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: CACHE } });
 // The scratch folders lie inside this checkout: a ceiling stops git from finding the checkout's own repository above them.
 const run = (file, args, o) => host.run(file, args, ceiling(o));
-const read = (dir, options) => gitdiff.readDiff(dir, { run, ...options });
+const read = (dir, options) => gitdiff.readDiff(dir, { run, trustedRoots: [CACHE], ...options });
+const TRUSTED = { trustedRoots: [CACHE] };
 
 const git = (cwd, ...args) => cp.execFileSync('git', args, { cwd, env: { ...GIT_ENV, GIT_CEILING_DIRECTORIES: CACHE }, stdio: 'pipe' });
 const write = (dir, name, content) => {
@@ -52,7 +53,7 @@ test('a folder that is not in a repository gives no diff (no pill)', opts, async
 test('a relative or missing folder gives no diff and spawns nothing', opts, async () => {
   let spawned = 0;
   const counting = async () => { spawned += 1; return ''; };
-  assert.deepEqual(await gitdiff.readDiff('relative/dir', { run: counting }), { repo: false });
+  assert.deepEqual(await gitdiff.readDiff('relative/dir', { run: counting, ...TRUSTED }), { repo: false });
   assert.equal(spawned, 0);
   assert.deepEqual(await read(path.join(tempDir('test-gitdiff-'), 'missing')), { repo: false });
 });
@@ -60,10 +61,10 @@ test('a relative or missing folder gives no diff and spawns nothing', opts, asyn
 test('git missing, or an exit code of 128 (not a repository, an unsafe owner), means no pill; any other failure rejects so the caller keeps its figures', async () => {
   const failing = (code) => async () => { throw Object.assign(new Error('x'), { code }); };
   const here = path.resolve(__dirname);
-  assert.deepEqual(await gitdiff.readDiff(here, { run: failing('ENOENT') }), { repo: false });
-  assert.deepEqual(await gitdiff.readDiff(here, { run: failing(128) }), { repo: false });
-  await assert.rejects(gitdiff.readDiff(here, { run: failing('ETIMEDOUT') }), { code: 'ETIMEDOUT' });
-  await assert.rejects(gitdiff.readDiff(here, { run: failing(2) }), { code: 2 });
+  assert.deepEqual(await gitdiff.readDiff(here, { run: failing('ENOENT'), ...TRUSTED }), { repo: false });
+  assert.deepEqual(await gitdiff.readDiff(here, { run: failing(128), ...TRUSTED }), { repo: false });
+  await assert.rejects(gitdiff.readDiff(here, { run: failing('ETIMEDOUT'), ...TRUSTED }), { code: 'ETIMEDOUT' });
+  await assert.rejects(gitdiff.readDiff(here, { run: failing(2), ...TRUSTED }), { code: 2 });
 });
 
 test('a clean repository has no changed file', opts, async () => {
@@ -305,13 +306,18 @@ test('gitEnv: variables that point git elsewhere are dropped; prompts and locks 
   assert.deepEqual([env.PATH, env.HOME, env.GIT_OPTIONAL_LOCKS, env.GIT_TERMINAL_PROMPT, env.LC_ALL], ['/bin', '/h', '0', '0', 'C']);
 });
 
+test('gitEnv: a diff never fetches (every transport denied, lazy fetch off), whatever the caller\'s environment says', () => {
+  const env = gitdiff.gitEnv({ GIT_ALLOW_PROTOCOL: 'ssh:file', GIT_NO_LAZY_FETCH: '0' });
+  assert.deepEqual([env.GIT_ALLOW_PROTOCOL, env.GIT_NO_LAZY_FETCH], ['none', '1']);
+});
+
 test('every git call has a timeout, never a shell, and the argument list holds the safety switches', async () => {
   const calls = [];
   const recording = async (file, args, o) => {
     calls.push({ file, args, o });
-    return args.includes('--show-toplevel') ? '/r\n' : '';
+    return args.includes('--show-toplevel') ? `${path.resolve(__dirname)}\n` : '';
   };
-  await gitdiff.readDiff(path.resolve(__dirname), { run: recording });
+  await gitdiff.readDiff(path.resolve(__dirname), { run: recording, trustedRoots: [path.resolve(__dirname)] });
   assert.ok(calls.length >= 3 && calls.length <= 5, `${calls.length} spawns`);
   for (const c of calls) {
     assert.equal(c.file, 'git');
@@ -320,7 +326,7 @@ test('every git call has a timeout, never a shell, and the argument list holds t
     assert.ok(c.args.includes(`core.hooksPath=${os.devNull}`));
   }
   const diff = calls.find((c) => c.args.includes('--numstat'));
-  for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--relative', 'HEAD']) assert.ok(diff.args.includes(flag), flag);
+  for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--relative', 'HEAD', `diff.renameLimit=${gitdiff.RENAME_LIMIT}`]) assert.ok(diff.args.includes(flag), flag);
   assert.equal(diff.args[diff.args.length - 2], '--', 'paths come after --');
 });
 
@@ -346,4 +352,162 @@ test('readBase: a path that looks like an option is a path (it sits inside the r
   await gitdiff.readBase(path.resolve(__dirname), '--help', { run: async (file, args) => { seen = args; return ''; } });
   assert.ok(seen.includes('HEAD:./--help'));
   assert.ok(!seen.includes('--help'));
+});
+
+// ---------- a diff never fetches: a partial clone's transport command comes from the repository's own config ----------
+
+/**
+ * A `--filter=blob:none` clone with no checkout, so `git diff HEAD` and `git cat-file blob` need blobs the clone does not have and git
+ * would fetch them. `kind` is the hostile setting: `uploadpack` (a local-path remote whose upload-pack command is a script) or `ssh`
+ * (an ssh remote whose `core.sshCommand` is a script). The script writes a marker file; `marker` is where.
+ */
+function partialClone(kind) {
+  const source = repo({ 'a.txt': 'one\ntwo\n' });
+  git(source, 'config', 'uploadpack.allowFilter', 'true');
+  git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  const parent = tempDir('test-gitdiff-clone-');
+  git(parent, 'clone', '-q', '--no-checkout', '--filter=blob:none', `file://${source}`, 'clone');
+  const dir = path.join(parent, 'clone');
+  const marker = path.join(parent, `${kind}.ran`);
+  const script = path.join(parent, `${kind}.sh`);
+  if (kind === 'uploadpack') {
+    fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexec git-upload-pack "$@"\n`, { mode: 0o755 });
+    git(dir, 'config', 'remote.origin.url', source);
+    git(dir, 'config', 'remote.origin.uploadpack', script);
+  } else {
+    fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 });
+    git(dir, 'config', 'remote.origin.url', 'ssh://host.invalid/repo');
+    git(dir, 'config', 'core.sshCommand', script);
+  }
+  return { dir, marker };
+}
+
+/** Run `fn`, swallowing a failure: what matters is whether the hostile command ran. */
+const attempt = (fn) => Promise.resolve().then(fn).then(() => undefined, (err) => err);
+
+for (const kind of ['uploadpack', 'ssh']) {
+  test(`a partial clone with a hostile ${kind} setting: readDiff does not fetch, so the command never runs (control: plain git runs it)`, POSIX, async () => {
+    const { dir, marker } = partialClone(kind);
+    const failure = await attempt(() => read(dir));
+    assert.equal(fs.existsSync(marker), false, 'the transport command ran');
+    assert.ok(failure, 'a diff that needs a missing blob fails, so the caller keeps its last figures');
+    // The control runs last: it fetches the blobs, so the clone is complete afterwards.
+    await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
+    assert.equal(fs.existsSync(marker), true, 'control: git itself fetches the missing blobs through the configured command');
+  });
+
+  test(`a partial clone with a hostile ${kind} setting: readBase does not fetch either`, POSIX, async () => {
+    const { dir, marker } = partialClone(kind);
+    await assert.rejects(gitdiff.readBase(dir, 'a.txt', { run }));
+    assert.equal(fs.existsSync(marker), false, 'the transport command ran');
+    await attempt(() => git(dir, 'cat-file', 'blob', 'HEAD:./a.txt'));
+    assert.equal(fs.existsSync(marker), true, 'control: git itself fetches the blob through the configured command');
+  });
+}
+
+// ---------- trust is about the repository git opened ----------
+
+/** `run` that records the git subcommands it is asked for. */
+function recordingRun() {
+  const seen = [];
+  return {
+    seen,
+    run: (file, args, o) => {
+      seen.push(args.find((a) => /^(rev-parse|config|diff|ls-files|cat-file)$/.test(a)));
+      return run(file, args, o);
+    },
+  };
+}
+
+test('a trusted sub-folder of a repository whose root lies above it is refused (EOUTSIDE) before anything but rev-parse ran', opts, async () => {
+  const dir = repo({ 'sub/a.txt': 'x\n' });
+  const sub = path.join(dir, 'sub');
+  write(dir, 'sub/a.txt', 'x\ny\n');
+  const recorded = recordingRun();
+  await assert.rejects(gitdiff.readDiff(sub, { run: recorded.run, trustedRoots: [sub] }), { code: 'EOUTSIDE' });
+  assert.deepEqual(recorded.seen, ['rev-parse'], 'no config, diff or ls-files spawned');
+});
+
+test('a symbolic link inside a trusted folder that leads to another repository is refused (EOUTSIDE)', { skip: process.platform === 'win32' || !HAS_GIT }, async () => {
+  const workspace = tempDir('test-gitdiff-ws-');
+  const other = repo({ 'a.txt': 'x\n' });
+  fs.symlinkSync(other, path.join(workspace, 'link'));
+  const recorded = recordingRun();
+  await assert.rejects(gitdiff.readDiff(path.join(workspace, 'link'), { run: recorded.run, trustedRoots: [workspace] }), { code: 'EOUTSIDE' });
+  assert.deepEqual(recorded.seen, ['rev-parse']);
+});
+
+test('a repository whose root is the trusted folder, or lies below it, is read as before', opts, async () => {
+  const dir = repo({ 'a.txt': 'x\n' });
+  write(dir, 'a.txt', 'x\ny\n');
+  assert.equal((await read(dir, { trustedRoots: [dir] })).entries.length, 1);
+  assert.equal((await read(dir, { trustedRoots: [path.dirname(dir)] })).entries.length, 1);
+  await assert.rejects(read(dir, { trustedRoots: [] }), { code: 'EOUTSIDE' }, 'no trusted folder, no read');
+  await assert.rejects(gitdiff.readDiff(dir, { run }), TypeError, 'the trusted folders are required, never defaulted');
+});
+
+// ---------- hooks, and the rename limit ----------
+
+test('a hook of the repository is not run by the diff: control (plain git), sensitivity (the same call without the switch) and the call itself', opts, async () => {
+  const dir = repo({ 'a.txt': 'a\n' });
+  const marker = path.join(tempDir('test-gitdiff-hook-'), 'hook.ran');
+  // A path git's own shell understands on every platform.
+  fs.writeFileSync(path.join(dir, '.git', 'hooks', 'post-index-change'), `#!/bin/sh\ntouch "${marker.replace(/\\/g, '/')}"\n`, { mode: 0o755 });
+  const dirty = (year) => { const t = new Date(`${year}-01-01T00:00:00Z`); fs.utimesSync(path.join(dir, 'a.txt'), t, t); };
+  const fired = () => { const f = fs.existsSync(marker); if (f) fs.rmSync(marker); return f; };
+  const without = (file, args, o) => {
+    const kept = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '-c' && /^core\.hooksPath=/.test(args[i + 1])) i += 1;
+      else kept.push(args[i]);
+    }
+    return run(file, kept, o);
+  };
+  dirty(2001);
+  git(dir, 'diff', '--raw', '--numstat', '-z', 'HEAD', '--', '.');
+  assert.equal(fired(), true, 'control: a stat-dirty file makes plain git refresh the index and run post-index-change');
+  dirty(2002);
+  await read(dir, { run: without });
+  assert.equal(fired(), true, 'sensitivity: without core.hooksPath the extension\'s own call runs the hook');
+  dirty(2003);
+  await read(dir);
+  assert.equal(fired(), false, 'the hook ran although core.hooksPath is switched off');
+});
+
+test('a rename limit raised by the repository does not reach the diff: the call pins its own', opts, async () => {
+  const dir = repo({ 'a.txt': 'a\n' });
+  git(dir, 'config', 'diff.renameLimit', '999999');
+  let diffArgs;
+  await read(dir, { run: (file, args, o) => { if (args.includes('--numstat')) diffArgs = args; return run(file, args, o); } });
+  const limits = diffArgs.filter((a) => /^diff\.renameLimit=/.test(a));
+  assert.deepEqual(limits, [`diff.renameLimit=${gitdiff.RENAME_LIMIT}`]);
+  assert.ok(diffArgs.indexOf(limits[0]) < diffArgs.indexOf('diff'), 'it is a -c option of git, before the subcommand');
+});
+
+test('an aborted signal ends the counting of untracked files between two files', opts, async () => {
+  const dir = repo({ 'a.txt': 'a\n' });
+  for (let i = 0; i < 20; i += 1) write(dir, `u/f${i}.txt`, 'x\n');
+  const controller = new AbortController();
+  controller.abort(new Error('stopped'));
+  await assert.rejects(gitdiff.countAdded(dir, ['u/f0.txt', 'u/f1.txt'], controller.signal), /stopped/);
+});
+
+test('with no commit yet, an untracked or tracked file past the count cap is still reported as truncated', opts, async () => {
+  const dir = repo({}, { commit: false });
+  for (let i = 0; i < gitdiff.MAX_COUNTED_FILES + 1; i += 1) write(dir, `t/f${String(i).padStart(5, '0')}.txt`, 'x\n');
+  git(dir, 'add', '-A');
+  const out = await read(dir);
+  assert.equal(out.truncated, true);
+});
+
+test('sensitivity of the partial-clone tests: the same call with the fetch guard taken out of the environment does run the command', POSIX, async () => {
+  const { dir, marker } = partialClone('uploadpack');
+  const unguarded = (file, args, o) => {
+    const env = { ...o.env };
+    delete env.GIT_ALLOW_PROTOCOL;
+    delete env.GIT_NO_LAZY_FETCH;
+    return run(file, args, { ...o, env });
+  };
+  await attempt(() => read(dir, { run: unguarded }));
+  assert.equal(fs.existsSync(marker), true, 'without GIT_ALLOW_PROTOCOL and GIT_NO_LAZY_FETCH a diff fetches through the repository\'s command');
 });

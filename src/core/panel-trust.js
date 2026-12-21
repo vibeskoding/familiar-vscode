@@ -3,6 +3,7 @@
 // configuration, its attributes) can name commands, so a count is computed only for a folder that Visual Studio Code's workspace
 // trust covers: the window is trusted and the folder lies inside one of the folders open in it. VS Code's trust is per window and
 // has no way to ask about a folder that is not open, so such a folder counts as not trusted.
+const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
 
@@ -26,4 +27,17 @@ function folderTrust(cwd, { workspaceTrusted, folders, platform = process.platfo
   return ids.isAbsolutePath(cwd, p) && folders.some((f) => ids.isInside(cwd, f, p)) ? TRUSTED : OUTSIDE;
 }
 
-module.exports = { folderTrust, TRUSTED, WINDOW_UNTRUSTED, OUTSIDE };
+/**
+ * True when the repository root `root` (as git printed it) lies inside one of the trusted `folders` after `realpath` of both, so a
+ * repository above a trusted sub-folder, or one reached through a symbolic link, does not count as trusted. A path that cannot be
+ * resolved is not trusted. O(folders) file system calls.
+ */
+async function rootTrusted(root, folders, { platform = process.platform, realpath = fs.promises.realpath } = {}) {
+  const top = await realpath(root).catch(() => undefined);
+  if (!top) return false;
+  const p = pathModuleOf(platform);
+  const real = await Promise.all(folders.map((f) => realpath(f).catch(() => undefined)));
+  return real.some((f) => f !== undefined && ids.isInside(top, f, p));
+}
+
+module.exports = { folderTrust, rootTrusted, TRUSTED, WINDOW_UNTRUSTED, OUTSIDE };

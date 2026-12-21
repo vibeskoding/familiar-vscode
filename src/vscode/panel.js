@@ -218,7 +218,7 @@ class ChatPanels {
     if (!force && entry.result && Date.now() - entry.at < MIN_DIFF_INTERVAL_MS) return;
     let result;
     try {
-      result = await this.readDiff(cwd, { signal: this.life.signal });
+      result = await this.readDiff(cwd, { signal: this.life.signal, trustedRoots: this.folders() });
     } catch (err) {
       if (err && err.code === 'EUNSAFE') result = { repo: false };
       else return;

@@ -9,6 +9,7 @@ const host = require('./host');
 const ids = require('./ids');
 const { openRegular, mapLimit } = require('./util');
 const { parseDiff } = require('./diffstat');
+const { rootTrusted } = require('./panel-trust');
 
 const GIT_TIMEOUT_MS = 10000;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
@@ -23,15 +24,20 @@ const COUNT_CONCURRENCY = 8;
 const READ_CHUNK = 64 * 1024;
 const LF = 0x0a;
 /**
- * Never run what a repository's own configuration names. A repository can name a command in four places that a diff reaches: a file
+ * Never run what a repository's own configuration names. A repository can name a command in five places that a diff reaches: a file
  * system monitor hook (`core.fsmonitor`: an empty value switches it off in every git version, `false` only in 2.37 and later), an
- * external diff, hooks (`git diff` runs none; `core.hooksPath` is switched off as defence in depth) and the clean, smudge and
- * process filters that `.gitattributes` assigns (see `filterOverrides`). Text filters (textconv) and submodules are left out by
- * flags of the diff call. `GIT_CONFIG_NOSYSTEM` is not set: the system file of Git for Windows holds `core.autocrlf`, and without
+ * external diff, hooks (`git diff` may refresh the index, and git then runs the `post-index-change` hook: `core.hooksPath` at the
+ * null device is what stops it, and a test proves it), the clean, smudge and process filters that `.gitattributes` assigns (see
+ * `filterOverrides`) and the transport of a lazy fetch (see `gitEnv`). Text filters (textconv) and submodules are left out by flags
+ * of the diff call. `GIT_CONFIG_NOSYSTEM` is not set: the system file of Git for Windows holds `core.autocrlf`, and without
  * it every line of a CRLF file would count as changed; the system file is written by the administrator, not by a repository.
  */
 const SAFE_CONFIG = ['-c', 'core.fsmonitor=', '-c', 'diff.external=', '-c', `core.hooksPath=${os.devNull}`];
-const DIFF_ARGS = ['diff', '--raw', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--relative'];
+/** `diff.renameLimit` is read from the repository's own config, where it can be raised to make rename detection take very long. */
+const RENAME_LIMIT = 1000;
+const DIFF_ARGS = [
+  '-c', `diff.renameLimit=${RENAME_LIMIT}`, 'diff', '--raw', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--no-color', '--relative',
+];
 const FILTER_KEYS = '^filter\\..*\\.(clean|smudge|process)$';
 const FILTER_KEY = /^filter\.([\s\S]+)\.(?:clean|smudge|process)$/;
 /** A driver name that `-c <key>=<value>` cannot carry: the first `=` would end the key early and leave the driver switched on. */
@@ -40,9 +46,17 @@ const MAX_FILTER_DRIVERS = 64;
 const NO_MATCH = 1;
 const DROPPED_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_COMMON_DIR'];
 
-/** The environment of a git call: the caller's, without variables that point git at another repository, and never a prompt or a lock. */
+/**
+ * The environment of a git call: the caller's, without variables that point git at another repository, and never a prompt, a lock
+ * or a fetch. A repository whose objects are partly missing (a partial clone) makes `diff` and `cat-file` fetch the blob they need,
+ * and the transport command is whatever the repository's config says (`core.sshCommand`, `remote.<name>.uploadpack`, a credential
+ * helper). `GIT_ALLOW_PROTOCOL=none` denies every transport on any git version (1.8.3 and later); `GIT_NO_LAZY_FETCH` (git 2.44 and
+ * later, ignored by older git) stops the attempt early. A diff that needs a missing blob fails (the caller keeps its last figures).
+ */
 function gitEnv(base = process.env) {
-  const env = { ...base, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+  const env = {
+    ...base, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none',
+  };
   for (const name of DROPPED_ENV) delete env[name];
   return env;
 }
@@ -88,12 +102,14 @@ async function countLines(file) {
 /**
  * Entries `{ status: 'A', path, added, removed: 0, binary, untracked: true }` for the files of `names` (paths relative to `cwd`).
  * The first MAX_COUNTED_FILES are read, within a total of MAX_TOTAL_BYTES; the rest count as files with no lines (`truncated`).
- * O(files) spawns-free work, O(bytes read) time, bounded by the three caps.
+ * `signal` (an AbortSignal) ends the work between two files: the call rejects with the signal's reason.
+ * O(files) time without a spawn, O(bytes read) time, bounded by the three caps; O(files) space.
  */
-async function countAdded(cwd, names) {
+async function countAdded(cwd, names, signal) {
   let budget = MAX_TOTAL_BYTES;
   let truncated = names.length > MAX_COUNTED_FILES;
   const entries = await mapLimit(names, COUNT_CONCURRENCY, async (name, i) => {
+    if (signal) signal.throwIfAborted();
     const entry = { status: 'A', path: name, added: 0, removed: 0, binary: false, untracked: true };
     const file = path.join(cwd, name);
     if (i >= MAX_COUNTED_FILES || !ids.isInside(file, cwd)) return entry;
@@ -155,12 +171,15 @@ const namesOf = (stdout) => String(stdout).split('\0').filter(Boolean);
  * The diff of folder `cwd`: `{ repo: false }` when it is not inside a git repository (or git is missing), else
  * `{ repo: true, root, entries, truncated }` with one entry per changed file below `cwd` (`{ status, path, oldPath?, added, removed,
  * binary, untracked? }`, paths relative to `cwd`). A repository without a commit counts every tracked and untracked file as added.
- * Rejects (so the caller keeps its last figures) on a timeout or an unexpected git failure, and with code `EUNSAFE` when the
- * repository defines a filter that cannot be switched off (no count is shown then). The caller decides whether the folder is
- * trusted before it calls: a repository's own files must never run code on behalf of a header figure.
- * At most 5 git spawns, each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped), space O(changed files).
+ * `trustedRoots` (absolute folders, required) are the folders the user's workspace trust covers: the repository git opens must lie
+ * inside one of them after `realpath`, else this rejects with code `EOUTSIDE` before any command that reads the repository's files.
+ * Rejects (so the caller keeps its last figures) on a timeout, an abort of `signal` or an unexpected git failure, and with code
+ * `EUNSAFE` when the repository defines a filter that cannot be switched off (no count is shown then).
+ * At most 5 git spawns (two of them at once), each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped),
+ * space O(changed files).
  */
-async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.run } = {}) {
+async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.run, trustedRoots } = {}) {
+  if (!Array.isArray(trustedRoots)) throw new TypeError('readDiff needs the trusted folders: a repository is read only inside them');
   if (!ids.isAbsolutePath(cwd)) return { repo: false };
   const call = (args) => git(args, { cwd, timeoutMs, signal, run });
   let root;
@@ -170,16 +189,21 @@ async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.ru
     if (isNoRepository(err)) return { repo: false };
     throw err;
   }
-  const hasHead = await call(['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, (err) => {
-    if (err.code === 1) return false;
-    throw err;
-  });
-  const tracked = hasHead
-    ? parseDiff(await call([...await filterOverrides(call), ...DIFF_ARGS, 'HEAD', '--', '.']))
-    : (await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--cached'])))).entries.map((e) => ({ ...e, untracked: false }));
-  const others = await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--others', '--exclude-standard'])));
-  return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated };
+  // Trust is about the repository git opened, not the folder asked for: a repository above a trusted sub-folder, or one reached
+  // through a symbolic link, brings its own config and attributes. Nothing but `rev-parse` has run so far.
+  if (!await rootTrusted(root, trustedRoots)) throw Object.assign(new Error('the repository lies outside the trusted folders'), { code: 'EOUTSIDE' });
+  const [hasHead, overrides] = await Promise.all([headExists(call), filterOverrides(call)]);
+  const counted = hasHead ? undefined : await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--cached'])), signal);
+  const tracked = counted ? counted.entries.map((e) => ({ ...e, untracked: false })) : parseDiff(await call([...overrides, ...DIFF_ARGS, 'HEAD', '--', '.']));
+  const others = await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--others', '--exclude-standard'])), signal);
+  return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated || Boolean(counted && counted.truncated) };
 }
+
+/** True when the repository has a commit (`HEAD` resolves); exit 1 of `rev-parse --verify --quiet` means none. One spawn. */
+const headExists = (call) => call(['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, (err) => {
+  if (err.code === 1) return false;
+  throw err;
+});
 
 /**
  * The text of file `rel` (a path relative to `cwd`) as of the last commit: the left side of the changes view. A raw blob: no filter,
@@ -191,4 +215,4 @@ async function readBase(cwd, rel, { timeoutMs = GIT_TIMEOUT_MS, signal, run = ho
   return git(['cat-file', 'blob', `HEAD:./${rel}`], { cwd, timeoutMs, signal, run, maxBuffer: MAX_BASE_BYTES });
 }
 
-module.exports = { readDiff, readBase, MAX_BASE_BYTES, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };
+module.exports = { readDiff, readBase, MAX_BASE_BYTES, RENAME_LIMIT, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };

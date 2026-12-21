@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A failed or timed-out move no longer leaves a background job behind for a saved session; a job that waits for you or is busy is left as it is, and the message says so.
 - Rename no longer renames a session whose job did not stop.
 - Move, Move All and Rename check every running job of a conversation before they stop them: with two jobs on one conversation, an idle one next to a working one is now a busy session (before, only the first listed job was checked and the working one was interrupted without a question).
+- The views redraw only when a row changed, not on every poll (an idle list about once a minute, when the age labels move): a click, for example on an inline Delete, no longer loses its row when it lands during a redraw, which opened the "Session" picker or said "Actual command not found".
+- When Familiar cannot read the process list (a timeout on Windows), it no longer stops a background session, closes a chat tab or removes a session from Background on the strength of "open in no chat panel".
 - Opening a session in the chat panel works on its own job when another window resumed it too.
 - A waiting row shows its open question even when the job file says "working".
 - Accessibility: stopped sessions say "stopped", search results and hits have complete names, a sub-folder is no longer announced as "other folder", and the needs-input bullet meets 3:1 contrast in the light themes.

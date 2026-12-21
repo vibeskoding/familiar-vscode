@@ -84,34 +84,43 @@ test('an untrusted title is escaped in text and attributes (markup, quotes, ampe
   assert.equal(escapeHtml('a&b<c>"d\'e'), 'a&amp;b&lt;c&gt;&quot;d&#39;e');
 });
 
-test('a weak nonce, a webview source that is not a list of source tokens, or an address that could leave its attribute is refused', () => {
+test('a weak nonce, a webview source that is not one source token, or an address that could leave its attribute is refused', () => {
   for (const nonce of ['', 'short', 'a'.repeat(15), 'a'.repeat(65), 'has space aaaaaaaaaaaa', "quote'aaaaaaaaaaaaaaa", undefined]) assert.throws(() => html({ nonce }), /nonce/, String(nonce));
-  for (const bad of ['a" onload="x', "a' b", 'a>b', 'a;b', 'a,b', '', ' ', undefined, 5, "'unsafe-inline'", 'https://x.net unsafe-eval']) assert.throws(() => html({ cspSource: bad }), /not allowed/, `cspSource ${bad}`);
+  const bad = ['a" onload="x', "a' b", 'a>b', 'a;b', 'a,b', '', ' ', undefined, 5, "'unsafe-inline'", 'https://x.net unsafe-eval',
+    'https://a.net https://b.net', 'https://a.net\nhttps://b.net', 'https://a.net\t', ' https://a.net', 'https://a.net ', '*', 'https:', 'file:', 'data:'];
+  for (const cspSource of bad) assert.throws(() => html({ cspSource }), /not allowed/, `cspSource ${JSON.stringify(cspSource)}`);
   for (const key of ['scriptUri', 'styleUri']) {
-    for (const bad of ['a" onload="x', "a' b", 'a>b', 'a b', 'a;b', undefined, 5]) assert.throws(() => html({ [key]: bad }), /not allowed/, `${key} ${bad}`);
+    for (const value of ['a" onload="x', "a' b", 'a>b', 'a b', 'a;b', undefined, 5]) assert.throws(() => html({ [key]: value }), /not allowed/, `${key} ${value}`);
   }
   assert.doesNotThrow(() => html({ nonce: 'a'.repeat(16) }));
   assert.doesNotThrow(() => html({ nonce: 'a'.repeat(64) }));
+  assert.doesNotThrow(() => html({ cspSource: 'https://file%2B.vscode-resource.vscode-cdn.net' }));
 });
 
-test('a host that gives several webview sources (a list) is accepted: each is a token', () => {
-  const page = html({ cspSource: "https://*.vscode-cdn.net https://extra.example.net 'self'" });
-  assert.match(page, /style-src https:\/\/\*\.vscode-cdn\.net https:\/\/extra\.example\.net 'self' 'nonce-/);
-});
-
-test('the policy can be widened for images and fonts only, with source tokens, never with an unsafe keyword', () => {
-  const widened = policy(base.cspSource, NONCE, { 'img-src': [base.cspSource, 'data:'], 'font-src': [base.cspSource] });
+test('the policy can be widened for images and fonts only, with data:, blob:, \'self\' and the page\'s own source, and nothing else', () => {
+  const own = base.cspSource;
+  const widened = policy(own, NONCE, { 'img-src': [own, 'data:'], 'font-src': [own] });
   assert.match(widened, /default-src 'none'/);
   assert.match(widened, /img-src https:\/\/\*\.vscode-cdn\.net data:/);
   assert.match(widened, /font-src https:\/\/\*\.vscode-cdn\.net/);
   assert.match(widened, new RegExp(`script-src 'nonce-${NONCE}'(;|$)`));
   assert.doesNotMatch(widened, /unsafe/);
-  assert.match(html({ csp: { 'img-src': ['data:'] } }), /img-src data:/);
-  assert.equal(policy(base.cspSource, NONCE, {}), policy(base.cspSource, NONCE), 'no extra, no change');
-  for (const bad of [{ 'script-src': ['https:'] }, { 'default-src': ["'self'"] }, { 'style-src': ['https:'] }, { 'connect-src': ['https:'] }, { 'img-src': ["'unsafe-inline'"] }, { 'img-src': ['a b'] },
-    { 'img-src': [] }, { 'img-src': 'data:' }, { 'img-src': ['data:;script-src *'] }, { 'img-src': ['x"y'] }, { 'img-src': [5] }]) {
-    assert.throws(() => policy(base.cspSource, NONCE, bad), /cannot be widened/, JSON.stringify(bad));
+  for (const source of ['data:', 'blob:', "'self'", own]) assert.match(policy(own, NONCE, { 'img-src': [source] }), new RegExp('img-src ' + source.replace(/[*.]/g, '\\$&')), source);
+  assert.match(html({ csp: { 'img-src': ['data:', 'blob:'] } }), /img-src data: blob:/);
+  assert.equal(policy(own, NONCE, {}), policy(own, NONCE), 'no extra, no change');
+});
+
+test('a widening that opens a directive to the network is refused: wildcard, https:, a remote host, a scheme, a keyword', () => {
+  const refused = (extra) => assert.throws(() => policy(base.cspSource, NONCE, extra), /cannot be widened/, JSON.stringify(extra));
+  for (const source of ['*', 'https:', 'http:', 'file:', 'ws:', 'wss:', 'ftp:', 'https://example.com', 'http://example.com', 'example.com', '*.example.com', 'https://*.example.com',
+    'https://*.vscode-cdn.net.evil.example', "'unsafe-inline'", "'unsafe-eval'", "'none'", "'strict-dynamic'", "'nonce-abc'", 'data', 'DATA:', 'data: https:', 'a b', 'data:;script-src *', 'x"y', 5, '']) {
+    refused({ 'img-src': [source] });
+    refused({ 'font-src': [source] });
+    refused({ 'img-src': [base.cspSource, source] });
   }
+  for (const extra of [{ 'script-src': ['data:'] }, { 'default-src': ["'self'"] }, { 'style-src': ['data:'] }, { 'connect-src': ['data:'] }, { 'frame-src': ['data:'] },
+    { 'img-src': [] }, { 'img-src': 'data:' }, { 'img-src': undefined }, { 'img-src': null }]) refused(extra);
+  assert.throws(() => html({ csp: { 'img-src': ['*'] } }), /cannot be widened/);
 });
 
 test('both header buttons whose backend is a later epic start disabled, with the coming-soon tooltip, and carry every state label', () => {

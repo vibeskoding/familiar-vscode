@@ -15,16 +15,22 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => HTML_ESCA
 
 /** The directives a later epic may widen (transcript images, fonts), and nothing else: `default-src 'none'` and the script rule stay. */
 const EXTRA_DIRECTIVES = Object.freeze(['img-src', 'font-src']);
-/** One CSP source: the two keywords, or a scheme (`data:`) or a host or address made of URL characters (no space, quote, `;` or `,`). */
-const SOURCE_TOKEN = /^(?:'self'|'none'|[A-Za-z0-9*.:/_+%@-]+)$/;
+/** The sources a widening may name besides the page's own `cspSource`: inline data, blob URLs and the page's own origin. Never a wildcard, a remote host or a bare scheme such as `https:`. */
+const EXTRA_SOURCES = Object.freeze(['data:', 'blob:', "'self'"]);
+/** The webview's own source: ONE token made of URL characters (no space, newline, quote, `;` or `,`), never a keyword. */
+const SOURCE_TOKEN = /^[A-Za-z0-9*.:/_+%@-]+$/;
 
-/** True when `value` is a non-empty, space-separated list of CSP source tokens, none of them an `unsafe-` keyword. */
-const isSourceList = (value) => typeof value === 'string' && value.split(/\s+/).every((t) => SOURCE_TOKEN.test(t)) && !/unsafe/i.test(value);
+/**
+ * True when `value` is one CSP source token (the webview's `cspSource`): a list, a newline, an `unsafe-` keyword, a bare wildcard and a
+ * bare scheme (`https:`, `file:`) are refused, not split or trimmed, because the page's own source must name one origin.
+ */
+const isSourceToken = (value) => typeof value === 'string' && SOURCE_TOKEN.test(value) && !/unsafe/i.test(value) && value !== '*' && !value.endsWith(':');
 
 /**
  * The policy: nothing by default; scripts only with the nonce; styles from the extension's own folder and the nonce'd tokens.
- * `extra` widens one of EXTRA_DIRECTIVES at a time with a list of source tokens, for example `{ 'img-src': [cspSource, 'data:'] }`;
- * any other directive, a token with a space or a quote, and anything unsafe is refused.
+ * `extra` widens one of EXTRA_DIRECTIVES at a time with a list drawn only from `data:`, `blob:`, `'self'` and `cspSource` itself, for
+ * example `{ 'img-src': [cspSource, 'data:'] }`; any other directive and any other source (a wildcard, `https:`, a remote host, a
+ * scheme, a keyword) is refused.
  */
 function policy(cspSource, nonce, extra = {}) {
   const directives = [
@@ -34,8 +40,9 @@ function policy(cspSource, nonce, extra = {}) {
     "base-uri 'none'",
     "form-action 'none'",
   ];
+  const allowed = [...EXTRA_SOURCES, cspSource];
   for (const [name, sources] of Object.entries(extra)) {
-    if (!EXTRA_DIRECTIVES.includes(name) || !Array.isArray(sources) || !sources.length || !sources.every((t) => isSourceList(t) && !/\s/.test(t))) {
+    if (!EXTRA_DIRECTIVES.includes(name) || !Array.isArray(sources) || !sources.length || !sources.every((t) => allowed.includes(t))) {
       throw new Error(`the policy cannot be widened with ${name}`);
     }
     directives.push(`${name} ${sources.join(' ')}`);
@@ -50,13 +57,13 @@ function iconButton({ id, icon, label, extra = '' }) {
 
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
- * random-looking token, `cspSource` is not a list of CSP source tokens, or an address holds anything that could leave its attribute.
+ * random-looking token, `cspSource` is not one CSP source token, or an address holds anything that could leave its attribute.
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
 function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
-  if (!isSourceList(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
+  if (!isSourceToken(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({

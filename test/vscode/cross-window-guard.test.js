@@ -464,3 +464,35 @@ test('recorded shape, a registered window is recognised even though its process 
     t.cleanup();
   }
 });
+
+// L-8: Open takes the chat-panel marks from the latest listing, not from the clicked row (a search hit, or a row built before the
+// session was opened elsewhere).
+const stale = (cwd, over = {}) => ({ kind: 'saved', sessionId: SESSION_ID, cwd, name: 'Chat', ...over });
+
+for (const [name, mark, focused] of [['another window', { inOtherWindow: true }, 'window'], ['this window\'s panel', { inPanel: true }, 'panel']]) {
+  for (const command of ['open', 'openInChatPanel']) {
+    test(`L-8: ${command} on a stale row of a chat the latest listing shows open in ${name} starts nothing and shows that chat`, async () => {
+      const t = setup(({ cwd }) => [live(cwd, mark)]);
+      try {
+        await t.handoff[command](stale(t.cwd));
+        assert.deepEqual(t.fake.state.opened, [], 'no chat panel URI: no second process on the conversation');
+        assert.deepEqual(t.calls.terminal, []);
+        assert.deepEqual(t.calls.claude, []);
+        assert.deepEqual(t.calls.window, focused === 'window' ? [[t.cwd, { action: 'focus', name: 'Chat', sessionId: SESSION_ID }]] : []);
+      } finally {
+        t.cleanup();
+      }
+    });
+  }
+}
+
+test('L-8: a row that says it is open in a panel, while the latest listing shows the session in none, is opened as usual (the listing decides)', async () => {
+  const t = setup(({ cwd }) => [stale(cwd)]);
+  try {
+    await t.handoff.open(stale(t.cwd, { inPanel: true }));
+    assert.equal(t.fake.state.opened.length, 1, 'the panel is opened');
+    assert.deepEqual(t.calls.window, []);
+  } finally {
+    t.cleanup();
+  }
+});

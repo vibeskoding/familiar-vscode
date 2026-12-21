@@ -262,6 +262,28 @@ class Handoff {
   }
 
   /**
+   * When the session is open in a chat panel, here or in another window, per the latest listing (not per the clicked row, which can be a
+   * search hit or a row built before it was opened): show that chat and return true; nothing is started. The row's own marks count only
+   * when the session is not listed at all. O(sessions).
+   */
+  async focusIfOpen(s) {
+    const listed = this.rowsOf(s);
+    const rows = listed.length ? listed : [s];
+    const here = rows.find((r) => r.inPanel);
+    if (here) {
+      const tab = chatTabs().find((t) => t.label === here.name);
+      if (tab) await focusTab(tab);
+      return true;
+    }
+    const other = rows.find((r) => r.inOtherWindow);
+    if (other) {
+      await this.deps.inFolderWindow(other.cwd, { action: 'focus', name: other.name, sessionId: other.sessionId });
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
    * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
    * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
@@ -288,6 +310,7 @@ class Handoff {
    */
   async openInChatPanel(s) {
     await this.claim(s);
+    if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
@@ -500,15 +523,7 @@ class Handoff {
    */
   async open(s) {
     await this.claim(s);
-    if (s.inPanel) {
-      const tab = chatTabs().find((t) => t.label === s.name);
-      if (tab) await focusTab(tab);
-      return;
-    }
-    if (s.inOtherWindow) {
-      await this.deps.inFolderWindow(s.cwd, { action: 'focus', name: s.name, sessionId: s.sessionId });
-      return;
-    }
+    if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);

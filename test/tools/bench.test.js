@@ -29,9 +29,15 @@ function tiny(extra = []) {
 const transcriptsOf = (manifest) => fs.readdirSync(path.join(manifest.configDir, 'projects'), { withFileTypes: true })
   .flatMap((d) => fs.readdirSync(path.join(manifest.configDir, 'projects', d.name)).map((f) => path.join(manifest.configDir, 'projects', d.name, f)));
 
-/** One digest of every transcript's name and text, with the folder of the tree replaced (the tree's path is inside the records). */
+/**
+ * One digest of every transcript's name and text, the same on every OS for the same content. The tree's own path is inside
+ * the records as JSON writes it: a Windows path has backslashes, and JSON doubles each. Both spellings of the path become
+ * `<tree>`, the doubled separators after it become `/`, and the lines are sorted by file name.
+ */
 function digestOf({ out, manifest }) {
-  const lines = transcriptsOf(manifest).map((f) => `${path.basename(f)} ${crypto.createHash('sha256').update(fs.readFileSync(f, 'utf8').split(out).join('<tree>')).digest('hex')}`);
+  const spellings = [JSON.stringify(out).slice(1, -1), out].sort((x, y) => y.length - x.length);
+  const normalised = (text) => spellings.reduce((t, spelling) => t.split(spelling).join('<tree>'), text).split('\\\\').join('/');
+  const lines = transcriptsOf(manifest).map((f) => `${path.basename(f)} ${crypto.createHash('sha256').update(normalised(fs.readFileSync(f, 'utf8'))).digest('hex')}`);
   return crypto.createHash('sha256').update(lines.sort().join('\n')).digest('hex');
 }
 
@@ -150,12 +156,22 @@ test('the guard compares real paths: a symbolic link into the config folder, a "
   });
 });
 
-test('the guard ignores case on macOS and Windows only', async () => {
+test('the guard ignores case on macOS and Windows, and on Linux only as far as the host path module does', async () => {
   await withFakeHome(({ home }) => {
     const variant = path.join(home, '.Claude', 'bench');
+    // Injected platforms: macOS and Windows always refuse a case variant, on any host.
     assert.throws(() => refuseRealConfig(variant, { platform: 'darwin' }), /real Claude config folder/);
     assert.throws(() => refuseRealConfig(variant, { platform: 'win32' }), /real Claude config folder/);
-    assert.doesNotThrow(() => refuseRealConfig(variant, { platform: 'linux' }));
+    // `path.relative` of a Windows host ignores case by itself, so a Linux flavour can only be seen on a host that does not.
+    const hostIgnoresCase = process.platform === 'win32';
+    const linuxFlavour = () => refuseRealConfig(variant, { platform: 'linux' });
+    if (hostIgnoresCase) assert.throws(linuxFlavour, /real Claude config folder/);
+    else assert.doesNotThrow(linuxFlavour);
+    // The host's own platform: the folder `.claude` is the same folder as `.Claude` on Windows and macOS, not on Linux.
+    const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+    const onThisHost = () => refuseRealConfig(variant);
+    if (caseInsensitive) assert.throws(onThisHost, /real Claude config folder/);
+    else assert.doesNotThrow(onThisHost);
   });
 });
 

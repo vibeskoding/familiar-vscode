@@ -630,15 +630,8 @@ function activate(context) {
     }
   };
 
-  /**
-   * The running background rows of session `s`: those of a fresh listing (the last one when it cannot be read), and `s` itself when it
-   * is a running job the listing does not show (it is the row the user clicked, so it is still checked and stopped). O(listed rows).
-   */
-  const runningRowsOf = async (s) => {
-    const listed = await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions);
-    const rows = listed.filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
-    return model.isRunningJob(s) && !rows.some((r) => r.id === s.id) ? [s, ...rows] : rows;
-  };
+  /** Every row of session `s` in a fresh listing (never an older one: it decides what is stopped); rejects when the listing cannot be read. O(listed rows). */
+  const liveRowsOf = async (s) => (await agents.list({ maxAgeMs: 0 })).filter((r) => r.sessionId === s.sessionId);
 
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
@@ -646,6 +639,9 @@ function activate(context) {
     if (s.kind !== 'background' && s.pid && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
     return undefined;
   };
+
+  /** `renameBlock` for another live row of the session: a chat open in this window's panel next to a job counts too (`--resume --bg` would fork it). */
+  const otherRowBlock = (r) => renameBlock(r) || (r.inPanel ? `"${model.labelOf(r)}" is open in a chat panel of this window; rename it there.` : undefined);
 
   /** Rename: the chat panel's own rename for an open tab, else through the CLI once the session is idle. */
   const rename = async (arg) => {
@@ -672,8 +668,24 @@ function activate(context) {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
-    // The rename stops every running row of the session (two jobs can share one conversation), so the guard asks about all of them.
-    const running = await runningRowsOf(s);
+    // The rename stops every running row of the session (two jobs can share one conversation) and wakes it with `--resume --bg`, which
+    // forks it while any other process runs on it. So: a fresh listing is required, every other live row of the session (a terminal, a
+    // chat in a panel or another window) refuses, and the guard asks about every running job (L-6, R2-1).
+    let rows;
+    try {
+      rows = await liveRowsOf(s);
+    } catch (e) {
+      notify.error(`Cannot check whether "${model.labelOf(s)}" is running: ${cliMessage(e)}`);
+      return;
+    }
+    const elsewhere = rows.map(otherRowBlock).find(Boolean);
+    if (elsewhere) {
+      notify.warn(elsewhere);
+      return;
+    }
+    const listedRunning = rows.filter((r) => model.isRunningJob(r));
+    // The clicked row stays in the set when the listing no longer shows it: it is still checked and stopped.
+    const running = model.isRunningJob(s) && !listedRunning.some((r) => r.id === s.id) ? [s, ...listedRunning] : listedRunning;
     const guard = await tasks.checkStopAll(running);
     if (guard) {
       notify.warn(tasks.refusalText(guard, model.labelOf(s), 'rename'));

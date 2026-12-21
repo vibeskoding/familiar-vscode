@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21 - pre-release: release candidate 1
+
+Release candidate for 1.0, published on the Marketplace and Open VSX pre-release channel: only users who chose **Switch to Pre-Release Version** get it; everyone else stays on 0.1.7 until 1.0.0. Please report anything that looks wrong with **Familiar: Copy Diagnostics** attached ([known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)).
+
 ### Changed
 
 - The command **Delete Permanently…** is now **Delete…** (same command id), and its question no longer says "permanently": a deleted session's files move to Familiar's trash, and **Restore Deleted Session…** brings them back. The question now says so.

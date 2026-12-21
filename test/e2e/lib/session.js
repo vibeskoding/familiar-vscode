@@ -171,6 +171,13 @@ const MAX_CLICKS = 5;
 // click without any effect waits it out. The probe names the FIRST effect (a notice, a call to the CLI), never the end of a long chain.
 const CLICK_EFFECT_MS = 5000;
 const STALE = Symbol('the stale-row notice appeared');
+const NO_ROW = Symbol('the command ran without its row');
+// A command that reaches Familiar without the row it was invoked on asks which session it is about: the quick pick of `pick` in
+// src/vscode/extension.js, placeholder "Session". VS Code passes an inline button's or a row's command the row by a handle that the
+// extension host drops when the view refreshes, while the window keeps the same row element and fills it again a moment later (the
+// row is NOT replaced, so the tracking below cannot see it). Seen on the hosted 1.94.0 leg (screenshot of run 50698190686: the quick pick
+// "Session" instead of the Delete question). The command did what it does for no row, nothing destructive, so clicking again is safe.
+const NO_ROW_PICKER = 'Session';
 const NO_EFFECT = Symbol('no effect within the bound');
 
 /** One line per repeated click, in the progress log and on stderr (CI shows how often it happens, and why). */
@@ -183,8 +190,8 @@ const noteRetry = (what, attempt, reason) => {
 /**
  * Makes `click()` until `until()` (a probe for its FIRST observable effect, `what` names it) holds, and resolves what `until` returned.
  * `click` must call `workbench.trackRow` for its target before it presses. A click is repeated, at most MAX_CLICKS times in all, only
- * with evidence that it was lost: the notice above, or no effect within CLICK_EFFECT_MS while the clicked row has been replaced by
- * the view by the time the mouse was released. A click with no effect whose row was still the one clicked at release reached it and
+ * with evidence that it was lost: the notice above, the command running without its row (the "Session" quick pick), or no effect
+ * within CLICK_EFFECT_MS while the clicked row has been replaced by the view by the time the mouse was released. A click with no effect whose row was still the one clicked at release reached it and
  * failed: that throws. Every repeat is noted.
  */
 async function clickUntilEffect(click, { until, what }) {
@@ -193,15 +200,25 @@ async function clickUntilEffect(click, { until, what }) {
     // Read at mouse release, not after the wait: a poll redraw during the wait replaces the row too, and must not excuse a click
     // that reached it and did nothing (review of w2-testfix, round 2).
     const replacedAtRelease = await workbench.trackedRowReplaced(cdp);
-    const outcome = await waitFor(what, async () => (await until()) || ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0 ? STALE : undefined), { timeoutMs: CLICK_EFFECT_MS })
-      .catch((e) => { if (/^timed out after/.test(e.message)) return NO_EFFECT; throw e; });
-    if (outcome !== STALE && outcome !== NO_EFFECT) return outcome;
+    const outcome = await waitFor(what, async () => {
+      const effect = await until();
+      if (effect) return effect;
+      if ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0) return STALE;
+      return (await workbench.quickPlaceholder(cdp)) === NO_ROW_PICKER ? NO_ROW : undefined;
+    }, { timeoutMs: CLICK_EFFECT_MS }).catch((e) => { if (/^timed out after/.test(e.message)) return NO_EFFECT; throw e; });
+    if (outcome !== STALE && outcome !== NO_EFFECT && outcome !== NO_ROW) return outcome;
     if (outcome === NO_EFFECT && !replacedAtRelease) {
       throw new Error(`${what}: the click reached its row (the row was not replaced) but had no effect within ${CLICK_EFFECT_MS} ms`);
     }
     if (attempt === MAX_CLICKS) throw new Error(`${what}: ${MAX_CLICKS} clicks did not reach their target`);
-    noteRetry(what, attempt, outcome === STALE ? `the notice "${STALE_ROW_NOTICE}" appeared` : `no effect within ${CLICK_EFFECT_MS} ms and the clicked row was replaced`);
+    const reasons = {
+      [STALE]: `the notice "${STALE_ROW_NOTICE}" appeared`,
+      [NO_ROW]: `the command ran without its row (the quick pick "${NO_ROW_PICKER}" opened)`,
+      [NO_EFFECT]: `no effect within ${CLICK_EFFECT_MS} ms and the clicked row was replaced`,
+    };
+    noteRetry(what, attempt, reasons[outcome]);
     await vscode.commands.executeCommand('notifications.clearAll');
+    await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
   }
 }
 
@@ -342,6 +359,8 @@ module.exports = {
     await cdp.insertText(text);
   },
   press: (key) => workbench.press(cdp, key),
+  quickPlaceholder: () => workbench.quickPlaceholder(cdp),
+  NO_ROW_PICKER,
   /**
    * Types `text` in the open quick pick (once its placeholder is `prompt`, when given), waits until the box holds exactly that text
    * and the list is filtered to it (its first entry shows `shown`, the text itself by default), then takes the entry with Enter, and

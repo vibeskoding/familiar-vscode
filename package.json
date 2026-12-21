@@ -1087,6 +1087,16 @@
         }
       },
       {
+        "id": "familiar.needsInput",
+        "description": "Bullet of a Claude session that waits for your input.",
+        "defaults": {
+          "dark": "#E8C200",
+          "light": "#946B00",
+          "highContrast": "#FFD370",
+          "highContrastLight": "#895503"
+        }
+      },
+      {
         "id": "familiar.failed",
         "description": "Bullet of a Claude session that stopped or failed.",
         "defaults": {

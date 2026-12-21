@@ -64,6 +64,7 @@
   ],
   "colors": [
     "familiar.failed",
+    "familiar.needsInput",
     "familiar.otherFolder"
   ],
   "contextKeys": [

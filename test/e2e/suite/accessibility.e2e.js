@@ -26,6 +26,9 @@ const HOME = 36;
 const WAITING = { id: 'f6a7b8c9', sessionId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', folder: 'alpha', name: 'Waiting for an answer', state: 'working', status: 'waiting', alive: true, ageMs: 60000, detail: 'Needs you', reply: 'Which option?' };
 const titleOf = (command) => session.MANIFEST.contributes.commands.find((c) => c.command === command).title;
 
+/** True when the window draws context menus natively (macOS always; Linux and Windows with a native title bar): they are not in the page. */
+const nativeMenus = () => process.platform === 'darwin' || configuration('window').get('titleBarStyle') === 'native';
+
 const configuration = (section) => vscode.workspace.getConfiguration(section);
 const setUser = (section, key, value) => configuration(section).update(key, value, vscode.ConfigurationTarget.Global);
 
@@ -201,6 +204,11 @@ describe('Accessibility of the views', () => {
         return found.length ? found : undefined;
       });
       assert.deepEqual(drawn, ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently'].map(titleOf));
+      if (nativeMenus()) {
+        // macOS, or a native title bar, draws the menu outside the page: it cannot be read, and a native menu left open could not be closed from here, so the key is not sent.
+        // The entries of the menu are the manifest's (unit test "a running Background row's menu").
+        return;
+      }
       for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'F10', code: 'F10', windowsVirtualKeyCode: F10, modifiers: SHIFT });
       const entries = await waitFor('the row menu', () => menuEntries(cdp).then((e) => (e.length ? e : undefined)));
       for (const command of ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently', 'familiar.open', 'familiar.rename']) assert.ok(entries.includes(titleOf(command)), `${titleOf(command)} in ${entries.join(' | ')}`);

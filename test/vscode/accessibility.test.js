@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { MANIFEST, createFake, installFake } = require('./fake-vscode');
-const { holds } = require('./when');
+const { holds, menuFor } = require('./when');
 
 const { menus, commands } = MANIFEST.contributes;
 const MAX_INLINE_ICONS = 5;
@@ -190,5 +190,40 @@ test('the Chat Panel group says what it holds and how many (4.1.2)', () => {
     assert.equal(two.accessibilityInformation.label, 'Chat Panel, group, 2 sessions open in a chat panel');
   } finally {
     t.done();
+  }
+});
+
+test('a running Background row\'s menu holds Open, Rename, Stop, Kill and Delete, and the three inline buttons are in it too (the keyboard path on a platform whose menu is native)', () => {
+  const title = (id) => commands.find((c) => c.command === id).title;
+  const menu = menuFor('background.bg.running.groupable');
+  assert.deepEqual(menu.inline, ['familiar.stop', 'familiar.kill', 'familiar.deletePermanently']);
+  for (const id of ['familiar.open', 'familiar.rename', 'familiar.stop', 'familiar.kill', 'familiar.deletePermanently', 'familiar.archive', 'familiar.copyId']) {
+    assert.ok(menu.context.includes(id), `${title(id)} is in the row menu: ${menu.context.join(', ')}`);
+  }
+  assert.ok(!menu.context.includes('familiar.unarchive'), 'a Background row is not offered Unarchive');
+  assert.ok(menuFor('archived', { view: 'familiar.archived' }).context.includes('familiar.unarchive'), 'an Archived row is');
+});
+
+// Sidebar backgrounds of the default themes in the VS Code builds Familiar runs on (1.94.0 Light Modern is #F8F8F8, 1.151.1 is #FFFFFF).
+const SIDEBAR = { dark: ['#181818'], light: ['#F8F8F8', '#FFFFFF'], highContrast: ['#000000'], highContrastLight: ['#FFFFFF'] };
+const MIN_NON_TEXT_CONTRAST = 3;
+const channel = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map(channel);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test('every colour Familiar contributes has a value for each of the four theme kinds and keeps 3:1 on the sidebar of each (WCAG 1.4.11)', () => {
+  const colours = MANIFEST.contributes.colors;
+  assert.deepEqual(colours.map((c) => c.id).sort(), ['familiar.failed', 'familiar.needsInput', 'familiar.otherFolder']);
+  for (const { id, defaults } of colours) {
+    assert.deepEqual(Object.keys(defaults).sort(), Object.keys(SIDEBAR).sort(), `${id} has all four theme kinds`);
+    for (const [kind, value] of Object.entries(defaults)) {
+      for (const background of SIDEBAR[kind]) assert.ok(ratio(value, background) >= MIN_NON_TEXT_CONTRAST, `${id} ${kind} ${value} on ${background}: ${ratio(value, background).toFixed(2)}:1`);
+    }
   }
 });

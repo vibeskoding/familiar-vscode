@@ -3,7 +3,7 @@
 - Reviewer: QA engineer agent (`w2-ux`). Date: 2026-12-21. Work package WP16 (gap G17, criterion C11); WP14 (UX S2) is covered in section "View titles".
 - Standard: WCAG 2.2 level AA.
 - Built from: branch `feat/title-overflow-a11y`, base `main` at `7700060`.
-- Tested in: VS Code 1.151.1 (the version pinned in `test/e2e/version.js`), Linux, Chromium headless, software rendering, through the end-to-end harness and DevTools (`docs/testing-e2e.md`). Synthetic sessions only.
+- Tested in: VS Code 1.151.1 (the version pinned in `test/e2e/version.js`) and 1.94.0 (the floor), Linux, Chromium headless (1.151.1) or under Xvfb (1.94.0), software rendering, through the end-to-end harness and DevTools (`docs/testing-e2e.md`). Synthetic sessions only.
 - **No screen reader was run.** NVDA, JAWS, VoiceOver and Orca were not available to the agent. Everything below about screen readers is DOM and ARIA evidence (the `role` and `aria-label` that VS Code draws from `accessibilityInformation`), not what a screen reader speaks. That is a gap, listed under "Not tested".
 - Expected values come from WCAG 2.2, the manifest and the earlier UX review (`2026-12-19-ux-0.1.1.md`, templates A11Y-1..4), not from what the views print.
 
@@ -20,7 +20,7 @@
 | High contrast and themes | Set Default Dark Modern, Default Light Modern, Default High Contrast and Default High Contrast Light; read the computed colour of every state bullet and the sidebar background; computed the WCAG contrast ratio with the bullet's alpha blended over the background |
 | 200% zoom | Set `window.zoomLevel` to 3.8 (1.2^3.8 = 2.0; `devicePixelRatio` read back 1.999); read the truncation of rows. The harness sidebar is at VS Code's minimum width, 170 px, which is the narrow case |
 | Titles | Hovered each view title and read the buttons drawn, their sizes and whether they lie inside the header, on the base commit and on this branch |
-| Not done | Screen reader, a real 320 px reflow, text-spacing override, forced-colors on Windows, VS Code 1.94.0 (needs an X server; the floor leg runs in CI) |
+| Not done | Screen reader, a real 320 px reflow, text-spacing override, forced-colors on Windows |
 
 ## Findings
 
@@ -34,7 +34,7 @@ Severity: High blocks a task; Medium fails an A or AA criterion or causes real f
 | F2 | Medium | 4.1.2, 1.3.1 | `views.js` `folderItem` (Projects) | A sub-folder of the open folder was announced `docs, other folder, 1 session...` (measured). It is inside this window's folder | The label says `inside this window's folder` (`group.inside`); a root still says `this window's folder` | `accessibility.test.js` (two tests, one with two roots); `accessibility.e2e.js` "Rows" |
 | F3 | Medium | 1.1.1, 1.3.1 | `views.js` `SearchProvider` hit rows | Who spoke (you or the assistant) was an icon only (`account` or `comment`); the name was the bare sentence with a trailing space | Name `You: <sentence>` or `Assistant: <sentence>` | `accessibility.test.js`; `accessibility.e2e.js` "Rows" |
 | F4 | Medium | 2.5.3 | `views.js` `SearchProvider` result rows | The row showed `· 3d · 1 match` but its name ended at `last active 3 days ago`: the visible match count was not in the name | The name ends with `, N matches`, `, 1 match` or `, matches the title` | same tests |
-| F5 | Medium | 1.4.11 | `src/core/model.js` `STATES.waiting` | The needs-input bullet used `terminal.ansiBrightYellow`: 2.10:1 on white in Default Light Modern and in Default High Contrast Light (measured, `rgb(181, 186, 0)`). It is the product's main "look here" cue. The word `needs input` is in the text, so 1.4.1 held, but the bullet itself failed 3:1 | Colour `charts.yellow`: 7.69:1 dark, 3.12:1 light, 14.8:1 High Contrast, 6.24:1 High Contrast Light (read from the theme variables). No new colour id, so no public-interface change | `accessibility.e2e.js` "Colour and zoom" fails on the old colour (`Default Light Modern ... 2.10:1`) and passes on the new; `test/core/model.test.js` |
+| F5 | Medium | 1.4.11 | `src/core/model.js` `STATES.waiting` | The needs-input bullet used `terminal.ansiBrightYellow`: 2.10:1 on white in Default Light Modern and in Default High Contrast Light (measured, `rgb(181, 186, 0)`). It is the product's main "look here" cue. The word `needs input` is in the text, so 1.4.1 held, but the bullet itself failed 3:1 | A first fix with the built-in `charts.yellow` (3.12:1 on white) failed on CI: Default Light Modern of VS Code 1.94.0 has a `#F8F8F8` sidebar and gives 2.93:1. Now a Familiar colour, `familiar.needsInput`, with a value per theme kind: 10.27:1 dark, 4.53:1 on `#F8F8F8` and 4.81:1 on white in light, 14.8:1 High Contrast, 6.24:1 High Contrast Light. It is a new public colour id (`test/fixtures/public-interface.json`, `docs/stability.md`) | `accessibility.e2e.js` "Colour and zoom" fails on the old colour (`Default Light Modern ... 2.10:1`) and passes on the new; `accessibility.test.js` computes every contributed colour against the sidebar of each theme kind on both VS Code builds; `test/core/model.test.js` |
 | F6 | Medium | 1.4.10 (clipped controls) | `package.json` view/title (WP14, UX S2) | Background drew 7 icons in folder mode and 8 in custom mode (Projects 7, Search 5, Archived 3). In the 170 px sidebar 4 of 8 buttons (Background folder, Projects) and 5 of 9 (Background custom) lay outside the header and were clipped | At most 5 icons in every view and mode: Search, Sort, group toggle, Expand or Collapse All, New Group (custom); Projects keeps New Session, New Session in Folder, Search, Sort, Expand. Refresh, Open Agent View and Settings are in the `...` menu (groups `1_actions`, `2_settings`); Settings is in the `...` menu of all four views so it sits in one place | `accessibility.test.js` (count over every view, grouping mode, trust state and expansion state; exact icon lists); `accessibility.e2e.js` "View titles" |
 
 Two smaller fixes in the same files, not rated: the Chat Panel group of Projects now has `accessibilityInformation` (`Chat Panel, group, N sessions open in a chat panel`; the DOM default without it was not measured); `New Session` and `New Session in Folder…` had the group order `@0a` and `@0b`, which VS Code reads with `Number()` and drops (the order is lost), now `@1` and `@2` (effect on the drawn order **[UNVERIFIED]**: it was already New Session first in the DOM).
@@ -61,7 +61,7 @@ At VS Code's default sidebar width (300 px, **[UNVERIFIED]** here: the harness w
 | L6 | 2.4.6 | Folder group name | The name ends with the full absolute path (A11Y-2 of the UX review asks for it); long to listen to on every folder | A: keep. B: the path only in the tooltip. **Recommendation: A** until a screen-reader user reports it | product designer |
 | L7 | 2.1.1 | Expand All and Collapse All | Hidden from the Command Palette (`when: false`): the buttons are the way; the keys of the tree (arrow keys) work on one node. Whether a key expands every node **[UNVERIFIED]** | A: leave. B: palette entries with distinct titles per view. **Recommendation: A** | product owner |
 | L8 | testing | `...` menu of a view title | Does not open in the headless window (`aria-expanded` stays `false` after click, Enter and Space), so its entries are checked in the manifest test only | Check by hand once per release (checklist below) | QA |
-| L9 | testing | VS Code 1.94.0 floor | `accessibility.e2e.js` was not run on 1.94.0 (Electron 30 needs an X server here); the selectors and theme names are the ones 1.94 has | The CI floor leg runs it | DevOps |
+| L9 | testing | macOS | The row menu and the keyboard path to it are not exercised in the page on macOS (native menu) | Check by hand once per release (checklist step 2) | QA |
 
 ## What passed (evidence)
 
@@ -82,7 +82,7 @@ Bullet contrast against the sidebar after F5 (ratio, alpha blended), measured va
 
 | State | Dark Modern | Light Modern | High Contrast | High Contrast Light |
 |---|---|---|---|---|
-| Needs input (`charts.yellow`) | 7.69 | 3.12 | 14.8 | 6.24 |
+| Needs input (`familiar.needsInput`) | 10.27 | 4.81 (4.53 on `#F8F8F8`, VS Code 1.94) | 14.8 | 6.24 |
 | Working, in chat panel (`charts.blue`) | 6.85 | 5.64 | 8.10 | 5.64 |
 | Completed (`charts.green`) | 9.74 | 4.33 | 11.52 | 9.31 |
 | Stopped or failed (`familiar.failed`) | 5.02 | 5.04 | 6.42 | 6.48 |
@@ -112,7 +112,7 @@ Bullet contrast against the sidebar after F5 (ratio, alpha blended), measured va
 
 - A screen reader (NVDA, JAWS, VoiceOver, Orca): not available to the agent.
 - A real 320 px reflow, the text-spacing override, Windows forced-colors mode and macOS Increase Contrast.
-- VS Code 1.94.0 and the macOS and Windows builds.
+- The macOS and Windows builds. On macOS, and on Linux or Windows with a native title bar, context menus are native: they are not in the page. The suite sets `window.titleBarStyle` to `custom` so Linux and Windows draw HTML menus; on macOS the Shift+F10 menu is not opened by the test (a native menu left open cannot be closed from the page) and its entries are checked from the manifest (`accessibility.test.js`, "a running Background row's menu").
 - A third-party colour theme.
 
 ## Checklist for the human pass (release candidate)
@@ -127,5 +127,5 @@ Bullet contrast against the sidebar after F5 (ratio, alpha blended), measured va
 
 | Command | Result |
 |---|---|
-| `node --test test/vscode/accessibility.test.js` | 12 pass; on the base commit 9 of the 12 fail (4 manifest tests and 5 label tests) |
-| `FAMILIAR_E2E_ONLY=accessibility npm run test:e2e` (headless, `nice -n 10`) | 8 pass; on the base commit 6 of 8 fail; with only the old bullet colour restored the contrast test fails with `2.10:1` |
+| `node --test test/vscode/accessibility.test.js` | 14 pass; on the base commit 9 of the 12 fail (4 manifest tests and 5 label tests) |
+| `FAMILIAR_E2E_ONLY=accessibility npm run test:e2e` (headless, `nice -n 10`) | 8 pass on 1.151.1 in 5 of 5 runs, and on 1.94.0 under a private Xvfb (`FAMILIAR_E2E_HEADED=1`) in 5 of 5 runs; on the base commit 6 of 8 fail; with only the old bullet colour restored the contrast test fails with `2.10:1` |

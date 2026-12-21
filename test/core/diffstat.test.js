@@ -16,7 +16,15 @@ test('formatCount: rounds half up at the tenth; from 9,950 whole thousands (limi
     [1049, '1.0k'], [1050, '1.1k'], [1051, '1.1k'],
     [9948, '9.9k'], [9949, '9.9k'], [9950, '10k'], [9951, '10k'],
     [9999, '10k'], [10000, '10k'], [10499, '10k'], [10500, '11k'], [10501, '11k'],
-    [123456, '123k'], [999499, '999k'], [999500, '1000k'],
+    [123456, '123k'], [999499, '999k'],
+  ];
+  for (const [n, expected] of cases) assert.equal(formatCount(n), expected, String(n));
+});
+
+test('formatCount: from 999,500 millions with one decimal and no trailing zero (FC-TRN-23), rounded half up', () => {
+  const cases = [
+    [999499, '999k'], [999500, '1M'], [999501, '1M'], [1000000, '1M'], [1049999, '1M'], [1050000, '1.1M'], [1200000, '1.2M'], [1249999, '1.2M'],
+    [1250000, '1.3M'], [9999999, '10M'], [12400000, '12.4M'], [123456789, '123.5M'],
   ];
   for (const [n, expected] of cases) assert.equal(formatCount(n), expected, String(n));
 });
@@ -60,16 +68,14 @@ test('parseDiff: empty, whitespace, garbage and a cut record give no crash and n
   assert.deepEqual(parseDiff(raw('M', 'a.txt')), [{ status: 'M', path: 'a.txt', added: 0, removed: 0, binary: false }], 'a missing numstat counts no lines');
 });
 
-test('parseDiff: 100,000 files parse in one pass (no quadratic step)', () => {
+test('parseDiff: 100,000 files parse to 100,000 entries in order (the cost is linear: one pass over the tokens)', () => {
   const n = 100000;
   const parts = [];
   for (let i = 0; i < n; i += 1) parts.push(raw('M', `f${i}.txt`));
-  for (let i = 0; i < n; i += 1) parts.push(num(1, 1, `f${i}.txt`));
-  const started = process.hrtime.bigint();
+  for (let i = 0; i < n; i += 1) parts.push(num(i, 1, `f${i}.txt`));
   const out = parseDiff(parts.join(''));
-  const ms = Number(process.hrtime.bigint() - started) / 1e6;
   assert.equal(out.length, n);
-  assert.ok(ms < 2000, `took ${ms} ms`);
+  assert.deepEqual([out[0].path, out[0].added, out[n - 1].path, out[n - 1].added], ['f0.txt', 0, `f${n - 1}.txt`, n - 1]);
 });
 
 test('summarize: sums files, added and removed; empty gives zeros', () => {

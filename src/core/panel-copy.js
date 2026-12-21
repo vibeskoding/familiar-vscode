@@ -5,6 +5,7 @@
 const COPY = Object.freeze({
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
+  'hdr.diff.m': '{n}M',
   'hdr.diff.tip': '{files} files changed in {folder}: {added} added, {removed} removed. Click to review',
   'hdr.diff.tip.one': '1 file changed in {folder}: {added} added, {removed} removed. Click to review',
   'hdr.diff.untrusted': 'Changes are not counted because this window is in Restricted Mode. Click to manage trust',

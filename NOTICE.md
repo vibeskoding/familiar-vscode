@@ -42,9 +42,15 @@ refers to the following identifiers of Anthropic's software only so that it can 
 
 ### Shipped in the extension package
 
-None. The packaged extension contains only Familiar's own code (one bundled file, `dist/extension.js`), its own
-media, its manifest, its documentation, and its licence. Familiar has no runtime dependencies. The `vscode` API is
+No third-party code. The packaged extension contains only Familiar's own code (one bundled file, `dist/extension.js`), its
+own media, its manifest, its documentation, and its licence. Familiar has no runtime dependencies. The `vscode` API is
 provided by the editor at run time and is not bundled.
+
+One third-party asset ships: the path data of five icons of the chat panel header (`bookmark`, `history`, `add`,
+`root-folder`, `close`), copied into `src/core/panel-icons.js` from
+[vscode-codicons](https://github.com/microsoft/vscode-codicons), © Microsoft Corporation, licensed under the
+[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) licence (the codicons
+source code is MIT; the icons are CC BY 4.0). The paths are unchanged; Familiar draws them in the theme's icon colour.
 
 ### Used to build and publish, not shipped
 

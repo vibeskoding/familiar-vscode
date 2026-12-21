@@ -2,7 +2,9 @@
 // The Familiar chat panel container (epic E2): one webview tab per session in the editor area, with its header (title, diff pill,
 // bookmarks, history, add folder, new chat). Opening a session again reveals its tab; a window reload restores the tabs through
 // the webview panel serializer. The panel renders and never owns a session: what it sends goes through the two interfaces below,
-// which are stubs until the epics that fill them (E4 input, E7 sessions).
+// which are stubs until the epics that fill them (E4 input, E7 sessions); a header button whose backend is a stub stays disabled.
+// The container only opens, reveals, restores and disposes tabs; what a message does is the Router's table, and when the diff is read
+// is the DiffPoller's business.
 const crypto = require('crypto');
 const path = require('path');
 const vscode = require('vscode');
@@ -12,28 +14,33 @@ const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
 const panelProtocol = require('../core/panel-protocol');
 const panelTrust = require('../core/panel-trust');
-const { Loop } = require('./lifecycle');
+const { isTrusted } = require('./cli');
+const { DiffPoller } = require('./diff-poller');
+const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
+const { Router } = require('./panel-router');
 
 const VIEW_TYPE = 'familiar.panel';
-/** While a panel is visible its diff is read again this often, and never more often than MIN_DIFF_INTERVAL_MS (FC-HDR-06: about 2 s). */
-const DIFF_POLL_MS = 5000;
-const MIN_DIFF_INTERVAL_MS = 2000;
+/** At most this many panel tabs at once, and a second New chat within NEW_CHAT_GAP_MS of the first is a double click. */
+const MAX_PANELS = 30;
+const NEW_CHAT_GAP_MS = 300;
 const NONCE_BYTES = 18;
 const MEDIA_DIR = ['media', 'panel'];
 const LABEL_ESCAPE = /\$\(/g;
-const NOOP = () => undefined;
 
-/** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. Resolves what happened; nothing is sent yet. */
-const unavailableInput = Object.freeze({ addDir: async () => ({ status: 'unavailable' }) });
+/** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
+const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
 /** Stub of the session starter (E7): starting the background session of an empty new chat. */
-const unavailableStarter = Object.freeze({ start: async () => ({ status: 'unavailable' }) });
+const unavailableStarter = Object.freeze({ available: false, start: async () => ({ status: 'unavailable' }) });
 
 /** `label` for a quick pick item: `$(name)` would draw an icon, so a title cannot ask for one. */
 const plainLabel = (label) => label.replace(LABEL_ESCAPE, '\\$(');
 
-/** One open panel: its webview, what the host knows about the session, and the timers and listeners to dispose. */
+/** True when `row` is a session with a running process (a terminal, a panel or a background job). */
+const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
+
+/** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 class Entry {
   constructor(key, panel, state) {
     this.key = key;
@@ -43,10 +50,13 @@ class Entry {
     this.disposed = false;
     this.view = null;
     this.result = undefined;
-    this.at = 0;
     this.trust = panelTrust.TRUSTED;
-    this.canAddDir = false;
-    this.loop = undefined;
+    this.live = false;
+    this.controls = undefined;
+    this.changesTitle = undefined;
+    this.opening = false;
+    this.picking = false;
+    this.poller = undefined;
     this.listeners = [];
   }
 }
@@ -66,87 +76,128 @@ class ChatPanels {
     this.starter = starter;
     this.entries = new Map();
     this.counter = 0;
+    this.lastNewChatAt = 0;
     this.picking = false;
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
-    this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), readBase });
+    this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
+    this.router = new Router()
+      .on('ready', (entry) => this.onReady(entry))
+      .on('diff.open', (entry) => this.onDiffClick(entry))
+      .on('bookmarks.toggle', (entry, msg) => this.update(entry, { bookmarksOpen: msg.open }))
+      .on('history.open', () => this.showHistory())
+      .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('chat.new', () => this.onNewChat());
   }
 
-  /** Register the panel serializer and the content provider of the changes view; the returned disposables go to `context.subscriptions`. */
+  /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
   register() {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),
+      vscode.workspace.onDidSaveTextDocument((doc) => this.onSave(doc)),
       this.events,
     ];
   }
 
   trustOf(cwd) {
-    return panelTrust.folderTrust(cwd, { workspaceTrusted: vscode.workspace.isTrusted !== false, folders: this.folders() });
+    return panelTrust.folderTrust(cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
+  }
+
+  /** `entry.state` with `patch` applied. */
+  update(entry, patch) {
+    entry.state = { ...entry.state, ...patch };
   }
 
   // ---------- opening ----------
 
-  /** Open the panel of session `session` (a listing or project row, or `{ sessionId, name, cwd }`); an open one is revealed. O(1). */
+  /** Open the panel of session `session` (a listing or project row, or `{ sessionId, name, cwd }`); an open one is revealed. O(rows). */
   async open(session) {
     if (!session || !ids.isSessionId(session.sessionId)) return undefined;
     const existing = this.entries.get(session.sessionId);
     if (existing) {
       existing.panel.reveal(undefined, false);
-      this.refresh(existing, { force: true }).catch(NOOP);
+      existing.poller.trigger().catch(NOOP);
       return existing;
     }
+    const known = this.rowsOf(new Set([session.sessionId])).get(session.sessionId) || [];
+    const rows = [session, ...known];
     const state = {
-      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(model.labelOf(session), 'session'), bookmarksOpen: false,
+      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), 'session'), bookmarksOpen: false,
     };
-    if (ids.isAbsolutePath(session.cwd)) state.cwd = session.cwd;
-    return this.attach(this.createPanel(state.title), state);
+    const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
+    if (cwd) state.cwd = cwd;
+    return this.create(state);
   }
 
-  /** A new chat: always a new tab, whatever else is open. The background session behind it starts through the `starter` stub. */
+  /** A new chat: always a new tab, whatever else is open (up to MAX_PANELS). The background session behind it starts through the `starter` stub. */
   async openNew() {
     this.counter += 1;
     const draftId = `n${Date.now().toString(36)}${this.counter}`;
-    const state = { v: panelProtocol.STATE_VERSION, draftId, title: panelCopy.copy('plc.tab.new'), bookmarksOpen: false };
-    const entry = this.attach(this.createPanel(state.title), state);
+    const entry = this.create({ v: panelProtocol.STATE_VERSION, draftId, title: panelCopy.copy('plc.tab.new'), bookmarksOpen: false });
+    if (!entry) return undefined;
     this.events.fire(panelProtocol.event(panelProtocol.EVENTS.newChatRequested, { draftId }));
     await this.starter.start(draftId).catch(NOOP);
     return entry;
   }
 
-  /** The tab of a window reload: validate what the webview saved, then give the page back. An untrustworthy state closes the tab. */
+  /** The tab of a window reload: validate what the webview saved (an older version is migrated), then give the page back. A state that cannot be trusted closes the tab. */
   async revive(panel, saved) {
     const state = panelProtocol.parseState(saved);
     if (!state || this.entries.has(panelProtocol.keyOfState(state))) {
       panel.dispose();
       return;
     }
-    panel.title = state.title;
-    this.attach(panel, state);
+    try {
+      panel.title = state.title;
+      this.attach(panel, state);
+    } catch {
+      panel.dispose();
+      notify.error(panelCopy.copy('err.load'));
+    }
   }
 
-  /** A tab in the active editor group. Nothing is kept while it is hidden: the page is rebuilt from the host's state and `setState`. */
-  createPanel(title) {
-    return vscode.window.createWebviewPanel(VIEW_TYPE, title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
+  /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
+  create(state) {
+    if (this.entries.size >= MAX_PANELS) {
+      notify.warn(panelCopy.copy('plc.limit'));
+      return undefined;
+    }
+    let panel;
+    try {
+      panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
+      return this.attach(panel, state);
+    } catch {
+      if (panel) panel.dispose();
+      notify.error(panelCopy.copy('err.load'));
+      return undefined;
+    }
   }
 
-  /** Scripts on, local files only from media/panel. A restored tab gets the same options through `webview.options`. */
+  /** Scripts on, local files only from media/panel. Nothing is kept while a tab is hidden: its page is rebuilt from the host's state and `setState`. */
   webviewOptions() {
     return { enableScripts: true, localResourceRoots: [vscode.Uri.file(path.join(this.context.extensionPath, ...MEDIA_DIR))] };
   }
 
+  /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
   attach(panel, state) {
+    const html = this.html(panel, state.title);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
-    this.entries.set(entry.key, entry);
     panel.webview.options = this.webviewOptions();
-    panel.webview.html = this.html(panel, state.title);
-    entry.loop = new Loop(this.life, () => this.refresh(entry), () => (entry.panel.visible && !entry.disposed ? DIFF_POLL_MS : undefined));
+    panel.webview.html = html;
+    entry.poller = new DiffPoller({
+      life: this.life,
+      read: (signal) => this.read(entry, signal),
+      apply: (result) => this.apply(entry, result),
+      visible: () => !entry.disposed && entry.panel.visible,
+    });
     entry.listeners.push(
       panel.webview.onDidReceiveMessage((raw) => this.onMessage(entry, raw)),
       panel.onDidChangeViewState((e) => this.onViewState(entry, e.webviewPanel.visible)),
       panel.onDidDispose(() => this.drop(entry)),
     );
-    this.updateLive(entry);
+    this.entries.set(entry.key, entry);
+    this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
     return entry;
   }
 
@@ -164,35 +215,26 @@ class ChatPanels {
     Promise.resolve(entry.panel.webview.postMessage(message)).catch(NOOP);
   }
 
-  /** A message from the webview: validated, then acted on. A refused one is dropped (the webview is not trusted). */
+  /** A message from the webview: the Router validates it and runs its handler. A refused one is dropped; a failing handler shows one fixed notice. */
   onMessage(entry, raw) {
-    const parsed = panelProtocol.parseInbound(raw);
-    if (entry.disposed || !parsed.ok) return;
-    const { msg } = parsed;
-    const actions = {
-      ready: () => this.onReady(entry),
-      'diff.open': () => this.onDiffClick(entry),
-      'bookmarks.toggle': () => { entry.state = { ...entry.state, bookmarksOpen: msg.open }; },
-      'history.open': () => this.showHistory(),
-      'addDir.pick': () => this.pickFolder(entry),
-      'chat.new': () => this.openNew(),
-    };
-    Promise.resolve().then(actions[msg.type]).catch((err) => notify.error(`The panel could not do that: ${err && err.message ? err.message : 'unknown error'}`));
+    if (entry.disposed) return;
+    this.router.dispatch(entry, raw).catch(() => notify.error(panelCopy.copy('err.action')));
   }
 
   onReady(entry) {
     entry.ready = true;
-    this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, canAddDir: entry.canAddDir }));
-    entry.loop.trigger().catch(NOOP);
+    this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, controls: this.controlsOf(entry) }));
+    if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
   }
 
-  /** A panel that is hidden loses its page: it says `ready` again when it comes back. */
+  /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
   onViewState(entry, visible) {
     if (!visible) {
       entry.ready = false;
+      entry.poller.pause();
       return;
     }
-    entry.loop.trigger().catch(NOOP);
+    if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
   }
 
   drop(entry) {
@@ -203,30 +245,30 @@ class ChatPanels {
   // ---------- the diff pill ----------
 
   /**
-   * Read the folder's diff and show it. Not read at all when the folder is not trusted (a repository's own files can name commands).
-   * A read within MIN_DIFF_INTERVAL_MS of the last one reuses its result unless `force`; a failed read keeps the last figures.
+   * One read for the poller: not at all when the folder is not trusted (a repository's own files can name commands), and not when git's
+   * repository lies outside the trusted folders. Resolves what `apply` shows; a failure rejects, and the poller keeps the last figures.
    */
-  async refresh(entry, { force = false } = {}) {
+  async read(entry, signal) {
     const { cwd } = entry.state;
-    if (entry.disposed || !cwd) return;
     entry.trust = this.trustOf(cwd);
-    if (entry.trust !== panelTrust.TRUSTED) {
-      entry.result = undefined;
-      this.show(entry, diffstat.offView(entry.trust));
-      return;
-    }
-    if (!force && entry.result && Date.now() - entry.at < MIN_DIFF_INTERVAL_MS) return;
-    let result;
+    if (entry.trust !== panelTrust.TRUSTED) return { off: entry.trust };
     try {
-      result = await this.readDiff(cwd, { signal: this.life.signal, trustedRoots: this.folders() });
+      return await this.readDiff(cwd, { signal, trustedRoots: this.folders() });
     } catch (err) {
-      if (err && err.code === 'EUNSAFE') result = { repo: false };
-      else return;
+      if (err && err.code === 'EUNSAFE') return { repo: false };
+      if (err && err.code === 'EOUTSIDE') {
+        entry.trust = panelTrust.OUTSIDE;
+        return { off: panelTrust.OUTSIDE };
+      }
+      throw err;
     }
-    if (entry.disposed) return;
+  }
+
+  apply(entry, result) {
     entry.result = result;
-    entry.at = Date.now();
-    this.show(entry, result.repo ? diffstat.pillView(diffstat.summarize(result.entries), cwd) : null);
+    const cwd = entry.state.cwd;
+    if (result.off) this.show(entry, diffstat.offView(result.off));
+    else this.show(entry, result.repo ? diffstat.pillView(diffstat.summarize(result.entries), cwd) : null);
   }
 
   show(entry, view) {
@@ -235,17 +277,39 @@ class ChatPanels {
     this.post(entry, panelProtocol.message('diff', { diff: view }));
   }
 
-  /** A click on the pill: the multi-file changes view, or, where the count is off, the way to turn it on. */
+  /**
+   * A click on the pill: the multi-file changes view (one tab per session: an open one is closed and opened again with the current
+   * files), or, where the count is off, the way to turn it on. A click while one is being opened is ignored, and the read behind it
+   * is the poller's: a result newer than 2 s is reused.
+   */
   async onDiffClick(entry) {
     const { cwd } = entry.state;
-    if (entry.trust === panelTrust.WINDOW_UNTRUSTED) {
-      await vscode.commands.executeCommand('workbench.trust.manage');
-      return;
+    if (entry.opening) return;
+    entry.opening = true;
+    try {
+      if (entry.trust === panelTrust.WINDOW_UNTRUSTED) {
+        await vscode.commands.executeCommand('workbench.trust.manage');
+        return;
+      }
+      if (!cwd || entry.trust !== panelTrust.TRUSTED) return;
+      await entry.poller.trigger();
+      const { result } = entry;
+      if (!result || !result.repo || !result.entries.length || entry.disposed) return;
+      entry.changesTitle = await openChanges({
+        cwd, dirs: result.dirs, entries: result.entries, session: entry.state.title, content: this.content, previousTitle: entry.changesTitle,
+      }) || entry.changesTitle;
+    } finally {
+      entry.opening = false;
     }
-    if (!cwd || entry.trust !== panelTrust.TRUSTED) return;
-    await this.refresh(entry, { force: true });
-    const entries = entry.result && entry.result.repo ? entry.result.entries : [];
-    if (entries.length) await openChanges({ cwd, entries, session: entry.state.title, content: this.content });
+  }
+
+  /** A file was saved: a panel whose folder holds it reads again soon. */
+  onSave(doc) {
+    const file = doc && doc.uri && doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined;
+    if (!file) return;
+    for (const entry of this.entries.values()) {
+      if (entry.state.cwd && entry.panel.visible && ids.isInside(file, entry.state.cwd)) entry.poller.touch();
+    }
   }
 
   // ---------- the other header buttons ----------
@@ -268,68 +332,98 @@ class ChatPanels {
     }
   }
 
-  /** Add folder: the folder picker, then a typed event and the input stub. Only for a live session (the host checks, not the webview). */
+  /** Add folder: the folder picker, then a typed event and the input channel. Only while the button is enabled (the host checks, not the page). */
   async pickFolder(entry) {
     const { sessionId, cwd } = entry.state;
-    if (!entry.canAddDir || !sessionId) return;
-    const picked = await vscode.window.showOpenDialog({
-      canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: panelCopy.copy('addDir.pick.title'), openLabel: panelCopy.copy('addDir.pick.button'),
-      defaultUri: ids.isAbsolutePath(cwd) ? vscode.Uri.file(cwd) : undefined,
-    });
-    const folder = picked && picked[0] && picked[0].fsPath;
-    if (!ids.isAbsolutePath(folder) || entry.disposed) return;
-    this.events.fire(panelProtocol.event(panelProtocol.EVENTS.addDirPicked, { sessionId, path: folder }));
-    await this.input.addDir(sessionId, folder);
+    if (entry.picking || !sessionId || this.controlsOf(entry).addDir !== 'enabled') return;
+    entry.picking = true;
+    try {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFolders: true, canSelectFiles: false, canSelectMany: false, title: panelCopy.copy('addDir.pick.title'), openLabel: panelCopy.copy('addDir.pick.button'),
+        defaultUri: ids.isAbsolutePath(cwd) ? vscode.Uri.file(cwd) : undefined,
+      });
+      const folder = picked && picked[0] && picked[0].fsPath;
+      if (!ids.isAbsolutePath(folder) || entry.disposed) return;
+      this.events.fire(panelProtocol.event(panelProtocol.EVENTS.addDirPicked, { sessionId, path: folder }));
+      await this.input.addDir(sessionId, folder);
+    } finally {
+      entry.picking = false;
+    }
+  }
+
+  /** New chat from the page: only while its backend exists, and not twice for one double click. */
+  async onNewChat() {
+    const now = Date.now();
+    if (!this.starter.available || now - this.lastNewChatAt < NEW_CHAT_GAP_MS) return;
+    this.lastNewChatAt = now;
+    await this.openNew();
   }
 
   // ---------- keeping the panels current ----------
 
-  /** The session row for `sessionId`: the live one if any, else the first. O(rows). */
+  /** Every row of each session in `wanted` (a Set of session ids): a Map from id to rows. O(rows). */
   rowsOf(wanted) {
     const found = new Map();
+    if (!wanted.size) return found;
     for (const row of [...this.data.visible(), ...this.data.projects]) {
-      if (!wanted.has(row.sessionId)) continue;
-      const seen = found.get(row.sessionId);
-      if (!seen || (!(seen.pid || model.isRunningJob(seen)) && (row.pid || model.isRunningJob(row)))) found.set(row.sessionId, row);
+      if (!row || !wanted.has(row.sessionId)) continue;
+      if (!found.has(row.sessionId)) found.set(row.sessionId, []);
+      found.get(row.sessionId).push(row);
     }
     return found;
   }
 
-  /** Called when the views redraw: titles follow renames, and the add-folder button follows whether the session is live. O(rows + panels). */
+  /** The states of the two buttons whose backend is a later epic: `soon` while it is a stub, `noLive` for Add folder without a live chat. */
+  controlsOf(entry) {
+    return {
+      addDir: !this.input.available ? 'soon' : entry.live ? 'enabled' : 'noLive',
+      newChat: this.starter.available ? 'enabled' : 'soon',
+    };
+  }
+
+  syncControls(entry) {
+    const controls = this.controlsOf(entry);
+    if (entry.controls && JSON.stringify(controls) === JSON.stringify(entry.controls)) return;
+    entry.controls = controls;
+    this.post(entry, panelProtocol.message('controls', controls));
+  }
+
+  /** Whether any row of the session has a running process, and what the buttons make of it. */
+  updateLive(entry, rows) {
+    entry.live = rows.some(isLive);
+    this.syncControls(entry);
+  }
+
+  /** Called when the views redraw: titles follow renames (one label rule for the tab, the History list and a rename), the folder follows the rows, and the buttons follow whether a process runs. O(rows + panels). */
   sync() {
     const wanted = new Set([...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean));
-    if (!wanted.size) return;
-    const rows = this.rowsOf(wanted);
+    const rowsById = this.rowsOf(wanted);
     for (const entry of this.entries.values()) {
-      const row = rows.get(entry.state.sessionId);
-      if (!row) continue;
-      this.setTitle(entry, panelProtocol.cleanTitle(model.labelOf(row), entry.state.title));
-      if (!entry.state.cwd && ids.isAbsolutePath(row.cwd)) {
-        entry.state = { ...entry.state, cwd: row.cwd };
-        entry.loop.trigger().catch(NOOP);
+      const rows = rowsById.get(entry.state.sessionId);
+      if (!rows) continue;
+      this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title));
+      const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
+      if (!entry.state.cwd && cwd) {
+        this.update(entry, { cwd });
+        entry.poller.trigger().catch(NOOP);
       }
-      this.updateLive(entry, row);
+      this.updateLive(entry, rows);
     }
   }
 
   setTitle(entry, title) {
     if (title === entry.state.title) return;
-    entry.state = { ...entry.state, title };
+    this.update(entry, { title });
     entry.panel.title = title;
     this.post(entry, panelProtocol.message('title', { title }));
   }
 
-  /** The add-folder button works for a session with a running process (FC-ADD-07). */
-  updateLive(entry, row = entry.state.sessionId && this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId)) {
-    const live = Boolean(row && (row.pid || model.isRunningJob(row)));
-    if (live === entry.canAddDir) return;
-    entry.canAddDir = live;
-    this.post(entry, panelProtocol.message('canAddDir', { value: live }));
-  }
-
   /** Workspace trust changed: read every folder again. */
   refreshAll() {
-    for (const entry of this.entries.values()) this.refresh(entry, { force: true }).catch(NOOP);
+    for (const entry of this.entries.values()) {
+      entry.poller.invalidate();
+      entry.poller.trigger({ force: true }).catch(NOOP);
+    }
   }
 
   /** The number of open panels (for Copy Diagnostics and tests). */
@@ -339,17 +433,17 @@ class ChatPanels {
 
   // ---------- teardown ----------
 
-  /** Stop the timers and listeners of a panel; the tab itself stays (see `dispose`). */
+  /** Stop the poller (a read in progress is aborted) and the listeners of a panel; the tab itself stays (see `dispose`). */
   detach(entry) {
     entry.disposed = true;
-    if (entry.loop) entry.loop.stop();
+    entry.poller.dispose();
     for (const listener of entry.listeners) listener.dispose();
     entry.listeners = [];
   }
 
   /**
-   * Deactivation or a window reload: stop every timer and listener. The tabs are NOT disposed: VS Code keeps their saved state and
-   * gives them back through the serializer after the reload, and disposing them here would close them.
+   * Deactivation or a window reload: stop every timer, read and listener. The tabs are NOT disposed: VS Code keeps their saved state
+   * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
   dispose() {
     for (const entry of this.entries.values()) this.detach(entry);
@@ -357,4 +451,4 @@ class ChatPanels {
   }
 }
 
-module.exports = { ChatPanels, VIEW_TYPE, DIFF_POLL_MS, MIN_DIFF_INTERVAL_MS, unavailableInput, unavailableStarter, plainLabel };
+module.exports = { ChatPanels, VIEW_TYPE, MAX_PANELS, unavailableInput, unavailableStarter, plainLabel };

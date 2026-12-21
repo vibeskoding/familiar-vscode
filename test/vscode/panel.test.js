@@ -10,6 +10,9 @@ const protocol = require('../../src/core/panel-protocol');
 const { cleanup } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
 
+/** Let promise callbacks run (setImmediate is not mocked by mock.timers). */
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
 test.after(cleanup);
 
 // ---------- open and reveal ----------
@@ -104,7 +107,7 @@ test('ready: the host answers with init (state, diff, add-folder state); message
     const init = panel.got('init')[0];
     assert.equal(init.v, protocol.PROTOCOL_VERSION);
     assert.deepEqual(init.state, { v: 1, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
-    assert.equal(init.canAddDir, false);
+    assert.deepEqual(init.controls, { addDir: 'noLive', newChat: 'enabled' });
     const before = t.calls.readDiff.length;
     for (const bad of [undefined, null, 'ready', 7, { type: 'history.open' }, { v: 2, type: 'chat.new' }, { v: 1, type: 'nope' }, { v: 1, type: 'bookmarks.toggle', open: 'yes' }]) {
       panel.send(bad);
@@ -215,7 +218,7 @@ test('add folder: only for a live session, through the folder picker starting at
   try {
     t.fake.state.openDialog = () => [{ fsPath: picked }];
     const panel = await t.open(1);
-    assert.equal(panel.got('init')[0].canAddDir, true);
+    assert.equal(panel.got('init')[0].controls.addDir, 'enabled');
     panel.send({ v: 1, type: 'addDir.pick' });
     await waitFor(() => t.calls.addDir.length === 1, 'the input call');
     assert.deepEqual(t.calls.addDir[0], [sid(1), picked]);
@@ -253,7 +256,7 @@ test('add folder: refused for a session that is not live (the host checks, whate
     assert.equal(asked, 0, 'a saved session has no live chat');
     t.data.sessions.push({ sessionId: sid(1), name: 'live', pid: 7, cwd: DOCS });
     t.panels.sync();
-    assert.deepEqual(panel.got('canAddDir').map((m) => m.value), [true]);
+    assert.deepEqual(panel.got('controls').map((m) => m.addDir), ['enabled']);
     panel.send({ v: 1, type: 'addDir.pick' });
     await waitFor(() => asked === 1, 'the dialog');
     await new Promise((resolve) => setImmediate(resolve));
@@ -264,13 +267,18 @@ test('add folder: refused for a session that is not live (the host checks, whate
   }
 });
 
-test('new chat: always a new tab titled "New chat", the stub starter and a typed event; the current tab stays', async () => {
+test('new chat: a new tab titled "New chat" each time, the starter and a typed event; the current tab stays; a double click is one', async () => {
   const t = setup();
   try {
     const panel = await t.open(1);
     panel.send({ v: 1, type: 'chat.new' });
     panel.send({ v: 1, type: 'chat.new' });
-    await waitFor(() => t.all.length === 3, 'two new tabs');
+    await waitFor(() => t.all.length === 2, 'a new tab');
+    await flush();
+    assert.equal(t.all.length, 2, 'the second click of a double click is ignored');
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    panel.send({ v: 1, type: 'chat.new' });
+    await waitFor(() => t.all.length === 3, 'a third tab');
     assert.deepEqual(t.all.slice(1).map((p) => p.title), ['New chat', 'New chat']);
     assert.equal(panel.disposed, false);
     assert.equal(t.calls.start.length, 2);
@@ -281,8 +289,116 @@ test('new chat: always a new tab titled "New chat", the stub starter and a typed
     await waitFor(() => draft.got('init').length, 'init');
     assert.equal(draft.got('init')[0].state.draftId, t.calls.start[0]);
     assert.equal(draft.got('init')[0].state.sessionId, undefined);
-    assert.equal(draft.got('init')[0].canAddDir, false);
+    assert.equal(draft.got('init')[0].controls.addDir, 'noLive');
     assert.equal(t.calls.readDiff.filter((c) => c.cwd === undefined).length, 0, 'a draft has no folder to read');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('stubs: while the backends of Add folder and New chat are stubs both stay disabled with the coming-soon tooltip, and the host ignores their messages', async () => {
+  const t = setup({ stubs: true, rows: { sessions: [{ sessionId: sid(1), name: 'live', pid: 4242, cwd: DOCS }] } });
+  try {
+    t.fake.state.openDialog = () => { throw new Error('the folder picker must not open'); };
+    const panel = await t.open(1);
+    assert.deepEqual(panel.got('init')[0].controls, { addDir: 'soon', newChat: 'soon' });
+    panel.send({ v: 1, type: 'addDir.pick' });
+    panel.send({ v: 1, type: 'chat.new' });
+    await flush();
+    assert.equal(t.all.length, 1, 'no new tab');
+    assert.deepEqual(t.events, []);
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error'), [], 'the picker was never asked for');
+    assert.match(panel.webview.html, /Adding a folder is coming soon/);
+    assert.equal(t.panels.size, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('limits: at most 30 panel tabs, then one notice and no tab; a New chat from code counts too', async () => {
+  const t = setup();
+  try {
+    for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
+    assert.equal(t.panels.size, 30);
+    assert.equal(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), undefined);
+    assert.equal(await t.panels.openNew(), undefined);
+    assert.equal(t.all.length, 30);
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['Too many chats are open here. Close one to open another', 'Too many chats are open here. Close one to open another']);
+    assert.deepEqual(t.calls.start, [], 'no session started for a tab that was not opened');
+    t.all[0].dispose();
+    assert.ok(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), 'room again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a page that cannot be built opens no blank tab and registers nothing: the tab is closed with one notice (open and restore)', async () => {
+  const t = setup({ fake: { cspSource: 'https://x.net;script-src *' } });
+  try {
+    assert.equal(await t.panels.open({ sessionId: sid(1), name: 'a', cwd: DOCS }), undefined);
+    assert.equal(t.all[0].disposed, true);
+    assert.equal(t.panels.size, 0);
+    const restored = await t.fake.restorePanel('familiar.panel', { v: 1, sessionId: sid(2), title: 't', bookmarksOpen: false });
+    assert.equal(restored.disposed, true);
+    assert.equal(t.panels.size, 0);
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message), ['This chat could not load', 'This chat could not load']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a handler that fails shows one fixed sentence and nothing of the error', async () => {
+  const t = setup();
+  try {
+    const panel = await t.open(1);
+    t.fake.state.quickPick = () => { throw new Error(`secret path ${DOCS}`); };
+    t.data.projects.push({ sessionId: sid(10), title: 'One', lastActivity: NOW, cwd: DOCS });
+    panel.send({ v: 1, type: 'history.open' });
+    await waitFor(() => t.fake.state.messages.some((m) => m.level === 'error'), 'the notice');
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message), ['The panel could not do that']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the router handles every message type of the protocol (a new inbound type without a handler shows here)', async () => {
+  const t = setup();
+  try {
+    assert.deepEqual(t.panels.router.unhandled(), []);
+    const { Router } = require('../../src/vscode/panel-router');
+    const router = new Router();
+    assert.throws(() => router.on('nope', () => undefined), /not an inbound message type/);
+    router.on('ready', () => undefined);
+    assert.throws(() => router.on('ready', () => undefined), /already has a handler/);
+    assert.deepEqual(await router.dispatch({}, { v: 1, type: 'chat.new' }), { ok: false, reason: 'unhandled' });
+    assert.deepEqual(await router.dispatch({}, { v: 9, type: 'ready' }), { ok: false, reason: 'version' });
+    assert.deepEqual(await router.dispatch({}, { v: 1, type: 'ready' }), { ok: true });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('one label rule: a session opened from History keeps its tab title when the views redraw (no flip), and a rename follows', async () => {
+  const rows = {
+    projects: [{ sessionId: sid(10), title: 'ai title', lastActivity: NOW - MIN, cwd: DOCS }],
+    sessions: [{ sessionId: sid(10), name: 'Docs sweep', kind: 'background', updatedAt: NOW - 2 * MIN, cwd: DOCS }],
+  };
+  const t = setup({ rows });
+  try {
+    t.fake.state.quickPick = (items) => items[0];
+    const panel = await t.open(1);
+    panel.send({ v: 1, type: 'history.open' });
+    await waitFor(() => t.all.length === 2, 'the chosen session');
+    const opened = t.all[1];
+    assert.equal(opened.title, 'Docs sweep');
+    opened.send({ v: 1, type: 'ready' });
+    await waitFor(() => opened.got('init').length, 'init');
+    t.panels.sync();
+    assert.equal(opened.title, 'Docs sweep');
+    assert.deepEqual(opened.got('title'), [], 'no flip at the first redraw');
+    t.data.sessions[0] = { ...t.data.sessions[0], name: 'Renamed' };
+    t.panels.sync();
+    assert.equal(opened.title, 'Renamed');
   } finally {
     t.cleanup();
   }
@@ -298,12 +414,12 @@ test('sync: a rename reaches the tab title and the page; the add-folder button f
     t.panels.sync();
     assert.equal(panel.title, 'second name');
     assert.deepEqual(panel.got('title').map((m) => m.title), ['second name']);
-    assert.deepEqual(panel.got('canAddDir').map((m) => m.value), [true]);
+    assert.deepEqual(panel.got('controls').map((m) => m.addDir), ['enabled']);
     t.panels.sync();
     assert.equal(panel.got('title').length, 1, 'no change, no message');
     t.data.sessions[0] = { sessionId: sid(1), name: 'second name', cwd: DOCS };
     t.panels.sync();
-    assert.deepEqual(panel.got('canAddDir').map((m) => m.value), [true, false]);
+    assert.deepEqual(panel.got('controls').map((m) => m.addDir), ['enabled', 'noLive']);
   } finally {
     t.cleanup();
   }
@@ -382,18 +498,29 @@ test('dispose: no timer stays armed, no listener answers, and the tabs stay open
   t.cleanup();
 });
 
-test('a hidden tab is not polled', async () => {
-  const t = setup();
+test('a hidden tab is not polled: its timer is dropped at once, nothing reads while it is hidden, showing it reads again (mock timers)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const x = setup();
   try {
-    const panel = await t.open(1);
-    await waitFor(() => t.calls.readDiff.length > 0, 'a read');
+    await x.panels.open({ sessionId: sid(1), name: 'a', cwd: DOCS });
+    const panel = x.all[0];
+    panel.send({ v: 1, type: 'ready' });
+    await flush();
+    await flush();
+    assert.equal(x.calls.readDiff.length, 1);
+    assert.equal(x.life.pending.size, 1, 'a poll is armed while the tab is visible');
     panel.hide();
-    await new Promise((resolve) => setImmediate(resolve));
-    t.panels.entries.get(sid(1)).loop.stop();
-    t.panels.entries.get(sid(1)).loop.arm();
-    assert.equal(t.life.pending.size, 0, 'nothing is armed for a hidden tab');
+    assert.equal(x.life.pending.size, 0, 'dropped at once, not at the next tick');
+    t.mock.timers.tick(5000);
+    t.mock.timers.tick(60000);
+    await flush();
+    assert.equal(x.calls.readDiff.length, 1, 'no read for a hidden tab');
+    panel.show();
+    await flush();
+    await flush();
+    assert.equal(x.calls.readDiff.length, 2, 'showing it reads');
   } finally {
-    t.cleanup();
+    x.cleanup();
   }
 });
 

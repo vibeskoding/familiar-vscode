@@ -73,7 +73,7 @@ class FakeTabInputWebview {
  * page, `hide()` and `show()` play the tab leaving and coming back (its page is gone while hidden, so it says ready again).
  */
 class FakeWebviewPanel {
-  constructor(viewType, title, showOptions, options) {
+  constructor(viewType, title, showOptions, options, cspSource) {
     this.viewType = viewType;
     this.title = title;
     this.showOptions = showOptions;
@@ -91,7 +91,7 @@ class FakeWebviewPanel {
     this.disposeEmitter = disposeEmitter;
     const panel = this;
     this.webview = {
-      options, html: '', cspSource: 'https://*.vscode-cdn.net', posted: [], messageEmitter,
+      options, html: '', cspSource: cspSource || 'https://*.vscode-cdn.net', posted: [], messageEmitter,
       onDidReceiveMessage: messageEmitter.event,
       asWebviewUri: (uri) => FakeUri.parse(`https://fake.vscode-cdn.net${uri.path}`),
       postMessage: async (message) => {
@@ -243,7 +243,7 @@ function makeWindow(state) {
       return state.quickPick ? state.quickPick(items, options) : undefined;
     },
     createWebviewPanel: (viewType, title, showOptions, options) => {
-      const panel = new FakeWebviewPanel(viewType, title, showOptions, options);
+      const panel = new FakeWebviewPanel(viewType, title, showOptions, options, state.cspSource);
       state.panels.push(panel);
       return panel;
     },
@@ -274,6 +274,7 @@ function makeWorkspace(state, configuration) {
     onDidChangeConfiguration: state.configChanged.event,
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
+    onDidSaveTextDocument: state.saved.event,
     registerTextDocumentContentProvider: (scheme, provider) => {
       state.contentProviders.set(scheme, provider);
       return { dispose: () => state.contentProviders.delete(scheme) };
@@ -297,6 +298,8 @@ function createFake(options = {}) {
     configChanged: new FakeEmitter(),
     windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
+    saved: new FakeEmitter(),
+    cspSource: options.cspSource,
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
@@ -344,7 +347,7 @@ function createFake(options = {}) {
   };
   /** Give the serializer of `viewType` a new panel with the page's saved `webviewState`, as VS Code does after a reload; resolves the panel. */
   const restorePanel = async (viewType, webviewState) => {
-    const panel = new FakeWebviewPanel(viewType, 'restored', { viewColumn: 1 }, {});
+    const panel = new FakeWebviewPanel(viewType, 'restored', { viewColumn: 1 }, {}, state.cspSource);
     state.panels.push(panel);
     await state.serializers.get(viewType).deserializeWebviewPanel(panel, webviewState);
     return panel;

@@ -13,7 +13,7 @@ const MIN = 60000;
 const entry = (extra) => ({ status: 'M', path: 'a.txt', added: 1, removed: 0, binary: false, ...extra });
 
 /** ChatPanels on a fake editor. `diff` is what readDiff resolves (or a function), `fake` are createFake options. */
-function setup({ diff = { repo: true, root: DOCS, entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase } = {}) {
+function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase, stubs = false } = {}) {
   const fake = createFake({ folders: [DOCS], ...fakeOptions });
   const hook = installFake(fake);
   const { ChatPanels } = require('../../src/vscode/panel');
@@ -27,8 +27,9 @@ function setup({ diff = { repo: true, root: DOCS, entries: [entry({ added: 12, r
     if (value instanceof Error) throw value;
     return value;
   };
-  const input = { addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return { status: 'sent' }; } };
-  const starter = { start: async (draftId) => { calls.start.push(draftId); return { status: 'unavailable' }; } };
+  // Working backends, unless `stubs`: the panel's own stubs keep Add folder and New chat disabled.
+  const input = stubs ? undefined : { available: true, addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return { status: 'sent' }; } };
+  const starter = stubs ? undefined : { available: true, start: async (draftId) => { calls.start.push(draftId); return { status: 'unavailable' }; } };
   const context = createContext(tempDir('test-panel-'));
   const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter });
   const subscriptions = panels.register();

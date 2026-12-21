@@ -120,4 +120,4 @@ class Loop {
   }
 }
 
-module.exports = { Lifecycle, Loop };
+module.exports = { Lifecycle, Loop, NOOP };

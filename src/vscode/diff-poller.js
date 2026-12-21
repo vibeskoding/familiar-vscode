@@ -10,7 +10,7 @@
 //  - every read carries one signal that ends with the extension, with `dispose()` (a closed tab kills its git) and after `deadlineMs`.
 // Contract FC-HDR-06 asks for the figure to follow a tool call ending or a file being saved within about 2 s. Saves are handled here;
 // the tool-call-end trigger arrives with the transcript (E3). Until then an agent's edit shows at the next idle read: up to `pollMs`.
-const { Loop } = require('./lifecycle');
+const { Loop, NOOP } = require('./lifecycle');
 
 const POLL_MS = 5000;
 const MIN_INTERVAL_MS = 2000;
@@ -18,7 +18,6 @@ const FAILURE_DELAY_MS = 60000;
 const DEADLINE_MS = 30000;
 const SLOW_FACTOR = 4;
 const SAVE_DEBOUNCE_MS = 2000;
-const NOOP = () => undefined;
 
 /** One AbortSignal that aborts when any of `signals` does; `release()` detaches the listeners. O(signals). */
 function linked(signals) {
@@ -63,6 +62,11 @@ class DiffPoller {
     if (this.disposed) return Promise.resolve();
     if (force) this.forceNext = true;
     return this.loop.trigger();
+  }
+
+  /** The panel was hidden: drop the armed timer now (a read in progress ends by itself; it applies to the page that is gone, harmlessly). */
+  pause() {
+    this.loop.stop();
   }
 
   /** The next read is a real one, whatever its age (the trust or the folder changed). */

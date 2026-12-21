@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-22
+
 ### Fixed
 - A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.
 - A saved conversation whose recorded end state is an inherited object key (such as `constructor`) shows as saved instead of breaking its row.

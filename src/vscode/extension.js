@@ -629,8 +629,15 @@ function activate(context) {
     }
   };
 
-  /** The running background rows of session `s` in a fresh listing (the last one when it cannot be read). O(listed rows). */
-  const runningRowsOf = async (s) => (await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions)).filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
+  /**
+   * The running background rows of session `s`: those of a fresh listing (the last one when it cannot be read), and `s` itself when it
+   * is a running job the listing does not show (it is the row the user clicked, so it is still checked and stopped). O(listed rows).
+   */
+  const runningRowsOf = async (s) => {
+    const listed = await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions);
+    const rows = listed.filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
+    return model.isRunningJob(s) && !rows.some((r) => r.id === s.id) ? [s, ...rows] : rows;
+  };
 
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {

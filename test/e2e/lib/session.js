@@ -364,7 +364,10 @@ module.exports = {
   quickRows: () => workbench.quickRows(cdp),
   /** Types into the quick input once it has the keyboard focus (a keystroke sent earlier would go to the sidebar). */
   async type(text) {
-    await waitFor('the quick input to take the focus', () => workbench.quickInputFocused(cdp));
+    await waitFor('the quick input to take the focus', async () => {
+      if (await workbench.quickInputFocused(cdp)) return true;
+      throw new Error(`the focus is on ${await workbench.activeElementOf(cdp)}, the quick input shows ${JSON.stringify(await workbench.quickPlaceholder(cdp))}`);
+    });
     await cdp.insertText(text);
   },
   press: (key) => workbench.press(cdp, key),

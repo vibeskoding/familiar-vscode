@@ -266,9 +266,14 @@ function quickInputFocused(cdp) {
   return cdp.evaluate(() => Boolean(document.activeElement && document.activeElement.matches('.quick-input-box input')));
 }
 
+/** What has the keyboard focus, as `TAG.class`, for a failure message. */
+function activeElementOf(cdp) {
+  return cdp.evaluate(() => (document.activeElement ? `${document.activeElement.tagName}.${String(document.activeElement.className).slice(0, 80)}` : 'nothing'));
+}
+
 /** Presses `key` (`Enter`, `Escape`, `ArrowDown`, `ArrowUp`, `F1`) in the focused element. */
 function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, actionDiagnostics, clickRow, expandRow, hoverRow, rowHovered, rowActions, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, actionDiagnostics, clickRow, expandRow, hoverRow, rowHovered, rowActions, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, activeElementOf, press };

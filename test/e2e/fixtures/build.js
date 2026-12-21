@@ -102,6 +102,11 @@ function userSettings(claudePath) {
     'telemetry.telemetryLevel': 'off',
     'security.workspace.trust.enabled': false,
     'window.restoreWindows': 'none',
+    // Newer builds (the `stable` leg, 1.151.1) open a Chat side bar with Copilot's sign-in page a moment after start; its input takes the
+    // keyboard focus when it has loaded, which is after the palette opened (CI runs 50690087092 and 50731474545: "waiting for the quick
+    // input to take the focus", the screenshot shows the Chat side bar). Familiar's tests have no use for it. Older builds ignore both keys.
+    'chat.disableAIFeatures': true,
+    'workbench.secondarySideBar.defaultVisibility': 'hidden',
   };
 }
 

@@ -184,15 +184,19 @@ const noteRetry = (what, attempt, reason) => {
  * Makes `click()` until `until()` (a probe for its FIRST observable effect, `what` names it) holds, and resolves what `until` returned.
  * `click` must call `workbench.trackRow` for its target before it presses. A click is repeated, at most MAX_CLICKS times in all, only
  * with evidence that it was lost: the notice above, or no effect within CLICK_EFFECT_MS while the clicked row has been replaced by
- * the view. A click with no effect whose row is still the one that was clicked reached it and failed: that throws. Every repeat is noted.
+ * the view by the time the mouse was released. A click with no effect whose row was still the one clicked at release reached it and
+ * failed: that throws. Every repeat is noted.
  */
 async function clickUntilEffect(click, { until, what }) {
   for (let attempt = 1; ; attempt += 1) {
     await click();
+    // Read at mouse release, not after the wait: a poll redraw during the wait replaces the row too, and must not excuse a click
+    // that reached it and did nothing (review of w2-testfix, round 2).
+    const replacedAtRelease = await workbench.trackedRowReplaced(cdp);
     const outcome = await waitFor(what, async () => (await until()) || ((await workbench.notices(cdp, STALE_ROW_NOTICE)).length > 0 ? STALE : undefined), { timeoutMs: CLICK_EFFECT_MS })
       .catch((e) => { if (/^timed out after/.test(e.message)) return NO_EFFECT; throw e; });
     if (outcome !== STALE && outcome !== NO_EFFECT) return outcome;
-    if (outcome === NO_EFFECT && !await workbench.trackedRowReplaced(cdp)) {
+    if (outcome === NO_EFFECT && !replacedAtRelease) {
       throw new Error(`${what}: the click reached its row (the row was not replaced) but had no effect within ${CLICK_EFFECT_MS} ms`);
     }
     if (attempt === MAX_CLICKS) throw new Error(`${what}: ${MAX_CLICKS} clicks did not reach their target`);

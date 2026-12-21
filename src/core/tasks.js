@@ -298,6 +298,20 @@ function refusalText(guard, label, verb) {
   return `"${label}" is still busy (${guard.reason}), so it was not ${done}. ${verb[0].toUpperCase()}${verb.slice(1)} it once it is idle.`;
 }
 
+/**
+ * The lines a batch question (Kill All, Delete All) adds about the sessions its guard flagged, from the guards themselves: sessions with
+ * known work (`guard.unknown` false) "are still busy"; sessions whose count cannot be read "have background tasks Familiar cannot read"
+ * and stopping "may" end work (the claim of `lossNote`: never more than Familiar knows). Empty array for none. Pure, O(guards).
+ */
+function batchLossLines(guards) {
+  const unreadable = guards.filter((g) => g.unknown).length;
+  const known = guards.length - unreadable;
+  const lines = [];
+  if (known) lines.push(`${known} of them ${known === 1 ? 'is' : 'are'} still busy: stopping ends that work and it is not restored.`);
+  if (unreadable) lines.push(`${unreadable} of them ${unreadable === 1 ? 'has' : 'have'} background tasks Familiar cannot read: stopping may end work in flight and it is not restored.`);
+  return lines;
+}
+
 /** The sentence a confirmation adds when stopping or killing would end work in flight (or may, when the work cannot be read); '' when the guard is ok. */
 function lossNote(guard) {
   if (guard.ok) return '';
@@ -341,5 +355,5 @@ class PendingTracker {
 }
 
 module.exports = {
-  pendingBackgroundWork, pendingFor, isIdleStatus, canStopSafely, checkStop, checkStopAll, refusalText, BUSY_WHY, UNREADABLE_WHY, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
+  pendingBackgroundWork, pendingFor, isIdleStatus, canStopSafely, checkStop, checkStopAll, refusalText, BUSY_WHY, UNREADABLE_WHY, lossNote, batchLossLines, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
 };

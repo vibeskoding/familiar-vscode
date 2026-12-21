@@ -45,7 +45,7 @@ class GroupActions {
         held = list.length - free.length - unreadable;
         list = free;
       } else {
-        list.forEach((s, i) => { if (!checks[i].ok) notes.set(s, checks[i].reason); });
+        list.forEach((s, i) => { if (!checks[i].ok) notes.set(s, checks[i]); });
       }
     }
     const skipped = total - list.length - held - unreadable;
@@ -74,9 +74,9 @@ class GroupActions {
 
   /** The one question (a notification) of a destructive action: the folder, the count, the first titles (with the work in flight, if any), and what the action does. */
   askOnce(spec, label, list, notes = new Map()) {
-    const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}${notes.has(s) ? ` (${notes.get(s)})` : ''}`);
+    const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}${notes.has(s) ? ` (${notes.get(s).reason})` : ''}`);
     const more = list.length > MAX_TITLES_SHOWN ? [`and ${list.length - MAX_TITLES_SHOWN} more`] : [];
-    const busy = notes.size ? [`${notes.size} of them ${notes.size === 1 ? 'is' : 'are'} still busy: stopping ends that work and it is not restored.`, ''] : [];
+    const busy = notes.size ? [...tasks.batchLossLines([...notes.values()]), ''] : [];
     return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, '', ...busy, ...titles, ...more].join('\n'), spec.verb);
   }
 

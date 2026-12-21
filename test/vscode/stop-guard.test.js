@@ -447,3 +447,49 @@ test('two jobs on one conversation, one working: the explicit Stop and Kill stil
     t.cleanup();
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// RC-3: the question of a batch says "busy" only for work Familiar knows of; an unreadable count only "may" be work in flight.
+
+const BUSY_LINE = '1 of them is still busy: stopping ends that work and it is not restored.';
+const MAY_LINE = '1 of them has background tasks Familiar cannot read: stopping may end work in flight and it is not restored.';
+
+for (const [command, noun] of [['familiar.group.delete', 'Delete All'], ['familiar.group.kill', 'Kill All']]) {
+  test(`${noun}: an unreadable session is not counted as busy, a session with counted tasks is`, async () => {
+    const stub = killed();
+    const t = window({ answers: [] });
+    try {
+      const a = t.dir('proj-a');
+      unreadable(t, 1, a);
+      running(t, 2, a, 2);
+      const node = await groupNode(t, 'proj-a');
+      await t.command(command, node);
+      const { detail } = warnings(t)[0];
+      assert.ok(detail.includes(BUSY_LINE), 'known work is busy');
+      assert.ok(detail.includes(MAY_LINE), 'unreadable work only may be');
+      assert.match(detail, new RegExp(`· Chat 1 \\(.*${UNKNOWN}\\)`));
+      assert.doesNotMatch(detail, /2 of them are still busy/);
+      assert.doesNotMatch(detail, new RegExp(`still busy: ${UNKNOWN}`));
+    } finally {
+      stub.restore();
+      t.cleanup();
+    }
+  });
+
+  test(`${noun}: only unreadable sessions give only the "may" line`, async () => {
+    const stub = killed();
+    const t = window({ answers: [] });
+    try {
+      const a = t.dir('proj-a');
+      unreadable(t, 1, a);
+      const node = await groupNode(t, 'proj-a');
+      await t.command(command, node);
+      const { detail } = warnings(t)[0];
+      assert.ok(detail.includes(MAY_LINE));
+      assert.doesNotMatch(detail, /is still busy/);
+    } finally {
+      stub.restore();
+      t.cleanup();
+    }
+  });
+}

@@ -370,24 +370,23 @@ class Deletion {
     return { items, skipped };
   }
 
-  /** Map of the items to stop that are busy (working, or with background tasks) to their reason; one transcript read per running session, four at a time. */
+  /** Map of the items to stop that are busy (working, with background tasks, or tasks that cannot be read) to their guard; one transcript read per running row, four sessions at a time. */
   async busyOf(planned) {
     const running = planned.filter((i) => i.running.length);
     const guards = await util.mapLimit(running, CONCURRENCY, (i) => tasks.checkStopAll(i.running));
-    return new Map(running.flatMap((i, k) => (guards[k] ? [[i, guards[k].reason]] : [])));
+    return new Map(running.flatMap((i, k) => (guards[k] ? [[i, guards[k]]] : [])));
   }
 
   /** The detail of the one question of Delete All: what is stopped first, who is busy, the files, the first titles (busy ones first), what stays. */
   manyDetail(planned, busy, stops, folder) {
     const files = planned.reduce((sum, i) => sum + i.plan.items.reduce((n, it) => n + it.files, 0), 0);
-    const mark = (i) => (i.running.length ? ` (stopped first${busy.has(i) ? `; still busy: ${busy.get(i)}` : ''})` : '');
+    const mark = (i) => (i.running.length ? ` (stopped first${busy.has(i) ? `; ${busy.get(i).unknown ? '' : 'still busy: '}${busy.get(i).reason}` : ''})` : '');
     const shown = [...planned.filter((i) => busy.has(i)), ...planned.filter((i) => !busy.has(i))];
     const titles = shown.slice(0, MAX_TITLES_SHOWN).map((i) => `· ${text.forNotice(i.title)}${mark(i)}`);
     const more = planned.length > MAX_TITLES_SHOWN ? [`and ${planned.length - MAX_TITLES_SHOWN} more`] : [];
     const stopLine = stops ? [`${stops} of them run in Background and are stopped first: each process ends after its current step is interrupted.`] : [];
-    const busyLine = busy.size ? [`${busy.size} of them ${busy.size === 1 ? 'is' : 'are'} still busy: stopping ends that work and it is not restored.`] : [];
     const kept = folder ? `Only the conversations are deleted: the folder ${folder} and its files stay.` : 'Only the conversations are deleted: no folder or project file is touched.';
-    return [...stopLine, ...busyLine, trashLine(files, planned[0].plan.trashRoot), ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
+    return [...stopLine, ...tasks.batchLossLines([...busy.values()]), trashLine(files, planned[0].plan.trashRoot), ...titles, ...more, '', kept, trash.HISTORY_NOTE].join('\n');
   }
 
   /**

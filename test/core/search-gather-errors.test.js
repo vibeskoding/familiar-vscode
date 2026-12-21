@@ -33,6 +33,8 @@ async function assertOnlyTheBadFilesFail(files, badAt, options) {
 }
 
 test('gather: a symbolic link in place of a transcript gives [] for it and the search goes on (the link is never followed)', async (t) => {
+  // Like the other no-follow tests (N-11 in util.test.js): Windows has no O_NOFOLLOW, so the link is not refused there.
+  if (process.platform === 'win32') return t.skip('no O_NOFOLLOW on Windows');
   const files = fiveTranscripts();
   const target = path.join(path.dirname(files[0]), 'real-target.jsonl');
   fs.renameSync(files[2], target);

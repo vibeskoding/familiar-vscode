@@ -155,6 +155,14 @@ function bigTree(groups, per) {
   return { roots: () => Array.from({ length: groups }, (_, g) => node(g)), built, state };
 }
 
+test('listSignature: the hidden jobs of a row (the jobs Remove from Background records) are part of it, in a session row and in a folder\'s sessions', () => {
+  const row = (session) => ({ id: 'a', label: 'A', session });
+  assert.notEqual(listSignature([row({ id: 'j1' })]), listSignature([row({ id: 'j1', hiddenJobs: ['j2'] })]));
+  assert.notEqual(listSignature([row({ id: 'j1', hiddenJobs: ['j2'] })]), listSignature([row({ id: 'j1', hiddenJobs: ['j2', 'j3'] })]));
+  const folder = (sessions) => ({ id: 'f', label: 'F', folder: { section: 'background', key: 'k', label: 'F', unknown: false, sessions } });
+  assert.notEqual(listSignature([folder([{ id: 'j1' }])]), listSignature([folder([{ id: 'j1', hiddenJobs: ['j2'] }])]));
+});
+
 test('unitSignatures: with only the roots fetched, 10,000 rows below are never built; a fetched row, collapsed or not, is hashed', () => {
   const tree = bigTree(20, 500);
   const started = process.hrtime.bigint();

@@ -36,6 +36,10 @@ const roleOf = (sessionId) => Object.keys(S).find((k) => S[k] === sessionId);
 // ---------------------------------------------------------------------------------------------------------------------
 // Fixture loading and the fake config folder
 
+// The recorded pids of the fixtures (4243 to 4248) are replaced when they are loaded by pids that are not this process, its parent
+// or alive (`fakePid`): a runner whose own pid is one of the recorded numbers would otherwise be taken for a process of the fixtures.
+const PID = Object.fromEntries([4243, 4244, 4246, 4247, 4248].map((n) => [n, h.fakePid(n)]));
+
 const readFixture = (rel) => fs.readFileSync(path.join(FIXTURES, rel), 'utf8').replaceAll(CWD_PLACEHOLDER, JSON.stringify(CWD).slice(1, -1));
 const readJson = (rel) => JSON.parse(readFixture(rel));
 
@@ -46,7 +50,7 @@ function loadFixtures() {
   for (const name of fs.readdirSync(path.join(FIXTURES, 'transcripts')).filter((n) => n.endsWith('.jsonl'))) {
     transcripts[name.slice(0, -'.jsonl'.length)] = readFixture(`transcripts/${name}`).split('\n').filter(Boolean).map((l) => JSON.parse(l));
   }
-  return { agents: readJson('agents.json'), jobs, transcripts };
+  return { agents: readJson('agents.json').map((r) => (r.pid in PID ? { ...r, pid: PID[r.pid] } : r)), jobs, transcripts };
 }
 const PRISTINE = loadFixtures();
 const fresh = () => structuredClone(PRISTINE);
@@ -68,11 +72,11 @@ const transcriptFile = (cfg, sessionId) => path.join(cfg, 'projects', model.enco
 /** A process table like host.ProcessTable over the pids of the fixtures: two chat-panel chats (this window's and another's) and three jobs. */
 const fakeTable = () => {
   const rows = {
-    4243: { ppid: 1, command: 'claude --bg', startKey: 'K4243' },
-    4244: { ppid: 1, command: 'claude --bg', startKey: 'K4244' },
-    4246: { ppid: 1, command: 'claude --bg', startKey: 'K4246' },
-    4247: { ppid: process.pid, command: 'claude', startKey: 'K4247' },
-    4248: { ppid: h.fakePid(77), command: 'claude', startKey: 'K4248' },
+    [PID[4243]]: { ppid: h.fakePid(1), command: 'claude --bg', startKey: 'K4243' },
+    [PID[4244]]: { ppid: h.fakePid(1), command: 'claude --bg', startKey: 'K4244' },
+    [PID[4246]]: { ppid: h.fakePid(1), command: 'claude --bg', startKey: 'K4246' },
+    [PID[4247]]: { ppid: process.pid, command: 'claude', startKey: 'K4247' },
+    [PID[4248]]: { ppid: h.fakePid(77), command: 'claude', startKey: 'K4248' },
     [h.fakePid(77)]: { ppid: 1, command: 'code --type=extensionHost', startKey: 'K77' },
   };
   return {
@@ -86,7 +90,7 @@ const fakeTable = () => {
     },
   };
 };
-const BASE_PIDS = new Set([4243, 4244, 4246, 4247, 4248]);
+const BASE_PIDS = new Set(Object.values(PID));
 
 /** `claude agents --json --all` answering `agents`, listed through the real AgentsSource over config folder `cfg`. */
 async function listAgents(agents, cfg, table = fakeTable()) {
@@ -523,7 +527,7 @@ for (const field of caseNames) {
       const unreadable = UNREADABLE_LAUNCH.has(`${field}:${mode}`);
       assert.equal(pending, unreadable ? undefined : wanted, unreadable ? 'a launch that cannot be read: the count is unknown, never a number too low' : 'the recorded count');
       // The decision on the session: working in the listing keeps it guarded whatever the transcript says.
-      const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
+      const working = { kind: 'background', state: 'working', pid: PID[4244], id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
       assert.equal((await tasks.checkStop(working, { configDir: cfg })).ok, false);
       // The same session idle in the listing: the guard holds when the count is unknown (F2) and when it is recorded.
       const idle = { ...working, state: 'blocked', status: 'idle' };
@@ -546,7 +550,7 @@ for (const field of TRANSCRIPT_FIELDS.map((segments) => segments.join('.'))) {
     for (const view of Object.values(views)) assert.ok(typeof view.title === 'string' && Array.isArray(view.forkedFrom), 'a row is a row');
     const pending = await tasks.pendingBackgroundWork(transcriptFile(cfg, S.working));
     assert.ok(pending === undefined || (Number.isInteger(pending) && pending >= 0), 'a count, or unknown');
-    const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
+    const working = { kind: 'background', state: 'working', pid: PID[4244], id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
     assert.equal((await tasks.checkStop(working, { configDir: cfg })).ok, false);
     // The same session idle in the listing: a launch record whose fields changed type is launch-like but unreadable (F2), so the
     // count is unknown and an unknown count is not safe to stop without asking.
@@ -589,6 +593,6 @@ test('transcript: when no record of the tail carries a type, the count is unknow
   breakField(Object.values(fx.transcripts).flat(), ['message', 'content', WILDCARD, 'type'], 'remove');
   const cfg = materialise(fx);
   assert.equal(await tasks.pendingBackgroundWork(transcriptFile(cfg, S.working)), undefined);
-  const working = { kind: 'background', state: 'working', pid: 4244, id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
+  const working = { kind: 'background', state: 'working', pid: PID[4244], id: JOB.working, sessionId: S.working, cwd: CWD, startedAt: T0 };
   assert.equal((await tasks.checkStop(working, { configDir: cfg })).pendingCount, undefined);
 });

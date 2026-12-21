@@ -14,10 +14,12 @@ test.after(cleanup);
 
 /**
  * A fake git: `changed` files between the tag and HEAD, `files` as { '<rev>:<file>': text }; `ancestor` is a boolean or a function of the
- * tag; `published` (is the tag's GitHub Release published) likewise, or a function that throws. Nothing is published by default.
+ * tag; `published` (is the tag's regular GitHub Release published) and `candidate` (is the tag's GitHub Release a published
+ * pre-release) likewise, or a function that throws. No regular release is published by default, every candidate is.
  */
-function fakeGit({ tags = ['v0.9.0'], ancestor = true, published = false, changed = [], files = {} } = {}) {
-  return { tags: () => tags, isAncestor: (tag) => (typeof ancestor === 'function' ? ancestor(tag) : ancestor), releasePublished: (tag) => (typeof published === 'function' ? published(tag) : published), changedFiles: () => changed, show: (rev, file) => { const t = files[`${rev}:${file}`]; if (t === undefined) throw new Error('missing'); return t; } };
+function fakeGit({ tags = ['v0.9.0'], ancestor = true, published = false, candidate = true, changed = [], files = {} } = {}) {
+  const answer = (value, tag) => (typeof value === 'function' ? value(tag) : value);
+  return { tags: () => tags, isAncestor: (tag) => answer(ancestor, tag), releasePublished: (tag) => answer(published, tag), candidatePublished: (tag) => answer(candidate, tag), changedFiles: () => changed, show: (rev, file) => { const t = files[`${rev}:${file}`]; if (t === undefined) throw new Error('missing'); return t; } };
 }
 
 test('latestRcTag picks the highest v0.9.N numerically and ignores look-alikes', () => {
@@ -149,6 +151,24 @@ test('a long list of offending files is cut to 20 and counted', () => {
   assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed })), /f19\.js and 5 more/);
 });
 
+/** A stand-in for `gh`: `releases` maps a tag to the JSON of `gh release view`, `down` makes every call fail; records the calls. */
+function fakeGh({ releases = {}, down = false } = {}) {
+  const calls = [];
+  const runGh = (args) => {
+    calls.push(args);
+    if (down) throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'HTTP 401: Bad credentials' });
+    const found = releases[args[2]];
+    if (found === undefined) throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'release not found' });
+    return JSON.stringify(found);
+  };
+  return { runGh, calls };
+}
+
+const PRE = { isDraft: false, isPrerelease: true };
+const REGULAR = { isDraft: false, isPrerelease: false };
+/** The real git of `root` with a fake `gh`: v0.9.0 is a published pre-release unless `releases` says otherwise. */
+const rcGit = (root, releases = { 'v0.9.0': PRE }) => gitCli(root, { runGh: fakeGh({ releases }).runGh, repo: 'owner/name' });
+
 /** A real repository under .cache: one commit tagged v0.9.0 holding package.json, CHANGELOG.md, src/ and docs/. */
 function repoAtRc() {
   const root = tempDir('test-release-rc-');
@@ -175,21 +195,28 @@ test('real git: allow-listed edits pass, a src edit, a rename out of src and a d
   write('docs/new/x.md', 'x\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'final');
-  assert.equal(checkFinalAfterRc('1.0.0', gitCli(root)), 'v0.9.0');
-  const cli = () => execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
-  assert.match(cli(), /differs from v0\.9\.0 only in allow-listed files/);
+  assert.equal(checkFinalAfterRc('1.0.0', rcGit(root)), 'v0.9.0');
 
   write('package-lock.json', LOCK('1.0.0', { 'node_modules/a': { version: '9.9.9' } }));
   git('commit', '-q', '-a', '-m', 'bump a dependency');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /outside the allow-list.*package-lock\.json/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /outside the allow-list.*package-lock\.json/);
   write('package-lock.json', LOCK('1.0.0'));
   git('commit', '-q', '-a', '-m', 'revert the dependency');
-  assert.equal(checkFinalAfterRc('1.0.0', gitCli(root)), 'v0.9.0');
+  assert.equal(checkFinalAfterRc('1.0.0', rcGit(root)), 'v0.9.0');
 
   git('mv', 'src/a.js', 'docs/a.js');
   git('commit', '-q', '-m', 'move out of src');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /outside the allow-list.*src\/a\.js/);
-  assert.throws(cli, (e) => e.status === 1 && /^::error::Release candidate guard: /.test(e.stderr));
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /outside the allow-list.*src\/a\.js/);
+});
+
+test('the command line fails closed when the releases cannot be looked up (no repository, token or gh)', () => {
+  const { root, git, write } = repoAtRc();
+  write('package.json', MANIFEST({ version: '1.0.0' }));
+  git('commit', '-q', '-a', '-m', 'final');
+  const env = { ...process.env };
+  delete env.GITHUB_REPOSITORY;
+  delete env.GH_REPO;
+  assert.throws(() => execFileSync('node', [SCRIPT, '--root', root], { encoding: 'utf8', timeout: 20000, env, stdio: ['ignore', 'pipe', 'pipe'] }), (e) => e.status === 1 && /^::error::Release candidate guard: .*published as a pre-release.*v0\.9\.0: could not be checked/.test(e.stderr));
 });
 
 test('real git: a tag that is not an ancestor is refused', () => {
@@ -198,7 +225,7 @@ test('real git: a tag that is not an ancestor is refused', () => {
   write('package.json', MANIFEST({ version: '1.0.0' }));
   git('add', '-A');
   git('commit', '-q', '-m', 'unrelated');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /not an ancestor/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /not an ancestor/);
 });
 
 test('real git: a v0.9.N tag on the release commit does not count, and the older ancestor candidate is compared (appsec F3)', () => {
@@ -207,26 +234,13 @@ test('real git: a v0.9.N tag on the release commit does not count, and the older
   write('src/a.js', 'changed after the candidate\n');
   git('commit', '-q', '-a', '-m', 'final with a src change');
   git('tag', 'v0.9.99');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /differs from v0\.9\.0 outside the allow-list.*src\/a\.js/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /differs from v0\.9\.0 outside the allow-list.*src\/a\.js/);
   git('tag', '-d', 'v0.9.0');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /v0\.9\.99 is not an ancestor/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /v0\.9\.99 is not an ancestor/);
   // An annotated tag on the release commit is no different.
   git('tag', '-a', '-m', 'rc', 'v0.9.100');
-  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root)), /not an ancestor/);
+  assert.throws(() => checkFinalAfterRc('1.0.0', rcGit(root)), /not an ancestor/);
 });
-
-/** A stand-in for `gh`: `releases` maps a tag to the JSON of `gh release view`, `down` makes every call fail; records the calls. */
-function fakeGh({ releases = {}, down = false } = {}) {
-  const calls = [];
-  const runGh = (args) => {
-    calls.push(args);
-    if (down) throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'HTTP 401: Bad credentials' });
-    const found = releases[args[2]];
-    if (found === undefined) throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'release not found' });
-    return JSON.stringify(found);
-  };
-  return { runGh, calls };
-}
 
 test('real git and a fake gh: 1.0.1 is held to the candidate until v1.0.0 has a published regular release', () => {
   const { root, git, write } = repoAtRc();
@@ -238,14 +252,49 @@ test('real git and a fake gh: 1.0.1 is held to the candidate until v1.0.0 has a 
   git('commit', '-q', '-a', '-m', 'bump to 1.0.1');
   const check = (gh) => checkFinalAfterRc('1.0.1', gitCli(root, { runGh: gh.runGh, repo: 'owner/name' }));
 
-  const none = fakeGh();
+  const none = fakeGh({ releases: { 'v0.9.0': PRE } });
   assert.throws(() => check(none), /outside the allow-list.*src\/a\.js.*v1\.0\.0: no published regular GitHub Release/);
-  assert.deepEqual(none.calls, [['release', 'view', 'v1.0.0', '--repo', 'owner/name', '--json', 'isDraft,isPrerelease']]);
+  assert.deepEqual(none.calls, [['release', 'view', 'v1.0.0', '--repo', 'owner/name', '--json', 'isDraft,isPrerelease'], ['release', 'view', 'v0.9.0', '--repo', 'owner/name', '--json', 'isDraft,isPrerelease']]);
 
   for (const [what, release] of [['a pre-release', { isDraft: false, isPrerelease: true }], ['a draft', { isDraft: true, isPrerelease: false }], ['an answer without the fields', {}]]) {
-    assert.throws(() => check(fakeGh({ releases: { 'v1.0.0': release } })), /outside the allow-list/, what);
+    assert.throws(() => check(fakeGh({ releases: { 'v0.9.0': PRE, 'v1.0.0': release } })), /outside the allow-list/, what);
   }
   assert.throws(() => check(fakeGh({ down: true })), /v1\.0\.0: could not be checked \(Command failed: gh release view\)/, 'a token or network failure fails closed');
 
-  assert.equal(check(fakeGh({ releases: { 'v1.0.0': { isDraft: false, isPrerelease: false } } })), undefined, 'published: the guard is over');
+  assert.equal(check(fakeGh({ releases: { 'v0.9.0': PRE, 'v1.0.0': REGULAR } })), undefined, 'published: the guard is over');
+});
+
+test('L-2: the candidate must have a published pre-release GitHub Release; a refused or draft one does not count', () => {
+  const changed = ['CHANGELOG.md'];
+  assert.equal(checkFinalAfterRc('1.0.0', fakeGit({ changed, candidate: true })), 'v0.9.0', 'published pre-release: passes');
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed, candidate: false })), /published as a pre-release.*v0\.9\.0: no published pre-release GitHub Release/, 'never published, refused, draft or a regular release');
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ changed, candidate: () => { throw new Error('HTTP 502: Bad Gateway\nmore'); } })), /v0\.9\.0: could not be checked \(HTTP 502: Bad Gateway\)/, 'a failed lookup fails closed');
+  // A refused newest candidate is skipped; the older published one is the base, and the changes since it are judged as before.
+  const only2 = (tag) => tag === 'v0.9.2';
+  const tags = ['v0.9.2', 'v0.9.4'];
+  assert.equal(checkFinalAfterRc('1.0.0', fakeGit({ tags, candidate: only2, changed })), 'v0.9.2');
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags, candidate: only2, changed: ['src/a.js'] })), /differs from v0\.9\.2 outside the allow-list.*v0\.9\.4: no published pre-release/);
+  // The lookups are bounded and only made for ancestors.
+  const asked = [];
+  const many = Array.from({ length: 8 }, (_, i) => `v0.9.${i}`);
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags: many, candidate: (t) => { asked.push(t); return false; } })), /published as a pre-release/);
+  assert.deepEqual(asked, ['v0.9.7', 'v0.9.6', 'v0.9.5', 'v0.9.4', 'v0.9.3']);
+  asked.length = 0;
+  assert.throws(() => checkFinalAfterRc('1.0.0', fakeGit({ tags: many, ancestor: false, candidate: (t) => { asked.push(t); return true; } })), /not an ancestor/);
+  assert.deepEqual(asked, [], 'no lookup for a tag that is not behind the commit');
+});
+
+test('L-2 with real git and a fake gh: published pre-release, never published, draft, regular and lookup failure', () => {
+  const { root, git, write } = repoAtRc();
+  write('package.json', MANIFEST({ version: '1.0.0' }));
+  write('CHANGELOG.md', 'new\n');
+  git('commit', '-q', '-a', '-m', 'final');
+  const check = (releases) => checkFinalAfterRc('1.0.0', rcGit(root, releases));
+  assert.equal(check({ 'v0.9.0': PRE }), 'v0.9.0', 'a published pre-release');
+  assert.throws(() => check({}), /published as a pre-release.*v0\.9\.0: no published pre-release GitHub Release/, 'refused or never published: release not found');
+  assert.throws(() => check({ 'v0.9.0': { isDraft: true, isPrerelease: true } }), /v0\.9\.0: no published pre-release/, 'a draft');
+  assert.throws(() => check({ 'v0.9.0': REGULAR }), /v0\.9\.0: no published pre-release/, 'a regular release instead of a pre-release');
+  assert.throws(() => check({ 'v0.9.0': {} }), /v0\.9\.0: no published pre-release/, 'an answer without the fields');
+  const down = fakeGh({ down: true });
+  assert.throws(() => checkFinalAfterRc('1.0.0', gitCli(root, { runGh: down.runGh, repo: 'owner/name' })), /v0\.9\.0: could not be checked \(Command failed: gh release view\)/, 'a token or network failure fails closed');
 });

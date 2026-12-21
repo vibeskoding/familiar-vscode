@@ -5,8 +5,10 @@
 // regular release: one that has an earlier tag v1.* or higher as a strict ancestor WITH a published GitHub Release that is neither
 // a draft nor a pre-release; a tag alone proves nothing, a refused release run leaves its tag behind, and a release that cannot be
 // looked up counts as not published, so the guard applies):
-//   1. The candidate is the newest v0.9.N (by N) that is a STRICT ancestor of the commit being released. A tag v0.9.N on the
-//      release commit itself does not count: it would compare the commit with itself and pass any change (appsec F3).
+//   1. The candidate is the newest v0.9.N (by N) that is a STRICT ancestor of the commit being released AND has a published GitHub
+//      Release that is a pre-release and not a draft: a tag alone proves nothing, a refused release run leaves its tag behind
+//      (appsec L-2), and a release that cannot be looked up counts as not published. A tag v0.9.N on the release commit itself does
+//      not count: it would compare the commit with itself and pass any change (appsec F3).
 //   2. Every file that differs between that tag and the commit (renames shown as delete plus add) must be on the
 //      allow-list: CHANGELOG.md, README.md, anything under docs/, package.json when it differs only in its top-level
 //      "version", and package-lock.json when it differs only in its two root version fields ("version" and
@@ -32,6 +34,7 @@ const GIT_TIMEOUT_MS = 30000;
 const MAX_LISTED = 20;
 const MAX_RELEASE_CHECKS = 5;
 const NOT_PUBLISHED = 'no published regular GitHub Release';
+const NOT_PUBLISHED_RC = 'no published pre-release GitHub Release (missing, a draft, or not marked pre-release)';
 
 /** The tags v0.9.N, highest N first. O(t log t) in the tags. */
 function rcTagsNewestFirst(tags) {
@@ -84,13 +87,56 @@ function regularTagsNewestFirst(tags) {
   return parsed.sort((a, b) => b.v[0] - a.v[0] || b.v[1] - a.v[1] || b.v[2] - a.v[2]).map((x) => x.tag);
 }
 
+/** The trailing note that lists the tags behind the commit that did not count, or nothing. */
+const noteOf = (unconfirmed) => (unconfirmed.length > 0 ? ` (tags behind this commit that do not count: ${unconfirmed.join('; ')})` : '');
+
+/** First line of an error, for a one-line note. */
+const firstLine = (e) => String(e.message).split('\n')[0];
+
 /**
- * `git` is { tags(): string[], isAncestor(tag): boolean, releasePublished(tag): boolean, changedFiles(tag): string[],
- * show(rev, file): string }. `isAncestor` is strict: a tag on the commit being released is not an ancestor of it.
- * `releasePublished` is true only for a published GitHub Release of the tag that is neither a draft nor a pre-release; it may
- * throw (no token, no network), which counts as not published.
+ * The newest regular tag behind the commit whose release is published (the guard is then over), or undefined. The `unconfirmed`
+ * notes collect each tag that did not end it. At most MAX_RELEASE_CHECKS lookups.
+ */
+function publishedRegularBehind(tags, git, unconfirmed) {
+  for (const tag of regularTagsNewestFirst(tags).filter((t) => git.isAncestor(t)).slice(0, MAX_RELEASE_CHECKS)) {
+    try {
+      if (git.releasePublished(tag)) return tag;
+      unconfirmed.push(`${tag}: ${NOT_PUBLISHED}`);
+    } catch (e) {
+      unconfirmed.push(`${tag}: could not be checked (${firstLine(e)})`);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The newest v0.9.N behind the commit whose release is published as a pre-release; `behind` counts the candidate tags that are
+ * ancestors (zero tells "not an ancestor" from "never published"). Lookups only for ancestors, at most MAX_RELEASE_CHECKS.
+ */
+function soakedCandidate(candidates, git, unconfirmed) {
+  let behind = 0;
+  for (const tag of candidates) {
+    if (!git.isAncestor(tag)) continue;
+    behind += 1;
+    try {
+      if (git.candidatePublished(tag)) return { rc: tag, behind };
+      unconfirmed.push(`${tag}: ${NOT_PUBLISHED_RC}`);
+    } catch (e) {
+      unconfirmed.push(`${tag}: could not be checked (${firstLine(e)})`);
+    }
+    if (behind >= MAX_RELEASE_CHECKS) break;
+  }
+  return { rc: undefined, behind };
+}
+
+/**
+ * `git` is { tags(): string[], isAncestor(tag): boolean, releasePublished(tag): boolean, candidatePublished(tag): boolean,
+ * changedFiles(tag): string[], show(rev, file): string }. `isAncestor` is strict: a tag on the commit being released is not an
+ * ancestor of it. `releasePublished` is true only for a published GitHub Release of the tag that is neither a draft nor a
+ * pre-release; `candidatePublished` only for one that is a pre-release and not a draft. Both may throw (no token, no network),
+ * which counts as not published.
  * Returns the tag compared against, or undefined when the guard does not apply; throws when the release is refused.
- * At most one `isAncestor` call per tag and MAX_RELEASE_CHECKS `releasePublished` calls; each is bounded by its timeout.
+ * At most one `isAncestor` call per tag and MAX_RELEASE_CHECKS lookups of each kind; each is bounded by its timeout.
  */
 function checkFinalAfterRc(version, git) {
   if (compareVersions(version, FIRST_REGULAR.join('.')) < 0) return undefined;
@@ -98,19 +144,13 @@ function checkFinalAfterRc(version, git) {
   // A regular release that is published and behind this commit means the soak was done for the first one: later releases pass.
   // A tag whose release was refused (red CI, a marker) is left in the repository and proves nothing.
   const unconfirmed = [];
-  for (const tag of regularTagsNewestFirst(tags).filter((t) => git.isAncestor(t)).slice(0, MAX_RELEASE_CHECKS)) {
-    try {
-      if (git.releasePublished(tag)) return undefined;
-      unconfirmed.push(`${tag}: ${NOT_PUBLISHED}`);
-    } catch (e) {
-      unconfirmed.push(`${tag}: could not be checked (${String(e.message).split('\n')[0]})`);
-    }
-  }
-  const note = unconfirmed.length > 0 ? ` (regular tags behind this commit that do not end the guard: ${unconfirmed.join('; ')})` : '';
+  if (publishedRegularBehind(tags, git, unconfirmed)) return undefined;
   const candidates = rcTagsNewestFirst(tags);
-  if (candidates.length === 0) throw new Error(`${version} is the first regular release and needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first${note}`);
-  const rc = candidates.find((t) => git.isAncestor(t));
-  if (!rc) throw new Error(`${candidates.join(', ')} ${candidates.length === 1 ? 'is' : 'are'} not an ancestor of this commit (a tag on the release commit itself does not count); ${version} must be built on the soaked candidate${note}`);
+  if (candidates.length === 0) throw new Error(`${version} is the first regular release and needs a published release candidate: no tag v0.9.N exists. Release and soak 0.9.x first${noteOf(unconfirmed)}`);
+  const { rc, behind } = soakedCandidate(candidates, git, unconfirmed);
+  const note = noteOf(unconfirmed);
+  if (behind === 0) throw new Error(`${candidates.join(', ')} ${candidates.length === 1 ? 'is' : 'are'} not an ancestor of this commit (a tag on the release commit itself does not count); ${version} must be built on the soaked candidate${note}`);
+  if (!rc) throw new Error(`${version} must be built on a release candidate that was published as a pre-release, and none of the tags v0.9.N behind this commit was${note}. Publish and soak a candidate first`);
   const outside = git.changedFiles(rc).filter((file) => {
     if (file === 'package.json' || file === 'package-lock.json') return !manifestDiffersOnlyInVersion(git, rc, file);
     return !isAllowedPath(file);
@@ -134,6 +174,20 @@ function runGhCli(args, root) {
  */
 function gitCli(root, { runGh = runGhCli, repo = process.env.GITHUB_REPOSITORY } = {}) {
   const run = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  /** 'regular', 'prerelease' or 'other' (draft, missing fields) for the Release of `tag`; 'none' when there is none; throws on any other failure. */
+  const releaseState = (tag) => {
+    let out;
+    try {
+      out = runGh(['release', 'view', tag, ...(repo ? ['--repo', repo] : []), '--json', 'isDraft,isPrerelease'], root);
+    } catch (e) {
+      if (/release not found/i.test(`${e.stderr || ''}${e.message || ''}`)) return 'none';
+      throw e;
+    }
+    const release = JSON.parse(out);
+    if (release.isDraft !== false) return 'other';
+    if (release.isPrerelease === false) return 'regular';
+    return release.isPrerelease === true ? 'prerelease' : 'other';
+  };
   return {
     tags: () => run(['tag', '--list', 'v*']).split('\n').filter(Boolean),
     isAncestor(tag) {
@@ -147,17 +201,8 @@ function gitCli(root, { runGh = runGhCli, repo = process.env.GITHUB_REPOSITORY }
         throw e;
       }
     },
-    releasePublished(tag) {
-      let out;
-      try {
-        out = runGh(['release', 'view', tag, ...(repo ? ['--repo', repo] : []), '--json', 'isDraft,isPrerelease'], root);
-      } catch (e) {
-        if (/release not found/i.test(`${e.stderr || ''}${e.message || ''}`)) return false;
-        throw e;
-      }
-      const release = JSON.parse(out);
-      return release.isDraft === false && release.isPrerelease === false;
-    },
+    releasePublished: (tag) => releaseState(tag) === 'regular',
+    candidatePublished: (tag) => releaseState(tag) === 'prerelease',
     changedFiles: (tag) => run(['diff', '--name-only', '--no-renames', '-z', `refs/tags/${tag}`, 'HEAD']).split('\0').filter(Boolean),
     show: (rev, file) => run(['show', `${rev === 'HEAD' ? 'HEAD' : `refs/tags/${rev}`}:${file}`]),
   };

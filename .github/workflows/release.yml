@@ -126,7 +126,9 @@ jobs:
       # must be the soaked release candidate with a new version string: refused
       # when anything outside the version fields of package.json and
       # package-lock.json, CHANGELOG.md, README.md and docs/ differs from the
-      # newest v0.9.N tag that is an ancestor of the commit. Versions below
+      # newest v0.9.N tag that is an ancestor of the commit and has a published
+      # pre-release GitHub Release (a tag whose release run was refused, a
+      # draft, or a release that cannot be looked up does not count). Versions below
       # 1.0.0 pass, and so do later regular releases once a v1+ tag behind the
       # commit has a published GitHub Release (neither draft nor pre-release;
       # a tag alone does not count, and a release that cannot be looked up

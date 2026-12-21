@@ -24,11 +24,28 @@ function relativeTime(ms, now = Date.now()) {
 }
 
 
+/** `seen` with what `row` adds: the first name, the first title and the first folder found. */
+function merge(seen, row) {
+  seen.name = seen.name || text.cleanDisplay(row.name);
+  seen.title = seen.title || text.cleanDisplay(row.title);
+  seen.cwd = seen.cwd || (typeof row.cwd === 'string' ? row.cwd : undefined);
+  return seen;
+}
+
+const labelFrom = ({ name, title, cwd }) => name || title || model.labelOf({ cwd });
+
+/**
+ * The label of one session from every row that knows it (the History list, a tab title and a rename all use this one rule): the first
+ * name, else the first title, else its folder's name, else `session`. O(rows).
+ */
+function labelOf(rows) {
+  return labelFrom(rows.reduce((seen, row) => merge(seen, row), { name: '', title: '', cwd: undefined }));
+}
+
 /**
  * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
  * newest activity first (ties by label), at most `max`. A row of another shape, a session a newer one continued, and a chat with no
- * conversation yet are left out. The label is the first name found among the rows of the session, else the first title, else its
- * folder's name.
+ * conversation yet are left out. The label is `labelOf` the rows of the session.
  * O(n log n) time, O(n) space.
  */
 function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
@@ -36,20 +53,13 @@ function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
   for (const row of rows) {
     if (!row || !ids.isSessionId(row.sessionId) || row.continued || (row.empty && !row.pid)) continue;
     const at = model.lastActive(row, now);
-    const seen = bySession.get(row.sessionId);
-    const cwd = typeof row.cwd === 'string' ? row.cwd : undefined;
-    if (!seen) {
-      bySession.set(row.sessionId, { sessionId: row.sessionId, name: text.cleanDisplay(row.name), title: text.cleanDisplay(row.title), cwd, at });
-      continue;
-    }
+    const seen = bySession.get(row.sessionId) || { sessionId: row.sessionId, name: '', title: '', cwd: undefined, at };
+    bySession.set(row.sessionId, merge(seen, row));
     seen.at = Math.max(seen.at, at);
-    seen.name = seen.name || text.cleanDisplay(row.name);
-    seen.title = seen.title || text.cleanDisplay(row.title);
-    seen.cwd = seen.cwd || cwd;
   }
-  const entries = [...bySession.values()].map(({ name, title, ...e }) => ({ ...e, label: name || title || model.labelOf({ cwd: e.cwd }), time: relativeTime(e.at, now) }));
+  const entries = [...bySession.values()].map(({ name, title, ...e }) => ({ ...e, label: labelFrom({ name, title, cwd: e.cwd }), time: relativeTime(e.at, now) }));
   entries.sort((a, b) => b.at - a.at || a.label.localeCompare(b.label));
   return entries.slice(0, max);
 }
 
-module.exports = { historyEntries, relativeTime, MAX_ENTRIES };
+module.exports = { historyEntries, labelOf, relativeTime, MAX_ENTRIES };

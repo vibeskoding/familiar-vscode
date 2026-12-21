@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyEntries, relativeTime, MAX_ENTRIES } = require('../../src/core/panel-history');
+const { historyEntries, labelOf, relativeTime, MAX_ENTRIES } = require('../../src/core/panel-history');
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MIN = 60000;
@@ -68,4 +68,14 @@ test('historyEntries: capped at the maximum, keeping the newest (limit - 1, limi
   assert.equal(over[0].label, 's0');
   assert.equal(over[over.length - 1].label, `s${MAX_ENTRIES - 1}`, 'the oldest is the one dropped');
   assert.equal(historyEntries(make(10), NOW, 3).length, 3);
+});
+
+test('labelOf: the first name of any row, else the first title, else the folder, else "session" (one rule for the list, the tab and a rename)', () => {
+  assert.equal(labelOf([{ title: 'ai title', cwd: '/w/f' }, { name: 'Docs sweep' }]), 'Docs sweep', 'a name beats a title, whichever row comes first');
+  assert.equal(labelOf([{ title: ' first\n' }, { title: 'second' }]), 'first');
+  assert.equal(labelOf([{ cwd: '/w/some-folder' }, {}]), 'some-folder');
+  assert.equal(labelOf([]), 'session');
+  assert.equal(labelOf([{ name: '\u202e\u0007 ' }, { title: 'x' }]), 'x', 'a name that cleans to nothing is no name');
+  const rows = [project(1, 'ai title', 5), { sessionId: sid(1), name: 'Docs sweep', updatedAt: NOW - MIN }];
+  assert.equal(historyEntries(rows, NOW)[0].label, labelOf(rows), 'the list shows what the tab shows');
 });

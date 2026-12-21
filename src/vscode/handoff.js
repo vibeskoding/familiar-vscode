@@ -409,6 +409,12 @@ class Handoff {
       // The job this hand-off is about, not the first one of the session: a second job (another window resumed it) must not lend its state or process.
       const current = rows.find((x) => x.kind === 'background' && x.id === s.id);
       if (rows.length && !current) return;
+      // A second running job of the same conversation (another window resumed it): the panel would resume the conversation next to it, a
+      // fork, and only this job is stopped here. Nothing is stopped or opened; the user stops the other job first (security review L-7).
+      if (current && rows.some((x) => x !== current && x.kind === 'background' && x.id !== current.id && model.isRunningJob(x))) {
+        notify.info(`"${text.forNotice(model.labelOf(s))}" also runs as another background job, so it was left as it is: opening it in the chat panel next to that job would fork the conversation. Stop the other job first, then open it again.`);
+        return;
+      }
       if (current) s = { ...s, pid: current.pid, startKey: current.startKey, startedAt: current.startedAt, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s, { ownCdJob });

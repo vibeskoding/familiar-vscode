@@ -33,10 +33,10 @@ function setup() {
   return { t, calls, handoff, row, messages: (level) => t.fake.state.messages.filter((m) => m.level === level) };
 }
 
-test('N-12: a busy job of the same session listed first is not charged to the job being opened', async () => {
+test('N-12: a finished job of the same session listed first is not charged to the job being opened', async () => {
   const x = setup();
   try {
-    const other = x.row({ id: OTHER, pid: DEAD_PID, state: 'working', status: 'busy' });
+    const other = x.row({ id: OTHER, state: 'failed', endState: 'failed' });
     const mine = x.row({ state: 'done' });
     x.t.rows.push(other, mine);
     await x.handoff.handToPanel(mine);
@@ -52,7 +52,7 @@ test('N-12: a busy job of the same session listed first is not charged to the jo
 test('N-12: the job being opened is the one that is stopped, with its own process', async () => {
   const x = setup();
   try {
-    const other = x.row({ id: OTHER, pid: 111, startKey: 'other-start', state: 'done' });
+    const other = x.row({ id: OTHER, startKey: 'other-start', state: 'done' });
     const mine = x.row({ pid: DEAD_PID, startKey: 'my-start', state: 'blocked', status: 'waiting' });
     x.t.rows.push(other, mine);
     await x.handoff.handToPanel(mine);
@@ -61,6 +61,26 @@ test('N-12: the job being opened is the one that is stopped, with its own proces
     x.t.cleanup();
   }
 });
+
+for (const [name, mineRow] of [['an idle', { state: 'blocked', status: 'waiting', pid: DEAD_PID }], ['a finished', { state: 'done' }]]) {
+  for (const otherFirst of [true, false]) {
+    test(`L-7: ${name} job is not opened in the panel while a second job of the session runs (${otherFirst ? 'the other' : 'this'} job listed first): nothing is stopped, removed or opened`, async () => {
+      const x = setup();
+      try {
+        const other = x.row({ id: OTHER, pid: DEAD_PID, state: 'working', status: 'busy' });
+        const mine = x.row(mineRow);
+        x.t.rows.push(...(otherFirst ? [other, mine] : [mine, other]));
+        await x.handoff.handToPanel(mine);
+        assert.deepEqual(x.calls.stop, []);
+        assert.deepEqual(x.calls.rm, []);
+        assert.deepEqual(x.t.fake.state.opened, []);
+        assert.equal(x.messages('info').filter((m) => /also runs as another background job/.test(m.message)).length, 1, 'said once');
+      } finally {
+        x.t.cleanup();
+      }
+    });
+  }
+}
 
 test('N-12: when the job being opened is no longer listed, another job of the session is neither stopped nor removed', async () => {
   const x = setup();

@@ -92,7 +92,9 @@ test('every inline row action is also in the row\'s context menu, so a keyboard 
 });
 
 // The views under test, bound to a fresh fake editor; `data` is the slice of the extension's state the providers read.
-const WORK = path.join(path.sep, 'w', 'repo');
+// An absolute path on this OS: Windows needs a drive (`\\w\\repo` is drive-relative, and Familiar treats it as no folder at all).
+const ROOT = process.platform === 'win32' ? 'C:\\' : path.sep;
+const WORK = path.join(ROOT, 'w', 'repo');
 const NOW = Date.now();
 const MINUTE = 60 * 1000;
 function load() {
@@ -126,7 +128,7 @@ test('a folder below this window\'s folder is "inside this window\'s folder", no
 test('in a two-folder window each root says "this window\'s folder" and a sub-folder of the second root is "inside" (no root is an "other folder")', () => {
   const t = load();
   try {
-    const second = path.join(path.sep, 'w', 'second');
+    const second = path.join(ROOT, 'w', 'second');
     const provider = new t.ProjectsProvider(t.data({ folders: [WORK, second], projects: [saved(1, WORK), saved(2, path.join(second, 'pkg'))] }));
     const label = (name) => provider.roots().find((n) => n.label === name).accessibilityInformation.label;
     assert.match(label('repo'), /^repo, this window's folder, 1 session: 1 done, /);

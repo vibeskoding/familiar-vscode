@@ -85,7 +85,8 @@ test('it copies the report to the clipboard and confirms with one short non-moda
     assert.equal(lineOf(text, 'Workspace trust'), 'trusted');
     assert.equal(lineOf(text, 'Official Claude Code extension'), 'installed');
     assert.equal(lineOf(text, 'Last CLI error class'), 'none');
-    assert.match(lineOf(text, 'Window heartbeat'), /^(ok|pending|no-start-key) /);
+    // The first heartbeat may still be running (the Windows process query is slow): `pending` has no age yet.
+    assert.match(lineOf(text, 'Window heartbeat'), /^(ok|pending|no-start-key)( |$)/);
     assert.deepEqual(w.run.fake.state.opened, [], 'nothing is opened');
   } finally {
     w.cleanup();

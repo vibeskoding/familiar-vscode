@@ -49,17 +49,19 @@ test('isExtensionHost: false for the 1.151.1 lines (space and NUL separated), tr
 });
 
 test('AgentsSource over the 1.151.1 lines: a chat under an unregistered NodeService host or a terminal is not "in another window"; a registered host and the old shape are', async () => {
-  const agents = [1, 2, 3, 4, 5].map((n) => ({ kind: 'interactive', pid: n * 100, sessionId: sid(n), cwd }));
-  agents.push({ kind: 'background', id: '99ee0aa8', pid: 600, sessionId: sid(6), cwd });
+  // Fake pids that are neither this process, its parent nor alive: a parent equal to `process.pid` would read as "this window's panel".
+  const P = h.fakePid;
+  const agents = [1, 2, 3, 4, 5].map((n) => ({ kind: 'interactive', pid: P(n * 100), sessionId: sid(n), cwd }));
+  agents.push({ kind: 'background', id: '99ee0aa8', pid: P(600), sessionId: sid(6), cwd });
   const table = tableOf({
-    100: { ppid: 1100, command: 'claude', startKey: 'K100' }, 1100: { ppid: 1, command: LINES.extensionHostLine, startKey: 'H1100' },
-    200: { ppid: 1200, command: 'claude', startKey: 'K200' }, 1200: { ppid: 1300, command: '-zsh', startKey: 'H1200' }, 1300: { ppid: 1, command: LINES.ptyHostLine, startKey: 'H1300' },
-    300: { ppid: 1400, command: 'claude', startKey: 'K300' }, 1400: { ppid: 1, command: LINES.extensionHostLine, startKey: 'H1400' },
-    400: { ppid: 1500, command: 'claude', startKey: 'K400' }, 1500: { ppid: 1, command: LINES.oldExtensionHostLine, startKey: 'H1500' },
-    500: { ppid: 1100, command: 'claude', startKey: 'K500' },
-    600: { ppid: 1100, command: 'claude --bg', startKey: 'K600' },
+    [P(100)]: { ppid: P(1100), command: 'claude', startKey: 'K100' }, [P(1100)]: { ppid: P(1), command: LINES.extensionHostLine, startKey: 'H1100' },
+    [P(200)]: { ppid: P(1200), command: 'claude', startKey: 'K200' }, [P(1200)]: { ppid: P(1300), command: '-zsh', startKey: 'H1200' }, [P(1300)]: { ppid: P(1), command: LINES.ptyHostLine, startKey: 'H1300' },
+    [P(300)]: { ppid: P(1400), command: 'claude', startKey: 'K300' }, [P(1400)]: { ppid: P(1), command: LINES.extensionHostLine, startKey: 'H1400' },
+    [P(400)]: { ppid: P(1500), command: 'claude', startKey: 'K400' }, [P(1500)]: { ppid: P(1), command: LINES.oldExtensionHostLine, startKey: 'H1500' },
+    [P(500)]: { ppid: P(1100), command: 'claude', startKey: 'K500' },
+    [P(600)]: { ppid: P(1100), command: 'claude --bg', startKey: 'K600' },
   });
-  const registered = [{ pid: 1400, startKey: 'H1400' }];
+  const registered = [{ pid: P(1400), startKey: 'H1400' }];
   const src = new sources.AgentsSource(() => 'claude', { table, configDir: h.tempDir(), runner: async () => JSON.stringify(agents), windows: () => registered });
   const rows = await src.list();
   const by = (n) => rows.find((r) => r.sessionId === sid(n));

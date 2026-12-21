@@ -72,8 +72,8 @@ const fakeTable = () => {
     4244: { ppid: 1, command: 'claude --bg', startKey: 'K4244' },
     4246: { ppid: 1, command: 'claude --bg', startKey: 'K4246' },
     4247: { ppid: process.pid, command: 'claude', startKey: 'K4247' },
-    4248: { ppid: 77, command: 'claude', startKey: 'K4248' },
-    77: { ppid: 1, command: 'code --type=extensionHost', startKey: 'K77' },
+    4248: { ppid: h.fakePid(77), command: 'claude', startKey: 'K4248' },
+    [h.fakePid(77)]: { ppid: 1, command: 'code --type=extensionHost', startKey: 'K77' },
   };
   return {
     async snapshot(pids) {

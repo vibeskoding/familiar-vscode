@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { removeTreeBestEffort } = require('../support/remove-tree');
+const { alive } = require('../../src/core/host');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const CACHE = path.join(REPO, '.cache');
@@ -44,4 +45,17 @@ function writeJsonl(file, lines, mtime) {
 const user = (text, extra = {}) => ({ type: 'user', message: { role: 'user', content: text }, ...extra });
 const assistant = (text, extra = {}) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] }, ...extra });
 
-module.exports = { REPO, CACHE, isUnderCache, tempDir, cleanup, createdDirs, writeJsonl, user, assistant };
+/**
+ * A fake process id for a process table test: `n` (a small logical number) maps to a pid that is not this process, not its parent
+ * and not alive, so no code that compares a pid with `process.pid` (`AgentsSource.mark`: a parent equal to it is "this window's
+ * panel") can be fooled by the pid the runner happened to get. Same `n`, same pid; different `n`, different pid. O(1) per call.
+ */
+const FAKE_PID_BASE = 5000000;
+function fakePid(n) {
+  let offset = FAKE_PID_BASE;
+  const clashes = (pid) => pid === process.pid || pid === process.ppid || alive(pid);
+  while (clashes(offset + n)) offset += 1000;
+  return offset + n;
+}
+
+module.exports = { REPO, CACHE, fakePid, isUnderCache, tempDir, cleanup, createdDirs, writeJsonl, user, assistant };

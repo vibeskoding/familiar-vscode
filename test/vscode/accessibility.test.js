@@ -99,16 +99,33 @@ const NOW = Date.now();
 const MINUTE = 60 * 1000;
 function load() {
   const hook = installFake(createFake());
-  const { ProjectsProvider, BackgroundProvider, SearchProvider } = require('../../src/vscode/views');
+  const { ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider } = require('../../src/vscode/views');
   const { model } = require('../../src/core');
   const data = (extra = {}) => ({
     folders: [WORK], compare: () => model.byName, store: () => ({ alias: {} }), retryable: () => false, sessions: [], projects: [], background: () => [], panelRows: () => [],
     archived: () => false, agentsLoaded: true, projectsLoading: false, groupBy: () => 'folder', folderGroups: () => [], ...extra,
   });
-  return { done: hook.uninstall, ProjectsProvider, BackgroundProvider, SearchProvider, data };
+  return { done: hook.uninstall, ProjectsProvider, BackgroundProvider, ArchivedProvider, SearchProvider, data };
 }
 const saved = (n, cwd) => ({ sessionId: `0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e${String(n).padStart(2, '0')}`, cwd, title: `Saved ${n}`, endState: 'done', lastActivity: NOW - 5 * MINUTE });
 const job = (n, state, over = {}) => ({ kind: 'background', id: `ab12cd${String(n).padStart(2, '0')}`, sessionId: `1d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e${String(n).padStart(2, '0')}`, name: `Job ${n}`, cwd: WORK, state, lastActivity: NOW - 5 * MINUTE, ...over });
+
+test('before the first listing the Background and Archived views show a loading row that screen readers announce, and a loaded view shows none', () => {
+  const t = load();
+  try {
+    const background = new t.BackgroundProvider(t.data({ agentsLoaded: false })).roots();
+    assert.equal(background.length, 1);
+    assert.equal(background[0].label, 'Loading background sessions…');
+    assert.equal(background[0].accessibilityInformation.label, 'Loading background sessions');
+    assert.equal(background[0].accessibilityInformation.role, 'treeitem');
+    assert.equal(background[0].iconPath.id, 'loading~spin');
+    const archived = new t.ArchivedProvider(t.data({ agentsLoaded: false })).roots();
+    assert.deepEqual(archived.map((n) => [n.label, n.accessibilityInformation.label]), [['Loading archived sessions…', 'Loading archived sessions']]);
+    assert.deepEqual(new t.BackgroundProvider(t.data({ agentsLoaded: true })).roots(), [], 'loaded and empty: no row at all');
+  } finally {
+    t.done();
+  }
+});
 
 test('a folder below this window\'s folder is "inside this window\'s folder", not "other folder" (4.1.2)', () => {
   const t = load();

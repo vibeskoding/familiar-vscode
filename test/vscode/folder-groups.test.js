@@ -312,8 +312,10 @@ test('a folder node of Projects can carry an alias too', async () => {
 test('rows and folder groups carry a label for screen readers that starts with the visible label; the loading row, the error row too', async () => {
   const t = setup();
   try {
+    // Whether the first read still sees the loading row depends on how fast the first listing ends (a slow runner may have finished it,
+    // with no row); the loading row itself is pinned without a race in accessibility.test.js. Here it is checked when it is there.
     const loading = await t.view('background').getChildren();
-    if (/^Loading/.test(loading[0].label)) {
+    if (loading.length > 0 && /^Loading/.test(loading[0].label)) {
       assert.equal(loading[0].accessibilityInformation.label, 'Loading background sessions');
       assert.equal(loading[0].iconPath.id, 'loading~spin');
     }
@@ -370,13 +372,26 @@ test('before the first listing a loading row stands in for the views; an error r
   try {
     const first = await t.view('background').getChildren();
     const archived = await t.view('archived').getChildren();
-    const wasLoading = /^Loading background sessions/.test(first[0].label);
-    assert.ok(wasLoading || first.length > 0);
+    // The first read may come before the listing ends (a loading row) or after it (no row, nothing was listed): both are fine, a thrown
+    // error or a row of another kind is not. The loading row is pinned without a race in accessibility.test.js.
+    const wasLoading = first.length > 0 && /^Loading background sessions/.test(first[0].label);
+    assert.ok(wasLoading || first.length === 0, `a loading row or nothing, not ${JSON.stringify(first.map((n) => n.label))}`);
     if (wasLoading) assert.match(archived[0].label, /^Loading archived sessions/);
     t.rows.push(job(1, { cwd: FOLDER, pid: 2147483646 }));
     await t.command('familiar.refresh');
     const roots = await t.settled('background', 1);
     assert.doesNotMatch(roots[0].label, /^Loading/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('read after the first listing, which listed nothing, the views have no row at all (the path a slow runner takes in the two tests above)', async () => {
+  const t = setup();
+  try {
+    await waitFor(async () => (await t.view('background').getChildren()).length === 0, 'the first listing to end with no session');
+    assert.deepEqual(await t.view('background').getChildren(), []);
+    assert.deepEqual(await t.view('archived').getChildren(), []);
   } finally {
     t.cleanup();
   }

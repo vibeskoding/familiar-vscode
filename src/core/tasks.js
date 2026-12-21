@@ -258,6 +258,23 @@ async function checkStop(session, options = {}) {
   return canStopSafely(session, await pendingFor(session, options).catch(() => undefined), options);
 }
 
+/**
+ * The guard of a session that has several running rows (two jobs can share one conversation): the first row whose guard is not ok,
+ * a row whose work is known (working, or counted tasks) before one whose count cannot be read, so the answer does not depend on the
+ * listing order; undefined when every row is ok. Every path that stops all the running rows of a session (Move, Rename, Delete) asks
+ * this and never one row. One transcript read per row (a session has one or two): O(rows) time and space.
+ */
+async function checkStopAll(rows, options = {}) {
+  let unreadable;
+  for (const row of rows) {
+    const guard = await checkStop(row, options);
+    if (guard.ok) continue;
+    if (!guard.unknown) return guard;
+    unreadable = unreadable || guard;
+  }
+  return unreadable;
+}
+
 /** The sentence a confirmation adds when stopping or killing would end work in flight (or may, when the work cannot be read); '' when the guard is ok. */
 function lossNote(guard) {
   if (guard.ok) return '';
@@ -301,5 +318,5 @@ class PendingTracker {
 }
 
 module.exports = {
-  pendingBackgroundWork, pendingFor, canStopSafely, checkStop, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
+  pendingBackgroundWork, pendingFor, canStopSafely, checkStop, checkStopAll, lossNote, runningText, keptReason, keptNotice, stoppedSuffix, PendingTracker, TAIL_BYTES, MAX_LINE_BYTES,
 };

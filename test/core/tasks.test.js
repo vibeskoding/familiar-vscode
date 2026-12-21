@@ -267,6 +267,25 @@ test('checkStop: a transcript that cannot be read (missing, empty, unrecognised)
   assert.equal((await tasks.checkStop(noId, { configDir })).ok, false, 'a session whose transcript cannot even be placed');
 });
 
+test('checkStopAll: every row counts, in any order; known work is named before an unreadable count; none or all ok gives undefined', async () => {
+  const configDir = h.tempDir('test-tasks-');
+  const cwd = path.join(configDir, 'work', 'proj');
+  const file = sources.transcriptOf(SID, cwd, configDir);
+  h.writeJsonl(file, [h.user('hi'), chat('hello')]);
+  const idle = { kind: 'background', id: 'aa000001', pid: 1, state: 'blocked', sessionId: SID, cwd };
+  const working = { kind: 'background', id: 'aa000002', pid: 2, state: 'working', sessionId: SID, cwd };
+  assert.equal(await tasks.checkStopAll([], { configDir }), undefined, 'no row');
+  assert.equal(await tasks.checkStopAll([idle, { ...idle, id: 'aa000003' }], { configDir }), undefined, 'every row ok');
+  for (const rows of [[idle, working], [working, idle]]) {
+    const guard = await tasks.checkStopAll(rows, { configDir });
+    assert.deepEqual([guard.ok, guard.reason], [false, 'it is working right now']);
+  }
+  fs.appendFileSync(file, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'x' }, toolUseResult: { stdout: '', backgroundTaskId: 42 } })}\n`);
+  for (const rows of [[idle, working], [working, idle]]) assert.equal((await tasks.checkStopAll(rows, { configDir })).unknown, undefined, 'a working row is named, not the unreadable count');
+  const unreadable = await tasks.checkStopAll([idle], { configDir });
+  assert.deepEqual([unreadable.ok, unreadable.unknown], [false, true]);
+});
+
 test('the texts: kept notice, reason and the stopped suffix of the move notice', () => {
   assert.equal(tasks.keptNotice('Chat', 3), '"Chat" kept running in Background: 3 background tasks still running; open it in the chat panel after they finish');
   assert.equal(tasks.keptNotice('Chat', 1), '"Chat" kept running in Background: 1 background task still running; open it in the chat panel after they finish');

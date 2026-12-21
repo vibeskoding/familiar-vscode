@@ -168,15 +168,6 @@ class Deletion {
     await this.execute(s, rows, plan, title);
   }
 
-  /** The first guard that says stopping `running` would end work in flight, or undefined. One transcript read per row (a session has one or two). */
-  async busyGuard(running) {
-    for (const r of running) {
-      const guard = await tasks.checkStop(r);
-      if (!guard.ok) return guard;
-    }
-    return undefined;
-  }
-
   /** True while this window is opening or moving `sessionId` (the hand-off flows of Open and Move; `deps.handing`). */
   beingHanded(sessionId) {
     return Boolean(this.deps.handing && this.deps.handing.has(sessionId));
@@ -209,7 +200,7 @@ class Deletion {
   async stopAndDelete(s, rows, running, title) {
     const plan = await this.plan(s, rows, title);
     if (!plan) return;
-    const guard = await this.busyGuard(running);
+    const guard = await tasks.checkStopAll(running);
     const details = [guard && tasks.lossNote(guard), this.summaryOf(plan), ...trash.formatPlan(plan, { maxLines: MAX_PLAN_LINES }), trash.HISTORY_NOTE].filter(Boolean);
     if (!await this.deps.confirm(`Stop and delete "${title}"?`, details.join('\n'), STOP_AND_DELETE)) return;
     if (this.deps.claim) await this.deps.claim(s);
@@ -382,7 +373,7 @@ class Deletion {
   /** Map of the items to stop that are busy (working, or with background tasks) to their reason; one transcript read per running session, four at a time. */
   async busyOf(planned) {
     const running = planned.filter((i) => i.running.length);
-    const guards = await util.mapLimit(running, CONCURRENCY, (i) => this.busyGuard(i.running));
+    const guards = await util.mapLimit(running, CONCURRENCY, (i) => tasks.checkStopAll(i.running));
     return new Map(running.flatMap((i, k) => (guards[k] ? [[i, guards[k].reason]] : [])));
   }
 

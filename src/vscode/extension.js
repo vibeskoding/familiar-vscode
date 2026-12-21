@@ -594,14 +594,16 @@ function activate(context) {
     confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
-  /** Rename through the CLI: stop a running row, wake the conversation under `name`, drop the temporary row of a saved one. */
-  const renameViaCli = async (s, name) => {
+  /** Rename through the CLI: stop every running row of the session, wake the conversation under `name`, drop the temporary row of a saved one. */
+  const renameViaCli = async (s, name, running) => {
     try {
       const saved = s.kind !== 'background';
       // `--resume --bg` on a session whose process is still alive forks a new id, so a job that did not stop is not renamed.
-      if (model.isRunningJob(s) && !await stopJob(s)) {
-        notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
-        return;
+      for (const r of running) {
+        if (!await stopJob(r)) {
+          notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
+          return;
+        }
       }
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
       // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
@@ -622,6 +624,9 @@ function activate(context) {
       refreshAll();
     }
   };
+
+  /** The running background rows of session `s` in a fresh listing (the last one when it cannot be read). O(listed rows). */
+  const runningRowsOf = async (s) => (await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions)).filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
 
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
@@ -655,14 +660,16 @@ function activate(context) {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
-    const guard = model.isRunningJob(s) ? await tasks.checkStop(s) : undefined;
-    if (guard && !guard.ok) {
+    // The rename stops every running row of the session (two jobs can share one conversation), so the guard asks about all of them.
+    const running = await runningRowsOf(s);
+    const guard = await tasks.checkStopAll(running);
+    if (guard) {
       notify.warn(guard.unknown
         ? `"${model.labelOf(s)}": ${guard.reason}, so it was not renamed. Stop it first (Stop), then rename it.`
         : `"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
       return;
     }
-    await renameViaCli(s, name);
+    await renameViaCli(s, name, running);
   };
 
   /**

@@ -1,0 +1,134 @@
+'use strict';
+// The git diff of a session's working folder, for the header pill and the changes view (contract FC-HDR-06): lines added and
+// removed against the repository's last commit over the tracked files, plus every untracked file that is not ignored counted
+// as added lines. Only `git` is used (never a shell, always a timeout), and only files below the folder count. No `vscode` import.
+const fs = require('fs');
+const path = require('path');
+const host = require('./host');
+const ids = require('./ids');
+const { openRegular, mapLimit } = require('./util');
+const { parseDiff } = require('./diffstat');
+
+const GIT_TIMEOUT_MS = 10000;
+const GIT_MAX_BUFFER = 16 * 1024 * 1024;
+const NOT_A_REPOSITORY = 128;
+/** Untracked files are read to count their lines: at most this many files, this many bytes each and this many bytes in all. */
+const MAX_COUNTED_FILES = 2000;
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+const BINARY_SNIFF_BYTES = 8000;
+const COUNT_CONCURRENCY = 8;
+const READ_CHUNK = 64 * 1024;
+const LF = 0x0a;
+/** Never run what a repository's own configuration names: a file system monitor hook, an external diff or a text filter. */
+const SAFE_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'diff.external='];
+const DIFF_ARGS = ['diff', '--raw', '--numstat', '-z', '-M', '--no-ext-diff', '--no-textconv', '--no-color', '--relative'];
+const DROPPED_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE', 'GIT_COMMON_DIR'];
+
+/** The environment of a git call: the caller's, without variables that point git at another repository, and never a prompt or a lock. */
+function gitEnv(base = process.env) {
+  const env = { ...base, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+  for (const name of DROPPED_ENV) delete env[name];
+  return env;
+}
+
+/** True when `err` says there is no repository to read: a folder that is not one (exit 128), git itself missing, or the folder gone. */
+const isNoRepository = (err) => err && (err.code === NOT_A_REPOSITORY || err.code === 'ENOENT' || err.code === 'ENOCWD');
+
+/**
+ * Lines of the file at `file`: line feeds, plus one for a last line without one. A binary file (a NUL in its first 8,000 bytes),
+ * a file above MAX_FILE_BYTES, an empty file and anything that is not a regular file (a symbolic link, a folder) count none.
+ * Reads in 64 KiB chunks: O(size) time, O(64 KiB) space.
+ */
+async function countLines(file) {
+  let handle;
+  try {
+    handle = await openRegular(file);
+  } catch {
+    return 0;
+  }
+  try {
+    const { size } = await handle.stat();
+    if (size === 0 || size > MAX_FILE_BYTES) return 0;
+    const buffer = Buffer.allocUnsafe(READ_CHUNK);
+    let lines = 0;
+    let last = LF;
+    for (let offset = 0; offset < size;) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(READ_CHUNK, size - offset), offset);
+      if (bytesRead === 0) break;
+      const chunk = buffer.subarray(0, bytesRead);
+      if (offset === 0 && chunk.subarray(0, BINARY_SNIFF_BYTES).includes(0)) return 0;
+      for (let at = chunk.indexOf(LF); at >= 0; at = chunk.indexOf(LF, at + 1)) lines += 1;
+      last = chunk[bytesRead - 1];
+      offset += bytesRead;
+    }
+    return last === LF ? lines : lines + 1;
+  } catch {
+    return 0;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Entries `{ status: 'A', path, added, removed: 0, binary, untracked: true }` for the files of `names` (paths relative to `cwd`).
+ * The first MAX_COUNTED_FILES are read, within a total of MAX_TOTAL_BYTES; the rest count as files with no lines (`truncated`).
+ * O(files) spawns-free work, O(bytes read) time, bounded by the three caps.
+ */
+async function countAdded(cwd, names) {
+  let budget = MAX_TOTAL_BYTES;
+  let truncated = names.length > MAX_COUNTED_FILES;
+  const entries = await mapLimit(names, COUNT_CONCURRENCY, async (name, i) => {
+    const entry = { status: 'A', path: name, added: 0, removed: 0, binary: false, untracked: true };
+    const file = path.join(cwd, name);
+    if (i >= MAX_COUNTED_FILES || !ids.isInside(file, cwd)) return entry;
+    if (budget <= 0) {
+      truncated = true;
+      return entry;
+    }
+    const stat = await fs.promises.lstat(file).catch(() => undefined);
+    if (!stat || !stat.isFile() || stat.size > MAX_FILE_BYTES) return entry;
+    budget -= stat.size;
+    entry.added = await countLines(file);
+    return entry;
+  });
+  return { entries, truncated };
+}
+
+/** A git call in `cwd`; stdout as text. Rejects like `host.run`. */
+function git(args, { cwd, timeoutMs, signal, run }) {
+  return run('git', [...SAFE_CONFIG, ...args], { cwd, timeoutMs, signal, maxBuffer: GIT_MAX_BUFFER, env: gitEnv() });
+}
+
+/** Paths (relative to `cwd`) split from a `-z` listing. */
+const namesOf = (stdout) => String(stdout).split('\0').filter(Boolean);
+
+/**
+ * The diff of folder `cwd`: `{ repo: false }` when it is not inside a git repository (or git is missing), else
+ * `{ repo: true, root, entries, truncated }` with one entry per changed file below `cwd` (`{ status, path, oldPath?, added, removed,
+ * binary, untracked? }`, paths relative to `cwd`). A repository without a commit counts every tracked and untracked file as added.
+ * Rejects (so the caller keeps its last figures) on a timeout or an unexpected git failure.
+ * At most 4 git spawns, each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped), space O(changed files).
+ */
+async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.run } = {}) {
+  if (!ids.isAbsolutePath(cwd)) return { repo: false };
+  const call = (args) => git(args, { cwd, timeoutMs, signal, run });
+  let root;
+  try {
+    root = (await call(['rev-parse', '--show-toplevel'])).trim();
+  } catch (err) {
+    if (isNoRepository(err)) return { repo: false };
+    throw err;
+  }
+  const hasHead = await call(['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, (err) => {
+    if (err.code === 1) return false;
+    throw err;
+  });
+  const tracked = hasHead
+    ? parseDiff(await call([...DIFF_ARGS, 'HEAD', '--', '.']))
+    : (await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--cached'])))).entries.map((e) => ({ ...e, untracked: false }));
+  const others = await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--others', '--exclude-standard'])));
+  return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated };
+}
+
+module.exports = { readDiff, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };

@@ -100,6 +100,16 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
     assert.deepEqual(await session.hoverActions('Background', 'Ungrouped'), [STOP_ALL, KILL_ALL, DELETE_ALL]);
   });
 
+  it('Delete that reaches Familiar without its row asks which session: the sign clickAction treats as a lost click', async () => {
+    // Pins what session.js (clickUntilEffect) looks for: if the picker's placeholder changes, a click that lost its row would fail the test instead of being repeated.
+    // The command returns only when the pick is answered, so it is not awaited until the pick is closed.
+    const running = vscode.commands.executeCommand('familiar.deletePermanently');
+    await waitFor(`the quick pick "${session.NO_ROW_PICKER}"`, async () => (await session.quickPlaceholder()) === session.NO_ROW_PICKER);
+    assert.deepEqual(calls(), [], 'asking which session starts nothing');
+    await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+    await running;
+  });
+
   it('the inline Delete of a stopped session asks once; yes deletes it, calls rm for its stopped job and nothing else', async () => {
     // No polling: a redraw between reading a button's place and clicking it would send the click to the row.
     await session.withoutPolling(async () => {

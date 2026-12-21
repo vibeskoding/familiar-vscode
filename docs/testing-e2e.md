@@ -294,7 +294,7 @@ Limits of this result:
   host dropped that row's delegating command), or the row is replaced between mouse press and release, so nothing is opened and nothing is
   said. The command did not run in either case. `session.openRow` and `session.clickAction` therefore take `{ until, what }`: a probe for
   the FIRST observable effect (a notice, a call to the CLI; never the end of a long chain). The clicked row is tracked in the page; a click is
-  made again (at most 5 clicks) only after the notice, or when nothing happened within 5 s and the view has replaced that row. A click with no
+  made again (at most 5 clicks) only after the notice, after the command ran without its row (VS Code passes the row by a handle that the extension host drops on a refresh while the window keeps the same row element; Familiar then asks "Session" in a quick pick, seen in the screenshot of CI run 50698190686), or when nothing happened within 5 s and the view has replaced that row. A click with no
   effect whose row is still the clicked one reached it and failed, and the test fails ("reached its row but had no effect"). Every repeat is
   written to `progress.log` and to stderr (`# e2e click retry ...`). Use them for any click whose effect can be read; a click that must run
   once and has no readable effect is still made once. After a passed suite the window of 1 run in 15

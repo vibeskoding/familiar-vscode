@@ -82,7 +82,16 @@ async function main(prefix) {
   assert.deepStrictEqual(rows, [], 'an empty config folder must list no sessions');
 
   // 3. The operating system's process table, which `claude agents` rows are matched against.
-  const table = await new host.ProcessTable().snapshot([process.pid]);
+  // The first PowerShell/CIM query on a fresh Windows runner can outlast Familiar's 10 s bound (seen once in CI, run 50708270925);
+  // one retry tells a cold start from a broken query, and is logged so a slow runner stays visible.
+  let table;
+  try {
+    table = await new host.ProcessTable().snapshot([process.pid]);
+  } catch (e) {
+    if (!/timed out/.test(String(e && e.message))) throw e;
+    log('process table', `first query: ${e.message}; trying once more`);
+    table = await new host.ProcessTable().snapshot([process.pid]);
+  }
   const self = table.get(process.pid);
   log('process table', `${table.size} rows, own row ${self ? 'found' : 'MISSING'}`);
   assert.ok(self, 'the process table must hold this process');

@@ -103,11 +103,11 @@ function activate(context) {
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
     ? runClaude([verb, id], jobCwd(cwd))
     : Promise.reject(new Error('the background session has no valid id')));
-  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`.
+  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`. Reload Window or deactivation kills it (`life.signal`).
   const probe = new CliProbe({
     life,
     memento: context.globalState,
-    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS }),
+    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS, signal: life.signal }),
   });
   const rootFinder = new grouping.RootFinder();
   /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */

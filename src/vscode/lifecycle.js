@@ -4,11 +4,17 @@
 // Tasks report their own failures; a failure that escapes a timer-started run must not become an unhandled rejection.
 const NOOP = () => undefined;
 
-/** Every timer and sleep of the extension; `dispose()` clears them all and flags `disposed` for async loops. */
+/** Every timer and sleep of the extension; `dispose()` clears them all, ends the child processes started with `signal`, and flags `disposed` for async loops. */
 class Lifecycle {
   constructor() {
     this.disposed = false;
     this.pending = new Set();
+    this.controller = new AbortController();
+  }
+
+  /** Aborts on `dispose()`: pass it to `host.run` so a child process still running at deactivation or Reload Window is killed with the window. */
+  get signal() {
+    return this.controller.signal;
   }
 
   /** Like setTimeout, but tracked; a no-op handle once disposed. */
@@ -40,9 +46,10 @@ class Lifecycle {
     });
   }
 
-  /** Clear every armed timer and release every sleeper. O(n) time, n = armed timers. */
+  /** Clear every armed timer, release every sleeper and abort `signal`. O(n) time, n = armed timers plus listeners of `signal`. */
   dispose() {
     this.disposed = true;
+    this.controller.abort();
     for (const entry of [...this.pending]) this.clearTimeout(entry);
   }
 }

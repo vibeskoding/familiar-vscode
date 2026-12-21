@@ -163,13 +163,14 @@ async function isDirectory(dir) {
 /**
  * Run a program without a shell; resolves stdout. Always has a timeout (child is killed). Rejects with an Error whose
  * `.code` is 'ENOENT' (program missing), 'ENOCWD' (the working folder is gone: spawning there would also say ENOENT,
- * which must not read as a missing program), 'ETIMEDOUT', 'ESHIM' (see spawnPlan) or the exit code.
+ * which must not read as a missing program), 'ETIMEDOUT', 'ESHIM' (see spawnPlan) or the exit code. `signal` (an AbortSignal):
+ * aborting it kills the child (SIGKILL) and rejects with code 'ABORT_ERR'; an already aborted one starts nothing that lives on.
  * O(output) time and memory, bounded by `maxBuffer`.
  */
-async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env } = {}) {
+async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal } = {}) {
   if (cwd !== undefined && !await isDirectory(cwd)) throw missingFolderError(cwd);
   const plan = await spawnPlan(file, args);
-  const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, shell: false };
+  const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
       if (err) reject(runError(err, stderr, timeoutMs, plan.file));

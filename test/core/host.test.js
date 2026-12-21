@@ -141,6 +141,28 @@ test('run: errors carry ENOENT, ETIMEDOUT or the exit code; message is stderr on
   await assert.rejects(host.run(node, ['-e', 'process.stdout.write("y".repeat(5000))'], { maxBuffer: 100 }), (e) => e.code !== 'ETIMEDOUT');
 });
 
+test('run: aborting `signal` kills the child at once and rejects; an already aborted signal never leaves a child running', async () => {
+  const dir = h.tempDir();
+  const pidFile = path.join(dir, 'pid');
+  const script = 'require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)';
+  const controller = new AbortController();
+  const running = host.run(node, ['-e', script, pidFile], { signal: controller.signal, timeoutMs: 30000 });
+  const failed = assert.rejects(running, (e) => e.code === 'ABORT_ERR' || e.name === 'AbortError' || /abort/i.test(e.message));
+  const start = Date.now();
+  while (!fs.existsSync(pidFile) || !fs.readFileSync(pidFile, 'utf8')) {
+    assert.ok(Date.now() - start < 10000, 'the child started');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.equal(host.alive(pid), true, 'running before the abort');
+  controller.abort();
+  await failed;
+  assert.equal(await host.waitForExit(pid, 5000), true, 'the child is gone after the abort');
+  const early = new AbortController();
+  early.abort();
+  await assert.rejects(host.run(node, ['-e', 'setInterval(() => {}, 1000)'], { signal: early.signal, timeoutMs: 30000 }));
+});
+
 test('run: a working folder that does not exist is ENOCWD (never read as a missing program), and nothing is spawned', async () => {
   const gone = path.join(h.tempDir(), 'renamed-away');
   const marker = path.join(h.tempDir(), 'spawned');

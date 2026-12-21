@@ -340,3 +340,27 @@ test('the list of noticed versions keeps the newest 20', async () => {
     w.cleanup();
   }
 });
+
+test('a probe still running at deactivation (Reload Window) is killed: its call carries the signal of the window, aborted on dispose', async () => {
+  const original = host.run;
+  let seen;
+  host.run = async (file, args, opts) => {
+    if (args.join(' ') === VERSION) {
+      seen = opts.signal;
+      return new Promise((resolve, reject) => opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'ABORT_ERR' })), { once: true }));
+    }
+    return args.join(' ') === AGENTS ? '[]' : '';
+  };
+  const run = activateExtension({ settings: { 'familiar.claudePath': process.execPath }, claudeInstalled: true });
+  try {
+    await waitFor(() => seen !== undefined, 'the version probe');
+    assert.equal(seen.aborted, false, 'running while the window lives');
+    run.dispose();
+    assert.equal(seen.aborted, true, 'the child is told to end when the window is disposed');
+    await delay(SETTLE_MS);
+    assert.deepEqual(run.fake.state.messages.filter((m) => /Claude Code CLI/.test(m.message)), [], 'a killed probe shows nothing');
+  } finally {
+    host.run = original;
+    run.cleanup();
+  }
+});

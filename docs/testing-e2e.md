@@ -292,9 +292,12 @@ Limits of this result:
   extension host, under Xvfb on 1.94.0; the same failure hit the hosted 1.94.0 leg in 5 of 6 runs and once a macOS run on 1.151.1). Either the row
   the window still shows has been replaced, so VS Code answers `Actual command not found, wanted to execute familiar.open /N` (the extension
   host dropped that row's delegating command), or the row is replaced between mouse press and release, so nothing is opened and nothing is
-  said. The command did not run in either case. `session.openRow` and `session.clickAction` therefore take `{ until, what }`: a probe for the
-  effect; a click without it within 5 s (or with that notice) is made again, at most 5 clicks. Use them for any click whose effect can be
-  read; a click that must run once and has no readable effect is still made once. After a passed suite the window of 1 run in 15
+  said. The command did not run in either case. `session.openRow` and `session.clickAction` therefore take `{ until, what }`: a probe for
+  the FIRST observable effect (a notice, a call to the CLI; never the end of a long chain). The clicked row is tracked in the page; a click is
+  made again (at most 5 clicks) only after the notice, or when nothing happened within 5 s and the view has replaced that row. A click with no
+  effect whose row is still the clicked one reached it and failed, and the test fails ("reached its row but had no effect"). Every repeat is
+  written to `progress.log` and to stderr (`# e2e click retry ...`). Use them for any click whose effect can be read; a click that must run
+  once and has no readable effect is still made once. After a passed suite the window of 1 run in 15
   did not exit (the 5 min suite watchdog fired); not understood, **[UNVERIFIED]** whether it is Xvfb or 1.94.0.
 
 ## Machine budget

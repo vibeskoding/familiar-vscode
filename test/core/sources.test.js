@@ -402,3 +402,34 @@ test('AgentsSource.list({ startedAfter }): a failing run that was waited for doe
   assert.equal(await early, 'claude agents failed');
   assert.equal(n, 2);
 });
+
+test('AgentsSource.list: when the process query fails every row of the listing says its panel state is unknown, and a readable table never does', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'w');
+  const agents = [
+    { kind: 'interactive', pid: 100, sessionId: SID, cwd },
+    { kind: 'background', id: 'ab12cd34', pid: 200, sessionId: '33333333-2222-4333-8444-555555555555', cwd },
+  ];
+  const timeout = async () => { throw Object.assign(new Error('timed out after 10000 ms'), { code: 'ETIMEDOUT' }); };
+  const failing = new sources.AgentsSource(() => 'claude', { table: { snapshot: timeout }, configDir: cfg, runner: fakeRunner(agents).runner });
+  const rows = await failing.list();
+  assert.equal(rows.length, 2);
+  assert.equal(rows.every((r) => r.panelUnknown === true), true, 'every row is flagged');
+  assert.equal(rows.every((r) => r.inPanel === undefined && r.inOtherWindow === undefined), true, 'and none is marked');
+  assert.equal(model.panelStateUnknown(rows), true);
+  const readable = new sources.AgentsSource(() => 'claude', { table: tableOf({ 100: { ppid: 1, command: 'claude', startKey: 'K1' } }), configDir: cfg, runner: fakeRunner(agents).runner });
+  const ok = await readable.list();
+  assert.equal(ok.some((r) => 'panelUnknown' in r), false, 'a table that answers, even without a pid, is not a failure');
+  assert.equal(model.panelStateUnknown(ok), false);
+  const noPid = [{ kind: 'background', id: 'ab12cd35', sessionId: SID, cwd }];
+  const asksAboutPids = async (pids) => (pids.length ? timeout() : new Map());
+  const none = new sources.AgentsSource(() => 'claude', { table: { snapshot: asksAboutPids }, configDir: cfg, runner: fakeRunner(noPid).runner });
+  assert.equal(model.panelStateUnknown(await none.list()), false, 'no process listed: nothing is asked, so nothing is unknown');
+});
+
+test('panelStateUnknown: only a row flagged true counts; no rows or no list is known', () => {
+  assert.equal(model.panelStateUnknown([]), false);
+  assert.equal(model.panelStateUnknown(undefined), false);
+  assert.equal(model.panelStateUnknown([{}, { panelUnknown: false }, { panelUnknown: 'yes' }]), false);
+  assert.equal(model.panelStateUnknown([{}, { panelUnknown: true }]), true);
+});

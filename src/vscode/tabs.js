@@ -37,7 +37,8 @@ class Tabs {
     data.sessions = await handoff.recentSessions().catch(() => data.sessions);
     for (const t of tabs) {
       const s = model.backgroundForTab(data.sessions, t.label, folders());
-      // A tab whose title another chat already running in the panel carries is that chat's, not this background session's.
+      // A tab whose title another chat already running in the panel carries is that chat's, not this background session's. A listing
+      // whose process query failed shows no such chat; the hand-off lists again and does nothing while it still cannot tell (`handToPanel`).
       if (s && !model.panelChatWithLabel(data.sessions, t.label, s.sessionId)) await handoff.handToPanel(s, t, { confirm: renamed.has(t) });
     }
     tick();

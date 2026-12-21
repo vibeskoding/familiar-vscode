@@ -307,6 +307,15 @@ function panelChatWithLabel(rows, label, sessionId) {
   return rows.find((x) => (x.inPanel || x.inOtherWindow) && x.sessionId !== sessionId && x.name === label);
 }
 
+/**
+ * True when `rows` (one listing) could not be marked for chat panels: the process query failed (`panelUnknown`, see
+ * `AgentsSource.snapshotOf`), so no row says `inPanel` or `inOtherWindow` and "open in no panel" cannot be told from "unknown".
+ * A check that stops, closes or removes something because no panel row was found must do nothing then. O(rows).
+ */
+function panelStateUnknown(rows) {
+  return Boolean(rows) && rows.some((r) => r.panelUnknown === true);
+}
+
 /** True for a background row whose job is running: it has a process id, or its state says working or blocked. */
 function isRunningJob(s) {
   return Boolean(s) && s.kind === 'background' && (Boolean(s.pid) || isLiveJob(s));
@@ -603,7 +612,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

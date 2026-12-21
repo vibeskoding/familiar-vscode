@@ -103,8 +103,9 @@ class AgentsSource {
 
   async listNow(startedAt = this.clock()) {
     const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
-    const [table, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
-    const marked = raw.map((s) => this.mark(s, table, others));
+    const [{ table, failed }, others] = await Promise.all([this.snapshotOf(raw), this.otherWindows()]);
+    // A process query that failed leaves every row without its panel marks, which reads as "open in no panel": say that it is unknown.
+    const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
     const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
     const result = await Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
@@ -122,12 +123,15 @@ class AgentsSource {
     }
   }
 
-  /** The process table rows of the listed pids and their parents; empty when it cannot be read (nothing is marked). */
+  /**
+   * `{ table, failed }`: the process table rows of the listed pids and their parents. When it cannot be read (a timeout of the
+   * Windows query) `table` is empty, so nothing is marked, and `failed` is true: the listing then carries `panelUnknown` on every row.
+   */
   async snapshotOf(sessions) {
     try {
-      return await this.table.snapshot(sessions.map((s) => s.pid).filter(Number.isSafeInteger));
+      return { table: await this.table.snapshot(sessions.map((s) => s.pid).filter(Number.isSafeInteger)), failed: false };
     } catch {
-      return new Map();
+      return { table: new Map(), failed: true };
     }
   }
 

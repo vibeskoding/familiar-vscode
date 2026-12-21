@@ -60,23 +60,31 @@ test('beat never throws, even when the write throws', () => withHeartbeat(failin
   await assert.doesNotReject(hb.beat());
 }));
 
-test('activated with an unwritable storage folder: the warning comes once after three polls, and a window that can write says nothing', async () => {
+test('activated, then the registry cannot be written: the warning comes once after three polls, and a window that can write says nothing', async () => {
+  // The write fails by an injected error, not by renaming or replacing the storage folder: Windows refuses to rename a folder the host holds (EPERM).
+  const { windows } = require('../../src/core');
+  const original = windows.WindowRegistry.prototype.beat;
+  const state = { failing: false };
+  windows.WindowRegistry.prototype.beat = function beat(info) {
+    if (state.failing) return Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    return original.call(this, info);
+  };
   const t = window();
   const { run } = t;
   const notices = () => run.fake.state.messages.filter((m) => /cannot record that this window/.test(m.message));
   try {
     await waitFor(() => fs.existsSync(path.join(run.scratch, 'global-storage', 'windows.json.d')), 'the first heartbeat');
     assert.deepEqual(notices(), [], 'a writable folder: no notice');
-    const storage = path.join(run.scratch, 'global-storage');
-    fs.renameSync(storage, `${storage}-moved`);
-    fs.writeFileSync(storage, 'a file where the storage folder should be');
+    state.failing = true;
     for (let i = 0; i < 4; i += 1) await refreshAndWait(run, t.stub.listings);
     await waitFor(() => notices().length === 1, 'the notice');
     assert.equal(notices()[0].level, 'warning');
     assert.equal(notices()[0].modal, false);
+    assert.match(notices()[0].message, /\(EACCES\)/);
     await refreshAndWait(run, t.stub.listings);
     assert.equal(notices().length, 1, 'not repeated');
   } finally {
+    windows.WindowRegistry.prototype.beat = original;
     t.cleanup();
   }
 });

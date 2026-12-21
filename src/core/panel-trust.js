@@ -40,4 +40,10 @@ async function rootTrusted(root, folders, { platform = process.platform, realpat
   return real.some((f) => f !== undefined && ids.isInside(top, f, p));
 }
 
-module.exports = { folderTrust, rootTrusted, TRUSTED, WINDOW_UNTRUSTED, OUTSIDE };
+/** True when every directory of `dirs` (work tree and git directories) is trusted by `rootTrusted`. O(dirs x folders) calls. */
+async function dirsTrusted(dirs, folders, options) {
+  const verdicts = await Promise.all(dirs.map((d) => rootTrusted(d, folders, options)));
+  return verdicts.every(Boolean);
+}
+
+module.exports = { folderTrust, rootTrusted, dirsTrusted, TRUSTED, WINDOW_UNTRUSTED, OUTSIDE };

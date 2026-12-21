@@ -72,3 +72,13 @@ test('rootTrusted: case folds on macOS and Windows only', async () => {
   assert.equal(await rootTrusted('/WORK/Docs/x', ['/work/docs'], { platform: 'darwin', realpath }), true);
   assert.equal(await rootTrusted('/WORK/Docs/x', ['/work/docs'], { platform: 'linux', realpath }), false);
 });
+
+test('dirsTrusted: the work tree and every git directory must each be trusted; one outside is enough to refuse', async () => {
+  const { dirsTrusted } = require('../../src/core/panel-trust');
+  const options = { platform: 'linux', realpath: fakeRealpath() };
+  assert.equal(await dirsTrusted(['/work/docs', '/work/docs/.git', '/work/docs/.git'], ['/work/docs'], options), true);
+  assert.equal(await dirsTrusted(['/work/docs', '/main/.git/worktrees/wt', '/main/.git'], ['/work/docs'], options), false, 'a linked worktree of a repository elsewhere');
+  assert.equal(await dirsTrusted(['/work/docs', '/work/docs/.git', '/main/.git'], ['/work/docs'], options), false, 'only the common directory outside');
+  assert.equal(await dirsTrusted(['/work/docs', '/main/.git', '/main/.git'], ['/work/docs', '/main'], options), true, 'both trusted folders open');
+  assert.equal(await dirsTrusted([], ['/work/docs'], options), true, 'nothing to check');
+});

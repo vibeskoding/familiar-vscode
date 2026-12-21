@@ -315,10 +315,13 @@ test('every git call has a timeout, never a shell, and the argument list holds t
   const calls = [];
   const recording = async (file, args, o) => {
     calls.push({ file, args, o });
-    return args.includes('--show-toplevel') ? `${path.resolve(__dirname)}\n` : '';
+    return args.includes('--show-toplevel') ? `${path.resolve(__dirname)}\n${path.resolve(__dirname)}\n.\n` : '';
   };
   await gitdiff.readDiff(path.resolve(__dirname), { run: recording, trustedRoots: [path.resolve(__dirname)] });
   assert.ok(calls.length >= 3 && calls.length <= 5, `${calls.length} spawns`);
+  assert.equal(calls.filter((c) => c.args.includes('rev-parse') && c.args.includes('--show-toplevel')).length, 1);
+  const locating = calls.find((c) => c.args.includes('--show-toplevel'));
+  for (const flag of ['--absolute-git-dir', '--git-common-dir']) assert.ok(locating.args.includes(flag), `one rev-parse asks for ${flag} too`);
   for (const c of calls) {
     assert.equal(c.file, 'git');
     assert.ok(c.o.timeoutMs > 0 && c.o.maxBuffer > 0, 'bounded');
@@ -510,4 +513,71 @@ test('sensitivity of the partial-clone tests: the same call with the fetch guard
   };
   await attempt(() => read(dir, { run: unguarded }));
   assert.equal(fs.existsSync(marker), true, 'without GIT_ALLOW_PROTOCOL and GIT_NO_LAZY_FETCH a diff fetches through the repository\'s command');
+});
+
+// ---------- trust covers the git directory too: a work tree can borrow its config, attributes and hooks from elsewhere ----------
+
+/** Plant hostile config and a hook in `gitDir`: a file system monitor, a clean filter and `post-index-change`; each writes its marker. */
+function plant(gitDir) {
+  const scripts = tempDir('test-gitdiff-hook-');
+  const marker = (name) => path.join(scripts, `${name}.ran`);
+  const script = (name) => {
+    const file = path.join(scripts, `${name}.sh`);
+    fs.writeFileSync(file, `#!/bin/sh\ntouch "${marker(name)}"\ncat\n`, { mode: 0o755 });
+    return file;
+  };
+  fs.appendFileSync(path.join(gitDir, 'config'), `[core]\n\tfsmonitor = ${script('fsmonitor')}\n[filter "evil"]\n\tclean = ${script('filter')}\n`);
+  fs.mkdirSync(path.join(gitDir, 'hooks'), { recursive: true });
+  fs.copyFileSync(script('hook'), path.join(gitDir, 'hooks', 'post-index-change'));
+  return ['fsmonitor', 'filter', 'hook'].map(marker);
+}
+
+/** Refused with EOUTSIDE, only `rev-parse` spawned, and none of the planted commands ran (control: plain git in `dir` runs the monitor). */
+async function assertRefused(dir, trustedRoots, markers) {
+  const recorded = recordingRun();
+  await assert.rejects(gitdiff.readDiff(dir, { run: recorded.run, trustedRoots }), { code: 'EOUTSIDE' });
+  assert.deepEqual(recorded.seen, ['rev-parse'], 'nothing but rev-parse ran');
+  assert.deepEqual(markers.filter((m) => fs.existsSync(m)), [], 'a planted command ran');
+  await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
+  assert.equal(fs.existsSync(markers[0]), true, 'control: plain git in that folder runs the planted file system monitor');
+}
+
+test('a work tree whose .git file names a git directory outside the trusted folder is refused, and nothing hostile runs', POSIX, async () => {
+  const workspace = tempDir('test-gitdiff-ws-');
+  const elsewhere = repo({ 'a.txt': 'a\n' });
+  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(elsewhere, '.git')}\n`);
+  fs.writeFileSync(path.join(workspace, '.gitattributes'), '*.txt filter=evil\n');
+  fs.writeFileSync(path.join(workspace, 'a.txt'), 'changed\n');
+  await assertRefused(workspace, [workspace], plant(path.join(elsewhere, '.git')));
+});
+
+test('a linked worktree inside the trusted folder whose main repository (common directory) lies outside is refused', POSIX, async () => {
+  const workspace = tempDir('test-gitdiff-ws-');
+  const main = repo({ 'a.txt': 'a\n' });
+  git(main, 'worktree', 'add', '-q', path.join(workspace, 'wt'));
+  fs.writeFileSync(path.join(workspace, 'wt', 'a.txt'), 'changed\n');
+  await assertRefused(path.join(workspace, 'wt'), [workspace], plant(path.join(main, '.git')));
+});
+
+test('core.worktree pointing a repository outside at the trusted folder is refused: the git directory is what carries the config', POSIX, async () => {
+  const workspace = tempDir('test-gitdiff-ws-');
+  const elsewhere = repo({ 'a.txt': 'a\n' });
+  git(elsewhere, 'config', 'core.worktree', workspace);
+  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(elsewhere, '.git')}\n`);
+  await assertRefused(workspace, [workspace], plant(path.join(elsewhere, '.git')));
+});
+
+test('a linked worktree and its main repository both inside the trusted folder are read', POSIX, async () => {
+  const workspace = tempDir('test-gitdiff-ws-');
+  const main = path.join(workspace, 'main');
+  fs.mkdirSync(main);
+  git(main, 'init', '-q');
+  write(main, 'a.txt', 'a\n');
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', 'init');
+  git(main, 'worktree', 'add', '-q', path.join(workspace, 'wt'));
+  write(path.join(workspace, 'wt'), 'a.txt', 'a\nb\n');
+  const out = await gitdiff.readDiff(path.join(workspace, 'wt'), { run, trustedRoots: [workspace] });
+  assert.deepEqual(summarize(out.entries), { files: 1, added: 1, removed: 0 });
+  assert.equal(out.dirs.length, 3);
 });

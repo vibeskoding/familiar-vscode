@@ -9,7 +9,7 @@ const host = require('./host');
 const ids = require('./ids');
 const { openRegular, mapLimit } = require('./util');
 const { parseDiff } = require('./diffstat');
-const { rootTrusted } = require('./panel-trust');
+const { dirsTrusted } = require('./panel-trust');
 
 const GIT_TIMEOUT_MS = 10000;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
@@ -169,10 +169,10 @@ const namesOf = (stdout) => String(stdout).split('\0').filter(Boolean);
 
 /**
  * The diff of folder `cwd`: `{ repo: false }` when it is not inside a git repository (or git is missing), else
- * `{ repo: true, root, entries, truncated }` with one entry per changed file below `cwd` (`{ status, path, oldPath?, added, removed,
+ * `{ repo: true, root, dirs, entries, truncated }` with one entry per changed file below `cwd` (`{ status, path, oldPath?, added, removed,
  * binary, untracked? }`, paths relative to `cwd`). A repository without a commit counts every tracked and untracked file as added.
- * `trustedRoots` (absolute folders, required) are the folders the user's workspace trust covers: the repository git opens must lie
- * inside one of them after `realpath`, else this rejects with code `EOUTSIDE` before any command that reads the repository's files.
+ * `trustedRoots` (absolute folders, required) are the folders the user's workspace trust covers: the work tree and the git
+ * directories of the repository git opens must each lie inside one of them after `realpath`, else this rejects with code `EOUTSIDE` before any command that reads the repository's files.
  * Rejects (so the caller keeps its last figures) on a timeout, an abort of `signal` or an unexpected git failure, and with code
  * `EUNSAFE` when the repository defines a filter that cannot be switched off (no count is shown then).
  * At most 5 git spawns (two of them at once), each bounded by `timeoutMs`; time O(changed files + bytes of untracked files, capped),
@@ -182,21 +182,36 @@ async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.ru
   if (!Array.isArray(trustedRoots)) throw new TypeError('readDiff needs the trusted folders: a repository is read only inside them');
   if (!ids.isAbsolutePath(cwd)) return { repo: false };
   const call = (args) => git(args, { cwd, timeoutMs, signal, run });
-  let root;
+  let located;
   try {
-    root = (await call(['rev-parse', '--show-toplevel'])).trim();
+    located = await locate(call, cwd);
   } catch (err) {
     if (isNoRepository(err)) return { repo: false };
     throw err;
   }
-  // Trust is about the repository git opened, not the folder asked for: a repository above a trusted sub-folder, or one reached
-  // through a symbolic link, brings its own config and attributes. Nothing but `rev-parse` has run so far.
-  if (!await rootTrusted(root, trustedRoots)) throw Object.assign(new Error('the repository lies outside the trusted folders'), { code: 'EOUTSIDE' });
+  // Trust is about the repository git opened, not the folder asked for: a repository above a trusted sub-folder, one reached through
+  // a symbolic link, a `.git` file, a linked worktree or `core.worktree` brings its own config, attributes and hooks from elsewhere.
+  // The work tree AND both git directories must lie inside a trusted folder. Nothing but `rev-parse` has run so far.
+  const { root, dirs } = located;
+  if (!await dirsTrusted(dirs, trustedRoots)) throw Object.assign(new Error('the repository lies outside the trusted folders'), { code: 'EOUTSIDE' });
   const [hasHead, overrides] = await Promise.all([headExists(call), filterOverrides(call)]);
   const counted = hasHead ? undefined : await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--cached'])), signal);
   const tracked = counted ? counted.entries.map((e) => ({ ...e, untracked: false })) : parseDiff(await call([...overrides, ...DIFF_ARGS, 'HEAD', '--', '.']));
   const others = await countAdded(cwd, namesOf(await call(['ls-files', '-z', '--others', '--exclude-standard'])), signal);
-  return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated || Boolean(counted && counted.truncated) };
+  return { repo: true, root, dirs, entries: [...tracked, ...others.entries], truncated: others.truncated || Boolean(counted && counted.truncated) };
+}
+
+/**
+ * Where git keeps the repository of `cwd`: `{ root (the work tree), dirs: [root, git dir, common git dir] }`, absolute, from ONE
+ * `rev-parse` call (it reads the repository's config but runs nothing: no index refresh, so no fsmonitor, hook or filter). The common
+ * directory is printed relative to `cwd` by old git and is resolved here. Throws code `EOUTSIDE` when the output is not three lines
+ * (a path with a line feed cannot be told apart, so it is not trusted). One spawn.
+ */
+async function locate(call, cwd) {
+  const lines = (await call(['rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'])).replace(/\r?\n$/, '').split('\n');
+  if (lines.length !== 3 || lines.some((l) => !l)) throw Object.assign(new Error('git printed an unexpected location'), { code: 'EOUTSIDE' });
+  const [root, gitDir, common] = lines;
+  return { root, dirs: [root, gitDir, path.resolve(cwd, common)] };
 }
 
 /** True when the repository has a commit (`HEAD` resolves); exit 1 of `rev-parse --verify --quiet` means none. One spawn. */

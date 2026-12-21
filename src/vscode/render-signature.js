@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { STALE, drain, drainAsync, sliceUsed } = require('./slices');
 
 /** The fields of a session row that a command reads from the row it was given: its identity, process and state. */
-const SESSION_FIELDS = ['kind', 'id', 'sessionId', 'pid', 'startKey', 'startedAt', 'cwd', 'name', 'state', 'status', 'waitingFor', 'inPanel', 'inOtherWindow', 'endState', 'rewoundTo', 'hiddenJobs'];
+const SESSION_FIELDS = ['kind', 'id', 'sessionId', 'pid', 'startKey', 'startedAt', 'cwd', 'name', 'state', 'status', 'waitingFor', 'inPanel', 'inOtherWindow', 'endState', 'rewoundTo', 'continued', 'hiddenJobs'];
 const SEPARATOR = '\u0000';
 
 /** The text of a label, description or tooltip, whether a string, a `{ label }` or a MarkdownString (`value`). */

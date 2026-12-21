@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+- A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.
+- A saved conversation whose recorded end state is an inherited object key (such as `constructor`) shows as saved instead of breaking its row.
+
 ## [1.0.0] - 2026-12-21
 
 The first stable release. The code is that of [0.9.0](#090---2026-12-21---pre-release-release-candidate-1) (release candidate 1), now on the regular channel for everyone: every change since 0.1.7 is listed there. From 1.0 the public interface in [`docs/stability.md`](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/stability.md) is kept stable within 1.x, and only the latest 1.x release is supported.

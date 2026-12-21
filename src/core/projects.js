@@ -8,6 +8,7 @@ const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
+const { ContinuationFinder, compactHeadOf } = require('./continuation');
 const search = require('./search');
 const text = require('./text');
 const { mapLimit, mapChunked, createLimiter, SingleFlight, readLines } = require('./util');
@@ -106,14 +107,15 @@ async function scanHead(file, dirName, size, fold) {
   let cwd = cwdIn(head, dirName, fold);
   let firstPrompt = firstPromptOf(head);
   const forkedFrom = forkParentsIn(head, self);
-  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom };
+  const compactHead = compactHeadOf(head);
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName, fold);
     firstPrompt = firstPrompt || firstPromptOf(line);
     if (!forkedFrom.length) forkParentsIn(line, self, forkedFrom);
     if (cwd && firstPrompt) break;
   }
-  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom };
+  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
 }
 
 /** Bytes of `chunk` that follow its last line break: the part of a line that may still be growing. */
@@ -154,6 +156,7 @@ async function scanGrowth(file, old, size, dirName, fold) {
     cwd: old.cwd || cwdIn(chunk, dirName, fold),
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
     forkedFrom: old.forkedFrom.length ? old.forkedFrom : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)),
+    compactHead: old.compactHead,
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,
@@ -190,6 +193,7 @@ class ProjectsSource {
     this.files = new Map();
     this.scanSlot = createLimiter(READ_CONCURRENCY);
     this.flight = new SingleFlight();
+    this.continuations = new ContinuationFinder();
   }
 
   /**
@@ -215,7 +219,7 @@ class ProjectsSource {
       return e && e.cwd && model.isInside(e.cwd, roots, this.pathModule) ? toRow(file, e) : undefined;
     });
     this.prune(new Set(dirNames.map((d) => path.join(base, d))), new Set(chosen.map((c) => c.file)));
-    return markRewound(newestPerSession(rows.filter(Boolean)));
+    return markRewound(await this.continuations.link(newestPerSession(rows.filter(Boolean))));
   }
 
   /** Transcript names of a project folder, re-read only when its mtime changed (and had settled). */
@@ -287,6 +291,7 @@ function newest(entries, limit) {
 function toRow(file, e) {
   return {
     sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, forkedFrom: e.forkedFrom, file,
+    ...(e.compactHead ? { compactHead: e.compactHead } : {}),
   };
 }
 
@@ -300,13 +305,18 @@ function markRewound(rows) {
   const byId = new Map(rows.map((r) => [r.sessionId, r]));
   const newestFork = new Map();
   for (const fork of rows) {
-    for (const parent of fork.forkedFrom || []) {
+    for (const parent of fork.continuedFrom ? [...(fork.forkedFrom || []), fork.continuedFrom] : fork.forkedFrom || []) {
       const original = byId.get(parent);
       const seen = newestFork.get(parent);
       if (original && original !== fork && fork.lastActivity > original.lastActivity && (!seen || fork.lastActivity > seen.lastActivity)) newestFork.set(parent, fork);
     }
   }
-  return rows.map((r) => (newestFork.has(r.sessionId) ? { ...r, rewoundTo: newestFork.get(r.sessionId).sessionId } : r));
+  return rows.map((r) => {
+    const fork = newestFork.get(r.sessionId);
+    if (!fork) return r;
+    // A compaction that Claude Code continued in a new session: the old one is superseded, not rewound (continuation.js).
+    return fork.continuedFrom === r.sessionId ? { ...r, rewoundTo: fork.sessionId, continued: true } : { ...r, rewoundTo: fork.sessionId };
+  });
 }
 
 /** One row per session id: the most recently active when two project folders hold the same id. O(n). */

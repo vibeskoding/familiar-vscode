@@ -2,6 +2,7 @@
 // Platform-neutral core of the extension (no `vscode` import), so it is testable without VS Code.
 module.exports = {
   cliversion: require('./cliversion'),
+  continuation: require('./continuation'),
   diagnostics: require('./diagnostics'),
   grouping: require('./grouping'),
   host: require('./host'),

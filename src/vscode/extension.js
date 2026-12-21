@@ -131,7 +131,13 @@ function activate(context) {
     stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
-    background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)),
+    // A stopped job of a conversation that Claude Code continued in a newer session after compacting it is superseded: hidden here,
+    // shown grey ("continued") in Projects. Known only once Projects has listed the transcripts.
+    background: () => {
+      const superseded = new Set(data.projects.filter((p) => p.continued).map((p) => p.sessionId));
+      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)
+        && !(superseded.has(s.sessionId) && !model.isRunningJob(s)));
+    },
     // Every process of a chat panel, here or in another window. Background lists the ones that are chats (model.isOpenChat), view
     // only, and never a job row of a conversation any panel process holds.
     panelRows: () => data.sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId),
@@ -262,6 +268,8 @@ function activate(context) {
     } finally {
       data.projectsLoading = false;
       providers.projects.changed();
+      // Background hides the superseded jobs that this listing found (data.background); it redraws only when its rows change.
+      providers.background.changed();
     }
   }
 

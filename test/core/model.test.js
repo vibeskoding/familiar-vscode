@@ -31,6 +31,15 @@ test('stateOf covers panel, every background state, saved and broken input', () 
   assert.equal(m.stateOf(null), 'saved');
 });
 
+test('stateOf maps only its own end states: inherited object keys fall back to saved', () => {
+  for (const endState of ['done', 'waiting', 'interrupted']) assert.equal(m.stateOf({ kind: 'interactive', endState }), endState);
+  assert.equal(m.stateOf({ kind: 'interactive', endState: 'failed' }), 'stopped');
+  for (const endState of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf', '', 'DONE', undefined, null, 5]) {
+    assert.equal(m.stateOf({ kind: 'interactive', endState }), 'saved', String(endState));
+    assert.doesNotThrow(() => m.stateIconOf({ kind: 'interactive', endState }), String(endState));
+  }
+});
+
 test('keyOf and labelOf fall back in order', () => {
   assert.equal(m.keyOf({ sessionId: 's', id: 'i' }), 's');
   assert.equal(m.keyOf({ id: 'i' }), 'i');

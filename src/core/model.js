@@ -38,11 +38,24 @@ const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const INTERRUPT_TEXTS = new Set(['[Request interrupted by user]', '[Request interrupted by user for tool use]']);
 const SHORT_ID_CHARS = 8;
 
+/** State key of a saved conversation's end state; only END_STATE's own keys count, so `constructor` and the like give `saved`. O(1). */
+function endStateKey(endState) {
+  return typeof endState === 'string' && Object.hasOwn(END_STATE, endState) ? END_STATE[endState] : 'saved';
+}
+
 /** State key of a session: open in a chat panel, a background state, or how a saved conversation ended. */
 function stateOf(s) {
   if (!s) return 'saved';
   if (s.inPanel || s.inOtherWindow) return 'panel';
-  if (s.kind !== 'background') return s.rewoundTo ? 'rewound' : END_STATE[s.endState] || 'saved';
+  // Continued in a newer session after a compaction: the old row is superseded, its stopped job record too (continuation.js).
+  const superseded = Boolean(s.continued && s.rewoundTo && !s.pid);
+  if (s.kind !== 'background') return s.rewoundTo ? 'rewound' : endStateKey(s.endState);
+  const state = backgroundStateOf(s);
+  return superseded && state !== 'working' && state !== 'waiting' ? 'rewound' : state;
+}
+
+/** State of a background job record from what `claude agents` says about it. O(1). */
+function backgroundStateOf(s) {
   if (s.status === 'waiting' || s.waitingFor || s.state === 'blocked') return 'waiting';
   if (s.state === 'working' || s.status === 'busy') return 'working';
   if (s.state === 'failed' || s.state === 'stopped') return 'stopped';
@@ -207,7 +220,9 @@ function clip(value, max) {
 /** The State line of a row's tooltip: the state's label; a rewound original also names the newer chat (its first 8 characters). */
 function stateTextOf(s) {
   const state = stateOf(s);
-  return state === 'rewound' ? `Rewound or forked into a newer chat (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})` : STATES[state].label;
+  if (state !== 'rewound') return STATES[state].label;
+  const how = s.continued ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
+  return `${how} (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})`;
 }
 
 /**
@@ -235,6 +250,7 @@ const STATE_WORDS = { waiting: 'needs input', interrupted: 'interrupted', rewoun
 /** The state word shown in a row's description for the states that colour alone must not carry (needs input, failed, interrupted, rewound), else ''. */
 function stateWord(s) {
   const state = stateOf(s);
+  if (state === 'rewound' && s.continued) return 'continued';
   if (STATE_WORDS[state]) return STATE_WORDS[state];
   return state === 'stopped' && (s.state === 'failed' || s.endState === 'failed') ? 'failed' : '';
 }

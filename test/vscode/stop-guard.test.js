@@ -205,7 +205,7 @@ test('Rename refuses a session with background tasks and stops nothing', async (
     await ready(t);
     t.run.fake.state.input = 'A new name';
     await t.command('familiar.rename', { session: busy });
-    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${TWO}); rename it once it is idle.`);
+    assert.equal(warnings(t).at(-1).message, `"Chat 1" is still busy (${TWO}), so it was not renamed. Rename it once it is idle.`);
     assert.deepEqual(t.stub.jobCalls(), []);
   } finally {
     t.cleanup();
@@ -323,3 +323,173 @@ test('an unreadable launch record: Rename refuses and stops nothing', async () =
     t.cleanup();
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// RC-1: two running jobs can share one conversation. Move, Move All and Rename stop every one of them, so the guard asks about every
+// one of them, whatever order the listing gives: an idle job next to a working one is a busy session.
+
+const SECOND_ID = 'ab12cd91';
+
+/** Session 1 with an idle running job and a second job that is `working` (no background tasks), listed in the order `idleFirst` says. */
+function twoJobs(t, cwd, idleFirst, over = {}) {
+  const idle = running(t, 1, cwd, 0);
+  const working = job(1, { id: SECOND_ID, cwd, pid: DEAD_PID, state: 'working', ...over });
+  t.rows.splice(t.rows.indexOf(idle), 1, ...(idleFirst ? [idle, working] : [working, idle]));
+  return { idle, working };
+}
+
+for (const idleFirst of [true, false]) {
+  const order = idleFirst ? 'idle job listed first' : 'working job listed first';
+
+  test(`two jobs on one conversation (${order}): Move refuses, and stops nothing`, async () => {
+    const t = window({ answers: ['Stop and Move'] });
+    try {
+      const a = t.dir('proj-a');
+      const { idle } = twoJobs(t, a, idleFirst);
+      await ready(t);
+      await t.command('familiar.moveHere', { session: idle });
+      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now), so it was not moved. Move it once it is idle.');
+      assert.deepEqual(t.stub.jobCalls(), []);
+      assert.deepEqual(t.stub.cdCalls(), []);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test(`two jobs on one conversation (${order}): Move All skips it and counts it`, async () => {
+    const t = window({ answers: ['Stop and Move'] });
+    try {
+      const a = t.dir('proj-a');
+      twoJobs(t, a, idleFirst);
+      const node = await groupNode(t, 'proj-a');
+      await t.command('familiar.group.moveHere', node);
+      assert.deepEqual(t.stub.jobCalls(), []);
+      assert.deepEqual(t.stub.cdCalls(), []);
+      assert.match(infos(t).at(-1).message + warnings(t).map((w) => w.message).join('\n'), /still busy|working or still running background tasks/);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test(`two jobs on one conversation (${order}): Rename of the idle job refuses, and stops and wakes nothing`, async () => {
+    const t = window();
+    try {
+      const a = t.dir('proj-a');
+      const { idle } = twoJobs(t, a, idleFirst);
+      await ready(t);
+      t.run.fake.state.input = 'A new name';
+      await t.command('familiar.rename', { session: idle });
+      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now), so it was not renamed. Rename it once it is idle.');
+      assert.deepEqual(t.stub.jobCalls(), []);
+      assert.deepEqual(t.stub.calls.filter((c) => c[0] === '--resume'), []);
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test(`two jobs on one conversation (${order}): an unreadable count on one job and a working second job report the known work`, async () => {
+    const t = window({ answers: ['Stop and Move'] });
+    try {
+      const a = t.dir('proj-a');
+      const { idle } = twoJobs(t, a, idleFirst);
+      fs.appendFileSync(t.transcriptIn(a, sid(1)), `${JSON.stringify(UNREADABLE_LAUNCH)}\n`);
+      await ready(t);
+      await t.command('familiar.moveHere', { session: idle });
+      assert.equal(warnings(t).at(-1).message, '"Chat 1" is still busy (it is working right now), so it was not moved. Move it once it is idle.', 'the same answer in either order');
+      assert.deepEqual(t.stub.jobCalls(), []);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('two idle jobs on one conversation: Move stops both and moves; Rename stops both and renames', async () => {
+  const t = window({ answers: ['Stop and Move'] });
+  try {
+    const a = t.dir('proj-a');
+    twoJobs(t, a, true, { state: 'blocked' });
+    t.panelAccepts();
+    await ready(t);
+    await t.command('familiar.moveHere', { session: t.rows[0] });
+    assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')).filter((c) => c.startsWith('stop')).sort(), ['stop ab12cd01', `stop ${SECOND_ID}`].sort());
+    assert.equal(t.stub.cdCalls().length, 1);
+  } finally {
+    t.cleanup();
+  }
+  const r = window();
+  try {
+    const a = r.dir('proj-a');
+    twoJobs(r, a, true, { state: 'blocked' });
+    await ready(r);
+    r.run.fake.state.input = 'A new name';
+    await r.command('familiar.rename', { session: r.rows[0] });
+    assert.deepEqual(r.stub.jobCalls().map((c) => c.join(' ')).filter((c) => c.startsWith('stop')).sort(), ['stop ab12cd01', `stop ${SECOND_ID}`].sort());
+    assert.equal(r.stub.calls.filter((c) => c[0] === '--resume').length, 1);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test('two jobs on one conversation, one working: the explicit Stop and Kill still act at once, with no question', async () => {
+  const stub = killed();
+  const t = window({ answers: [] });
+  try {
+    const a = t.dir('proj-a');
+    const { idle } = twoJobs(t, a, true);
+    await ready(t);
+    await t.command('familiar.stop', { session: idle });
+    await t.command('familiar.kill', { session: idle });
+    assert.deepEqual(warnings(t), []);
+    assert.deepEqual(t.stub.jobCalls().map((c) => c.join(' ')), ['stop ab12cd01']);
+    assert.deepEqual(stub.calls, [DEAD_PID]);
+  } finally {
+    stub.restore();
+    t.cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// RC-3: the question of a batch says "busy" only for work Familiar knows of; an unreadable count only "may" be work in flight.
+
+const BUSY_LINE = '1 of them is still busy: stopping ends that work and it is not restored.';
+const MAY_LINE = '1 of them has background tasks Familiar cannot read: stopping may end work in flight and it is not restored.';
+
+for (const [command, noun] of [['familiar.group.delete', 'Delete All'], ['familiar.group.kill', 'Kill All']]) {
+  test(`${noun}: an unreadable session is not counted as busy, a session with counted tasks is`, async () => {
+    const stub = killed();
+    const t = window({ answers: [] });
+    try {
+      const a = t.dir('proj-a');
+      unreadable(t, 1, a);
+      running(t, 2, a, 2);
+      const node = await groupNode(t, 'proj-a');
+      await t.command(command, node);
+      const { detail } = warnings(t)[0];
+      assert.ok(detail.includes(BUSY_LINE), 'known work is busy');
+      assert.ok(detail.includes(MAY_LINE), 'unreadable work only may be');
+      assert.match(detail, new RegExp(`· Chat 1 \\(.*${UNKNOWN}\\)`));
+      assert.doesNotMatch(detail, /2 of them are still busy/);
+      assert.doesNotMatch(detail, new RegExp(`still busy: ${UNKNOWN}`));
+    } finally {
+      stub.restore();
+      t.cleanup();
+    }
+  });
+
+  test(`${noun}: only unreadable sessions give only the "may" line`, async () => {
+    const stub = killed();
+    const t = window({ answers: [] });
+    try {
+      const a = t.dir('proj-a');
+      unreadable(t, 1, a);
+      const node = await groupNode(t, 'proj-a');
+      await t.command(command, node);
+      const { detail } = warnings(t)[0];
+      assert.ok(detail.includes(MAY_LINE));
+      assert.doesNotMatch(detail, /is still busy/);
+    } finally {
+      stub.restore();
+      t.cleanup();
+    }
+  });
+}

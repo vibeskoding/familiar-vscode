@@ -284,6 +284,8 @@ class Removals {
     } catch {
       return { skip: `could not check "${entry.title}" before removing it, so it stays in Background` };
     }
+    // No panel row proves nothing when the process query failed: the session may be open in a panel, so nothing is removed.
+    if (model.panelStateUnknown(listing)) return { skip: `could not check "${entry.title}" before removing it (the process list could not be read), so it stays in Background` };
     const rows = listing.filter((r) => (entry.sessionId ? r.sessionId === entry.sessionId : r.id === entry.jobs[0]));
     if (rows.some((r) => r.inPanel || r.inOtherWindow)) return { skip: `"${entry.title}" is open in a chat panel again, so it stays in Background` };
     const row = rows.find((r) => r.kind === 'background');

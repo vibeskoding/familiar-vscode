@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
+const { renderSignature } = require('./render-signature');
 
 // Folders, Chat Panel and groups of Projects, Background and Archived always start collapsed, also after Reload Window; Expand All is the
 // user's choice and lasts for the window session. Search results are a fresh user action: they start expanded (SearchProvider).
@@ -161,6 +162,10 @@ class BaseProvider {
     this.defaultExpanded = DEFAULT_EXPANDED;
     this.epoch = newEpoch();
     this.generation = 0;
+    /** True while the view is on screen (the extension sets it from the tree view); a hidden view is not compared, it just fires. */
+    this.isVisible = () => false;
+    /** Fingerprint of the rows as of the last fire; undefined until the first one, or after a fire while hidden. */
+    this.signature = undefined;
   }
 
   /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
@@ -184,7 +189,25 @@ class BaseProvider {
     this.changed();
   }
 
+  /**
+   * Tell VS Code to rebuild the view, but only when what a row shows (or a command reads from it) changed since the last time: VS Code
+   * rebuilds every row on a fire, and a click that lands in that moment loses its row. A hidden view fires as before (VS Code ignores it
+   * and builds the view when it is shown). O(rows) per call for a visible view, one walk and one hash (`renderSignature`).
+   */
   changed() {
+    if (!this.isVisible()) {
+      this.signature = undefined;
+      this.emitter.fire();
+      return;
+    }
+    let next;
+    try {
+      next = renderSignature(this.getChildren());
+    } catch {
+      next = undefined;
+    }
+    if (next !== undefined && next === this.signature) return;
+    this.signature = next;
     this.emitter.fire();
   }
 

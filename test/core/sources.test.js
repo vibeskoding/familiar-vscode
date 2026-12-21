@@ -67,12 +67,14 @@ test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / 
     { kind: 'background', id: 'bbbbbbbb', sessionId: '33333333-2222-4333-8444-555555555555', cwd },
     { kind: 'interactive', pid: 999, sessionId: '44444444-2222-4333-8444-555555555555', cwd },
   ];
+  // Host pids that cannot be this process, its parent or alive (a parent equal to `process.pid` is this window's panel).
+  const P = h.fakePid;
   const table = tableOf({
     100: { ppid: process.pid, command: 'claude', startKey: 'K100' },
-    200: { ppid: 77, command: 'claude', startKey: 'K200' },
-    77: { ppid: 1, command: 'code --type=extensionHost --x', startKey: 'K77' },
-    300: { ppid: 78, command: 'claude', startKey: 'K300' },
-    78: { ppid: 1, command: 'bash', startKey: 'K78' },
+    200: { ppid: P(77), command: 'claude', startKey: 'K200' },
+    [P(77)]: { ppid: P(1), command: 'code --type=extensionHost --x', startKey: 'K77' },
+    300: { ppid: P(78), command: 'claude', startKey: 'K300' },
+    [P(78)]: { ppid: P(1), command: 'bash', startKey: 'K78' },
     400: { ppid: process.pid, command: 'claude --bg', startKey: 'K400' },
   });
   const { runner, calls } = fakeRunner(agents);
@@ -92,8 +94,8 @@ test('AgentsSource.list: one snapshot, runs from the home folder, marks panel / 
   assert.equal(by('11111111-2222-4333-8444-555555555555').inOtherWindow, undefined, 'a parent that is not an extension host');
   assert.equal(by('11111111-2222-4333-8444-555555555555').startKey, 'K300');
   // X-2: the parent pid stays on the row, so a terminal whose shell runs the chat can be found; a row with no process has none.
-  assert.equal(by('11111111-2222-4333-8444-555555555555').ppid, 78);
-  assert.equal(by(SID2).ppid, 77);
+  assert.equal(by('11111111-2222-4333-8444-555555555555').ppid, P(78));
+  assert.equal(by(SID2).ppid, P(77));
   assert.equal(by(SID2).pstartKey, 'K77');
   assert.equal(by('11111111-2222-4333-8444-555555555555').pstartKey, 'K78');
   const bg = by('22222222-2222-4333-8444-555555555555');
@@ -246,14 +248,15 @@ test('AgentsSource: another window is recognised through the registry (same star
     { kind: 'interactive', pid: 400, sessionId: sid(4), cwd },
     { kind: 'background', id: '99ee0aa8', pid: 500, sessionId: sid(5), cwd },
   ];
+  const P = h.fakePid;
   const table = tableOf({
-    100: { ppid: 70, command: 'claude', startKey: 'K100' }, 70: { ppid: 1, command: 'Code Helper (Plugin) --type=utility', startKey: 'H70' },
-    200: { ppid: 71, command: 'claude', startKey: 'K200' }, 71: { ppid: 1, command: 'Code Helper (Plugin) --type=utility', startKey: 'H71-NEW' },
-    300: { ppid: 72, command: 'claude', startKey: 'K300' }, 72: { ppid: 1, command: 'node --type=extensionHost', startKey: 'H72' },
-    400: { ppid: 73, command: 'claude', startKey: 'K400' }, 73: { ppid: 1, command: 'pty host', startKey: 'H73' },
-    500: { ppid: 70, command: 'claude --bg', startKey: 'K500' },
+    100: { ppid: P(70), command: 'claude', startKey: 'K100' }, [P(70)]: { ppid: P(1), command: 'Code Helper (Plugin) --type=utility', startKey: 'H70' },
+    200: { ppid: P(71), command: 'claude', startKey: 'K200' }, [P(71)]: { ppid: P(1), command: 'Code Helper (Plugin) --type=utility', startKey: 'H71-NEW' },
+    300: { ppid: P(72), command: 'claude', startKey: 'K300' }, [P(72)]: { ppid: P(1), command: 'node --type=extensionHost', startKey: 'H72' },
+    400: { ppid: P(73), command: 'claude', startKey: 'K400' }, [P(73)]: { ppid: P(1), command: 'pty host', startKey: 'H73' },
+    500: { ppid: P(70), command: 'claude --bg', startKey: 'K500' },
   });
-  const windows = async () => [{ pid: 70, startKey: 'H70' }, { pid: 71, startKey: 'H71-OLD' }, { pid: 73, startKey: 'WRONG' }, { pid: 'x', startKey: 1 }, null];
+  const windows = async () => [{ pid: P(70), startKey: 'H70' }, { pid: P(71), startKey: 'H71-OLD' }, { pid: P(73), startKey: 'WRONG' }, { pid: 'x', startKey: 1 }, null];
   const src = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows });
   const rows = await src.list();
   const by = (n) => rows.find((r) => r.sessionId === sid(n));
@@ -266,7 +269,7 @@ test('AgentsSource: another window is recognised through the registry (same star
   assert.equal((await none.list()).find((r) => r.sessionId === sid(1)).inOtherWindow, undefined, 'without a registry nothing changes');
   const broken = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows: async () => { throw new Error('unreadable'); } });
   assert.equal((await broken.list()).find((r) => r.sessionId === sid(3)).inOtherWindow, true, 'a failing registry falls back to the command line');
-  const syncList = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows: () => [{ pid: 70, startKey: 'H70' }] });
+  const syncList = new sources.AgentsSource(() => 'claude', { table, configDir: cfg, runner: async () => JSON.stringify(agents), windows: () => [{ pid: P(70), startKey: 'H70' }] });
   assert.equal((await syncList.list()).find((r) => r.sessionId === sid(1)).inOtherWindow, true, 'a synchronous provider works too');
 });
 
@@ -401,4 +404,35 @@ test('AgentsSource.list({ startedAfter }): a failing run that was waited for doe
   assert.equal(rows.length, 1);
   assert.equal(await early, 'claude agents failed');
   assert.equal(n, 2);
+});
+
+test('AgentsSource.list: when the process query fails every row of the listing says its panel state is unknown, and a readable table never does', async () => {
+  const cfg = h.tempDir();
+  const cwd = path.join(h.REPO, 'w');
+  const agents = [
+    { kind: 'interactive', pid: 100, sessionId: SID, cwd },
+    { kind: 'background', id: 'ab12cd34', pid: 200, sessionId: '33333333-2222-4333-8444-555555555555', cwd },
+  ];
+  const timeout = async () => { throw Object.assign(new Error('timed out after 10000 ms'), { code: 'ETIMEDOUT' }); };
+  const failing = new sources.AgentsSource(() => 'claude', { table: { snapshot: timeout }, configDir: cfg, runner: fakeRunner(agents).runner });
+  const rows = await failing.list();
+  assert.equal(rows.length, 2);
+  assert.equal(rows.every((r) => r.panelUnknown === true), true, 'every row is flagged');
+  assert.equal(rows.every((r) => r.inPanel === undefined && r.inOtherWindow === undefined), true, 'and none is marked');
+  assert.equal(model.panelStateUnknown(rows), true);
+  const readable = new sources.AgentsSource(() => 'claude', { table: tableOf({ 100: { ppid: 1, command: 'claude', startKey: 'K1' } }), configDir: cfg, runner: fakeRunner(agents).runner });
+  const ok = await readable.list();
+  assert.equal(ok.some((r) => 'panelUnknown' in r), false, 'a table that answers, even without a pid, is not a failure');
+  assert.equal(model.panelStateUnknown(ok), false);
+  const noPid = [{ kind: 'background', id: 'ab12cd35', sessionId: SID, cwd }];
+  const asksAboutPids = async (pids) => (pids.length ? timeout() : new Map());
+  const none = new sources.AgentsSource(() => 'claude', { table: { snapshot: asksAboutPids }, configDir: cfg, runner: fakeRunner(noPid).runner });
+  assert.equal(model.panelStateUnknown(await none.list()), false, 'no process listed: nothing is asked, so nothing is unknown');
+});
+
+test('panelStateUnknown: only a row flagged true counts; no rows or no list is known', () => {
+  assert.equal(model.panelStateUnknown([]), false);
+  assert.equal(model.panelStateUnknown(undefined), false);
+  assert.equal(model.panelStateUnknown([{}, { panelUnknown: false }, { panelUnknown: 'yes' }]), false);
+  assert.equal(model.panelStateUnknown([{}, { panelUnknown: true }]), true);
 });

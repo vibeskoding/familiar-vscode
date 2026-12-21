@@ -23,7 +23,7 @@ const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
-const { Heartbeat } = require('./heartbeat');
+const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
@@ -103,11 +103,11 @@ function activate(context) {
   const runJob = (verb, id, cwd) => (ids.isJobId(id)
     ? runClaude([verb, id], jobCwd(cwd))
     : Promise.reject(new Error('the background session has no valid id')));
-  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`.
+  // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`. Reload Window or deactivation kills it (`life.signal`).
   const probe = new CliProbe({
     life,
     memento: context.globalState,
-    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS }),
+    run: async () => host.run(claudePath(), ['--version'], { cwd: globalCwd(), timeoutMs: cliversion.PROBE_TIMEOUT_MS, signal: life.signal }),
   });
   const rootFinder = new grouping.RootFinder();
   /** `folder` (the default) or `custom`: how Background and Archived group their sessions; any other value counts as `folder`. */
@@ -162,6 +162,7 @@ function activate(context) {
   });
   const views = Object.fromEntries(Object.entries(providers).map(([k, p]) => [k,
     vscode.window.createTreeView(`familiar.${k}`, treeOptions(k, p))]));
+  for (const [k, p] of Object.entries(providers)) p.isVisible = () => views[k].visible === true;
   const redraw = () => Object.values(providers).forEach((p) => p.changed());
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.
@@ -322,13 +323,17 @@ function activate(context) {
   const beater = new Heartbeat(async () => {
     try {
       const startKey = await ownKey();
-      if (!startKey) heartbeat.status = 'no-start-key';
-      else if (!life.disposed) {
+      if (!startKey) {
+        // Counts as a failed write: the window is never registered, so the one notice (heartbeat.js) must name it too.
+        heartbeat.status = 'no-start-key';
+        throw Object.assign(new Error('the start key of this window cannot be read'), { code: NO_START_KEY });
+      }
+      if (!life.disposed) {
         await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
         heartbeat.status = 'ok';
       }
     } catch (e) {
-      heartbeat.status = 'failed';
+      if (e.code !== NO_START_KEY) heartbeat.status = 'failed';
       throw e;
     } finally {
       heartbeat.at = Date.now();
@@ -594,14 +599,16 @@ function activate(context) {
     confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
-  /** Rename through the CLI: stop a running row, wake the conversation under `name`, drop the temporary row of a saved one. */
-  const renameViaCli = async (s, name) => {
+  /** Rename through the CLI: stop every running row of the session, wake the conversation under `name`, drop the temporary row of a saved one. */
+  const renameViaCli = async (s, name, running) => {
     try {
       const saved = s.kind !== 'background';
       // `--resume --bg` on a session whose process is still alive forks a new id, so a job that did not stop is not renamed.
-      if (model.isRunningJob(s) && !await stopJob(s)) {
-        notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
-        return;
+      for (const r of running) {
+        if (!await stopJob(r)) {
+          notify.warn(`"${model.labelOf(s)}" did not stop, so it was not renamed.`);
+          return;
+        }
       }
       if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
       // Wakes the conversation under its id in the background and runs the local /rename command (no model call).
@@ -621,6 +628,16 @@ function activate(context) {
     } finally {
       refreshAll();
     }
+  };
+
+  /**
+   * The running background rows of session `s`: those of a fresh listing (the last one when it cannot be read), and `s` itself when it
+   * is a running job the listing does not show (it is the row the user clicked, so it is still checked and stopped). O(listed rows).
+   */
+  const runningRowsOf = async (s) => {
+    const listed = await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions);
+    const rows = listed.filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
+    return model.isRunningJob(s) && !rows.some((r) => r.id === s.id) ? [s, ...rows] : rows;
   };
 
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
@@ -655,14 +672,14 @@ function activate(context) {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
-    const guard = model.isRunningJob(s) ? await tasks.checkStop(s) : undefined;
-    if (guard && !guard.ok) {
-      notify.warn(guard.unknown
-        ? `"${model.labelOf(s)}": ${guard.reason}, so it was not renamed. Stop it first (Stop), then rename it.`
-        : `"${model.labelOf(s)}" is still busy (${guard.reason}); rename it once it is idle.`);
+    // The rename stops every running row of the session (two jobs can share one conversation), so the guard asks about all of them.
+    const running = await runningRowsOf(s);
+    const guard = await tasks.checkStopAll(running);
+    if (guard) {
+      notify.warn(tasks.refusalText(guard, model.labelOf(s), 'rename'));
       return;
     }
-    await renameViaCli(s, name);
+    await renameViaCli(s, name, running);
   };
 
   /**

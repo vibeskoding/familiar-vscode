@@ -33,6 +33,16 @@ test('dispose clears armed timers, refuses new ones and flags disposed', async (
   assert.equal(life.disposed, true);
 });
 
+test('dispose aborts the signal that child processes are started with, once and for good', () => {
+  const life = new Lifecycle();
+  const { signal } = life;
+  assert.equal(signal.aborted, false);
+  assert.equal(life.signal, signal, 'one signal for the whole life');
+  life.dispose();
+  assert.equal(signal.aborted, true);
+  assert.doesNotThrow(() => life.dispose());
+});
+
 test('dispose releases a sleeper at once, and a sleep after dispose resolves immediately', async () => {
   const life = new Lifecycle();
   const sleeper = life.sleep(LONG_MS);

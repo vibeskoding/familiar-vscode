@@ -37,7 +37,7 @@ function blockReason(rows, title) {
  * while its status is `idle` or missing is not: a local slash command such as the `/cd` never ends a model turn, so the idle job
  * Familiar's own `--resume --bg -- "/cd …"` starts is listed that way (the exception `tasks.canStopSafely` grants its `ownCdJob`).
  */
-const needsTheUser = (row) => model.stateOf(row) === 'waiting' || row.status === 'busy';
+const needsTheUser = (row) => model.stateOf(row) === 'waiting' || !tasks.isIdleStatus(row);
 
 /** Why a failed move leaves the job it started (`needsTheUser`): it is theirs to finish, never stopped. */
 function leftJobNote(row) {
@@ -164,17 +164,16 @@ class Moving {
 
   /**
    * Move the sessions that are working or still have background tasks running from `movable` to `skipped` (kind `working`), and
-   * those whose background tasks cannot be read (kind `unknown`: waiting does not help, they need a Stop first): a move would stop them and end that work. One transcript read per running session, at most four at a time.
+   * those whose background tasks cannot be read (kind `unknown`: waiting does not help, they need a Stop first): a move would stop them and end that work. One transcript read per running row (a session has one or two), at most four sessions at a time; every running row is checked, because the move stops them all.
    */
   async holdBusy({ movable, skipped }) {
-    const checks = await util.mapLimit(movable, CONCURRENCY, (m) => (m.running.length ? tasks.checkStop(m.running[0]) : undefined));
+    const checks = await util.mapLimit(movable, CONCURRENCY, (m) => (m.running.length ? tasks.checkStopAll(m.running) : undefined));
     const free = [];
     const held = [];
     movable.forEach((m, i) => {
       const guard = checks[i];
-      if (!guard || guard.ok) free.push(m);
-      else if (guard.unknown) held.push({ session: m.session, kind: 'unknown', reason: `"${titleOf(m.session)}": ${guard.reason}, so it was not moved. Stop it first (Stop), then move it.` });
-      else held.push({ session: m.session, kind: 'working', reason: `"${titleOf(m.session)}" is still busy (${guard.reason}), so it was not moved. Move it once it is idle.` });
+      if (!guard) free.push(m);
+      else held.push({ session: m.session, kind: guard.unknown ? 'unknown' : 'working', reason: tasks.refusalText(guard, titleOf(m.session), 'move') });
     });
     return { movable: free, skipped: [...skipped, ...held] };
   }

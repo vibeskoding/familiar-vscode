@@ -171,7 +171,7 @@ Familiar launches these programs and no others:
 - VS Code 1.94 or newer; Linux, macOS and Windows.
 - Claude Code CLI with background sessions (`claude agents`, `claude --bg`).
 - Works locally and over Remote-SSH and WSL: Familiar runs where the workspace is.
-- **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, Stop, Kill, Remove from Background and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
+- **Restricted Mode** (untrusted workspace): listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI with your home folder as working folder, never the workspace folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Remove from Background and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose`, and requests from other windows.
 - **Virtual workspaces** are not supported.
 - The chat panel resumes only sessions of the folder open in its window. See `familiar.otherFolderOpen` and **Move to This Project** for other folders.
 - Familiar reads `~/.claude/jobs/<id>/state.json`, which Claude Code does not document. If its shape changes, rows fall back to less detail.

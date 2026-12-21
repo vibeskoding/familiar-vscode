@@ -57,7 +57,8 @@ class SessionItem extends vscode.TreeItem {
 /**
  * Context value: `<section>.<kind>` plus flags the menus match on. A session that is saved or in the background and whose
  * folder is not exactly an open one adds `.elsewhere` (Move to This Project matches it); one the chat panel refused since
- * its last activity ends in `.retry` (Retry in Chat Panel matches it). An archived row is `archived`, or `archived.running`
+ * its last activity ends in `.retry` (Retry in Chat Panel matches it); a job waiting out its Dismiss restore window ends in
+ * `.dismissing` (Dismiss does not match it again). An archived row is `archived`, or `archived.running`
  * while its process runs (Stop and Kill match that).
  */
 function contextOf(s, section, folders, retry = false) {
@@ -65,7 +66,7 @@ function contextOf(s, section, folders, retry = false) {
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
   const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
-  return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}`;
+  return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}${s.dismissing ? '.dismissing' : ''}`;
 }
 
 /**
@@ -443,11 +444,17 @@ class ProjectsProvider extends BaseProvider {
     // the folder tree; it returns to its folder when its panel closes. O(sessions + projects).
     const openChats = new Set(this.data.sessions.filter(model.isOpenChat).map((s) => s.sessionId));
     const merged = this.data.projects.filter((p) => !openChats.has(p.sessionId))
-      .map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
+      .map((p) => (byId.has(p.sessionId) ? this.withJob(p, byId.get(p.sessionId)) : p));
     const roots = this.data.folders.map((root) => model.buildProjectTree(root, insideOf(merged, root), this.data.compare()));
     const tree = roots.length === 1 ? yield* this.childrenGen(roots[0]) : yield* mapSliced(roots, (r) => this.folderItem(r));
     const open = this.openGroup();
     return open ? [open, ...tree] : tree;
+  }
+
+  /** A saved row with its listed job's live fields; `dismissing` while that job waits out its Dismiss restore window. */
+  withJob(saved, job) {
+    const row = { ...saved, ...job, title: saved.title };
+    return this.data.dismissing && this.data.dismissing(job) ? { ...row, dismissing: true } : row;
   }
 
   /**

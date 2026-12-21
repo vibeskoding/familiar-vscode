@@ -293,7 +293,7 @@ test('Open, Attach and Move on the Projects row of a running job with a pending 
       await refresh(t);
       await t.command('familiar.remove', await firstRow(t));
       const projectsRow = await waitFor(async () => (await sessionsOf(t, 'projects')).find((i) => i.session.sessionId === sid(1)), 'the Projects row');
-      assert.equal(projectsRow.contextValue, 'projects.bg.running', 'a running job looks running in Projects, removal pending or not');
+      assert.equal(projectsRow.contextValue, 'projects.bg.running.dismissing', 'a running job looks running in Projects (Stop and Kill match), marked as waiting to be dismissed');
       assert.equal(projectsRow.session.kind, 'background');
       await t.command(command, projectsRow);
       await waitFor(() => t.run.fake.state.terminals.length === 1, `${command}: the job is attached in a terminal`);

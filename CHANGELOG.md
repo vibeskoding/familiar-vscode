@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 - **Remove from Background** is now **Dismiss** (**Remove All from Background** and **Remove All from Archived** are **Dismiss All**). The menus offer it only on a job that has ended: Stop and Kill end a running job, Dismiss clears an ended job from Background (the conversation stays in Projects), Delete moves the conversation to the trash.
+- A session you just dismissed is not offered Dismiss again in Projects while its restore window is open.
 
 52 commands and 13 settings in total (unchanged since 1.0.0).
 

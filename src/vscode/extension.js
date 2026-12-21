@@ -143,6 +143,8 @@ function activate(context) {
     panelRows: () => data.sessions.filter((s) => (s.inPanel || s.inOtherWindow) && s.sessionId),
     // Every listed session except the background jobs waiting to be removed.
     visible: () => data.sessions.filter((s) => !removals.hides(s)),
+    // A job waiting out its Dismiss restore window: Projects still lists its row (guards need it) but offers no second Dismiss.
+    dismissing: (s) => removals.hides(s),
     // `snapshot` is one store.get() the caller took for a whole list; without it each call reads the store itself.
     archived: (s, snapshot = store.get()) => model.isArchived(s, snapshot, cfg().get('archiveAfterDays')),
     compare: () => model.comparator(cfg().get('sortBy')),

@@ -663,7 +663,7 @@
         },
         {
           "command": "familiar.remove",
-          "when": "viewItem =~ /\\.bg\\.stopped/",
+          "when": "viewItem =~ /\\.bg\\.stopped(?!.*\\.dismissing)/",
           "group": "4_delete@1"
         },
         {

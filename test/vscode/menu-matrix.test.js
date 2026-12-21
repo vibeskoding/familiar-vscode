@@ -188,3 +188,16 @@ test('every contextValue the real trees produce is one this table covers, and th
   }
   assert.deepEqual([...seen].filter((v) => !known.has(v)), []);
 });
+
+test('Dismiss is offered on an ended job only, and not again while that job waits out its restore window', () => {
+  for (const view of ['familiar.projects', 'familiar.background']) {
+    const section = view.split('.')[1];
+    const offered = (value) => menuFor(value, { view }).context.includes('familiar.remove');
+    assert.equal(offered(`${section}.bg.stopped`), true, `${section}: an ended job`);
+    assert.equal(offered(`${section}.bg.stopped.elsewhere.retry`), true, `${section}: an ended job with flags`);
+    assert.equal(offered(`${section}.bg.running`), false, `${section}: a running job (Stop or Kill)`);
+    assert.equal(offered(`${section}.bg.stopped.dismissing`), false, `${section}: already dismissed, restore window open`);
+    assert.equal(offered(`${section}.bg.stopped.elsewhere.dismissing`), false, `${section}: already dismissed, with flags`);
+    assert.equal(offered(`${section}.saved`), false, `${section}: a saved conversation has no job`);
+  }
+});

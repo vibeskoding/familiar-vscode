@@ -1,6 +1,6 @@
 # Known issues
 
-Last reviewed 2026-12-21 against the code of the release candidate (`main` at d190da1, with the review fixes of branch `fix/rc-findings`). Evidence names files and symbols, not line numbers, so it stays right when the code moves.
+Last reviewed 2026-12-21 against the code of 1.0.0 (the same code as 0.9.0, release candidate 1). Evidence names files and symbols, not line numbers, so it stays right when the code moves.
 
 Limits that Familiar has today and that are not bugs of your setup. For fixes to problems you can solve yourself, see [troubleshooting](troubleshooting.md). Each entry says what the repository shows; anything not checked is marked **[UNVERIFIED]**.
 

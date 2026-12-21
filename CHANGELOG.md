@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-21
+
+The first stable release. The code is that of [0.9.0](#090---2026-12-21---pre-release-release-candidate-1) (release candidate 1), now on the regular channel for everyone: every change since 0.1.7 is listed there. From 1.0 the public interface in [`docs/stability.md`](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/stability.md) is kept stable within 1.x, and only the latest 1.x release is supported.
+
+- 52 commands and 13 settings in total (unchanged since 0.9.0).
+
 ## [0.9.0] - 2026-12-21 - pre-release: release candidate 1
 
 Release candidate for 1.0, published on the Marketplace and Open VSX pre-release channel: only users who chose **Switch to Pre-Release Version** get it; everyone else stays on 0.1.7 until 1.0.0. Please report anything that looks wrong with **Familiar: Copy Diagnostics** attached ([known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)).

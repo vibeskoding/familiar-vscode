@@ -575,19 +575,25 @@ function groupBackground(sessions, store, compare = byName) {
 /**
  * Explorer-like folder tree of sessions under `root`: a node per folder that holds sessions or leads to one; chains
  * of folders without sessions are compacted into one `a/b/c` node, as Explorer's compact folders do.
- * O(S * d + N log N) time, S = sessions, d = folder depth below `root`, N = nodes (a sort per node); O(N + S) space.
+ * O(S + F * d + N log N) time, S = sessions, F = distinct folders, d = folder depth below `root`, N = nodes (a sort per node); O(N + S) space.
  */
 function buildProjectTree(root, sessions, compare = byName, p = path) {
   const top = { name: p.basename(root), path: root, folders: new Map(), sessions: [] };
-  for (const s of sessions) {
-    if (s.cwd && !ids.isInside(s.cwd, root, p)) continue;
-    const rel = p.relative(root, s.cwd || root);
+  // The node of a folder is looked up once per distinct `cwd` (null: outside `root`); sessions share it. O(S + F * d) for F distinct folders.
+  const nodes = new Map();
+  const nodeOf = (cwd) => {
+    if (cwd && !ids.isInside(cwd, root, p)) return null;
     let node = top;
-    for (const part of rel.split(p.sep).filter(Boolean)) {
+    for (const part of p.relative(root, cwd || root).split(p.sep).filter(Boolean)) {
       if (!node.folders.has(part)) node.folders.set(part, { name: part, path: p.join(node.path, part), folders: new Map(), sessions: [] });
       node = node.folders.get(part);
     }
-    node.sessions.push(s);
+    return node;
+  };
+  for (const s of sessions) {
+    if (!nodes.has(s.cwd)) nodes.set(s.cwd, nodeOf(s.cwd));
+    const node = nodes.get(s.cwd);
+    if (node) node.sessions.push(s);
   }
   const finish = (node) => {
     let folders = [...node.folders.values()].map(finish);

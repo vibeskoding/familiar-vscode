@@ -45,7 +45,9 @@ const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff
 const GRAPHEMES = typeof Intl === 'object' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('und', { granularity: 'grapheme' }) : undefined;
 
 /** The user-perceived characters of `s` (grapheme clusters: an accent stays on its letter, a flag or joined emoji stays whole). */
-const graphemesOf = (s) => (GRAPHEMES ? Array.from(GRAPHEMES.segment(s), (x) => x.segment) : Array.from(s));
+const PLAIN_ASCII = /^[\x20-\x7e]*$/;
+// Printable ASCII has no clusters (every character is its own grapheme), so the segmenter, which dominates the cost of a tooltip, is not needed.
+const graphemesOf = (s) => (GRAPHEMES && !PLAIN_ASCII.test(s) ? Array.from(GRAPHEMES.segment(s), (x) => x.segment) : Array.from(s));
 
 /** Cells one grapheme takes on screen: 2 for a wide one (CJK, emoji), else 1. */
 const cellsOf = (g) => (WIDE.test(g) ? 2 : 1);

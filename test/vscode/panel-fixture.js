@@ -1,0 +1,59 @@
+'use strict';
+// Shared setup of the chat panel tests: ChatPanels on a fake editor, with a stub for the views' data and the injected seams.
+const path = require('path');
+const { createFake, installFake, createContext } = require('./fake-vscode');
+const { waitFor } = require('./harness');
+const { tempDir } = require('../core/helpers');
+
+const DOCS = path.resolve('work-docs');
+const OTHER = path.resolve('work-other');
+const sid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const NOW = Date.now();
+const MIN = 60000;
+const entry = (extra) => ({ status: 'M', path: 'a.txt', added: 1, removed: 0, binary: false, ...extra });
+
+/** ChatPanels on a fake editor. `diff` is what readDiff resolves (or a function), `fake` are createFake options. */
+function setup({ diff = { repo: true, root: DOCS, entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase } = {}) {
+  const fake = createFake({ folders: [DOCS], ...fakeOptions });
+  const hook = installFake(fake);
+  const { ChatPanels } = require('../../src/vscode/panel');
+  const { Lifecycle } = require('../../src/vscode/lifecycle');
+  const life = new Lifecycle();
+  const data = { sessions: rows.sessions || [], projects: rows.projects || [], visible() { return this.sessions; } };
+  const calls = { readDiff: [], addDir: [], start: [] };
+  const readDiff = async (cwd, options) => {
+    calls.readDiff.push({ cwd, options });
+    const value = typeof diff === 'function' ? diff(cwd, calls.readDiff.length) : diff;
+    if (value instanceof Error) throw value;
+    return value;
+  };
+  const input = { addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return { status: 'sent' }; } };
+  const starter = { start: async (draftId) => { calls.start.push(draftId); return { status: 'unavailable' }; } };
+  const context = createContext(tempDir('test-panel-'));
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter });
+  const subscriptions = panels.register();
+  const events = [];
+  subscriptions.push(panels.onDidEmit((e) => events.push(e)));
+  return {
+    fake, panels, data, life, calls, events, context,
+    /** The panels this run created, newest last. */
+    get all() { return fake.state.panels; },
+    /** Open session `n` and play the page's `ready`; resolves its panel. */
+    async open(n = 1, extra = {}) {
+      await panels.open({ sessionId: sid(n), name: `Session ${n}`, cwd: DOCS, ...extra });
+      const panel = fake.state.panels[fake.state.panels.length - 1];
+      panel.send({ v: 1, type: 'ready' });
+      await waitFor(() => panel.got('init').length > 0, 'the init message');
+      return panel;
+    },
+    cleanup() {
+      panels.dispose();
+      for (const d of subscriptions) d.dispose();
+      life.dispose();
+      hook.uninstall();
+    },
+  };
+}
+
+
+module.exports = { setup, sid, DOCS, OTHER, NOW, MIN, entry };

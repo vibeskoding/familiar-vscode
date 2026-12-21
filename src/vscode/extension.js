@@ -162,6 +162,7 @@ function activate(context) {
   });
   const views = Object.fromEntries(Object.entries(providers).map(([k, p]) => [k,
     vscode.window.createTreeView(`familiar.${k}`, treeOptions(k, p))]));
+  for (const [k, p] of Object.entries(providers)) p.isVisible = () => views[k].visible === true;
   const redraw = () => Object.values(providers).forEach((p) => p.changed());
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.

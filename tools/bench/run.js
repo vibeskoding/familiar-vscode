@@ -12,7 +12,7 @@
 //   pendingCold                   PendingTracker.observe        (pollAgents: the last 4 MiB of each running job's transcript)
 //   viewModel                     buildProjectTree, folderGroups (views.js ProjectsProvider.roots, Background grouping)
 //   indexBuild                    SearchIndex.build             (searching.js prebuild, 20 s after the first scan)
-//   searchCommon / searchRare ... SearchIndex.build + messages + searchEntries (searching.js run, lines 50-70)
+//   searchCommon / searchRare ... SearchIndex.gather + searchEntriesChunked (searching.js run)
 //   projectsAfterGrow             ProjectsSource.list after `--grow` transcripts got one record appended (the tree is changed)
 // Per phase: wall time, the longest event-loop delay (perf_hooks.monitorEventLoopDelay at 10 ms resolution; the reported
 // block is that value minus the resolution), and the peak heap. A forced GC at the end of a phase gives the heap the
@@ -123,18 +123,17 @@ function searchable(projectRows, agentRows, configDir) {
   return [...byId.values()].filter((s) => s.cwd).map((s) => ({ session: s, file: sources.transcriptOf(s.sessionId, s.cwd, configDir) }));
 }
 
-/** One search as `Searching.run` does it, with the time of its three steps; `loads` counts the files the index read from disk meanwhile. */
+/** One search as `Searching.run` does it (gather, then the chunked match), with the time of both steps; `loads` counts the files the index read from disk meanwhile. */
 async function runSearch(index, list, query, counters) {
   const before = counters.loads;
   const t0 = performance.now();
-  await index.build(list);
+  const found = await index.gather(list.map((x) => x.file));
+  const entries = list.map(({ session }, i) => ({ key: model.keyOf(session), title: model.labelOf(session), session, messages: found[i] }));
   const t1 = performance.now();
-  const entries = await Promise.all(list.map(async ({ session, file }) => ({ key: model.keyOf(session), title: model.labelOf(session), session, messages: await index.messages(file) })));
+  const results = await search.searchEntriesChunked(entries, query);
   const t2 = performance.now();
-  const results = search.searchEntries(entries, query);
-  const t3 = performance.now();
   return {
-    buildMs: round(t1 - t0), gatherMs: round(t2 - t1), matchMs: round(t3 - t2), filesReadFromDisk: counters.loads - before,
+    gatherMs: round(t1 - t0), matchMs: round(t2 - t1), filesReadFromDisk: counters.loads - before,
     results: results.length, hits: results.reduce((n, r) => n + r.count, 0),
   };
 }

@@ -10,7 +10,7 @@ const ids = require('./ids');
 const model = require('./model');
 const search = require('./search');
 const text = require('./text');
-const { mapLimit, createLimiter, SingleFlight, readLines } = require('./util');
+const { mapLimit, mapChunked, createLimiter, SingleFlight, readLines } = require('./util');
 
 const TAIL_BYTES = [262144, 4194304];
 const STREAM_CAP_BYTES = 16 * 1024 * 1024;
@@ -18,6 +18,9 @@ const MAX_PROMPT_CHARS = 2000;
 const STAT_CONCURRENCY = 16;
 const FOLDER_CONCURRENCY = 4;
 const READ_CONCURRENCY = 8;
+// Rows are made in chunks: a refresh with every entry cached has nothing to wait for, so 10,000 rows in one go held the event loop for
+// 74 to 133 ms (docs/performance.md); a chunk of 250 takes about 3 ms.
+const ROW_CHUNK = 250;
 const MAX_FILES_PER_LIST = 50000;
 const MAX_LINE_CHARS = 200;
 const SETTLE_MS = 2000;
@@ -193,7 +196,8 @@ class ProjectsSource {
    * Rows `{ sessionId, title, firstPrompt (first line), lastActivity, cwd, endState, forkedFrom, file }` for every transcript whose
    * folder lies under one of `roots` (absolute paths); a row whose conversation was rewound or forked into a newer chat that is
    * listed too has `rewoundTo` (that chat's session id). One lstat per transcript; reads only changed files.
-   * O(F) lstats + O(changed bytes, bounded per file) reads, F = transcripts in the matching project folders (newest `maxFiles` kept).
+   * O(F) lstats + O(changed bytes, bounded per file) reads, F = transcripts in the matching project folders (newest `maxFiles` kept);
+   * the rows are made in chunks of 250 with a turn of the event loop between chunks, so no step holds it for more than a chunk. O(F) space.
    */
   list(roots) {
     const clean = (Array.isArray(roots) ? roots : []).filter((r) => ids.isAbsolutePath(r));
@@ -206,7 +210,7 @@ class ProjectsSource {
     const dirNames = [...new Set(roots.flatMap((r) => model.projectDirsUnder(names, r, path, this.fold)))];
     const perDir = await mapLimit(dirNames, FOLDER_CONCURRENCY, (d) => this.statDir(path.join(base, d), d));
     const chosen = newest(perDir.flat(), this.maxFiles);
-    const rows = await mapLimit(chosen, STAT_CONCURRENCY, async ({ file, dirName, st }) => {
+    const rows = await mapChunked(chosen, ROW_CHUNK, STAT_CONCURRENCY, async ({ file, dirName, st }) => {
       const e = await this.entryFor(file, dirName, st);
       return e && e.cwd && model.isInside(e.cwd, roots, this.pathModule) ? toRow(file, e) : undefined;
     });

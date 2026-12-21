@@ -463,3 +463,29 @@ test('B2 list: the fork mark is also found past a 64 KiB head (streamed with the
   assert.deepEqual(src.files.get(file3).forkedFrom, entry.forkedFrom, 'kept while the file grows');
   assert.equal(grown.find((r) => r.sessionId === uuid(1)).rewoundTo, uuid(3));
 });
+
+test('a listing of more than one chunk of rows gives every row once, in the same order cold and warm, with turns of the event loop between chunks', async () => {
+  const { write, src } = fixture();
+  const total = 620;
+  for (let n = 1; n <= total; n += 1) write(repo, n, [first(repo, `prompt ${n}`), h.assistant(`reply ${n}`)], T0 + n * 1000);
+  const source = src();
+  const cold = await source.list([repo]);
+  assert.equal(cold.length, total);
+  assert.equal(new Set(cold.map((r) => r.sessionId)).size, total);
+  let turns = 0;
+  let spinning = true;
+  const spin = () => { turns += 1; if (spinning) setImmediate(spin); };
+  setImmediate(spin);
+  // The row pass of a warm listing has nothing to wait for; the turns of the loop that pass between its first and its last row
+  // can only come from the yields between chunks.
+  const marks = [];
+  const entryFor = source.entryFor.bind(source);
+  source.entryFor = (...args) => { marks.push(turns); return entryFor(...args); };
+  const warm = await source.list([repo]);
+  spinning = false;
+  assert.deepEqual(warm, cold, 'the warm listing is the cold one, in the same order');
+  assert.equal(marks.length, total);
+  assert.ok(marks[total - 1] - marks[0] >= 2, `620 rows are 3 chunks: the loop ran ${marks[total - 1] - marks[0]} times between the first and the last row`);
+  assert.deepEqual(cold.map((r) => r.firstPrompt), cold.map((r) => `prompt ${Number(r.sessionId.slice(-12))}`));
+  assert.deepEqual(await new projects.ProjectsSource({ configDir: h.tempDir() }).list([repo]), []);
+});

@@ -132,13 +132,13 @@ test('a new keystroke cancels the running search load', async () => {
     let isCancelled;
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
-    const index = { build: async (_list, _progress, cancelled) => { isCancelled = cancelled; await gate; }, messages: async () => [] };
+    const index = { gather: async (_files, options) => { isCancelled = options.isCancelled; await gate; return []; } };
     const provider = { changed() {}, results: [] };
     const searching = new Searching({
       life, data: { projects: [], sessions: [] }, provider, view: {}, index, setContext: async () => undefined, ensureProjects: async () => undefined, anyVisible: () => true,
     });
     const running = searching.run('deploy');
-    await waitFor(() => isCancelled, 'the index build to start');
+    await waitFor(() => isCancelled, 'the index gather to start');
     assert.equal(isCancelled(), false);
     await searching.openBox();
     fake.state.inputBoxes[0].emitters.change.fire('deployx');

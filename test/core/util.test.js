@@ -173,3 +173,40 @@ test('createLimiter: at most N calls at once across all callers, results and err
   await assert.rejects(limit(async () => { throw new Error('boom'); }), /boom/);
   assert.equal(await limit(async () => 'still works'), 'still works', 'a failure frees its slot');
 });
+
+test('mapChunked: order and index kept, concurrency capped inside a chunk, a turn of the event loop between chunks', async () => {
+  let running = 0;
+  let peak = 0;
+  const seen = [];
+  let turns = 0;
+  let spinning = true;
+  const spin = () => { turns += 1; if (spinning) setImmediate(spin); };
+  setImmediate(spin);
+  const items = Array.from({ length: 23 }, (_, i) => i);
+  const out = await util.mapChunked(items, 5, 3, async (n, i) => {
+    running += 1;
+    peak = Math.max(peak, running);
+    await Promise.resolve();
+    running -= 1;
+    seen.push(i);
+    return n * 2;
+  });
+  spinning = false;
+  assert.deepEqual(out, items.map((n) => n * 2));
+  assert.deepEqual([...seen].sort((a, b) => a - b), items, 'fn gets the index in the whole list');
+  assert.ok(peak <= 3 && peak >= 2, `peak ${peak}`);
+  assert.ok(turns >= 4, `5 chunks give 4 turns of the loop, saw ${turns}`);
+  assert.deepEqual(await util.mapChunked([], 5, 3, async () => 1), []);
+  assert.deepEqual(await util.mapChunked([7], 5, 3, async (x) => x), [7]);
+  assert.deepEqual(await util.mapChunked([1, 2, 3, 4, 5], 5, 2, async (x) => x), [1, 2, 3, 4, 5], 'exactly one chunk: no yield needed');
+  for (const bad of [0, -1, NaN, 1.5, Infinity, undefined, '5']) await assert.rejects(() => util.mapChunked([1, 2], bad, 2, async (x) => x), RangeError, String(bad));
+  await assert.rejects(() => util.mapChunked([1, 2, 3], 2, 2, async (x) => { if (x === 3) throw new Error('boom'); return x; }), /boom/);
+});
+
+test('yieldToLoop resolves after the I/O and timers that are due', async () => {
+  const order = [];
+  setImmediate(() => order.push('immediate'));
+  await util.yieldToLoop();
+  order.push('after yield');
+  assert.deepEqual(order, ['immediate', 'after yield']);
+});

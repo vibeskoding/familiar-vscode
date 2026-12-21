@@ -69,32 +69,36 @@ function rowPoint(cdp, title, text, twistie) {
 }
 
 /**
- * Remembers the row of section `title` whose text includes `text`, in the page, so that `trackedRowReplaced` can tell whether the view
- * has replaced its element since (a MutationObserver sees the removal even when the same element is put back later). One row is
- * tracked at a time. False when there is no such row.
+ * Remembers the row of section `title` whose text includes `text` and, with `label`, its inline button of that name, in the page, so that
+ * `trackedRowReplaced` can tell whether the view has replaced the row or the button since (a MutationObserver sees the removal even when
+ * the same element is put back later). A redraw can keep the row element and still rebuild the button bar inside it, which drops a click
+ * on the button (traced in the renderer log of a failing window: no command was executed). One target is tracked at a time. False when
+ * there is no such row.
  */
-function trackRow(cdp, title, text) {
-  return cdp.evaluate((wanted, needle) => {
+function trackRow(cdp, title, text, label) {
+  return cdp.evaluate((wanted, needle, name) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
       .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     if (!row) return false;
     if (window.familiarRowTrack) window.familiarRowTrack.observer.disconnect();
-    const track = { row, replaced: false };
+    const button = name ? [...row.querySelectorAll('.actions .action-label')].find((a) => (a.getAttribute('aria-label') || a.getAttribute('title')) === name) : undefined;
+    const track = { row, button, replaced: false };
+    const gone = (node) => node === row || (node.contains && node.contains(row)) || (button && (node === button || (node.contains && node.contains(button))));
     track.observer = new MutationObserver((records) => {
-      for (const record of records) for (const node of record.removedNodes) if (node === row || (node.contains && node.contains(row))) track.replaced = true;
+      for (const record of records) for (const node of record.removedNodes) if (gone(node)) track.replaced = true;
     });
     track.observer.observe(document.querySelector('.part.sidebar'), { childList: true, subtree: true });
     window.familiarRowTrack = track;
     return true;
-  }, title, text);
+  }, title, text, label);
 }
 
-/** True when the row remembered by `trackRow` has been removed from the page since (or is not in it); undefined when none is tracked. */
+/** True when the row (or button) remembered by `trackRow` has been removed from the page since (or is not in it); undefined when none is tracked. */
 function trackedRowReplaced(cdp) {
   return cdp.evaluate(() => {
     const track = window.familiarRowTrack;
-    return track ? track.replaced || !track.row.isConnected : undefined;
+    return track ? track.replaced || !track.row.isConnected || Boolean(track.button && !track.button.isConnected) : undefined;
   });
 }
 
@@ -167,19 +171,27 @@ function rowActions(cdp, title, text) {
 }
 
 /**
- * Presses the inline button labelled `label` of the row of section `title` whose text includes `text`; false when there is no such button.
- * The button is activated in the page (its own click handler), not with the mouse: a refresh of the tree can redraw the row between
- * reading a point and clicking it, and the click would land on the row instead.
+ * What the page shows around the inline button `label` of the row of section `title` whose text includes `text`, as plain data for a
+ * failure message: whether the button is there, drawn, disabled, and what is at its centre; the focus of the document; the toasts;
+ * the quick input. Read-only.
  */
-function clickRowAction(cdp, title, text, label) {
+function actionDiagnostics(cdp, title, text, label) {
   return cdp.evaluate((wanted, needle, name) => {
     const header = [...document.querySelectorAll('.part.sidebar .pane-header')]
       .find((h) => (h.querySelector('.title') || h).textContent.split('\n')[0].trim() === wanted);
     const row = header && [...header.closest('.pane').querySelectorAll('.monaco-list-row')].find((r) => r.innerText.replace(/\s+/g, ' ').includes(needle));
     const button = row && [...row.querySelectorAll('.actions .action-label')].find((a) => (a.getAttribute('aria-label') || a.getAttribute('title')) === name);
-    if (!button) return false;
-    button.click();
-    return true;
+    const box = button && button.getBoundingClientRect();
+    const at = box && document.elementFromPoint(Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2));
+    const quick = document.querySelector('.quick-input-widget .quick-input-box input');
+    return {
+      row: Boolean(row), rowClass: row ? row.className : '', rowHovered: Boolean(row && row.matches(':hover')),
+      button: Boolean(button), buttonClass: button ? button.className : '', itemClass: button && button.parentElement ? button.parentElement.className : '',
+      drawn: Boolean(box && box.width > 0 && box.height > 0), hit: Boolean(button && at && button.contains(at)),
+      documentFocused: document.hasFocus(), active: document.activeElement ? `${document.activeElement.tagName}.${String(document.activeElement.className).slice(0, 60)}` : '',
+      toasts: [...document.querySelectorAll('.notifications-toasts .notification-toast')].map((t) => t.innerText.replace(/\s+/g, ' ').slice(0, 80)),
+      quickInput: quick && quick.offsetParent !== null ? quick.placeholder : '',
+    };
   }, title, text, label);
 }
 
@@ -259,4 +271,4 @@ function press(cdp, key) {
   return cdp.press(key, KEY_CODES[key]);
 }
 
-module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, clickRow, expandRow, hoverRow, rowHovered, rowActions, clickRowAction, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };
+module.exports = { prepare, paneTitles, openPane, paneRows, trackRow, trackedRowReplaced, actionDiagnostics, clickRow, expandRow, hoverRow, rowHovered, rowActions, notices, clickNoticeButton, toasts, quickRows, quickPlaceholder, quickValue, parkMouse, quickInputFocused, press };

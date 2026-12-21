@@ -293,7 +293,7 @@ Limits of this result:
   the window still shows has been replaced, so VS Code answers `Actual command not found, wanted to execute familiar.open /N` (the extension
   host dropped that row's delegating command), or the row is replaced between mouse press and release, so nothing is opened and nothing is
   said. The command did not run in either case. `session.openRow` and `session.clickAction` therefore take `{ until, what }`: a probe for
-  the FIRST observable effect (a notice, a call to the CLI; never the end of a long chain). The clicked row is tracked in the page; a click is
+  the FIRST observable effect (a notice, a call to the CLI; never the end of a long chain). The clicked row, and for an inline button the button itself, is tracked in the page (a redraw can keep the row element and still rebuild the button bar inside it: the click then reaches no handler, and the renderer log of a failing window shows no `CommandService#executeCommand` for it; inline buttons are pressed with the mouse); a click is
   made again (at most 5 clicks) only after the notice, after the command ran without its row (VS Code passes the row by a handle that the extension host drops on a refresh while the window keeps the same row element; Familiar then asks "Session" in a quick pick, seen in the screenshot of CI run 50698190686), or when nothing happened within 5 s and the view has replaced that row. A click with no
   effect whose row is still the clicked one reached it and failed, and the test fails ("reached its row but had no effect"). Every repeat is
   written to `progress.log` and to stderr (`# e2e click retry ...`). Use them for any click whose effect can be read; a click that must run

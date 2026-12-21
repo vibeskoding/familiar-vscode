@@ -194,7 +194,7 @@ const noteRetry = (what, attempt, reason) => {
  * within CLICK_EFFECT_MS while the clicked row has been replaced by the view by the time the mouse was released. A click with no effect whose row was still the one clicked at release reached it and
  * failed: that throws. Every repeat is noted.
  */
-async function clickUntilEffect(click, { until, what }) {
+async function clickUntilEffect(click, { until, what, diagnose }) {
   for (let attempt = 1; ; attempt += 1) {
     await click();
     // Read at mouse release, not after the wait: a poll redraw during the wait replaces the row too, and must not excuse a click
@@ -208,7 +208,9 @@ async function clickUntilEffect(click, { until, what }) {
     }, { timeoutMs: CLICK_EFFECT_MS }).catch((e) => { if (/^timed out after/.test(e.message)) return NO_EFFECT; throw e; });
     if (outcome !== STALE && outcome !== NO_EFFECT && outcome !== NO_ROW) return outcome;
     if (outcome === NO_EFFECT && !replacedAtRelease) {
-      throw new Error(`${what}: the click reached its row (the row was not replaced) but had no effect within ${CLICK_EFFECT_MS} ms`);
+      const seen = diagnose ? JSON.stringify(await diagnose().catch((e) => ({ diagnosticsFailed: e.message }))) : 'no diagnostics';
+      trace(fixture.root, `suite: ${what}: no effect, row not replaced; page: ${seen}`);
+      throw new Error(`${what}: the click reached its row (the row was not replaced) but had no effect within ${CLICK_EFFECT_MS} ms; page: ${seen}`);
     }
     if (attempt === MAX_CLICKS) throw new Error(`${what}: ${MAX_CLICKS} clicks did not reach their target`);
     const reasons = {
@@ -340,17 +342,24 @@ module.exports = {
     return (await workbench.rowActions(cdp, title, text)) || [];
   },
   /**
-   * Hovers the row, checks that its inline button `label` is drawn, then presses it (in the page: see workbench.clickRowAction). With
+   * Hovers the row, checks that its inline button `label` is drawn, then presses it with the mouse. With
    * `until` (a probe for the first observable effect, `what` names it) a press that did not reach the row's command is repeated (see clickUntilEffect).
+   * A press with no effect on a row that was not replaced fails with what the page showed around the button (`actionDiagnostics`).
    */
   async clickAction(title, text, label, { until, what = 'the effect of the button' } = {}) {
     const press = async () => {
       const drawn = await module.exports.hoverActions(title, text);
       if (!drawn.includes(label)) throw new Error(`the row "${text}" draws ${JSON.stringify(drawn)}, not "${label}"`);
-      if (until) await workbench.trackRow(cdp, title, text);
-      await waitFor(`the inline button "${label}" on "${text}" to be pressed`, () => workbench.clickRowAction(cdp, title, text, label));
+      // Pressed with the mouse, as a user does (press and release on the button's own centre), not with a script click on the element:
+      // that skips the mouse events the page's own handlers see. The point is read and used at once; `hit` says nothing covers the button.
+      const at = await waitFor(`the inline button "${label}" on "${text}" to be under the mouse point`, async () => {
+        const button = ((await workbench.rowActions(cdp, title, text)) || []).find((a) => a.label === label);
+        return button && button.hit ? button : undefined;
+      });
+      if (until) await workbench.trackRow(cdp, title, text, label);
+      await cdp.click(at.x, at.y);
     };
-    return until ? clickUntilEffect(press, { until, what }) : press();
+    return until ? clickUntilEffect(press, { until, what, diagnose: () => workbench.actionDiagnostics(cdp, title, text, label) }) : press();
   },
   quickRows: () => workbench.quickRows(cdp),
   /** Types into the quick input once it has the keyboard focus (a keystroke sent earlier would go to the sidebar). */

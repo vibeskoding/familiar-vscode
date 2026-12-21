@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
-const { waitFor } = require('./harness');
+const { waitFor, refreshAndWait } = require('./harness');
 const { window, job, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { listSignature, unitSignatures, sameUnits } = require('../../src/vscode/render-signature');
 
@@ -21,9 +21,11 @@ async function shown(options = {}) {
   const provider = view.options.treeDataProvider;
   let fires = 0;
   provider.onDidChangeTreeData(() => { fires += 1; });
-  await t.command('familiar.refresh');
+  // Until the poll that this press starts has been processed, its late redraw could fire after a test took its baseline (a slow, busy runner
+  // finishes the listing after the old fixed 150 ms: "a second later the label is the same: 2 !== 1"). refreshAndWait waits for that poll.
+  await refreshAndWait(t.run, t.stub.listings);
   await waitFor(async () => (await provider.getChildren()).some((n) => n.session || n.children), 'the Background row');
-  await delay(SETTLE_MS);
+  await provider.changed();
   return { t, provider, fires: () => fires, view };
 }
 
@@ -56,7 +58,19 @@ test('a visible view fires the first time, and not again while nothing it shows 
   }
 });
 
+// A working row shows `Last active <clock time to the minute>` in its tooltip, taken from the clock. When the real clock is about to
+// pass a minute, the shifted second below would change that text and fire (1 of 80 runs under stress, 1 of 3 full unit runs on 2 CPUs:
+// "a second later the label is the same: 2 !== 1"). The test starts at a time of the minute that leaves room for the build, the second
+// and the checks (at most 8 s of waiting, in about 13% of runs).
+const MINUTE_MS = 60000;
+const MINUTE_EDGE_MS = { from: 500, to: 52000 };
+const awayFromMinuteEdge = () => waitFor(() => {
+  const at = Date.now() % MINUTE_MS;
+  return at >= MINUTE_EDGE_MS.from && at < MINUTE_EDGE_MS.to;
+}, 'a time of the minute that is not about to roll over', 10000);
+
 test('a row whose age label moves to the next minute fires, and only then', async () => {
+  await awayFromMinuteEdge();
   const { t, provider, fires } = await shown();
   try {
     await provider.changed();

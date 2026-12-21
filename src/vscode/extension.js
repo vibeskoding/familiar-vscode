@@ -377,7 +377,8 @@ function activate(context) {
   let recovered = false;
   let lastPanelSeen = '';
   const rememberPanel = () => {
-    if (!recovered) return;
+    // A listing whose process query failed has no panel marks: it says nothing about which chats are open, so the last good set stays.
+    if (!recovered || model.panelStateUnknown(data.sessions)) return;
     const seen = Object.fromEntries(data.sessions.filter((s) => s.inPanel && s.sessionId)
       .map((s) => [s.sessionId, { sessionId: s.sessionId, name: s.name, cwd: s.cwd, status: s.status, pid: s.pid }]));
     const serialised = JSON.stringify(seen);

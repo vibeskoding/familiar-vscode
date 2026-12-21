@@ -811,6 +811,29 @@ test('LC-E01 after a reload only a chat that is now nowhere moves to Background;
   }
 });
 
+test('LC-E01b a process query that failed does not replace the remembered open chats: the set stays for the next reload (R2-2)', async () => {
+  const { host } = require('../../src/core');
+  const original = host.ProcessTable.prototype.snapshot;
+  // The process query times out: no row carries a panel mark, which says nothing about the chats that are open.
+  host.ProcessTable.prototype.snapshot = async function snapshot(pids, options) {
+    if (options && options.fresh) return original.call(this, pids, options);
+    throw Object.assign(new Error('timed out after 10000 ms'), { code: 'ETIMEDOUT' });
+  };
+  const { w } = reloaded();
+  try {
+    w.rows.splice(0, w.rows.length, { kind: 'interactive', sessionId: SID_B, cwd: FOLDER, name: 'Still open', pid: DEAD_PID, status: 'idle' });
+    await w.listed('projects').catch(() => undefined);
+    await waitFor(() => w.agentCalls() >= 2, 'the recovery listing');
+    await w.idle();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.deepEqual(Object.keys(w.run.context.workspaceState.get(PANEL_SEEN_KEY) || {}).sort(), [SID_A, SID_B, SID_C, SID_D].sort(), 'the remembered set is untouched');
+  } finally {
+    host.ProcessTable.prototype.snapshot = original;
+    COMPRESSED.delete(12000);
+    w.cleanup();
+  }
+});
+
 test('LC-E02 after a reload nothing moves to Background when familiar.keepOnClose is off', async () => {
   const { w, recovered } = reloaded({ 'familiar.keepOnClose': false });
   try {

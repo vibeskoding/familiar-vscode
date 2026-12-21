@@ -80,3 +80,30 @@ test('activated with an unwritable storage folder: the warning comes once after 
     t.cleanup();
   }
 });
+
+test('a window that cannot read its own start key is told once after three polls, with the code ENOSTARTKEY, and says no-start-key in Copy Diagnostics', async () => {
+  const { host } = require('../../src/core');
+  const original = host.ProcessTable.prototype.snapshot;
+  host.ProcessTable.prototype.snapshot = async function snapshot(pids, options) {
+    const rows = await original.call(this, pids, options);
+    rows.delete(process.pid);
+    return rows;
+  };
+  const t = window();
+  const { run } = t;
+  const notices = () => run.fake.state.messages.filter((m) => /cannot record that this window/.test(m.message));
+  try {
+    for (let i = 0; i < 4; i += 1) await refreshAndWait(run, t.stub.listings);
+    await waitFor(() => notices().length === 1, 'the notice');
+    assert.match(notices()[0].message, /\(ENOSTARTKEY\)/);
+    assert.equal(notices()[0].modal, false);
+    assert.equal(fs.existsSync(path.join(run.scratch, 'global-storage', 'windows.json.d')), false, 'nothing was registered');
+    await t.command('familiar.copyDiagnostics');
+    assert.match(run.fake.state.clipboard.at(-1), /^Window heartbeat: no-start-key/m);
+    await refreshAndWait(run, t.stub.listings);
+    assert.equal(notices().length, 1, 'not repeated');
+  } finally {
+    host.ProcessTable.prototype.snapshot = original;
+    t.cleanup();
+  }
+});

@@ -23,7 +23,7 @@ const { GroupActions } = require('./batch');
 const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
-const { Heartbeat } = require('./heartbeat');
+const { Heartbeat, NO_START_KEY } = require('./heartbeat');
 const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
@@ -322,13 +322,17 @@ function activate(context) {
   const beater = new Heartbeat(async () => {
     try {
       const startKey = await ownKey();
-      if (!startKey) heartbeat.status = 'no-start-key';
-      else if (!life.disposed) {
+      if (!startKey) {
+        // Counts as a failed write: the window is never registered, so the one notice (heartbeat.js) must name it too.
+        heartbeat.status = 'no-start-key';
+        throw Object.assign(new Error('the start key of this window cannot be read'), { code: NO_START_KEY });
+      }
+      if (!life.disposed) {
         await registry.beat({ pid: process.pid, startKey, intervalMs: nextPollMs() });
         heartbeat.status = 'ok';
       }
     } catch (e) {
-      heartbeat.status = 'failed';
+      if (e.code !== NO_START_KEY) heartbeat.status = 'failed';
       throw e;
     } finally {
       heartbeat.at = Date.now();

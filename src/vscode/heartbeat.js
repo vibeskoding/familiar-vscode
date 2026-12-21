@@ -6,6 +6,9 @@ const notify = require('./notify');
 /** Consecutive failed writes before the user is told: one failure is often transient (a file another program holds for a moment). */
 const FAILURES_BEFORE_NOTICE = 3;
 
+/** The `code` of the error a heartbeat write throws when this window's own start key cannot be read (nothing can be registered without it). */
+const NO_START_KEY = 'ENOSTARTKEY';
+
 /** The error's code when it is a plain code such as `EACCES`, else `error`: the notice never carries a path or a message. */
 const codeOf = (e) => (e && typeof e.code === 'string' && /^[A-Z0-9_]{1,32}$/.test(e.code) ? e.code : 'error');
 
@@ -35,4 +38,4 @@ class Heartbeat {
   }
 }
 
-module.exports = { Heartbeat, FAILURES_BEFORE_NOTICE };
+module.exports = { Heartbeat, FAILURES_BEFORE_NOTICE, NO_START_KEY };

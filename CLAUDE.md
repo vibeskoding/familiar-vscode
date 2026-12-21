@@ -77,11 +77,15 @@ Run heavy jobs (vsce, browsers) at `nice -n 10`.
   - `channel.js`: the CHANGELOG heading of the version selects the channel. `## [X.Y.Z] - YYYY-MM-DD` is regular;
     `## [0.9.0] - 2026-12-28 - pre-release: release candidate 1` is the Marketplace and Open VSX pre-release channel
     (`vsce package --pre-release`, `vsce publish --pre-release`, `gh release create --prerelease`, the label in the
-    Release title and notes). Refused: the marker on a version >= 1.0.0 or < 0.7.0; a version in 0.7.0 to 1.0.0 without
+    Release title and notes). The `version` job output is written only after this parser accepted it; the step that reads
+    `package.json` first checks the version with `parseVersion` and writes no output. Refused: the marker on a version >= 1.0.0 or < 0.7.0;
+    a version in 0.7.0 to 1.0.0 without
     the marker; any other suffix; a missing, undated or repeated heading. `preflight.js` uses the same parser.
   - `rc-to-final.js`: the first regular release at or above `1.0.0` (`1.0.0`, or `1.0.1` or `1.1.0` when `1.0.0` was skipped)
     is refused unless a tag `v0.9.N` exists and the newest one that is a strict ancestor of the commit (a `v0.9.N` tag on the
-    release commit itself does not count) differs from it only in `CHANGELOG.md`, `README.md`, files under `docs/`,
+    release commit itself does not count) AND has a published GitHub Release that is a pre-release and not a draft (same
+    `gh release view` lookup and token as below; a candidate whose release run was refused, a draft, a regular release or a
+    lookup that fails does not count, and the newest one that does is the base) differs from it only in `CHANGELOG.md`, `README.md`, files under `docs/`,
     `package.json` with only its `version` changed, and `package-lock.json` with only its two root version fields (`version`,
     `packages[""].version`) changed. A change to anything else, a dependency in the lockfile included, means a new candidate and
     a new soak. The guard ends only when a regular tag `v1.x.y` or higher is a strict ancestor AND has a published GitHub Release

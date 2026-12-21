@@ -3,6 +3,7 @@
 // the fingerprint changed: VS Code rebuilds every row on a fire, and a click that lands during the rebuild loses the row it was
 // aimed at (the command then runs without its argument: an inline Delete opens the "Session" picker).
 const crypto = require('crypto');
+const { STALE, drain, drainAsync, sliceUsed } = require('./slices');
 
 /** The fields of a session row that a command reads from the row it was given: its identity, process and state. */
 const SESSION_FIELDS = ['kind', 'id', 'sessionId', 'pid', 'startKey', 'startedAt', 'cwd', 'name', 'state', 'status', 'waitingFor', 'inPanel', 'inOtherWindow', 'endState', 'rewoundTo', 'hiddenJobs'];
@@ -63,18 +64,22 @@ function dataOf(item) {
  * The fingerprint (SHA-1 hex) of one list of rows, without the rows below them: id, label, description (it holds the relative
  * age), collapsible state, icon and colour, context value, tooltip, accessible name, and the command data of each row, in order. A
  * row whose display did not change keeps the fingerprint; an age that moves to the next minute, a state change, a new or moved row
- * changes it. O(total text of the list) time, O(1) space.
+ * changes it. A generator that yields when the time slice is used up (see slices.js). O(total text of the list) time, O(1) space.
  */
-function listSignature(items) {
+function* listSignatureGen(items) {
   const hash = crypto.createHash('sha1');
   for (const item of items) {
     const a11y = item.accessibilityInformation;
     hash.update([item.id, textOf(item.label), textOf(item.description), item.collapsibleState, iconOf(item.iconPath), item.contextValue,
       textOf(item.tooltip), a11y ? a11y.label : '', dataOf(item)].map(String).join(SEPARATOR));
     hash.update('\u0001');
+    if (sliceUsed()) yield;
   }
   return hash.digest('hex');
 }
+
+/** `listSignatureGen` run to the end at once. */
+const listSignature = (items) => drain(listSignatureGen(items));
 
 /** The key of the root list in the result of `unitSignatures`; no row has an empty id. */
 const ROOTS = '';
@@ -101,6 +106,30 @@ function unitSignatures(roots, fetched) {
   return units;
 }
 
+/**
+ * `unitSignatures` for a provider: rows are built by `childrenAsync` (memoised per row, in time slices) and hashed in time slices, so no
+ * block exceeds about one slice. `stale()` true after a pause drops the walk (`STALE`). Same result as `unitSignatures`.
+ */
+async function unitSignaturesAsync(roots, fetched, { stale } = {}) {
+  const rootSignature = await drainAsync(listSignatureGen(roots), { stale });
+  if (rootSignature === STALE) return STALE;
+  const units = new Map([[ROOTS, rootSignature]]);
+  const walk = async (list) => {
+    for (const item of list) {
+      if (typeof item.children !== 'function' || item.id === undefined || !fetched.has(item.id)) continue;
+      const below = await (typeof item.childrenAsync === 'function' ? item.childrenAsync() : item.children());
+      if (stale && stale()) return false;
+      if (!Array.isArray(below)) continue;
+      const signature = await drainAsync(listSignatureGen(below), { stale });
+      if (signature === STALE) return false;
+      units.set(item.id, signature);
+      if (!await walk(below)) return false;
+    }
+    return true;
+  };
+  return await walk(roots) ? units : STALE;
+}
+
 /** True when two results of `unitSignatures` hold the same ids with the same fingerprints. O(units). */
 function sameUnits(a, b) {
   if (!a || !b || a.size !== b.size) return false;
@@ -108,4 +137,4 @@ function sameUnits(a, b) {
   return true;
 }
 
-module.exports = { listSignature, unitSignatures, sameUnits, ROOTS };
+module.exports = { listSignature, listSignatureGen, unitSignatures, unitSignaturesAsync, sameUnits, ROOTS };

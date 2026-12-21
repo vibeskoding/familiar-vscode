@@ -27,12 +27,12 @@ async function shown(options = {}) {
   return { t, provider, fires: () => fires, view };
 }
 
-/** Run `fn` with the clock `ms` ahead, for a synchronous render (`changed` walks the tree at once). */
-function atClock(ms, fn) {
+/** Run `fn` with the clock `ms` ahead until it settles (the rows are built in slices, so the clock stays shifted until then). */
+async function atClock(ms, fn) {
   const real = Date.now;
   Date.now = () => real() + ms;
   try {
-    return fn();
+    return await fn();
   } finally {
     Date.now = real;
   }
@@ -41,10 +41,10 @@ function atClock(ms, fn) {
 test('a visible view fires the first time, and not again while nothing it shows has changed', async () => {
   const { t, provider, fires } = await shown();
   try {
-    provider.changed();
+    await provider.changed();
     const first = fires();
     assert.equal(provider.units !== undefined, true, 'the fingerprints are kept');
-    for (let i = 0; i < 5; i += 1) provider.changed();
+    for (let i = 0; i < 5; i += 1) await provider.changed();
     assert.equal(fires(), first, 'five more redraws with the same rows fire nothing');
     const before = t.stub.listings();
     await t.command('familiar.refresh');
@@ -59,13 +59,13 @@ test('a visible view fires the first time, and not again while nothing it shows 
 test('a row whose age label moves to the next minute fires, and only then', async () => {
   const { t, provider, fires } = await shown();
   try {
-    provider.changed();
+    await provider.changed();
     const first = fires();
-    atClock(1000, () => provider.changed());
+    await atClock(1000, () => provider.changed());
     assert.equal(fires(), first, 'a second later the label is the same');
-    atClock(TWO_MINUTES_MS, () => provider.changed());
+    await atClock(TWO_MINUTES_MS, () => provider.changed());
     assert.equal(fires(), first + 1, 'two minutes later the age text differs');
-    atClock(TWO_MINUTES_MS, () => provider.changed());
+    await atClock(TWO_MINUTES_MS, () => provider.changed());
     assert.equal(fires(), first + 1, 'and it is not fired again for the same text');
   } finally {
     t.cleanup();
@@ -75,21 +75,21 @@ test('a row whose age label moves to the next minute fires, and only then', asyn
 test('a state change, a new row and a new process fire; a change that shows nothing and no command reads does not', async () => {
   const { t, provider, fires } = await shown();
   try {
-    provider.changed();
+    await provider.changed();
     let count = fires();
       provider.data.sessions = provider.data.sessions.map((s) => ({ ...s, state: 'blocked', waitingFor: 'input' }));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), count += 1, 'state');
     provider.data.sessions = provider.data.sessions.map((s) => ({ ...s, pid: DEAD_PID - 1 }));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), count += 1, 'a new process id: the commands act on the row, so they must see it');
     provider.data.sessions = [...provider.data.sessions, { ...provider.data.sessions[0], id: 'ab12cd77', sessionId: '0d7c1f2e-3a4b-4c5d-8e6f-7a8b9c0d1e77', name: 'Chat 77' }];
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), count += 1, 'a new row');
     provider.data.sessions = provider.data.sessions.map((s) => ({ ...s, summaryNotShown: 'x' }));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), count, 'a field no row shows and no command reads');
-    provider.setExpanded(true);
+    await provider.setExpanded(true);
     assert.equal(fires(), count += 1, 'Expand All changes the node ids');
   } finally {
     t.cleanup();
@@ -99,17 +99,17 @@ test('a state change, a new row and a new process fire; a change that shows noth
 test('a hidden view fires on every change as before, and the first change after it is shown fires again', async () => {
   const { t, provider, fires, view } = await shown();
   try {
-    provider.changed();
+    await provider.changed();
     const first = fires();
     view.visible = false;
-    provider.changed();
-    provider.changed();
+    await provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 2, 'hidden: VS Code ignores the event and builds the view when it is shown');
     assert.equal(provider.units, undefined);
     view.visible = true;
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 3);
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 3);
   } finally {
     t.cleanup();
@@ -119,12 +119,13 @@ test('a hidden view fires on every change as before, and the first change after 
 test('a render that throws fires (it never hides a change)', async () => {
   const { t, provider, fires } = await shown();
   try {
-    provider.changed();
+    await provider.changed();
     const first = fires();
-    const original = provider.roots;
-    provider.roots = () => { throw new Error('boom'); };
-    provider.changed();
-    provider.roots = original;
+    const original = provider.rootsGen;
+    provider.rootsGen = function* rootsGen() { throw new Error('boom'); };
+    provider.data.sessions = [...provider.data.sessions];
+    await provider.changed();
+    provider.rootsGen = original;
     assert.equal(fires(), first + 1);
   } finally {
     t.cleanup();
@@ -210,41 +211,41 @@ test('Projects with 10,000 sessions: a poll builds no session row while only the
   tooltips.session = (...args) => { rowsBuilt += 1; return original(...args); };
   try {
     const { provider, data, fires } = projectsOf(20, 500);
-    provider.changed();
+    await provider.changed();
     const first = fires();
     rowsBuilt = 0;
-    for (let i = 0; i < 5; i += 1) provider.changed();
+    for (let i = 0; i < 5; i += 1) await provider.changed();
     assert.equal(fires(), first, 'a poll with nothing changed fires nothing');
     assert.equal(rowsBuilt, 0, 'no session row is built while only the folders are fetched');
     // A change in a folder nobody expanded is not seen (VS Code builds it fresh on expand).
     data.projects = data.projects.map((p) => (p.cwd.endsWith('/g7') ? { ...p, title: 'a new title', lastActivity: 5000 } : p));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first, 'never fetched: no fire (what the rows below show is built fresh on expand)');
     // VS Code expands g3 (fetches its children), then the user collapses it again: it stays fetched.
     const folders = await provider.getChildren();
     const g3 = folders.find((n) => /g3$/.test(n.label));
     const children = await provider.getChildren(g3);
     assert.equal(children.length, 500);
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first, 'expanding a folder does not by itself fire the next poll');
     data.projects = data.projects.map((p) => (p.cwd.endsWith('/g3') ? { ...p, title: 'a new title', lastActivity: 5000 } : p));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 1, 'a change below a fetched (even collapsed) folder fires');
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 1, 'and once');
     // Expand All: every folder is fetched, and a change anywhere fires.
-    provider.setExpanded(true);
+    await provider.setExpanded(true);
     assert.equal(fires(), first + 2, 'Expand All renews the node ids');
     for (const n of await provider.getChildren()) await provider.getChildren(n);
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 2, 'fetching every folder fires nothing by itself');
     data.projects = data.projects.map((p) => (p.cwd.endsWith('/g7') ? { ...p, name: `${p.name} again` } : p));
-    provider.changed();
+    await provider.changed();
     assert.equal(fires(), first + 3, 'after Expand All a change in any folder fires');
     assert.equal(provider.fetched.size, 20, 'the fetched set holds the 20 folders');
     // A collapse-all renews the ids, so the old ones leave the set at the next poll.
-    provider.setExpanded(false);
-    provider.changed();
+    await provider.setExpanded(false);
+    await provider.changed();
     assert.equal(provider.fetched.size, 0, 'ids that no longer exist are pruned');
   } finally {
     tooltips.session = original;

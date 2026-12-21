@@ -24,6 +24,7 @@ const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
+const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
@@ -123,6 +124,11 @@ function activate(context) {
     projectsLoaded: false,
     get folders() { return folders(); },
     store: () => store.get(),
+    // Keep the previous list when the new one holds the same rows, so the views see "nothing changed" by identity (stable-rows.js).
+    setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
+    setProjects(rows) { data.projects = stableRows(data.projects, rows); },
+    // Everything besides the two lists that the rows are built from; the views rebuild when this string changes (views.js `inputKey`).
+    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)),
@@ -220,7 +226,7 @@ function activate(context) {
       const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       removals.load();
-      data.sessions = await agents.list({ maxAgeMs });
+      data.setSessions(await agents.list({ maxAgeMs }));
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
       health.observe();
@@ -247,7 +253,7 @@ function activate(context) {
     data.projectsLoading = true;
     providers.projects.changed();
     try {
-      data.projects = await projectsSource.list(folders());
+      data.setProjects(await projectsSource.list(folders()));
       data.projectsLoaded = true;
       providers.projects.error = undefined;
       searching.prebuild();
@@ -421,7 +427,7 @@ function activate(context) {
   // ---------- requests from other windows ----------
   /** A session of the current listing (agent view first, then saved conversations), by id. */
   const knownSession = async (sessionId) => {
-    data.sessions = await handoff.recentSessions().catch(() => data.sessions);
+    data.setSessions(await handoff.recentSessions().catch(() => data.sessions));
     await ensureProjects();
     return data.sessions.find((x) => x.sessionId === sessionId) || data.projects.find((x) => x.sessionId === sessionId);
   };
@@ -904,7 +910,7 @@ function activate(context) {
   // After the chat panel restored its tabs: a chat that was open before the reload and is now nowhere moves to Background.
   life.setTimeout(async () => {
     const seen = Object.values(context.workspaceState.get(PANEL_SEEN_KEY) || {});
-    data.sessions = await agents.list().catch(() => data.sessions);
+    data.setSessions(await agents.list().catch(() => data.sessions));
     if (life.disposed) return;
     recovered = true;
     // Recovery is the same thing as continuing in Background on close: it follows the same setting.

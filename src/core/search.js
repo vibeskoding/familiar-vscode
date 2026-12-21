@@ -2,7 +2,7 @@
 // Full-text search over session titles and transcripts (your prompts and Claude's replies; no tool output).
 // Pure text helpers are exported for tests; SearchIndex streams transcripts once and re-reads only changed files.
 const fs = require('fs');
-const { readLines, MAX_LINE_BYTES } = require('./util');
+const { readLines, MAX_LINE_BYTES, mapLimit, yieldToLoop } = require('./util');
 const display = require('./text');
 
 const MIB = 1024 * 1024;
@@ -15,6 +15,10 @@ const COMPACT_AFTER = 1024;
 const CLEAN_SENTENCE_CHARS = 10 * 240;
 const MAX_SENTENCE = 240;
 const HITS_PER_SESSION = 5;
+// Files read at once by `gather`, and entries matched between two turns of the event loop by `searchEntriesChunked`. Measured on
+// 10,000 transcripts (docs/performance.md): 10,000 reads at once held the loop for about 440 ms, matching all entries in one go for about 310 ms.
+const GATHER_CONCURRENCY = 16;
+const MATCH_CHUNK = 250;
 const COMMAND_ECHO = /^\s*<(command-|local-command|system-reminder)/;
 
 /** Lower case without accents, so `report` finds `Report` and `café` finds `cafe`. */
@@ -62,33 +66,57 @@ function messageOf(o) {
   return { role: o.type === 'user' ? 'you' : 'claude', text };
 }
 
+/** The result of `entry` for `tokens` (`{ key, hits, count }`), or undefined when a query word is in neither its title nor its messages. O(M * T * L) for M messages. */
+function matchEntry(e, tokens) {
+  const inTitle = normalize(e.title);
+  const msgs = e.messages || [];
+  const covered = tokens.every((t) => inTitle.includes(t) || msgs.some((m) => m.lower.includes(t)));
+  if (!covered) return undefined;
+  const hits = [];
+  let count = 0;
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const m = msgs[i];
+    if (!tokens.some((t) => m.lower.includes(t))) continue;
+    if (!tokens.every((t) => m.lower.includes(t)) && tokens.length > 1) continue;
+    count += 1;
+    if (hits.length < HITS_PER_SESSION) for (const s of matchSentences(m.text, tokens)) if (hits.length < HITS_PER_SESSION) hits.push({ role: m.role, sentence: s });
+  }
+  return { key: e.key, hits, count };
+}
+
+/** Results with more hits first; equal counts keep the order of the entries (the sort is stable). */
+const byCount = (a, b) => b.count - a.count;
+
 /**
  * Search `entries` ({key, title, messages}) for `query`: a session matches when every word appears in its title or its
  * messages. Each result lists up to HITS_PER_SESSION matching sentences, newest message first. Results with more hits
  * come first. O(E * M * T * L) time, E = entries, M = messages per entry, T = query words, L = message length;
- * O(E) space for the result.
+ * O(E) space for the result. One synchronous call: 300 ms for 9,000 matching entries, so views use `searchEntriesChunked`.
  */
 function searchEntries(entries, query) {
   const tokens = tokenize(query);
   if (!tokens.length) return [];
+  return entries.map((e) => matchEntry(e, tokens)).filter(Boolean).sort(byCount);
+}
+
+/**
+ * `searchEntries` with a turn of the event loop after every `chunk` entries (250), so no step holds it for long. The same
+ * results in the same order. `isCancelled` is polled between chunks: resolves undefined when it turned true, so a stale search
+ * stops at once. Same time as `searchEntries` plus E / chunk loop turns; O(E) space.
+ */
+async function searchEntriesChunked(entries, query, { chunk = MATCH_CHUNK, isCancelled } = {}) {
+  const tokens = tokenize(query);
+  if (!tokens.length) return [];
   const out = [];
-  for (const e of entries) {
-    const inTitle = normalize(e.title);
-    const msgs = e.messages || [];
-    const covered = tokens.every((t) => inTitle.includes(t) || msgs.some((m) => m.lower.includes(t)));
-    if (!covered) continue;
-    const hits = [];
-    let count = 0;
-    for (let i = msgs.length - 1; i >= 0; i -= 1) {
-      const m = msgs[i];
-      if (!tokens.some((t) => m.lower.includes(t))) continue;
-      if (!tokens.every((t) => m.lower.includes(t)) && tokens.length > 1) continue;
-      count += 1;
-      if (hits.length < HITS_PER_SESSION) for (const s of matchSentences(m.text, tokens)) if (hits.length < HITS_PER_SESSION) hits.push({ role: m.role, sentence: s });
+  for (let from = 0; from < entries.length; from += chunk) {
+    if (isCancelled && isCancelled()) return undefined;
+    for (const e of entries.slice(from, from + chunk)) {
+      const r = matchEntry(e, tokens);
+      if (r) out.push(r);
     }
-    out.push({ key: e.key, hits, count });
+    await yieldToLoop();
   }
-  return out.sort((a, b) => b.count - a.count);
+  return isCancelled && isCancelled() ? undefined : out.sort(byCount);
 }
 
 /** Memory of a message in bytes, worst case: its text plus its normalized copy, 2 bytes (UTF-16) per character. */
@@ -278,6 +306,35 @@ class SearchIndex {
     return done;
   }
 
+  /** True when `file` is held (it may still be stale: `messages` checks its mtime and size). O(1). */
+  has(file) {
+    return this.files.has(file);
+  }
+
+  /**
+   * The messages of every file in `files`, in the order of `files`, reading at most `concurrency` (16) at once and the files
+   * already held first. A pass over more files than the budget holds finds nothing in a plain LRU (each load evicts what the
+   * pass needs next); touching the held files first keeps them, so a pass re-reads only the files that do not fit (10,000
+   * transcripts, 5,645 held: 4,355 reads instead of 10,000 to 14,355). `onProgress(done, total)` after each file; when
+   * `isCancelled()` turns true no further file is started and the files not read give []. Time: one `messages` per file,
+   * O(F) stats plus the loads; space O(F) for the answer plus the index.
+   */
+  async gather(files, { isCancelled, onProgress, concurrency = GATHER_CONCURRENCY } = {}) {
+    const held = [];
+    const missing = [];
+    files.forEach((file, i) => (this.has(file) ? held : missing).push(i));
+    const order = [...held, ...missing];
+    const out = new Array(files.length).fill(undefined);
+    let done = 0;
+    await mapLimit(order, concurrency, async (i) => {
+      if (isCancelled && isCancelled()) return;
+      out[i] = await this.messages(files[i], { isCancelled });
+      done += 1;
+      if (onProgress) onProgress(done, files.length);
+    });
+    return out.map((m) => m || []);
+  }
+
   /** Drop files that are no longer listed. */
   prune(files) {
     const keep = new Set(files);
@@ -285,4 +342,4 @@ class SearchIndex {
   }
 }
 
-module.exports = { normalize, tokenize, splitSentences, matchSentences, messageOf, searchEntries, SearchIndex, HITS_PER_SESSION };
+module.exports = { normalize, tokenize, splitSentences, matchSentences, messageOf, searchEntries, searchEntriesChunked, SearchIndex, HITS_PER_SESSION, GATHER_CONCURRENCY, MATCH_CHUNK };

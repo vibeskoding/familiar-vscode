@@ -56,17 +56,19 @@ class Searching {
     await this.deps.ensureProjects();
     const list = this.searchable();
     const cancelled = () => life.disposed || seq !== this.seq;
-    await index.build(list, (done, total) => {
-      if (!cancelled() && done < total) view.message = `Indexing transcripts ${done} / ${total}…`;
-    }, cancelled);
+    // One pass: at most 16 files at once, the files already indexed first, no separate build pass (index.gather); then the
+    // match in chunks with a turn of the event loop between them. Neither step holds it for long.
+    const found = await index.gather(list.map((x) => x.file), {
+      isCancelled: cancelled,
+      onProgress: (done, total) => { if (!cancelled() && done < total) view.message = `Indexing transcripts ${done} / ${total}…`; },
+    });
     if (cancelled()) return;
     view.message = undefined;
-    const entries = await Promise.all(list.map(async ({ session, file }) => ({
-      key: model.keyOf(session), title: model.labelOf(session), session, messages: await index.messages(file),
-    })));
-    if (cancelled()) return;
+    const entries = list.map(({ session }, i) => ({ key: model.keyOf(session), title: model.labelOf(session), session, messages: found[i] }));
     const byKey = new Map(entries.map((e) => [e.key, e.session]));
-    provider.results = search.searchEntries(entries, query).map((r) => ({ session: byKey.get(r.key), hits: r.hits, count: r.count }));
+    const matched = await search.searchEntriesChunked(entries, query, { isCancelled: cancelled });
+    if (!matched || cancelled()) return;
+    provider.results = matched.map((r) => ({ session: byKey.get(r.key), hits: r.hits, count: r.count }));
     view.description = `"${query.trim()}" · ${provider.results.length} session(s)`;
     provider.changed();
   }

@@ -30,6 +30,7 @@ const COPY = Object.freeze({
   'hist.time.day': '{n}d',
   'chg.tab': 'Changes in {session} · {n} files',
   'chg.tab.one': 'Changes in {session} · 1 file',
+  'chg.capped': 'Showing the first {n} changed files; the count above includes the rest',
   'chg.empty': 'No changes in this folder yet',
   'chg.notRepo': 'This folder is not a git repository, so there is nothing to compare',
   'plc.tab.new': 'New chat',

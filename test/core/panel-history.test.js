@@ -1,0 +1,71 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { historyEntries, relativeTime, MAX_ENTRIES } = require('../../src/core/panel-history');
+
+const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
+const MIN = 60000;
+const sid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const project = (n, title, ageMin, extra = {}) => ({ sessionId: sid(n), title, lastActivity: NOW - ageMin * MIN, cwd: `/work/p${n}`, ...extra });
+
+test('relativeTime: now under a minute, minutes, hours and days, each at its edge (limit - 1, limit)', () => {
+  const at = (ms) => relativeTime(NOW - ms, NOW);
+  assert.equal(at(0), 'now');
+  assert.equal(at(59999), 'now');
+  assert.equal(at(MIN), '1m');
+  assert.equal(at(59 * MIN + 59999), '59m');
+  assert.equal(at(60 * MIN), '1h');
+  assert.equal(at(23 * 60 * MIN + 59 * MIN), '23h');
+  assert.equal(at(24 * 60 * MIN), '1d');
+  assert.equal(at(400 * 24 * 60 * MIN), '400d');
+});
+
+test('relativeTime: an unknown time is empty and a time in the future reads as now', () => {
+  for (const unknown of [undefined, null, 0, -5, NaN, Infinity, '5']) assert.equal(relativeTime(unknown, NOW), '', String(unknown));
+  assert.equal(relativeTime(NOW + 5 * MIN, NOW), 'now');
+});
+
+test('historyEntries: most recent first, with the relative time', () => {
+  const out = historyEntries([project(1, 'Old', 600), project(2, 'New', 3), project(3, 'Middle', 90)], NOW);
+  assert.deepEqual(out.map((e) => [e.label, e.time]), [['New', '3m'], ['Middle', '1h'], ['Old', '10h']]);
+});
+
+test('historyEntries: a session in the agents listing and in Projects is one entry, with the newest time and the first name found', () => {
+  const listing = { sessionId: sid(1), name: 'Docs sweep', kind: 'background', cwd: '/work/docs', updatedAt: NOW - 1 * MIN };
+  const out = historyEntries([project(1, 'ai title', 30, { cwd: undefined }), listing], NOW);
+  assert.equal(out.length, 1);
+  assert.deepEqual([out[0].label, out[0].time, out[0].cwd], ['Docs sweep', '1m', '/work/docs']);
+});
+
+test('historyEntries: a working session counts as active now', () => {
+  const out = historyEntries([{ sessionId: sid(1), name: 'Busy', status: 'busy', updatedAt: NOW - 500 * MIN }, project(2, 'Idle', 2)], NOW);
+  assert.equal(out[0].label, 'Busy');
+});
+
+test('historyEntries: leaves out other shapes, continued sessions and empty chats; keeps the rest', () => {
+  const rows = [null, undefined, 'x', {}, { sessionId: 'not-a-uuid', title: 'bad' }, project(1, 'continued', 5, { continued: true }),
+    { sessionId: sid(2), empty: true, title: 'empty chat' }, { sessionId: sid(3), empty: true, pid: 99, title: 'live empty' }, project(4, 'kept', 8)];
+  assert.deepEqual(historyEntries(rows, NOW).map((e) => e.label), ['kept', 'live empty']);
+});
+
+test('historyEntries: a title is one clean line (controls, bidi, Unicode); a session with no name shows its folder', () => {
+  const out = historyEntries([project(1, ' a\n\u202eb\u0007 日本語 😀 ', 1), { sessionId: sid(2), cwd: '/work/some-folder', lastActivity: NOW - 2 * MIN }, { sessionId: sid(3), lastActivity: NOW - 3 * MIN }], NOW);
+  assert.deepEqual(out.map((e) => e.label), ['a b 日本語 😀', 'some-folder', 'session']);
+});
+
+test('historyEntries: equal times sort by label; an empty or odd input gives an empty list', () => {
+  const out = historyEntries([project(1, 'b', 5), project(2, 'a', 5), project(3, 'c', 5)], NOW);
+  assert.deepEqual(out.map((e) => e.label), ['a', 'b', 'c']);
+  assert.deepEqual(historyEntries([], NOW), []);
+});
+
+test('historyEntries: capped at the maximum, keeping the newest (limit - 1, limit, limit + 1)', () => {
+  const make = (n) => Array.from({ length: n }, (_, i) => project(i + 1, `s${i}`, i));
+  assert.equal(historyEntries(make(MAX_ENTRIES - 1), NOW).length, MAX_ENTRIES - 1);
+  assert.equal(historyEntries(make(MAX_ENTRIES), NOW).length, MAX_ENTRIES);
+  const over = historyEntries(make(MAX_ENTRIES + 1), NOW);
+  assert.equal(over.length, MAX_ENTRIES);
+  assert.equal(over[0].label, 's0');
+  assert.equal(over[over.length - 1].label, `s${MAX_ENTRIES - 1}`, 'the oldest is the one dropped');
+  assert.equal(historyEntries(make(10), NOW, 3).length, 3);
+});

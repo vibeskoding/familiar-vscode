@@ -323,3 +323,27 @@ test('every git call has a timeout, never a shell, and the argument list holds t
   for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--relative', 'HEAD']) assert.ok(diff.args.includes(flag), flag);
   assert.equal(diff.args[diff.args.length - 2], '--', 'paths come after --');
 });
+
+test('readBase: the text of a file at the last commit, whatever the working tree holds now; a subfolder is the base of its paths', opts, async () => {
+  const dir = repo({ 'a.txt': 'old\n', 'sub/ü ß.txt': 'in sub\n' });
+  write(dir, 'a.txt', 'new\n');
+  assert.equal(await gitdiff.readBase(dir, 'a.txt', { run }), 'old\n');
+  assert.equal(await gitdiff.readBase(path.join(dir, 'sub'), 'ü ß.txt', { run }), 'in sub\n');
+});
+
+test('readBase: a file the commit does not have, or a path that leaves the folder, is refused', opts, async () => {
+  const dir = repo({ 'a.txt': 'old\n' });
+  write(dir, 'new.txt', 'x\n');
+  await assert.rejects(gitdiff.readBase(dir, 'new.txt', { run }));
+  for (const bad of ['../a.txt', '/etc/passwd', 'a/../../x', '', undefined, 'a\0b', 'C:\\x']) {
+    await assert.rejects(gitdiff.readBase(dir, bad, { run }), { code: 'EINVAL' }, String(bad));
+  }
+  await assert.rejects(gitdiff.readBase('relative', 'a.txt', { run }), { code: 'EINVAL' });
+});
+
+test('readBase: a path that looks like an option is a path (it sits inside the revision argument)', async () => {
+  let seen;
+  await gitdiff.readBase(path.resolve(__dirname), '--help', { run: async (file, args) => { seen = args; return ''; } });
+  assert.ok(seen.includes('HEAD:./--help'));
+  assert.ok(!seen.includes('--help'));
+});

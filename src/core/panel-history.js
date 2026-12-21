@@ -1,0 +1,54 @@
+'use strict';
+// The History button's list (no `vscode` import): the sessions Familiar already knows, one entry each, most recent first, with a
+// relative time (contract FC-HDR-10, copy keys hist.time.*). Rows come from the Projects scan and the agents listing.
+const ids = require('./ids');
+const model = require('./model');
+const text = require('./text');
+const { copy } = require('./panel-copy');
+
+const MS_PER_MINUTE = 60000;
+const MINUTES_PER_HOUR = 60;
+const HOURS_PER_DAY = 24;
+/** The list shows at most this many sessions: a quick pick of tens of thousands of rows helps nobody. */
+const MAX_ENTRIES = 2000;
+
+/** `now`, `5m`, `13h` or `3d`: how long ago `ms` was; empty when unknown; a time in the future reads as now. O(1). */
+function relativeTime(ms, now = Date.now()) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const minutes = Math.max(0, Math.floor((now - ms) / MS_PER_MINUTE));
+  if (minutes < 1) return copy('hist.time.now');
+  if (minutes < MINUTES_PER_HOUR) return copy('hist.time.min', { n: minutes });
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  if (hours < HOURS_PER_DAY) return copy('hist.time.hour', { n: hours });
+  return copy('hist.time.day', { n: Math.floor(hours / HOURS_PER_DAY) });
+}
+
+/** The name a row gives its session, if any: its own name, else its title; `''` when it has neither. */
+const nameOf = (row) => text.cleanDisplay(row.name) || text.cleanDisplay(row.title);
+
+/**
+ * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
+ * newest activity first (ties by label), at most `max`. A row of another shape, a session a newer one continued, and a chat with no
+ * conversation yet are left out. The label is the first name found among the rows of the session, else its folder's name.
+ * O(n log n) time, O(n) space.
+ */
+function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
+  const bySession = new Map();
+  for (const row of rows) {
+    if (!row || !ids.isSessionId(row.sessionId) || row.continued || (row.empty && !row.pid)) continue;
+    const at = model.lastActive(row, now);
+    const seen = bySession.get(row.sessionId);
+    if (!seen) {
+      bySession.set(row.sessionId, { sessionId: row.sessionId, label: nameOf(row), cwd: typeof row.cwd === 'string' ? row.cwd : undefined, at });
+      continue;
+    }
+    seen.at = Math.max(seen.at, at);
+    seen.label = seen.label || nameOf(row);
+    seen.cwd = seen.cwd || (typeof row.cwd === 'string' ? row.cwd : undefined);
+  }
+  const entries = [...bySession.values()].map((e) => ({ ...e, label: e.label || model.labelOf({ cwd: e.cwd }), time: relativeTime(e.at, now) }));
+  entries.sort((a, b) => b.at - a.at || a.label.localeCompare(b.label));
+  return entries.slice(0, max);
+}
+
+module.exports = { historyEntries, relativeTime, MAX_ENTRIES };

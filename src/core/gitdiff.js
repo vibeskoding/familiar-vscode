@@ -13,6 +13,7 @@ const { parseDiff } = require('./diffstat');
 const GIT_TIMEOUT_MS = 10000;
 const GIT_MAX_BUFFER = 16 * 1024 * 1024;
 const NOT_A_REPOSITORY = 128;
+const MAX_BASE_BYTES = 8 * 1024 * 1024;
 /** Untracked files are read to count their lines: at most this many files, this many bytes each and this many bytes in all. */
 const MAX_COUNTED_FILES = 2000;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -110,8 +111,8 @@ async function countAdded(cwd, names) {
 }
 
 /** A git call in `cwd`; stdout as text. Rejects like `host.run`. */
-function git(args, { cwd, timeoutMs, signal, run }) {
-  return run('git', [...SAFE_CONFIG, ...args], { cwd, timeoutMs, signal, maxBuffer: GIT_MAX_BUFFER, env: gitEnv() });
+function git(args, { cwd, timeoutMs, signal, run, maxBuffer = GIT_MAX_BUFFER }) {
+  return run('git', [...SAFE_CONFIG, ...args], { cwd, timeoutMs, signal, maxBuffer, env: gitEnv() });
 }
 
 /**
@@ -180,4 +181,14 @@ async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.ru
   return { repo: true, root, entries: [...tracked, ...others.entries], truncated: others.truncated };
 }
 
-module.exports = { readDiff, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };
+/**
+ * The text of file `rel` (a path relative to `cwd`) as of the last commit: the left side of the changes view. A raw blob: no filter,
+ * no text conversion. Rejects with code `EINVAL` for a path that is not inside `cwd`, and with git's own error for a file the
+ * commit does not have. One spawn; output capped at MAX_BASE_BYTES.
+ */
+async function readBase(cwd, rel, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.run } = {}) {
+  if (!ids.isAbsolutePath(cwd) || !ids.isSafeRel(rel)) throw Object.assign(new Error('not a path inside this folder'), { code: 'EINVAL' });
+  return git(['cat-file', 'blob', `HEAD:./${rel}`], { cwd, timeoutMs, signal, run, maxBuffer: MAX_BASE_BYTES });
+}
+
+module.exports = { readDiff, readBase, MAX_BASE_BYTES, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };

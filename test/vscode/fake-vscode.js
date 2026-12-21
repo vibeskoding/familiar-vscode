@@ -68,12 +68,79 @@ class FakeTabInputWebview {
   }
 }
 
+/**
+ * A webview panel: what the extension sets (title, html, options) and receives is recorded; `send(message)` plays a message from the
+ * page, `hide()` and `show()` play the tab leaving and coming back (its page is gone while hidden, so it says ready again).
+ */
+class FakeWebviewPanel {
+  constructor(viewType, title, showOptions, options) {
+    this.viewType = viewType;
+    this.title = title;
+    this.showOptions = showOptions;
+    this.creationOptions = options;
+    this.visible = true;
+    this.active = true;
+    this.disposed = false;
+    this.revealed = [];
+    const disposeEmitter = new FakeEmitter();
+    const viewStateEmitter = new FakeEmitter();
+    const messageEmitter = new FakeEmitter();
+    this.viewStateEmitter = viewStateEmitter;
+    this.onDidDispose = disposeEmitter.event;
+    this.onDidChangeViewState = viewStateEmitter.event;
+    this.disposeEmitter = disposeEmitter;
+    const panel = this;
+    this.webview = {
+      options, html: '', cspSource: 'https://*.vscode-cdn.net', posted: [], messageEmitter,
+      onDidReceiveMessage: messageEmitter.event,
+      asWebviewUri: (uri) => FakeUri.parse(`https://fake.vscode-cdn.net${uri.path}`),
+      postMessage: async (message) => {
+        if (panel.disposed || !panel.visible) return false;
+        panel.webview.posted.push(message);
+        return true;
+      },
+    };
+  }
+
+  reveal(column, preserveFocus) {
+    this.revealed.push([column, preserveFocus]);
+    this.show();
+  }
+
+  /** A message from the page. */
+  send(message) {
+    this.webview.messageEmitter.fire(message);
+  }
+
+  hide() {
+    this.visible = false;
+    this.viewStateEmitter.fire({ webviewPanel: this });
+  }
+
+  show() {
+    this.visible = true;
+    this.viewStateEmitter.fire({ webviewPanel: this });
+  }
+
+  /** The messages the page received, of one type (or all). */
+  got(type) {
+    return type ? this.webview.posted.filter((m) => m.type === type) : this.webview.posted;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.disposeEmitter.fire();
+  }
+}
+
 class FakeUri {
   constructor(scheme, uriPath, text, fsPath = '') {
     this.scheme = scheme;
     this.path = uriPath;
     this.text = text;
     this.local = fsPath;
+    this.query = '';
   }
 
   get fsPath() {
@@ -81,11 +148,14 @@ class FakeUri {
   }
 
   with(change) {
-    return new FakeUri(this.scheme, change.path === undefined ? this.path : change.path, this.text);
+    if (change.scheme === undefined && change.query === undefined) return new FakeUri(this.scheme, change.path === undefined ? this.path : change.path, this.text);
+    const next = new FakeUri(change.scheme === undefined ? this.scheme : change.scheme, change.path === undefined ? this.path : change.path, undefined, this.local);
+    next.query = change.query === undefined ? this.query : change.query;
+    return next;
   }
 
   toString() {
-    return this.text || `${this.scheme}://${this.path}`;
+    return this.text || `${this.scheme}://${this.path}${this.query ? `?${this.query}` : ''}`;
   }
 
   static file(p) {
@@ -168,7 +238,19 @@ function makeWindow(state) {
         entry.open = false;
       }
     },
-    showQuickPick: async (items) => (state.quickPick ? state.quickPick(items) : undefined),
+    showQuickPick: async (items, options) => {
+      state.quickPicks.push({ items, options });
+      return state.quickPick ? state.quickPick(items, options) : undefined;
+    },
+    createWebviewPanel: (viewType, title, showOptions, options) => {
+      const panel = new FakeWebviewPanel(viewType, title, showOptions, options);
+      state.panels.push(panel);
+      return panel;
+    },
+    registerWebviewPanelSerializer: (viewType, serializer) => {
+      state.serializers.set(viewType, serializer);
+      return { dispose: () => state.serializers.delete(viewType) };
+    },
     showInputBox: async () => state.input,
     showOpenDialog: async (options) => (state.openDialog ? state.openDialog(options) : undefined),
     createInputBox: () => { const box = makeInputBox(); state.inputBoxes.push(box); return box; },
@@ -192,6 +274,10 @@ function makeWorkspace(state, configuration) {
     onDidChangeConfiguration: state.configChanged.event,
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
+    registerTextDocumentContentProvider: (scheme, provider) => {
+      state.contentProviders.set(scheme, provider);
+      return { dispose: () => state.contentProviders.delete(scheme) };
+    },
   };
 }
 
@@ -214,6 +300,7 @@ function createFake(options = {}) {
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
+    panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
   const configuration = makeConfiguration(state);
@@ -234,6 +321,7 @@ function createFake(options = {}) {
     MarkdownString: FakeMarkdownString,
     DataTransferItem: FakeDataTransferItem,
     TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 },
     ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -254,7 +342,14 @@ function createFake(options = {}) {
       clipboard: { writeText: async (text) => { state.clipboard.push(text); } },
     },
   };
-  return { vscode, state };
+  /** Give the serializer of `viewType` a new panel with the page's saved `webviewState`, as VS Code does after a reload; resolves the panel. */
+  const restorePanel = async (viewType, webviewState) => {
+    const panel = new FakeWebviewPanel(viewType, 'restored', { viewColumn: 1 }, {});
+    state.panels.push(panel);
+    await state.serializers.get(viewType).deserializeWebviewPanel(panel, webviewState);
+    return panel;
+  };
+  return { vscode, state, restorePanel };
 }
 
 /** Make `require('vscode')` return `fake.vscode` until `uninstall()`; forget src/vscode modules so they bind to it. */

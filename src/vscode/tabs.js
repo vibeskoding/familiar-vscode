@@ -34,7 +34,8 @@ class Tabs {
   /** A tab that appeared (or was renamed to a new label) for a running background session hands it to the panel. */
   async onChatOpened(tabs, renamed) {
     const { data, handoff, tick } = this.deps;
-    data.sessions = await handoff.recentSessions().catch(() => data.sessions);
+    if (typeof data.setSessions === 'function') data.setSessions(await handoff.recentSessions().catch(() => data.sessions));
+    else data.sessions = await handoff.recentSessions().catch(() => data.sessions);
     for (const t of tabs) {
       const s = model.backgroundForTab(data.sessions, t.label, folders());
       // A tab whose title another chat already running in the panel carries is that chat's, not this background session's. A listing

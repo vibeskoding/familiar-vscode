@@ -1,6 +1,6 @@
 # Performance
 
-How fast Familiar for Visual Studio Code lists, refreshes and searches a large Claude Code history, how that is measured, and the thresholds proposed for release readiness. The numbers are measured; the thresholds are **proposed, awaiting owner approval**.
+How fast Familiar for Visual Studio Code lists, refreshes, searches and draws a large Claude Code history, how that is measured, and the thresholds for release readiness. The numbers are measured; the thresholds are **decided** (owner, 2026-12-21).
 
 ## What is measured
 
@@ -32,7 +32,8 @@ Phases of `run.js`, in the order the extension reaches them (one process, as in 
 | `projectsCold`, `projectsWarm1..3`, `projectsAfterGrow` | `ProjectsSource.list` | `scanProjects`, every 60 s while Projects or Search is visible |
 | `agentsCold`, `agentsWarm1..3` | `AgentsSource.list` | `pollAgents` (the `claude agents` call is answered from `agents.json` and the process table is empty: the CLI and `ps` are not measured) |
 | `pendingCold` | `PendingTracker.observe` | `pollAgents`: the last 4 MiB of each running job's transcript |
-| `viewModel` | `buildProjectTree`, `folderGroups` | `ProjectsProvider.roots`, Background grouping |
+| `viewModel` | `buildProjectTree`, `folderGroups` | the model step of `ProjectsProvider`, Background grouping (the bench's own synchronous copy, not the view path) |
+| `viewPollProjects{Roots,Idle,Expanded}`, `viewPollBackground{Roots,Idle,Expanded}` | `ProjectsProvider` and `BackgroundProvider` (`src/vscode/views.js`) on the fake `vscode` of the tests: `changed()` (build the root rows in time slices, compare with the last ones) and VS Code's `getChildren` | `pollAgents` and `scanProjects` after every change of the lists. One poll per phase: `Roots` with changed rows and only the roots fetched, `Idle` with equal rows (nothing is built), `Expanded` after every folder was fetched (Expand All) with a changed row |
 | `indexBuild` | `SearchIndex.build` | search prebuild, 20 s after the first scan |
 | `searchCommon`, `searchRare`, `searchCommonAgain` | `SearchIndex.build` + `messages` + `searchEntries` | `Searching.run` (`src/vscode/searching.js`, lines 50 to 70) |
 
@@ -80,19 +81,36 @@ Sessions found: 9,068 to 9,070 before and 9,072 after for the common word, 6 for
 
 The same machine with the 2,000-transcript / 417 MB tree (`bench.yml` size, before the fixes): cold listing 647 ms, warm refresh 46 to 58 ms, search common 149 ms and rare 70 ms, longest block 82 ms, peak heap 64 MB. That tree fits in the 64 MB index, so it hides the search findings; with `--index-mb 8` (the smallest the setting allows) it reproduced them: search common 1,300 ms, 3,296 files read again per search, longest block 116 to 132 ms, peak heap 121 MB. It was not measured again after the fixes.
 
-## Proposed thresholds (proposed, awaiting owner approval)
+## Thresholds (decided 2026-12-21 by the owner)
 
-Proposal A, measured on the default tree at default settings, per run, on a machine like the one above. The owner has not decided; nothing enforces these numbers.
+Measured on the default tree at default settings, per run, on a machine like the one above. The numbers below are the decided limits; nothing enforces them in CI yet (`bench.yml` is manual).
 
-| Metric | Proposed threshold | Before | After | Verdict after |
+| Metric | Threshold (decided 2026-12-21) | Before | After | Verdict after |
 |---|---|---|---|---|
-| Longest event-loop block | at most 100 ms | 375 to 419 ms in search; 74 to 133 ms in a warm refresh | 32 to 41 ms in search; 2 to 16 ms in a warm refresh | within, margin 2.4 times |
+| Longest event-loop block (core paths and the view path) | at most 100 ms | 375 to 419 ms in search; 74 to 133 ms in a warm refresh; 272 to 313 ms in a poll of Projects, 2,601 to 2,819 ms with every folder open | 32 to 41 ms in search; 2 to 16 ms in a warm refresh; 19 to 38 ms in a poll of Projects, 15 to 39 ms with every folder open | within, margin 2.5 times at the worst |
 | Peak heap at default settings | at most 256 MB | 224 to 236 MB | 188 to 196 MB (77 MB after GC) | within, margin 23% |
-| Cold listing | at most 5 s for 10,000 transcripts (0.5 ms per transcript) | 2.6 to 3.2 s | 2.5 to 2.8 s | within, margin 1.8 times |
-| Warm refresh | at most 500 ms | 171 to 287 ms | 171 to 214 ms | within, margin 2.3 times |
-| Search, common word | at most 3 s at 10,000 transcripts | 5.1 to 5.8 s | 1.6 to 1.7 s | within, margin 1.8 times |
+| Cold listing | at most 5 s for 10,000 transcripts (0.5 ms per transcript) | 2.6 to 3.2 s | 2.4 to 2.8 s | within, margin 1.8 times |
+| Warm refresh | at most 500 ms | 171 to 287 ms | 158 to 228 ms | within, margin 2.2 times |
+| Search, common word | at most 3 s at 10,000 transcripts | 5.1 to 5.8 s | 1.6 to 2.1 s | within, margin 1.4 times |
 
 Why 5 s for the cold listing: the measured time is 0.25 to 0.32 ms per transcript, and the listing runs in the background while the view shows a "Loading sessions…" row, so the user waits but is not blocked. The margin of 1.8 times is for slower file systems (Windows with a virus scanner, a network home folder) and slower CI runners; a tighter limit would fail on noise, a looser one would not notice a doubling. The real population is smaller: `projects.js` records 2,530 real transcripts, which scales to about 0.7 s here. At 2,000 transcripts the same rate gives 1 s.
+
+## The view path of a poll (10,000 transcripts, 986 folders)
+
+A poll changes the lists, and the views must say whether anything they show changed. Before, each change built every row VS Code asked for in one block, and (since the redraw check of 0.9.0) all rows, collapsed or not. Now `src/vscode/views.js` builds the rows in time slices of about 20 ms (`src/vscode/slices.js`: the builders are generators, `drain` runs them at once, `drainAsync` gives the event loop back between slices), once per change (the root rows are kept for one input key and shared by the redraw check and VS Code's fetch), hashes only what VS Code fetched (the rows below a node it never expanded are neither built nor hashed; when it expands a node, even one it holds from an older fire, the children are built then from the node of the latest build with that id, so they show the current data), and builds nothing when a poll brought equal rows (`src/vscode/stable-rows.js` keeps the previous list when the new rows are equal; the key also holds the settings, the store, the folders and the minute). Two core costs went with it: `buildProjectTree` looks a folder up once per distinct folder, and `wrapLines` skips the grapheme segmenter for plain ASCII (2.3 s of CPU in a profile of a full expansion).
+
+Five runs of `run.js` each (machine load 1 to 3; one extra run replaced a run that another job disturbed: cold listing 10.8 s). Before: `main` with the redraw check at e183c25. After: this branch. One poll per phase; the block is the histogram maximum minus the 10 ms resolution.
+
+| Poll (Projects: 10,000 rows, 250 top-level folders; Background: 200 jobs) | Before: total, longest block | After: total, longest block |
+|---|---|---|
+| Projects, changed rows, roots only | 280 to 320 ms, **272 to 313 ms** | 76 to 97 ms, **19 to 38 ms** |
+| Projects, equal rows | 285 to 309 ms, 280 to 304 ms | **5 to 6 ms**, 0.3 to 4 ms |
+| Projects, changed row, Expand All (986 folders fetched) | 2,605 to 2,827 ms, **2,601 to 2,819 ms** | 1,053 to 1,381 ms, **15 to 39 ms** (peak heap 108 to 132 MB) |
+| Background, changed rows | 63 to 100 ms, 58 to 97 ms | 18 to 50 ms, **9 to 14 ms** |
+| Background, equal rows | 62 to 96 ms, 52 to 86 ms | **0.2 to 0.5 ms**, 0.3 to 0.8 ms |
+| Background, Expand All | 65 to 68 ms, 60 to 69 ms | 18 to 47 ms, 10 to 18 ms |
+
+"Equal rows" before also built everything: the old check had no key. The total after is longer than the block because the work is spread over slices; the extension host answers other requests between them. The largest peak heap of any phase stayed at 188 to 192 MB. The numbers for Expand All cover one poll with every folder open: Familiar does that work only after the list changed, once per change.
 
 ## Findings and fixes
 

@@ -24,6 +24,7 @@ const { SessionDrops } = require('./dragdrop');
 const { createStopJob } = require('./stopjob');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
+const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
@@ -123,6 +124,11 @@ function activate(context) {
     projectsLoaded: false,
     get folders() { return folders(); },
     store: () => store.get(),
+    // Keep the previous list when the new one holds the same rows, so the views see "nothing changed" by identity (stable-rows.js).
+    setSessions(rows) { data.sessions = stableRows(data.sessions, rows); },
+    setProjects(rows) { data.projects = stableRows(data.projects, rows); },
+    // Everything besides the two lists that the rows are built from; the views rebuild when this string changes (views.js `inputKey`).
+    stateKey: () => JSON.stringify([cfg().get('sortBy'), cfg().get('archiveAfterDays'), groupByMode(), folders(), store.get(), context.globalState.get(UNRESOLVABLE_KEY), removals.hiddenKeys()]),
     // A background row without a transcript is a chat closed before its first message: nothing to show or open. A row whose
     // removal is waiting for its restore window is hidden everywhere (Background, the badge, the batch actions).
     background: () => data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)),
@@ -220,7 +226,7 @@ function activate(context) {
       const maxAgeMs = forceFresh ? 0 : RECENT_LIST_MS;
       forceFresh = false;
       removals.load();
-      data.sessions = await agents.list({ maxAgeMs });
+      data.setSessions(await agents.list({ maxAgeMs }));
       // Only a listing that began after a removal finished can tell whether its job is gone: a reused one is up to maxAgeMs old.
       removals.settle(startedAt - maxAgeMs, data.sessions);
       health.observe();
@@ -247,7 +253,7 @@ function activate(context) {
     data.projectsLoading = true;
     providers.projects.changed();
     try {
-      data.projects = await projectsSource.list(folders());
+      data.setProjects(await projectsSource.list(folders()));
       data.projectsLoaded = true;
       providers.projects.error = undefined;
       searching.prebuild();
@@ -377,7 +383,8 @@ function activate(context) {
   let recovered = false;
   let lastPanelSeen = '';
   const rememberPanel = () => {
-    if (!recovered) return;
+    // A listing whose process query failed has no panel marks: it says nothing about which chats are open, so the last good set stays.
+    if (!recovered || model.panelStateUnknown(data.sessions)) return;
     const seen = Object.fromEntries(data.sessions.filter((s) => s.inPanel && s.sessionId)
       .map((s) => [s.sessionId, { sessionId: s.sessionId, name: s.name, cwd: s.cwd, status: s.status, pid: s.pid }]));
     const serialised = JSON.stringify(seen);
@@ -420,7 +427,7 @@ function activate(context) {
   // ---------- requests from other windows ----------
   /** A session of the current listing (agent view first, then saved conversations), by id. */
   const knownSession = async (sessionId) => {
-    data.sessions = await handoff.recentSessions().catch(() => data.sessions);
+    data.setSessions(await handoff.recentSessions().catch(() => data.sessions));
     await ensureProjects();
     return data.sessions.find((x) => x.sessionId === sessionId) || data.projects.find((x) => x.sessionId === sessionId);
   };
@@ -630,15 +637,8 @@ function activate(context) {
     }
   };
 
-  /**
-   * The running background rows of session `s`: those of a fresh listing (the last one when it cannot be read), and `s` itself when it
-   * is a running job the listing does not show (it is the row the user clicked, so it is still checked and stopped). O(listed rows).
-   */
-  const runningRowsOf = async (s) => {
-    const listed = await agents.list({ maxAgeMs: 0 }).catch(() => data.sessions);
-    const rows = listed.filter((r) => r.sessionId === s.sessionId && model.isRunningJob(r));
-    return model.isRunningJob(s) && !rows.some((r) => r.id === s.id) ? [s, ...rows] : rows;
-  };
+  /** Every row of session `s` in a fresh listing (never an older one: it decides what is stopped); rejects when the listing cannot be read. O(listed rows). */
+  const liveRowsOf = async (s) => (await agents.list({ maxAgeMs: 0 })).filter((r) => r.sessionId === s.sessionId);
 
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
@@ -646,6 +646,9 @@ function activate(context) {
     if (s.kind !== 'background' && s.pid && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
     return undefined;
   };
+
+  /** `renameBlock` for another live row of the session: a chat open in this window's panel next to a job counts too (`--resume --bg` would fork it). */
+  const otherRowBlock = (r) => renameBlock(r) || (r.inPanel ? `"${model.labelOf(r)}" is open in a chat panel of this window; rename it there.` : undefined);
 
   /** Rename: the chat panel's own rename for an open tab, else through the CLI once the session is idle. */
   const rename = async (arg) => {
@@ -672,8 +675,24 @@ function activate(context) {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
       return;
     }
-    // The rename stops every running row of the session (two jobs can share one conversation), so the guard asks about all of them.
-    const running = await runningRowsOf(s);
+    // The rename stops every running row of the session (two jobs can share one conversation) and wakes it with `--resume --bg`, which
+    // forks it while any other process runs on it. So: a fresh listing is required, every other live row of the session (a terminal, a
+    // chat in a panel or another window) refuses, and the guard asks about every running job (L-6, R2-1).
+    let rows;
+    try {
+      rows = await liveRowsOf(s);
+    } catch (e) {
+      notify.error(`Cannot check whether "${model.labelOf(s)}" is running: ${cliMessage(e)}`);
+      return;
+    }
+    const elsewhere = rows.map(otherRowBlock).find(Boolean);
+    if (elsewhere) {
+      notify.warn(elsewhere);
+      return;
+    }
+    const listedRunning = rows.filter((r) => model.isRunningJob(r));
+    // The clicked row stays in the set when the listing no longer shows it: it is still checked and stopped.
+    const running = model.isRunningJob(s) && !listedRunning.some((r) => r.id === s.id) ? [s, ...listedRunning] : listedRunning;
     const guard = await tasks.checkStopAll(running);
     if (guard) {
       notify.warn(tasks.refusalText(guard, model.labelOf(s), 'rename'));
@@ -891,7 +910,7 @@ function activate(context) {
   // After the chat panel restored its tabs: a chat that was open before the reload and is now nowhere moves to Background.
   life.setTimeout(async () => {
     const seen = Object.values(context.workspaceState.get(PANEL_SEEN_KEY) || {});
-    data.sessions = await agents.list().catch(() => data.sessions);
+    data.setSessions(await agents.list().catch(() => data.sessions));
     if (life.disposed) return;
     recovered = true;
     // Recovery is the same thing as continuing in Background on close: it follows the same setting.

@@ -262,6 +262,28 @@ class Handoff {
   }
 
   /**
+   * When the session is open in a chat panel, here or in another window, per the latest listing (not per the clicked row, which can be a
+   * search hit or a row built before it was opened): show that chat and return true; nothing is started. The row's own marks count only
+   * when the session is not listed at all. O(sessions).
+   */
+  async focusIfOpen(s) {
+    const listed = this.rowsOf(s);
+    const rows = listed.length ? listed : [s];
+    const here = rows.find((r) => r.inPanel);
+    if (here) {
+      const tab = chatTabs().find((t) => t.label === here.name);
+      if (tab) await focusTab(tab);
+      return true;
+    }
+    const other = rows.find((r) => r.inOtherWindow);
+    if (other) {
+      await this.deps.inFolderWindow(other.cwd, { action: 'focus', name: other.name, sessionId: other.sessionId });
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
    * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
    * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
@@ -288,6 +310,7 @@ class Handoff {
    */
   async openInChatPanel(s) {
     await this.claim(s);
+    if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
@@ -399,15 +422,22 @@ class Handoff {
       // Every row of the session counts: a panel row anywhere in the listing means it is already open.
       const rows = listing ? listing.filter((x) => x.sessionId === s.sessionId) : [];
       if (rows.some((x) => x.inPanel || x.inOtherWindow)) return;
-      // The process query failed (a timeout): no row says "in a panel", which proves nothing. Nothing is stopped or closed on that
-      // (a tab of another chat with the same title would be closed); the user opens it again once the next listing can tell (L-1).
-      if (listing && model.panelStateUnknown(listing)) {
-        notify.info(`"${text.forNotice(model.labelOf(s))}" was left as it is: Familiar could not read the process list just now, so it cannot tell whether a chat of that name is open in a panel. Open it again in a moment.`);
+      // A listing that is missing (`claude agents` failed) or whose process query failed (a timeout) proves nothing: no row says "in a panel".
+      // Nothing is stopped or closed on that (a tab of another chat with the same title would be closed); the user opens it again once the
+      // next listing can tell (security review L-1, L-5).
+      if (!listing || model.panelStateUnknown(listing)) {
+        notify.info(`"${text.forNotice(model.labelOf(s))}" was left as it is: Familiar could not ${listing ? 'read the process list' : 'list the sessions'} just now, so it cannot tell whether a chat of that name is open in a panel. Open it again in a moment.`);
         return;
       }
       // The job this hand-off is about, not the first one of the session: a second job (another window resumed it) must not lend its state or process.
       const current = rows.find((x) => x.kind === 'background' && x.id === s.id);
       if (rows.length && !current) return;
+      // A second running job of the same conversation (another window resumed it): the panel would resume the conversation next to it, a
+      // fork, and only this job is stopped here. Nothing is stopped or opened; the user stops the other job first (security review L-7).
+      if (current && rows.some((x) => x !== current && x.kind === 'background' && x.id !== current.id && model.isRunningJob(x))) {
+        notify.info(`"${text.forNotice(model.labelOf(s))}" also runs as another background job, so it was left as it is: opening it in the chat panel next to that job would fork the conversation. Stop the other job first, then open it again.`);
+        return;
+      }
       if (current) s = { ...s, pid: current.pid, startKey: current.startKey, startedAt: current.startedAt, state: current.state, status: current.status, waitingFor: current.waitingFor };
       if (model.isRunningJob(s)) {
         const guard = await tasks.checkStop(s, { ownCdJob });
@@ -493,15 +523,7 @@ class Handoff {
    */
   async open(s) {
     await this.claim(s);
-    if (s.inPanel) {
-      const tab = chatTabs().find((t) => t.label === s.name);
-      if (tab) await focusTab(tab);
-      return;
-    }
-    if (s.inOtherWindow) {
-      await this.deps.inFolderWindow(s.cwd, { action: 'focus', name: s.name, sessionId: s.sessionId });
-      return;
-    }
+    if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);

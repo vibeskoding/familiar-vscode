@@ -68,6 +68,11 @@ class Removals {
     return this.entries.has(key) || this.settling.has(key);
   }
 
+  /** The keys of the sessions whose row is hidden now (waiting to be removed or being removed): part of what the views are built from. O(entries). */
+  hiddenKeys() {
+    return [...this.entries.keys(), ...this.settling.keys()];
+  }
+
   /** Write (or, with undefined, delete) the persisted removal of `key`; resolves whether it was saved. */
   write(key, entry) {
     return Promise.resolve(this.deps.memento.update(KEY_PREFIX + key, entry)).then(() => true, () => false);

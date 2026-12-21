@@ -374,6 +374,15 @@ test('buildProjectTree nests folders, compacts empty chains, skips outside paths
   assert.equal(m.countSessions(m.buildProjectTree(root, [])), 0);
 });
 
+test('buildProjectTree puts a session without a folder at the top, and sessions that share a folder share its node, in the order of the input folders', () => {
+  const root = P('/w/repo');
+  const many = Array.from({ length: 5 }, (_, i) => ({ sessionId: `a${i}`, cwd: P('/w/repo/a'), lastActivity: i }));
+  const tree = m.buildProjectTree(root, [{ sessionId: 'n' }, ...many, { sessionId: 'b', cwd: P('/w/repo/b') }, { sessionId: 'out', cwd: P('/w/repo-other') }]);
+  assert.deepEqual(tree.sessions.map((s) => s.sessionId), ['n']);
+  assert.deepEqual(tree.folders.map((f) => [f.name, f.sessions.length]), [['a', 5], ['b', 1]]);
+  assert.equal(m.countSessions(tree), 7);
+});
+
 test('L-2: names, summaries and tooltip values are clean single lines', () => {
   const evil = 'a\u202eb\u001b[31m\nc';
   assert.equal(m.labelOf({ name: evil }), 'ab[31m c');

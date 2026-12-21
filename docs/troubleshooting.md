@@ -29,6 +29,7 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 
 - Focus the window or terminal that runs it (a `claude` in a terminal, or a Visual Studio Code window where Familiar is off, or is a different profile or product).
 - Or stop it there first (exit the terminal session, or close the chat tab), then open it from Familiar. The row follows on the next refresh.
+- The warning `Familiar cannot record that this window is running (ENOSTARTKEY)` means Familiar could not read its own process in the process list, not that the storage folder is unwritable: reload the window, and if it comes back, report it with **Familiar: Copy Diagnostics**.
 - Familiar recognises another window only through a small heartbeat file that each window's Familiar writes (or an extension-host process that says `--type=extensionHost`, which Visual Studio Code 1.151.1 desktop does not have). If a warning says Familiar cannot record that this window is running, fix the permissions of Familiar's storage folder for this window; until then other windows cannot see this window's chats.
 
 ## A move refuses or fails

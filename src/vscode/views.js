@@ -4,12 +4,15 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const { grouping, model, text } = require('../core');
 const tooltips = require('./tooltips');
-const { renderSignature } = require('./render-signature');
+const { listSignature, unitSignaturesAsync, sameUnits } = require('./render-signature');
+const { STALE, drain, drainAsync, mapSliced, sliceUsed } = require('./slices');
 
 // Folders, Chat Panel and groups of Projects, Background and Archived always start collapsed, also after Reload Window; Expand All is the
 // user's choice and lasts for the window session. Search results are a fresh user action: they start expanded (SearchProvider).
 const DEFAULT_EXPANDED = false;
 const EPOCH_BYTES = 6;
+const MS_PER_MINUTE = 60000;
+const KEY_SEPARATOR = '\u0000';
 /** A random token per provider, so the node ids of one activation never repeat in the next (a Reload Window starts a new extension host). */
 const newEpoch = () => crypto.randomBytes(EPOCH_BYTES).toString('base64url');
 
@@ -122,16 +125,42 @@ function allSessions(node) {
   return [...node.sessions, ...node.folders.flatMap(allSessions)];
 }
 
-/** A collapsible group or folder. */
+/**
+ * A collapsible group or folder. `childrenGen` is a generator function that builds its rows (and yields where it may pause, see slices.js):
+ * `children()` builds them at once, `childrenAsync()` in time slices, once per row object (VS Code and the redraw check share the build).
+ */
 class NodeItem extends vscode.TreeItem {
-  constructor(id, label, description, children, context, icon, expanded = DEFAULT_EXPANDED) {
+  constructor(id, label, description, childrenGen, context, icon, expanded = DEFAULT_EXPANDED) {
     super(label, expanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
     this.id = id;
     this.description = description;
-    this.children = children;
+    this.children = () => drain(childrenGen());
+    let built;
+    this.childrenAsync = () => {
+      if (!built) built = drainAsync(childrenGen()).catch((e) => { built = undefined; throw e; });
+      return built;
+    };
     this.contextValue = context;
     if (icon) this.iconPath = icon;
   }
+}
+
+/** The sessions of `list` whose folder lies inside `root`; the answer is computed once per distinct folder. O(S) plus one path check per distinct folder. */
+function insideOf(list, root) {
+  const known = new Map();
+  return list.filter((s) => {
+    if (!known.has(s.cwd)) known.set(s.cwd, model.isInside(s.cwd, [root]));
+    return known.get(s.cwd);
+  });
+}
+
+const refIds = new WeakMap();
+let nextRefId = 1;
+/** A small number that names the object `o` for as long as it lives (0 for none); equal objects get equal numbers only when they are the same object. */
+function refId(o) {
+  if (!o || typeof o !== 'object') return 0;
+  if (!refIds.has(o)) refIds.set(o, nextRefId++);
+  return refIds.get(o);
 }
 
 /** One row with an error icon; its first line is the label, the whole text the tooltip. */
@@ -151,7 +180,7 @@ function loadingRow(what) {
   return item;
 }
 
-/** Shared plumbing of the four views: change event, error row, children of nodes. */
+/** Shared plumbing of the four views: change event, error row, children of nodes, the redraw check and the row build. */
 class BaseProvider {
   constructor() {
     this.emitter = new vscode.EventEmitter();
@@ -164,8 +193,20 @@ class BaseProvider {
     this.generation = 0;
     /** True while the view is on screen (the extension sets it from the tree view); a hidden view is not compared, it just fires. */
     this.isVisible = () => false;
-    /** Fingerprint of the rows as of the last fire; undefined until the first one, or after a fire while hidden. */
-    this.signature = undefined;
+    /** Ids of the rows whose children VS Code has fetched: only these are hashed below the root list (see `changed`). */
+    this.fetched = new Set();
+    /** Fingerprints of the root list and of every fetched row's children as of the last fire; undefined until the first one, or after a fire while hidden. */
+    this.units = undefined;
+    /** The input key the fingerprints in `units` were taken at: a poll whose key is the same builds nothing. */
+    this.firedKey = undefined;
+    /** Counts `changed()` calls: a check whose number is no longer the latest was overtaken and is dropped. */
+    this.seq = 0;
+    /** The root rows built for `key`, and the build in flight for `inFlight.key` (one build serves the redraw check and VS Code's fetch). */
+    this.memo = undefined;
+    this.inFlight = undefined;
+    /** The group and folder nodes of the latest build by id, with the round (`check`) that saw them: VS Code can hold older node objects (see `childrenOf`). */
+    this.nodes = new Map();
+    this.round = 0;
   }
 
   /** Expand-all (true) or collapse-all (false) once chosen, else the view's default (collapsed, except for search results). */
@@ -186,29 +227,117 @@ class BaseProvider {
   setExpanded(expanded) {
     this.expandMode = expanded;
     this.generation += 1;
-    this.changed();
+    return this.changed();
+  }
+
+  /** What the rows depend on besides the sessions and projects; a provider adds its own (the search results). */
+  extraKey() {
+    return '';
+  }
+
+  /**
+   * One string that changes whenever anything the rows are built from changes: the session and project lists (by identity: the extension
+   * keeps the same array while the content is the same, see stable-rows.js), the extension's own state (`data.stateKey`: settings, store,
+   * folders, removals, retry marks), the expand mode, the error and notice rows, and the minute (relative ages). Equal keys mean
+   * equal rows, so the build and the comparison are skipped. O(store) per call.
+   */
+  inputKey() {
+    const d = this.data;
+    const state = typeof d.stateKey === 'function' ? d.stateKey() : JSON.stringify([d.store && d.store(), d.folders]);
+    return [state, refId(d.sessions), refId(d.projects), d.agentsLoaded, d.projectsLoading, this.expandMode, this.generation, this.error, this.notice,
+      Math.floor(Date.now() / MS_PER_MINUTE), this.extraKey()].join(KEY_SEPARATOR);
   }
 
   /**
    * Tell VS Code to rebuild the view, but only when what a row shows (or a command reads from it) changed since the last time: VS Code
-   * rebuilds every row on a fire, and a click that lands in that moment loses its row. A hidden view fires as before (VS Code ignores it
-   * and builds the view when it is shown). O(rows) per call for a visible view, one walk and one hash (`renderSignature`).
+   * rebuilds every row on a fire, and a click that lands in that moment loses its row. Only what VS Code has materialised is compared:
+   * the root rows and the children of every row it asked children for (`getChildren`); the rows below a row it never expanded are neither built nor compared: when it expands one, its children are built then, from the node of the latest build with that id (`childrenOf`), so they show the current data even if no fire happened since.
+   * A hidden view fires as before (VS Code ignores it and builds the view when it is shown); a failing build fires. The rows are built in
+   * time slices (no block longer than about 20 ms) and shared with VS Code's own fetch; a newer call overtakes an older, still running one.
+   * A check that finds nothing changed fires nothing, so VS Code keeps the node objects of the last fire: the nodes of the latest build are
+   * remembered by id (`nodes`) and `childrenOf` builds the children of a held node from them.
+   * Resolves when the check is over. Same key as at the last fire: O(store), nothing built. Otherwise O(rows built).
    */
   changed() {
     if (!this.isVisible()) {
-      this.signature = undefined;
+      this.units = undefined;
+      this.firedKey = undefined;
       this.emitter.fire();
-      return;
+      return Promise.resolve();
     }
-    let next;
+    const seq = this.seq + 1;
+    this.seq = seq;
+    return this.check(seq);
+  }
+
+  async check(seq) {
+    const overtaken = () => seq !== this.seq;
     try {
-      next = renderSignature(this.getChildren());
+      const key = this.inputKey();
+      if (this.units && key === this.firedKey) return;
+      const roots = await this.rootsFor(key, overtaken);
+      if (roots === STALE || overtaken()) return;
+      const round = this.round + 1;
+      this.round = round;
+      this.register(roots);
+      const next = await unitSignaturesAsync(roots, this.fetched, { stale: overtaken, onRows: (rows) => this.register(rows) });
+      if (next === STALE || overtaken()) return;
+      for (const [id, entry] of this.nodes) if (entry.round < round) this.nodes.delete(id);
+      this.fetched = new Set([...this.fetched].filter((id) => next.has(id)));
+      this.firedKey = key;
+      if (sameUnits(next, this.units)) return;
+      this.units = next;
+      this.emitter.fire();
     } catch {
-      next = undefined;
+      this.units = undefined;
+      this.firedKey = undefined;
+      this.emitter.fire();
     }
-    if (next !== undefined && next === this.signature) return;
-    this.signature = next;
-    this.emitter.fire();
+  }
+
+  /**
+   * The root rows for `key`: the memo, the build in flight for it, or a new build in time slices. `stale()` is asked after each pause of a
+   * build this call starts; when it says true the build is dropped and `STALE` resolves (a caller that needs the rows asks again). A build
+   * whose inputs changed while it ran is returned to its caller but not kept. Never two builds for one key.
+   */
+  rootsFor(key, stale) {
+    if (this.memo && this.memo.key === key) return Promise.resolve(this.memo.rows);
+    if (this.inFlight && this.inFlight.key === key) return this.inFlight.promise;
+    const flight = { key };
+    flight.promise = drainAsync(this.rootItemsGen(), { stale }).then((rows) => {
+      if (rows !== STALE && this.inputKey() === key) {
+        this.memo = { key, rows };
+        this.register(rows);
+      }
+      return rows;
+    }).finally(() => { if (this.inFlight === flight) this.inFlight = undefined; });
+    this.inFlight = flight;
+    return flight.promise;
+  }
+
+  /** Remember the group and folder nodes of `rows` (the latest build) by id. O(rows). */
+  register(rows) {
+    for (const row of rows) if (row.id !== undefined && typeof row.children === 'function') this.nodes.set(row.id, { node: row, round: this.round });
+  }
+
+  /** The root rows as VS Code asks for them: shared with the redraw check, never an overtaken build. */
+  async rootItems() {
+    for (;;) {
+      const rows = await this.rootsFor(this.inputKey());
+      if (rows !== STALE) return rows;
+    }
+  }
+
+  /** The error row, the notice row and the root rows, as a generator (see slices.js); `rootItems` and `rootItemsSync` run it. */
+  *rootItemsGen() {
+    if (this.error) return [errorRow(this.error)];
+    const rows = yield* this.rootsGen();
+    return this.notice ? [errorRow(this.notice), ...rows] : rows;
+  }
+
+  /** The root rows built at once (no pauses). */
+  roots() {
+    return drain(this.rootsGen());
   }
 
   /** True when the chat panel refused `s` since its last activity (Retry in Chat Panel applies). */
@@ -216,11 +345,20 @@ class BaseProvider {
     return Boolean(this.data.retryable && this.data.retryable(s));
   }
 
-  /** The rows of folder group `g` in `section`: each shows its folder below the group's root first. */
-  groupRows(g, section) {
-    return g.items.map(({ session, subpath }) => new SessionItem(session, section, this.data.folders, {
+  /** One session row of `section` for a folder group's item. */
+  groupRow(section, g, { session, subpath }) {
+    return new SessionItem(session, section, this.data.folders, {
       opens: section !== 'archived', subpath, root: g.unknown ? undefined : g.root, retry: section !== 'archived' && this.retryOf(session),
-    }));
+    });
+  }
+
+  /** The rows of folder group `g` in `section`: each shows its folder below the group's root first. A generator (time slices). */
+  *groupRowsGen(g, section) {
+    return yield* mapSliced(g.items, (item) => this.groupRow(section, g, item));
+  }
+
+  groupRows(g, section) {
+    return drain(this.groupRowsGen(g, section));
   }
 
   /**
@@ -228,21 +366,31 @@ class BaseProvider {
    * A row shows its folder below the group's root first; the description of a node is `· <count>` (the path is in its
    * tooltip). `node.folder` carries what the commands and drops need: the root and the group's sessions.
    * In a window with one folder, that folder's own group has no node: its rows come first, at the top level (its batch
-   * actions are in the view title's "This Project's Sessions" submenu).
+   * actions are in the view title's "This Project's Sessions" submenu). A generator (time slices).
    */
-  folderNodes(sessions, section, aliases) {
+  *folderNodesGen(sessions, section, aliases) {
     const single = this.data.folders.length === 1;
-    return this.data.folderGroups(sessions, aliases).flatMap((g) => {
-      if (single && g.workspace) return this.groupRows(g, section);
+    const out = [];
+    for (const g of this.data.folderGroups(sessions, aliases)) {
+      if (single && g.workspace) {
+        out.push(...yield* this.groupRowsGen(g, section));
+        continue;
+      }
       const item = new NodeItem(this.nodeId(`folder:${section}:${g.key}`), g.label, countText(g.count),
-        () => this.groupRows(g, section),
+        () => this.groupRowsGen(g, section),
         folderGroupContext(section, g), new vscode.ThemeIcon(g.workspace ? 'root-folder' : 'folder'), this.expandedOr());
       item.tooltip = tooltips.folder({ label: g.label, path: g.path, states: g.states });
       item.accessibilityInformation = { label: folderGroupLabel(g), role: 'treeitem' };
       // The batch actions apply to background jobs only: a session open in a chat panel is never stopped, removed or moved by them.
       item.folder = { section, path: g.unknown ? undefined : g.root, key: g.key, label: g.label, unknown: g.unknown, sessions: g.items.map((i) => i.session).filter(isBackgroundRow) };
-      return item;
-    });
+      out.push(item);
+      if (sliceUsed()) yield;
+    }
+    return out;
+  }
+
+  folderNodes(sessions, section, aliases) {
+    return drain(this.folderNodesGen(sessions, section, aliases));
   }
 
   dispose() {
@@ -253,10 +401,28 @@ class BaseProvider {
     return element;
   }
 
+  /** The rows below `element` (VS Code expands it), or the root rows. Resolves in time slices; the rows of one element are built once. */
   getChildren(element) {
-    if (element && element.children) return element.children();
-    if (this.error) return [errorRow(this.error)];
-    return this.notice ? [errorRow(this.notice), ...this.roots()] : this.roots();
+    if (element && element.children) return this.childrenOf(element);
+    return this.rootItems();
+  }
+
+  /**
+   * The children of `element`, remembering that VS Code fetched them (`fetched`). The first fetch of a row also records the fingerprint of
+   * those children as their baseline, so expanding a row does not by itself make the next poll fire. A poll that changed nothing a root row
+   * shows fires nothing, so VS Code can hold a node of an older build: its children come from the node of the latest build with the same
+   * id (`nodes`), never from the data the held node captured; the held node is used only when its id is gone. O(children).
+   */
+  async childrenOf(element) {
+    const latest = element.id !== undefined && this.nodes.get(element.id);
+    const node = latest ? latest.node : element;
+    const children = await (typeof node.childrenAsync === 'function' ? node.childrenAsync() : node.children());
+    if (Array.isArray(children)) this.register(children);
+    if (element.id !== undefined && !this.fetched.has(element.id)) {
+      this.fetched.add(element.id);
+      if (this.units && Array.isArray(children)) this.units.set(element.id, listSignature(children));
+    }
+    return children;
   }
 }
 
@@ -267,15 +433,15 @@ class ProjectsProvider extends BaseProvider {
     this.data = data;
   }
 
-  roots() {
+  *rootsGen() {
     if (this.data.projectsLoading && !this.data.projects.length) return [new vscode.TreeItem('Loading sessions…')];
     this.aliases = this.data.store().alias;
     // Every listed row, also a job whose removal is waiting: until `claude rm` runs it is still a running job, and Open or Attach
     // on its row must go through the hand-off guard instead of starting a second process on the conversation.
     const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
     const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
-    const roots = this.data.folders.map((root) => model.buildProjectTree(root, merged.filter((s) => model.isInside(s.cwd, [root])), this.data.compare()));
-    const tree = roots.length === 1 ? this.children(roots[0]) : roots.map((r) => this.folderItem(r));
+    const roots = this.data.folders.map((root) => model.buildProjectTree(root, insideOf(merged, root), this.data.compare()));
+    const tree = roots.length === 1 ? yield* this.childrenGen(roots[0]) : yield* mapSliced(roots, (r) => this.folderItem(r));
     const open = this.openGroup();
     return open ? [open, ...tree] : tree;
   }
@@ -288,7 +454,7 @@ class ProjectsProvider extends BaseProvider {
     const open = this.data.sessions.filter(model.isOpenChat).sort(this.data.compare());
     if (!open.length) return undefined;
     const item = new NodeItem(this.nodeId('group:open'), 'Chat Panel', countText(open.length),
-      () => open.map((s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
+      () => mapSliced(open, (s) => new SessionItem(s, 'active', this.data.folders)), 'projects.openGroup',
       this.data.chatPanelIcon || new vscode.ThemeIcon('comment-discussion'), this.expandedOr());
     item.tooltip = tooltips.sentence('Sessions open in a Claude Code chat panel, in this or another VS Code window');
     item.accessibilityInformation = { label: `Chat Panel, group, ${open.length} session${open.length === 1 ? '' : 's'} open in a chat panel`, role: 'treeitem' };
@@ -299,8 +465,14 @@ class ProjectsProvider extends BaseProvider {
    * A folder's sub-folders first (by name; the sort never moves them), then its own sessions (in the view's sort), like the
    * Explorer: sessions right under the Chat Panel group would read as part of it.
    */
+  *childrenGen(node) {
+    const folders = yield* mapSliced(node.folders, (f) => this.folderItem(f));
+    const sessions = yield* mapSliced(node.sessions, (s) => new SessionItem(s, 'projects', this.data.folders, { retry: this.retryOf(s) }));
+    return [...folders, ...sessions];
+  }
+
   children(node) {
-    return [...node.folders.map((f) => this.folderItem(f)), ...node.sessions.map((s) => new SessionItem(s, 'projects', this.data.folders, { retry: this.retryOf(s) }))];
+    return drain(this.childrenGen(node));
   }
 
   folderItem(node) {
@@ -311,7 +483,7 @@ class ProjectsProvider extends BaseProvider {
     // The batch actions of a folder apply to every session in it and in the folders below it; never to the folder on disk.
     const sessions = allSessions(node);
     const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
-    const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.children(node),
+    const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.childrenGen(node),
       `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr());
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
@@ -329,17 +501,17 @@ class BackgroundProvider extends BaseProvider {
   }
 
   /** One store snapshot per render: O(keys + sessions), not their product. */
-  roots() {
+  *rootsGen() {
     if (!this.data.agentsLoaded) return [loadingRow('background sessions')];
     const store = this.data.store();
     const live = withPanelRows(this.data.background().filter((s) => !this.data.archived(s, store)), this.data.panelRows());
-    if (this.data.groupBy() === 'folder') return this.folderNodes(live, 'background', store.alias);
-    return model.groupBackground(live, store, this.data.compare()).map((g) => {
+    if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(live, 'background', store.alias);
+    return yield* mapSliced(model.groupBackground(live, store, this.data.compare()), (g) => {
       // The batch actions apply to background jobs only, as for a folder group; a group has no folder on disk, so no path.
       const jobs = g.sessions.filter(isBackgroundRow);
       const item = new NodeItem(
         this.nodeId(`group:${g.name}`), g.name, countText(g.sessions.length),
-        () => g.sessions.map((s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
+        () => mapSliced(g.sessions, (s) => new SessionItem(s, 'background', this.data.folders, { retry: this.retryOf(s) })),
         customGroupContext(g.name, jobs), undefined, this.expandedOr());
       item.accessibilityInformation = { label: `${g.name}, group, ${g.sessions.length} session${g.sessions.length === 1 ? '' : 's'}`, role: 'treeitem' };
       item.folder = { section: 'background', path: undefined, key: undefined, label: g.name, unknown: false, sessions: jobs };
@@ -356,13 +528,12 @@ class ArchivedProvider extends BaseProvider {
   }
 
   /** One store snapshot per render: O(keys + sessions), not their product. */
-  roots() {
+  *rootsGen() {
     if (!this.data.agentsLoaded) return [loadingRow('archived sessions')];
     const store = this.data.store();
     const archived = this.data.background().filter((s) => this.data.archived(s, store));
-    if (this.data.groupBy() === 'folder') return this.folderNodes(archived, 'archived', store.alias);
-    return archived.sort(this.data.compare())
-      .map((s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
+    if (this.data.groupBy() === 'folder') return yield* this.folderNodesGen(archived, 'archived', store.alias);
+    return yield* mapSliced(archived.sort(this.data.compare()), (s) => new SessionItem(s, 'archived', this.data.folders, { opens: false }));
   }
 }
 
@@ -375,8 +546,12 @@ class SearchProvider extends BaseProvider {
     this.results = [];
   }
 
-  roots() {
-    return this.results.map(({ session, hits, count }) => {
+  extraKey() {
+    return String(refId(this.results));
+  }
+
+  *rootsGen() {
+    return yield* mapSliced(this.results, ({ session, hits, count }) => {
       const item = new SessionItem(session, 'search', this.data.folders, { retry: this.retryOf(session) });
       item.id = this.nodeId(item.id);
       item.collapsibleState = !hits.length ? vscode.TreeItemCollapsibleState.None

@@ -68,7 +68,8 @@ jobs:
       actions: read
       contents: read
     outputs:
-      version: ${{ steps.meta.outputs.version }}
+      # From channel.js, which prints it only after the version and its CHANGELOG heading passed.
+      version: ${{ steps.channel.outputs.version }}
       prerelease: ${{ steps.channel.outputs.prerelease }}
       label: ${{ steps.channel.outputs.label }}
       title: ${{ steps.channel.outputs.title }}
@@ -90,20 +91,25 @@ jobs:
           node-version: 22.x
           package-manager-cache: false
 
+      # The version is checked with the parser of channel.js before anything
+      # else uses it: a value that is not plain major.minor.patch fails here
+      # and is never echoed. The job output `version` comes from the channel
+      # step below, after its own checks; this step writes no output.
       # On a dispatch there is no tag: the version is package.json's.
-      - name: Verify tag matches package.json version
-        id: meta
+      - name: Verify package.json version and that the tag matches it
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          version="$(node -p "require('./package.json').version")"
+          if ! version="$(node -p "require('./tools/release/channel').parseVersion(require('./package.json').version).join('.')" 2>/dev/null)"; then
+            echo "::error::The version in package.json is not plain major.minor.patch, the only form the Marketplace takes."
+            exit 1
+          fi
           if [ "$GITHUB_EVENT_NAME" != "push" ]; then
             echo "Dry run: no tag to check, version ${version} comes from package.json."
           elif [ "$TAG" != "v${version}" ]; then
             echo "::error::Tag '${TAG}' does not match package.json version '${version}' (expected 'v${version}'). Delete the tag, fix the version, and tag again."
             exit 1
           fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       # A tag on an unmerged branch must never publish.
       - name: Verify the tagged commit is on main

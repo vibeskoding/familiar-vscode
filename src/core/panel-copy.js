@@ -1,0 +1,58 @@
+'use strict';
+// The strings of the Familiar chat panel, keyed as in the contract's copy catalogue 0.2 (no `vscode` import). Only the keys that
+// the shipped panel uses are here; a later epic adds its own. Every string reaches the user through `copy` or `webviewCopy`.
+
+const COPY = Object.freeze({
+  'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
+  'hdr.diff.k': '{n}k',
+  'hdr.diff.tip': '{files} files changed in {folder}: {added} added, {removed} removed. Click to review',
+  'hdr.diff.tip.one': '1 file changed in {folder}: {added} added, {removed} removed. Click to review',
+  'hdr.bookmark': 'Bookmarks',
+  'hdr.bookmark.on': 'Hide bookmarks',
+  'hdr.history': 'History',
+  'hdr.new': 'New chat',
+  'hdr.addDir': 'Add a folder to this chat',
+  'hdr.addDir.off': 'No live chat to add a folder to',
+  'addDir.pick.title': 'Choose a folder to add to this chat',
+  'addDir.pick.button': 'Add folder',
+  'bm.title': 'Bookmarked replies',
+  'bm.close': 'Close bookmarked replies',
+  'bm.list.aria': 'Bookmarked replies, oldest first',
+  'bm.empty': 'No bookmarks in this chat yet',
+  'bm.empty.hint': 'Use the bookmark icon under a reply to save it here',
+  'hist.search': 'Search past chats',
+  'hist.empty': 'No past chats yet',
+  'hist.time.now': 'now',
+  'hist.time.min': '{n}m',
+  'hist.time.hour': '{n}h',
+  'hist.time.day': '{n}d',
+  'chg.tab': 'Changes in {session} · {n} files',
+  'chg.tab.one': 'Changes in {session} · 1 file',
+  'chg.empty': 'No changes in this folder yet',
+  'chg.notRepo': 'This folder is not a git repository, so there is nothing to compare',
+  'plc.tab.new': 'New chat',
+});
+
+/** The keys the webview needs (it never reads the whole table). */
+const WEBVIEW_KEYS = Object.freeze([
+  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.addDir', 'hdr.addDir.off',
+  'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
+]);
+
+/** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */
+function fill(template, vars = {}) {
+  return template.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole));
+}
+
+/** The string of catalogue `key` with `vars` filled in; an unknown key is a programming error. */
+function copy(key, vars) {
+  if (!Object.prototype.hasOwnProperty.call(COPY, key)) throw new Error(`unknown copy key ${key}`);
+  return fill(COPY[key], vars);
+}
+
+/** The strings the webview shows, by key. */
+function webviewCopy() {
+  return Object.fromEntries(WEBVIEW_KEYS.map((k) => [k, COPY[k]]));
+}
+
+module.exports = { COPY, WEBVIEW_KEYS, copy, fill, webviewCopy };

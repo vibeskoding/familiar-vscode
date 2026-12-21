@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- Search and refresh no longer hold up Visual Studio Code on large histories: on 10,000 transcripts the longest pause fell from about 400 ms to about 40 ms during a search and from about 130 ms to about 16 ms during a refresh, and a common-word search takes about 1.7 s instead of 5.5 s. One transcript that cannot be read no longer fails the whole search.
 - A blocked `/cd` job fails the move and is left as it is, instead of being stopped and removed.
 - A failed or timed-out move no longer leaves a background job behind for a saved session; a job that waits for you or is busy is left as it is, and the message says so.
 - Rename no longer renames a session whose job did not stop.

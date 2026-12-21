@@ -439,7 +439,11 @@ class ProjectsProvider extends BaseProvider {
     // Every listed row, also a job whose removal is waiting: until `claude rm` runs it is still a running job, and Open or Attach
     // on its row must go through the hand-off guard instead of starting a second process on the conversation.
     const byId = new Map(this.data.sessions.filter((s) => s.sessionId).map((s) => [s.sessionId, s]));
-    const merged = this.data.projects.map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
+    // A conversation open in a chat panel (this window or another) is listed once, in the Chat Panel group on top, not again in
+    // the folder tree; it returns to its folder when its panel closes. O(sessions + projects).
+    const openChats = new Set(this.data.sessions.filter(model.isOpenChat).map((s) => s.sessionId));
+    const merged = this.data.projects.filter((p) => !openChats.has(p.sessionId))
+      .map((p) => (byId.has(p.sessionId) ? { ...p, ...byId.get(p.sessionId), title: p.title } : p));
     const roots = this.data.folders.map((root) => model.buildProjectTree(root, insideOf(merged, root), this.data.compare()));
     const tree = roots.length === 1 ? yield* this.childrenGen(roots[0]) : yield* mapSliced(roots, (r) => this.folderItem(r));
     const open = this.openGroup();

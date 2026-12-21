@@ -88,6 +88,14 @@ for (const count of [1, 3]) {
       assert.equal((await group.children()).length, count);
       assert.equal((await roots(t, 'projects'))[0].contextValue, 'projects.openGroup', 'the group is on top');
       assert.equal((await roots(t, 'projects')).some((n) => n.label === 'Open in Chat'), false, 'the old label is gone');
+      // A chat open in a panel is listed once, in the group: never again in the folder tree, at any depth. A saved chat of the
+      // same folder shows the tree has loaded.
+      t.write(FOLDER, sid(90));
+      showProjects(t);
+      const treeRows = async () => (await flatten((await roots(t, 'projects')).filter((n) => n.contextValue !== 'projects.openGroup')))
+        .filter((n) => n.session);
+      const rows = await waitFor(async () => { const r = await treeRows(); return r.some((n) => n.session.sessionId === sid(90)) && r; }, 'the saved chat in the tree');
+      assert.deepEqual(rows.filter((n) => n.session.sessionId !== sid(90)).map((n) => n.session.sessionId), [], 'no panel chat in the folder tree');
     } finally {
       t.cleanup();
       table.restore();

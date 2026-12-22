@@ -454,6 +454,7 @@ const FIXED = Object.freeze({
     'cmp-dot-fill': '#A7CBDB',
     'cmp-dot-rest': '#636565',
     'cmp-title-checked': '#D6D6D6',
+    'cmp-level-ink': '#A1A2A2',
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',

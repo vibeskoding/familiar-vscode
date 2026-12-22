@@ -384,10 +384,10 @@ class PanelComposer {
       facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
-    const signature = JSON.stringify([sections, version]);
+    const signature = JSON.stringify([sections, version, this.extensionVersion]);
     if (signature === composer.lastMenu) return;
     composer.lastMenu = signature;
-    this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version }));
+    this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version, versionTitle: this.extensionVersion ? copy('menu.version.title', { version: this.extensionVersion }) : '' }));
   }
 
   /** The session's own command list, read once without a model turn (a process that takes seconds), then kept; a failure is tried again after a minute. */

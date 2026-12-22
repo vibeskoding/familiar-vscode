@@ -1205,9 +1205,9 @@ test('the commands menu follows the snapshot: rows for what the CLI does not off
   try {
     const row = (panel, id) => lastOf(panel, 'composer.menu').sections.flatMap((s) => s.rows).find((r) => r.id === id);
     assert.deepEqual(['workflows', 'fallback', 'effort'].map((id) => Boolean(row(real.panel, id))), [true, true, true]);
-    assert.deepEqual([row(real.panel, 'fast').state, row(real.panel, 'fast').hint], ['disabled', 'Not available for this model'], 'Sonnet has no fast mode');
+    assert.equal(row(real.panel, 'fast'), undefined, 'Sonnet has no fast mode: our addition is not shown');
     assert.deepEqual(['workflows', 'fallback', 'effort'].map((id) => Boolean(row(older.panel, id))), [false, false, false], 'an older CLI offers neither switch and reports no effort levels, so no slider row either');
-    assert.equal(row(older.panel, 'fast').state, 'disabled');
+    assert.equal(row(older.panel, 'fast'), undefined);
   } finally {
     real.t.cleanup();
     older.t.cleanup();

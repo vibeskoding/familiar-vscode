@@ -53,6 +53,7 @@
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
+  let menuVersionTitle = '';
   /** What the CLI (or the seed catalogue) offers, sent by the host as `composer.capabilities`: the picker (Default row, families with versions, other models) and the toggles; null until it arrives. */
   let catalogue = null;
   let toggles = null;
@@ -603,14 +604,21 @@
   /** A switch row's state: true or false only when the host read it, otherwise null (unknown, drawn neutral and exposed as mixed). */
   const switchState = (r) => (typeof r.on === 'boolean' ? r.on : null);
 
+  /** The label of a row; the level of the effort row, in its brackets, is muted (`Effort (High)`). */
+  function labelNode(id, label) {
+    const split = id === 'effort' ? /^(.*?)( \(.*\))$/.exec(label) : null;
+    return split ? h('span', { cls: 'cmp-row-label' }, [document.createTextNode(split[1]), h('span', { cls: 'cmp-level', text: split[2] })]) : h('span', { cls: 'cmp-row-label', text: label });
+  }
+
   /** A row of a popover: icon, label, hint and value; `run` is its action. */
   function row({ id, iconName, label, hint, value, off, tone, run, on, reason, current, level, onLevel }) {
     const slot = h('span', { cls: 'cmp-row-value', text: value || '' });
+    if (id === 'terminal') slot.append(icon('terminal'));
     if (Number.isInteger(level) && level >= 0) slot.append(slider(level, onLevel));
     const isSwitch = on === true || on === false || on === null;
     if (isSwitch) slot.append(h('span', { cls: 'cmp-switch', attrs: { 'data-on': on === null ? 'unknown' : String(on), 'aria-hidden': 'true' } }));
     const node = h('li', { cls: 'cmp-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-disabled': String(Boolean(off)), tabindex: '-1' } }, [
-      iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
+      iconName ? icon(iconName) : h('span'), labelNode(id, label), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
     ]);
     if (isSwitch) node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
     if (hint) node.title = hint;
@@ -635,7 +643,7 @@
     openPop('menu');
     const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
-    el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion }));
+    el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion, attrs: menuVersionTitle ? { title: menuVersionTitle } : {} }));
     filter.value = initialFilter || '';
     const draw = () => {
       list.replaceChildren(...menuRows(filter.value));
@@ -1378,6 +1386,7 @@
     'composer.menu': (msg) => {
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
       menuVersion = String(msg.version || '');
+      menuVersionTitle = String(msg.versionTitle || '');
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');

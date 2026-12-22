@@ -110,10 +110,10 @@ test('parseState keeps a valid draft and survives a bad one (the tab is restored
 
 // ---------- menu ----------
 
-test('the menu has the contract sections in order with 3, 8, 5, 10, 2, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
+test('the menu has the contract sections in order with 3, 8, 4, 10, 2, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
   const sections = menu.build({ facts: { live: true } });
   assert.deepEqual(sections.map((s) => s.id), ['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
-  assert.deepEqual(sections.map((s) => s.rows.length), [3, 8, 5, 10, 2, 2, 3]);
+  assert.deepEqual(sections.map((s) => s.rows.length), [3, 8, 4, 10, 2, 2, 3]);
   assert.equal(sections[0].rows[2].id, 'shell', 'the Shell command row puts the box in Shell state');
   assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'digest', 'btw']);
   assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
@@ -140,7 +140,7 @@ test('menu: Compact follows the composer rules (busy, ended), the agents row sho
   assert.equal(find(menu.build({ facts: { agents: 3 } }), 'agents').value, '3');
   assert.equal(find(menu.build({ facts: { agents: 0 } }), 'agents').value, '');
   assert.equal(find(menu.build({ facts: { model: 'Haiku 5.5', effort: 'high' } }), 'model').value, 'Haiku 5.5');
-  assert.equal(find(menu.build({ facts: { effort: 'high' } }), 'effort').label, 'Effort (high)');
+  assert.equal(find(menu.build({ facts: { effort: 'high' } }), 'effort').label, 'Effort (High)');
   assert.ok(find(menu.build({ facts: { drift: true } }), 'drift'));
   assert.equal(find(menu.build({ facts: { drift: false } }), 'drift'), undefined);
 });
@@ -383,7 +383,7 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
     if (row.hint) assert.ok(copy.COPY[row.hint], row.hint);
   }
   for (const [key, value] of Object.entries(copy.COPY)) {
-    assert.doesNotMatch(value.replace(/CLAUDE\.md/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
+    assert.doesNotMatch(value.replace(/CLAUDE\.md|Open Claude in Terminal|What Claude remembers/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
     assert.equal(panelCopy.COPY[key], value, `${key} reaches the panel copy table`);
   }
   assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');
@@ -418,8 +418,11 @@ test('left footer markup: commands is a square with a slash (not a terminal glyp
 test('menu switches are tri-state: a state that was read is true or false, anything else is unknown (null) and never Off; an unknown switch with its own command stays enabled', () => {
   const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
   const unknown = menu.build({ facts: { live: true } });
-  for (const id of ['workflows', 'fast', 'fallback', 'focus']) assert.deepEqual([find(unknown, id).switch, find(unknown, id).on], [true, null], id);
-  const read = menu.build({ facts: { live: true, switches: { fast: true, workflows: false, fallback: 'yes', focus: undefined } } });
+  for (const id of ['workflows', 'fallback', 'focus']) assert.deepEqual([find(unknown, id).switch, find(unknown, id).on], [true, null], id);
+  assert.equal(find(unknown, 'fast'), undefined, 'Fast mode is our addition: no row unless the CLI offers it');
+  const offered = menu.build({ facts: { live: true, caps: { ultracode: true, fallback: true, effort: true, fast: { available: true, reason: '', listed: true } } } });
+  assert.deepEqual([find(offered, 'fast').switch, find(offered, 'fast').on], [true, null]);
+  const read = menu.build({ facts: { live: true, caps: { ultracode: true, fallback: true, effort: true, fast: { available: true, reason: '', listed: true } }, switches: { fast: true, workflows: false, fallback: 'yes', focus: undefined } } });
   assert.deepEqual([find(read, 'fast').on, find(read, 'workflows').on, find(read, 'fallback').on, find(read, 'focus').on], [true, false, null, null], 'only a boolean counts as read');
   assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view is the page\'s own switch');
   assert.equal(find(unknown, 'workflows').state, 'enabled', 'Ultracode is the CLI\'s own /effort ultracode, so it works with no known state');

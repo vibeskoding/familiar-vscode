@@ -103,6 +103,10 @@ function userSettings(claudePath) {
   return {
     'familiar.claudePath': claudePath,
     'familiar.pollSeconds': FAKE_POLL_SECONDS,
+    // Both approval settings default to true (owner order 2026-12-22). The suites are about other things: the terminal variable and its one-time
+    // notice (a second notification in every window) and the key route's cards (extra cards for the fake rows that wait) stay off unless a test turns them on.
+    'familiar.cards.terminalSessions': false,
+    'familiar.cards.keyAnswers': false,
     // The chat panel stand-in receives the open URIs; without this VS Code asks first whether it may open them.
     'extensions.confirmedUriHandlerExtensionIds': ['anthropic.claude-code'],
     // HTML context menus on Linux and Windows (a native title bar, the Linux default under X, makes them native: not in the page, so a

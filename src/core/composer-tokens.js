@@ -98,6 +98,8 @@ const COLOURS = Object.freeze({
   'cmp-clock-ink': 'var(--vscode-descriptionForeground)',
   'cmp-warning': 'var(--vscode-charts-orange)',
   'cmp-placeholder': 'var(--vscode-input-placeholderForeground)',
+  'cmp-stop-fill': 'var(--vscode-errorForeground)',
+  'cmp-stop-ink': 'var(--vscode-editor-background)',
   'cmp-pop-bg': 'var(--vscode-quickInput-background)',
   'cmp-pop-border': 'var(--vscode-widget-border)',
   'cmp-pop-shadow': 'var(--vscode-widget-shadow)',

@@ -385,6 +385,8 @@ const FIXED = Object.freeze({
     'cmp-bypass-arrow': '#B64951',
     'cmp-clock-ink': '#989899',
     'cmp-placeholder': '#989899',
+    'cmp-stop-fill': '#F75C66', // LC-261: the stop button's solid fill, the bypass border hue
+    'cmp-stop-ink': '#121314', // LC-261: its square glyph, the panel colour
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',

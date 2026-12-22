@@ -304,6 +304,29 @@
   font-size: var(--familiar-sq-small-size);
 }
 
+.sq-context {
+  flex: none;
+  padding: var(--familiar-sq-field-pad) var(--familiar-sq-body-pad) 0;
+  font-size: var(--familiar-sq-small-size);
+}
+
+.sq-context[hidden] {
+  display: none;
+}
+
+.sq-context-text {
+  margin: 0;
+  padding-inline-start: var(--familiar-sq-field-pad);
+  border-inline-start: var(--familiar-sq-border-width) solid var(--familiar-sq-border);
+  color: var(--familiar-muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-sq-context-lines);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .sq-field {
   display: flex;
   flex: none;

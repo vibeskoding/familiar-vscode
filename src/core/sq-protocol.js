@@ -18,6 +18,7 @@ const ANNOUNCE = Object.freeze(['ok', 'fail']);
 const EXCHANGE = { id: ID, q: { string: MAX_QUESTION_INPUT }, a: { nullable: { string: MAX_ANSWER_CHARS } }, err: { nullable: { string: MAX_REASON_CHARS } } };
 
 const INBOUND = Object.freeze({
+  'sq.open': {},
   'sq.ask': { text: { string: MAX_QUESTION_INPUT } },
   'sq.retry': { id: ID },
   'sq.copy': { id: ID },

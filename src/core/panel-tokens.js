@@ -206,6 +206,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
+  'sel-height': '28px',
+  'sel-gap': '6px',
+  'sel-margin': '8px',
+  'sel-pad': '2px',
+  'sel-button-pad': '8px',
+  'sel-button-gap': '4px',
+  'sel-layer': '4',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */

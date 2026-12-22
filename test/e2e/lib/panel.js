@@ -108,6 +108,17 @@ class PanelPage {
     }, key, shift);
   }
 
+  /**
+   * A real key press in the composer's box (a trusted `Input.dispatchKeyEvent`, so the browser's own default action runs: a Backspace
+   * deletes the character before the caret). `key()` sends only the `keydown` event, which has no default action.
+   */
+  async press(key, { code = key, keyCode } = {}) {
+    await this.inner((d) => d.getElementById('cmp-text').focus());
+    const event = { key, code, windowsVirtualKeyCode: keyCode };
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event });
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+  }
+
   /** The drawn transcript items: `{ k, i, text }` in order. */
   items() {
     return this.inner((d) => [...d.querySelectorAll('#tx-rows .tx-item')].map((el) => ({ k: el.dataset.k, i: el.dataset.i, text: el.innerText.trim() })));

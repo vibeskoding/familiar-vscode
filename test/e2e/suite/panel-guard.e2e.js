@@ -48,10 +48,13 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
   });
   after(() => session.close());
 
-  /** Clicks the row of HELD in Background and resolves the first notice that matches `text`. */
-  async function openHeld(text) {
-    await waitFor('the held session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(HELD.title)));
-    return session.openRow('Background', HELD.title, { what: 'the refusal', until: async () => (await session.ownNotices()).find((n) => text.test(n.text)) });
+  /** The row texts of `pane` (a process Familiar cannot place is a saved conversation, so it stays in Projects; one in this window's chat panel is Background). */
+  const textsOf = async (pane) => ((await session.rows(pane)) || []).map((r) => r.text);
+
+  /** Clicks the row of HELD in `pane` and resolves the first notice that matches `text`. */
+  async function openHeld(text, pane = 'Background') {
+    await waitFor(`the held session in ${pane}`, async () => (await textsOf(pane)).some((t) => t.includes(HELD.title)));
+    return session.openRow(pane, HELD.title, { what: 'the refusal', until: async () => (await session.ownNotices()).find((n) => text.test(n.text)) });
   }
 
   it('a session held by the Claude Code panel is refused with one line while the switch is off, and nothing is opened (D-5)', async () => {
@@ -68,7 +71,7 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     const pid = await startOrphan();
     listHeld(pid);
     await vscode.commands.executeCommand('familiar.refresh');
-    const notice = await openHeld(UNKNOWN);
+    const notice = await openHeld(UNKNOWN, 'Projects');
     assert.ok(notice.text.includes(`"${HELD.title}"`), `the notice names the session: ${notice.text}`);
     assert.ok(notice.text.includes(`(pid ${pid})`), 'and the process that holds it');
     await session.settle();
@@ -81,8 +84,8 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     const pid = await waitFor('the terminal process', async () => terminal.processId, { timeoutMs: TERMINAL_BOUND_MS });
     listHeld(pid);
     await vscode.commands.executeCommand('familiar.refresh');
-    await waitFor('the held session in Background', async () => (await session.backgroundTexts()).some((t) => t.includes(HELD.title)));
-    await session.openRow('Background', HELD.title, { what: 'the terminal or the refusal', until: async () => vscode.window.activeTerminal === terminal || (await session.ownNotices()).find((n) => UNKNOWN.test(n.text)) });
+    await waitFor('the held session in Projects', async () => (await textsOf('Projects')).some((t) => t.includes(HELD.title)));
+    await session.openRow('Projects', HELD.title, { what: 'the terminal or the refusal', until: async () => vscode.window.activeTerminal === terminal || (await session.ownNotices()).find((n) => UNKNOWN.test(n.text)) });
     await session.settle();
     const nothing = didNothing();
     assert.deepEqual(nothing, NOTHING, 'no tab, no call, no window, no URI');

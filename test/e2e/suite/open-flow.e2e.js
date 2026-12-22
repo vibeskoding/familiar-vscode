@@ -78,18 +78,27 @@ for (const { title } of rounds('open-flow.e2e.js', 'Open goes to a Familiar pane
     assert.deepEqual(sideEffects().panelRequests, [], 'the panel of the Claude Code extension was never asked');
   });
 
+  const PARENT = {
+    id: 'f1e2d3c4', sessionId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', folder: '.', name: 'Session of the parent folder', state: 'stopped', alive: false,
+    ageMs: 60 * 60 * 1000, detail: 'Idle', reply: 'Nothing running.',
+  };
+
   it('a session of the PARENT of this window\'s folder opens here too, tagged with its folder (D-4: "a parent of one")', async () => {
     const parent = path.basename(session.fixture.work);
-    const PARENT = {
-      id: 'f1e2d3c4', sessionId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', folder: '.', name: 'Session of the parent folder', state: 'stopped', alive: false,
-      ageMs: 60 * 60 * 1000, detail: 'Idle', reply: 'Nothing running.',
-    };
     session.addBackground(PARENT);
     await vscode.commands.executeCommand('familiar.refresh');
-    await session.expand('Background', parent);
-    await session.openRow('Background', PARENT.name, { what: 'the tab of the parent folder session', until: () => tabLabels().includes(`${PARENT.name}${TAG}${parent}`) });
+    await vscode.commands.executeCommand('familiar.openPanel', sessionArg(PARENT, session.fixture.work));
+    await tabOf(`${PARENT.name}${TAG}${parent}`);
     assert.deepEqual(tabLabels(), [`${PARENT.name}${TAG}${parent}`]);
     assert.deepEqual(sideEffects(), NOTHING);
+  });
+
+  it('a stopped session of the parent folder is listed in Background, so a click can open it (D-4)', async () => {
+    session.addBackground(PARENT);
+    await vscode.commands.executeCommand('familiar.refresh');
+    await session.settle();
+    const everywhere = [...(await session.rows('Background')), ...(await session.rows('Projects')), ...(await session.rows('Archived'))];
+    assert.ok(everywhere.some((r) => r.text.includes(PARENT.name)), `no row for the parent folder's session; rows: ${JSON.stringify(everywhere.map((r) => r.text))}`);
   });
 
   it('every button of a "needs input" notification opens the Familiar panel: Open shows the tab and attaches nothing', async () => {

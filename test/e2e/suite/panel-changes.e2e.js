@@ -11,7 +11,8 @@ const vscode = require('vscode');
 const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, seed, basicConversation } = require('../lib/panel-fixture');
+const records = require('../lib/records');
+const { LOGIN, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
 const { removeTree } = require('../../support/remove-tree');
@@ -69,7 +70,9 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
 
   const openIn = async (dir) => {
     repos.push(dir);
-    seed(LOGIN, basicConversation);
+    // The panel takes the folder from the job's listing row, not from the open command: move the job and its transcript into the repository.
+    records.writeSession(session.fixture, LOGIN, dir, basicConversation);
+    session.setAgent(LOGIN.id, { cwd: dir });
     page = await PanelPage.open(LOGIN, { cwd: dir });
     return dir;
   };
@@ -100,13 +103,14 @@ describe('Chat panel: the diff pill and the changes view (E2)', needs('e2'), () 
     await waitFor('the pill', async () => !(await pillOf(page)).hidden);
     assert.equal(await page.click('#pill'), true);
     const title = `Changes in ${LOGIN.name} \u00b7 ${EXPECT.files} files`;
+    // VS Code adds its own "(N files)" to the label of a multi-file diff editor: the tab is the title, then that suffix.
+    const changesTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === title || t.label.startsWith(`${title} (`));
     await waitFor('the changes tab', () => {
-      const labels = vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.label);
-      if (labels.includes(title)) return true;
-      throw new Error(`tabs: ${JSON.stringify(labels)}, wanted "${title}"`);
+      if (changesTabs().length) return true;
+      throw new Error(`tabs: ${JSON.stringify(vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.label))}, wanted "${title}"`);
     });
-    assert.equal(vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === title).length, 1, 'one tab');
+    assert.equal(changesTabs().length, 1, 'one tab');
     assert.equal(await page.click('#pill'), true, 'a second click reuses the tab');
-    await waitFor('the tab to be opened again', async () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === title).length === 1);
+    await waitFor('the tab to be opened again', async () => changesTabs().length === 1);
   });
 });

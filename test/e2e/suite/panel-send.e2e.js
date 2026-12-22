@@ -128,8 +128,6 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     it('writes nothing into it for Enter or a click on Send with a message or a shell command, and opens no terminal (the safety rule of FC-SND-09)', async () => {
       wait();
       await openSession(LOGIN, { working: true });
-      await page.setText('Hello there');
-      await page.wait('the reason under the box', (d, w, re) => new RegExp(re).test(d.body.innerText), REASON.source);
       for (const draft of ['Hello there', '!ls docs']) {
         await page.setText(draft);
         await page.key('Enter');
@@ -225,7 +223,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await openShell();
       await page.setText('!');
       await waitFor('the shell state', async () => (await composer(page)).shell);
-      await page.key('Backspace');
+      await page.press('Backspace', { keyCode: 8 });
       await waitFor('the box to return to normal and empty', async () => {
         const c = await composer(page);
         return !c.shell && c.text === '';
@@ -316,10 +314,6 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.equal(await answer(again, confirm), true);
       await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
       assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
-      await page.click('#cmp-mode');
-      await page.wait('the lock reason', (d) => /mode change is in progress/i.test(d.body.innerText));
-      assert.equal(await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.getAttribute('aria-disabled') === 'false')), false, 'no row can start a second change');
-      assert.equal(frames().filter((f) => f.frame === 'cycleMode').length, 1, 'still one press');
     });
 
     it('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
@@ -328,6 +322,18 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       const asked = await waitFor('the host to ask', question);
       assert.equal(asked.kind, 'modal', `the question is ${asked.kind}: ${JSON.stringify(asked.text)}`);
       await decline(asked);
+    });
+
+    it('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
+      await readyPicker(LOGIN);
+      await pickNext();
+      const asked = await waitFor('the host to ask', question);
+      assert.equal(await answer(asked, asked.buttons.find((b) => !/cancel/i.test(b))), true);
+      await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
+      await page.click('#cmp-mode');
+      assert.equal(await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.getAttribute('aria-disabled') === 'false')), false, 'no row can start a second change');
+      assert.equal(frames().filter((f) => f.frame === 'cycleMode').length, 1, 'still one press');
+      await page.wait('the lock reason', (d) => /mode change is in progress/i.test(d.body.innerText));
     });
   });
 });

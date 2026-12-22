@@ -128,6 +128,9 @@ function mountDigest({ panel, t: lookup }) {
         post('digest.open', { open: false });
       },
     });
+    // The row that takes the focus on open draws no ring until the keyboard is used (a ring after a click or on open is noise).
+    dialog.addEventListener('keydown', () => { dialog.dataset.keys = ''; });
+    dialog.addEventListener('pointerdown', () => { delete dialog.dataset.keys; });
     close.addEventListener('click', () => modal.hide());
     dialog.addEventListener('click', onDialogClick);
     kit.bind(scroll, { post, resolve, rerender: (row) => kit.patch(entries.get(row.key), row, Date.now()), onOther: closeToComposer });
@@ -348,6 +351,7 @@ function mountDigest({ panel, t: lookup }) {
     if (ui.open) return;
     if (!dom) build();
     ui.open = true;
+    delete dom.dialog.dataset.keys;
     ui.loaded = false;
     ui.wantFocus = true;
     ui.sections = { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE };

@@ -839,6 +839,11 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
+.path-line {
+  margin-inline-start: var(--familiar-tx-label-start);
+  line-height: var(--familiar-tx-path-line);
+}
+
 .meta {
   display: inline-flex;
   color: var(--familiar-muted);

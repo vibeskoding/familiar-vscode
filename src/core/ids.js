@@ -17,7 +17,7 @@ function isSessionId(s) {
 }
 
 /** The distinct valid session ids of a JSON array in `payload` (untrusted text), at most `max`; anything else gives []. O(length). */
-function parseSessionIds(payload, max) {
+function parseSessionIds(payload, max = Infinity) {
   let list;
   try {
     list = JSON.parse(payload);

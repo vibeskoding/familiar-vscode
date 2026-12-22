@@ -32,8 +32,8 @@ const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
-/** An image above this is attached as it is but gets an icon, not a thumbnail: the picture would have to cross the page boundary only to be shrunk. */
-const THUMB_MAX_BYTES = 16 * 1024 * 1024;
+/** The most raw bytes whose base64 fits one message to the page (`composer.thumb`): the wire bound, not a rule; the page shrinks the picture off its main thread. */
+const THUMB_WIRE_BYTES = Math.floor((protocol.MAX_IMAGE_BASE64_CHARS * 3) / 4);
 /** The Memento key of `{ file name in the storage folder: session id }` for the files of sent messages. */
 const OWNERS_KEY = 'familiar.attachmentOwners';
 const DROP_DIR = /^drop-[0-9a-f]{16}$/;
@@ -312,7 +312,7 @@ class PanelComposer {
       const list = await this.input.commands(sessionId);
       if (!list || entry.disposed) return;
       composer.registry = list.names;
-      const names = [...list.names].slice(0, protocol.MAX_COMMANDS);
+      const names = [...list.names];
       composer.lastCommands = names.join(' ');
       this.panels.post(entry, panelProtocol.message('composer.commands', { names }));
     } finally {
@@ -672,10 +672,10 @@ class PanelComposer {
     for (const entry of this.panels.entries.values()) if (entry.ready) this.postContext(entry);
   }
 
-  /** The picture of image chip `id` for the page to shrink to a thumbnail; larger than THUMB_MAX_BYTES, unreadable or not an image: no thumbnail, the icon stays. */
+  /** The picture of image chip `id` for the page to shrink to a thumbnail; only a file too big for one message (about 192 MiB), unreadable or not an image has no thumbnail and keeps the icon. */
   async sendThumb(entry, id, file) {
     const stat = await fs.promises.stat(file);
-    if (!stat.isFile() || stat.size > THUMB_MAX_BYTES) return;
+    if (!stat.isFile() || stat.size > THUMB_WIRE_BYTES) return;
     const bytes = await fs.promises.readFile(file);
     const extension = attachments.imageExtension(bytes);
     const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
@@ -777,7 +777,7 @@ class PanelComposer {
     const cwd = entry.state.cwd || this.folders()[0];
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
-    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE, mentions.MAX_INDEXED).catch(() => []) : [];
+    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE).catch(() => []) : [];
     const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
     const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
     this.indexes.set(cwd, value);

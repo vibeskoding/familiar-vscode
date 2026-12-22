@@ -19,42 +19,14 @@ const notify = require('./notify');
 const { openPlanDocument } = require('./panel-cards');
 
 const SAVED_MS = 3000;
-const ITEM_SCHEME = 'familiar-item';
-/** Large items kept for the read-only editor tab (each can be many MiB). */
-const KEEP_ITEMS = 3;
 /** A path that names a network share or a device (`\\\\host\\share`, `\\\\.\\pipe`): never opened, whatever the transcript says. */
 const NETWORK_PATH = /^[\\/]{2}/;
-
-/** A read-only document provider for large items (FC-TRN-24: Open shows the record's text in a read-only editor tab). */
-class ItemContent {
-  constructor() {
-    this.items = new Map();
-    this.counter = 0;
-  }
-
-  /** The URI under which `text` can be shown; only the newest KEEP_ITEMS stay in memory. */
-  add(text) {
-    this.counter += 1;
-    const key = `item-${this.counter}.json`;
-    this.items.set(key, text);
-    while (this.items.size > KEEP_ITEMS) this.items.delete(this.items.keys().next().value);
-    return vscode.Uri.from({ scheme: ITEM_SCHEME, path: `/${key}` });
-  }
-
-  provideTextDocumentContent(uri) {
-    return this.items.get(uri.path.slice(1)) || '';
-  }
-
-  dispose() {
-    this.items.clear();
-  }
-}
 
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
-   * `open` (`{ file, text, link, copy, status }` replacing the editor calls).
+   * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
   constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS }) {
     this.undoMs = undoMs;
@@ -65,16 +37,10 @@ class Transcripts {
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
-    this.content = new ItemContent();
     this.open = {
-      file: openFile, plan: openPlanDocument, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
-  }
-
-  /** Register what the container disposes: the read-only provider of large items. */
-  register() {
-    return [vscode.workspace.registerTextDocumentContentProvider(ITEM_SCHEME, this.content), this.content];
   }
 
   /** Add the handlers of the page's `transcript.*` messages to `router`. */
@@ -95,6 +61,7 @@ class Transcripts {
       .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
+      .on('transcript.large', guarded((entry, msg) => this.onLarge(entry, msg)))
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
@@ -319,8 +286,16 @@ class Transcripts {
   async onOpen(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx || !tx.session.isLarge(msg.item)) return;
-    const text = await tx.session.rawOf(msg.item);
-    if (text) await this.open.text(text);
+    const where = await tx.session.locationOf(msg.item);
+    if (where) await this.open.record(where.file, where.line);
+  }
+
+  /** The next page of a large record: every record of any size stays readable in the list, a page at a time (FC-CGP-06). */
+  async onLarge(entry, msg) {
+    const tx = this.current(entry, msg);
+    const page = tx ? await tx.session.largePage(msg.item, msg.rec, msg.from) : undefined;
+    if (!page || entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.largePage', { epoch: msg.epoch, item: msg.item, rec: msg.rec, from: msg.from, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
   }
 
   /** Toggle a bookmark on a reply of this session. The id must name a record on the active chain (the page cannot bookmark anything else). */
@@ -367,9 +342,10 @@ async function openFile(file, line) {
   await vscode.window.showTextDocument(doc, { preview: true, selection: new vscode.Range(at, 0, at, 0) });
 }
 
-async function openText(content, text) {
-  const doc = await vscode.workspace.openTextDocument(content.add(text));
-  await vscode.window.showTextDocument(doc, { preview: true });
+/** The session file at `line`, in the editor itself (`vscode.open`, which streams a large file and is not held to the 50 MB of `openTextDocument`): the record is never copied into memory here. */
+async function openRecord(file, line) {
+  const at = Number.isInteger(line) && line > 0 ? line - 1 : 0;
+  await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, selection: new vscode.Range(at, 0, at, 0) });
 }
 
-module.exports = { Transcripts, ItemContent, ITEM_SCHEME };
+module.exports = { Transcripts };

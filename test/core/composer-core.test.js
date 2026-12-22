@@ -40,7 +40,8 @@ test('inbound: a message of any realistic size and any number of attachments pas
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(20 * 1024 * 1024) }).ok, true, 'a 15 MiB image passes');
   assert.equal(inbound('composer.mention', { seq: -1, query: 'a' }).ok, false);
-  assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(201) }).ok, false);
+  assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(5000) }).ok, true, 'a long query is not refused');
+  assert.equal(inbound('composer.command', { id: 'btw', text: 'a'.repeat(5000) }).ok, true, 'a long command argument is not refused');
   assert.equal(inbound('composer.command', { id: 'compact' }).ok, true);
 });
 
@@ -251,6 +252,11 @@ test('mentionPath: relative with slashes inside the session folder, absolute out
   const outside = path.resolve('work-other', 'b.js');
   assert.equal(mentions.mentionPath(cwd, outside), outside);
   assert.equal(mentions.mentionPath(undefined, outside), outside);
+});
+
+test('foldersOf: a workspace of 30,000 folders is indexed whole, no folder is dropped', () => {
+  const files = Array.from({ length: 30000 }, (unused, i) => `d${i}/f.js`);
+  assert.equal(mentions.foldersOf(files).length, 30000);
 });
 
 test('search: name prefix first, then name contains, then path contains; shorter first; folders marked; a limit', () => {

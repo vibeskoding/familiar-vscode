@@ -57,6 +57,28 @@ test('history: the popover lists every folder, newest first, with the age and th
   }
 });
 
+test('history: 250 sessions are listed 100 at a time; each page asked for adds rows of the same list, with no upper bound, and a row of a later page opens its session', async () => {
+  const projects = Array.from({ length: 250 }, (unused, i) => project(i + 1, `Session ${i}`, i + 1));
+  const t = setup({ rows: { projects, sessions: [] } });
+  try {
+    const panel = await t.open(1);
+    const first = await openHistory(panel);
+    assert.deepEqual([first.rows.length, first.total], [100, 250]);
+    const before = answers(panel).filter((m) => m.state === 'ready').length;
+    panel.send({ v: 1, type: 'history.query', query: '', rows: 200 });
+    await waitFor(() => answers(panel).filter((m) => m.state === 'ready').length > before, 'the second page');
+    assert.equal(lastReady(panel).rows.length, 200);
+    panel.send({ v: 1, type: 'history.query', query: '', rows: 100000 });
+    await waitFor(() => lastReady(panel).rows.length === 250, 'every session');
+    assert.equal(lastReady(panel).rows.at(-1).label, 'Session 249', 'the oldest session is listed');
+    panel.send({ v: 1, type: 'history.choose', n: 249 });
+    await waitFor(() => t.all.length === 2, 'the oldest session in a tab');
+    assert.equal(t.all[1].title, 'Session 249');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('history: choosing a row opens that session in a tab; a session that is open already is revealed, not opened twice', async () => {
   const t = setup({ rows: { projects: [project(10, 'Older', 20), project(11, 'Newest', 1)] } });
   try {

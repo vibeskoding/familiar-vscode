@@ -281,8 +281,8 @@ test('transcript.file: a read row opens the file the transcript named, at its fi
     fs.writeFileSync(notes, 'a\n');
     const opened = [];
     t.panels.transcripts.open.file = async (file, line) => { opened.push([file, line]); };
-    const texts = [];
-    t.panels.transcripts.open.text = async (text) => { texts.push(text); };
+    const records = [];
+    t.panels.transcripts.open.record = async (file, line) => { records.push([file, line]); };
     const tr = sample().tr;
     tr.user('big');
     tr.text('x'.repeat(1048576 + 5));
@@ -299,9 +299,10 @@ test('transcript.file: a read row opens the file the transcript named, at its fi
     panel.send({ v: 1, type: 'transcript.file', epoch, item: 0, row: 0 });
     panel.send({ v: 1, type: 'transcript.open', epoch, item: 0 });
     panel.send({ v: 1, type: 'transcript.open', epoch, item: 6 });
-    await waitFor(() => texts.length, 'the large item text');
-    assert.equal(texts.length, 1, 'only the large item opens');
-    assert.ok(texts[0].length > 1048576);
+    await waitFor(() => records.length, 'the large item location');
+    assert.equal(records.length, 1, 'only the large item opens');
+    const lines = fs.readFileSync(records[0][0], 'utf8').split('\n');
+    assert.equal(lines.findIndex((l) => l.length > 1048576) + 1, records[0][1], 'the editor opens the session file at the line of the record, not a copy of its text');
     assert.equal(opened.length, 1, 'a file that is gone, a row without a file and a user entry open nothing');
   } finally {
     fs.rmSync(path.join(DOCS, 'notes.md'), { force: true });

@@ -57,13 +57,13 @@ const COPY = Object.freeze({
   'hist.count': '{n} sessions',
   'hist.count.one': '1 session',
   'hist.more': 'Showing the newest {n}. Type to narrow the list',
+  'hist.showMore': 'Show more', // ours: FC-CGP-06
   'hist.time.now': 'now',
   'hist.time.min': '{n}m',
   'hist.time.hour': '{n}h',
   'hist.time.day': '{n}d',
   'chg.tab': 'Changes in {session} · {n} files',
   'chg.tab.one': 'Changes in {session} · 1 file',
-  'chg.capped': 'Showing the first {n} changed files; the count above includes the rest',
   'chg.error': 'The changes could not be opened',
   'chg.empty': 'No changes in this folder yet',
   'diff.tab.edit': '{file} \u00b7 this edit',
@@ -141,6 +141,7 @@ const COPY = Object.freeze({
   'trn.notice.hide': 'Hide details',
   'trn.large': 'Large item ({size})',
   'trn.large.open': 'Open',
+  'trn.large.more': 'Show more ({size} left)',
   'fmt.size.kib': '{n} KiB',
   'fmt.size.mib': '{n} MiB',
   'fmt.k': '{n}k',
@@ -273,7 +274,7 @@ const WORKING_VERBS = Object.freeze([
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
-  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
+  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more', 'hist.showMore',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',

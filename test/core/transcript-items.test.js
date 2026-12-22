@@ -150,7 +150,7 @@ test('an unsupported record and a large item are rows; the rest of the transcrip
   assert.equal(items[1].type, 'assistant');
   assert.ok(items[2].size > RENDER_CAP);
   assert.equal(s.isLarge(2), true);
-  assert.equal((await s.rawOf(2)).length > RENDER_CAP, true);
+  assert.equal((await s.locationOf(2)).line, 3, 'Open: the line of the large record in the session file');
 });
 
 test('an API error record is an error row', async () => {
@@ -250,7 +250,7 @@ test('setFile restarts the index; the same file keeps it; it waits for a window 
 // ---------- fix round ----------
 
 const { MAX_ENTRY_RECORDS, MAX_STUBS, MAX_FIELD: FIELD } = require('../../src/core/transcript-items');
-const { MAX_RAW_BYTES } = require('../../src/core/transcript-session');
+const { LARGE_PAGE_BYTES } = require('../../src/core/transcript-session');
 
 test('shell mode: a command and its output are one user-initiated item, stdout and stderr kept apart, the command exact, nothing from a model tool call', async () => {
   const t = new Transcript();
@@ -361,15 +361,134 @@ test('TL F-4: the working line stays on while the newest records are ones the in
   assert.equal((await sessionOf(shell)).s.turnState().open, false, 'a finished shell command is not a turn in progress');
 });
 
-test('appsec F-7: "Open" reads at most MAX_RAW_BYTES of a record and says it was cut', async () => {
+test('Open locates the record in the session file by line; it never reads the record into memory', async () => {
   const t = new Transcript();
   t.user('a');
   t.text('x'.repeat(RENDER_CAP + 10));
+  t.text('after');
+  const { s, file } = await sessionOf(t);
+  assert.deepEqual(await s.locationOf(1), { file, line: 2 });
+  assert.deepEqual(await s.locationOf(2), { file, line: 3 });
+  assert.equal(await s.locationOf(7), undefined, 'no such entry');
+  fs.rmSync(file);
+  assert.equal(await s.locationOf(1), undefined, 'a missing file gives nothing, no throw');
+});
+
+test('a large record is drawn in pages that join to the whole record, on character boundaries, and never refused', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.text('é\u{1F600}x'.repeat(200000));
+  const { s, file } = await sessionOf(t);
+  const [, large] = (await s.window(0, 2)).items;
+  assert.equal(large.k, 'large');
+  assert.ok(Number.isInteger(large.rec));
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const whole = lines[1];
+  let from = 0;
+  let joined = '';
+  let pages = 0;
+  while (from !== undefined) {
+    const page = await s.largePage(1, large.rec, from);
+    assert.ok(page.text.length > 0 && Buffer.byteLength(page.text) <= LARGE_PAGE_BYTES, 'a page fits its budget');
+    assert.ok(!page.text.includes('\ufffd'), 'no character is split');
+    joined += page.text;
+    from = page.next;
+    pages += 1;
+  }
+  assert.equal(joined, whole);
+  assert.ok(pages > 10, `${pages} pages`);
+  assert.equal(await s.largePage(1, large.rec + 1000, 0), undefined, 'a record of another entry is not served');
+  assert.equal(await s.largePage(0, large.rec, 0), undefined, 'a record that is not of that entry');
+});
+
+test('a tool result over the render cap keeps its row with a record the page can read in pages', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const c = t.tool('Bash', { command: 'cat big' });
+  t.result(c.id, 'z'.repeat(RENDER_CAP + 50));
   const { s } = await sessionOf(t);
-  const raw = await s.rawOf(1);
-  assert.ok(raw.length < MAX_RAW_BYTES + 200);
-  assert.ok(raw.length > RENDER_CAP, 'a record under the limit opens whole');
-  assert.doesNotMatch(raw, /\[Cut:/);
+  const [, group] = (await s.window(0, 2)).items;
+  const row = group.rows.find((r) => r.big);
+  assert.ok(row && Number.isInteger(row.bigRec), 'the row names its record');
+  const page = await s.largePage(1, row.bigRec, 0);
+  assert.ok(page.text.includes('zzzz') && page.total > RENDER_CAP && page.next !== undefined);
+});
+
+test('a 200 MB record: pages and Open stay O(page) in memory, every page is right (multi-byte characters on the boundaries), a cut-short or missing file does not throw', { timeout: 120000 }, async () => {
+  const MARK = '@@BIG@@';
+  const t = new Transcript();
+  t.user('q');
+  t.text(MARK);
+  t.text('after');
+  const [head, tail] = t.text_().split(MARK);
+  const dir = tempDir('transcript-');
+  const file = path.join(dir, `${SESSION}.jsonl`);
+  const UNIT = 'a\u00e9\u20ac\u{1F600}';
+  const unitBytes = Buffer.byteLength(UNIT);
+  const chunk = Buffer.from(UNIT.repeat(Math.floor((4 * 1024 * 1024) / unitBytes)));
+  const BODY_BYTES = 200 * 1024 * 1024;
+  const fd = fs.openSync(file, 'w');
+  try {
+    fs.writeSync(fd, head);
+    for (let written = 0; written < BODY_BYTES; written += chunk.length) fs.writeSync(fd, chunk);
+    fs.writeSync(fd, tail);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const sizes = [];
+  const s = new TranscriptSession({ file, cwd: '/w/repo', alloc: (n) => { sizes.push(n); return Buffer.alloc(n); } });
+  await s.refresh();
+  const [, large, after] = (await s.window(0, 3)).items;
+  assert.equal(large.k, 'large');
+  assert.ok(large.size > BODY_BYTES);
+  assert.notEqual(after.k, 'large');
+  assert.deepEqual(await s.locationOf(2), { file, line: 3 }, 'Open: the line after the 200 MB record');
+  assert.ok(Math.max(...sizes) <= 1024 * 1024, `the largest buffer for Open is ${Math.max(...sizes)} bytes`);
+  sizes.length = 0;
+
+  const reader = fs.openSync(file, 'r');
+  const recordStart = Buffer.byteLength(head.slice(0, head.lastIndexOf('\n') + 1));
+  try {
+    let from = 0;
+    let pages = 0;
+    while (from !== undefined) {
+      const page = await s.largePage(1, large.rec, from);
+      const bytes = Buffer.byteLength(page.text);
+      assert.ok(bytes > 0 && bytes <= LARGE_PAGE_BYTES);
+      assert.ok(!page.text.includes('\ufffd'), `page at ${from} splits no character`);
+      if (pages % 700 === 0 || page.next === undefined) {
+        const check = Buffer.alloc(bytes);
+        fs.readSync(reader, check, 0, bytes, recordStart + from);
+        assert.equal(page.text, check.toString('utf8'), `page at ${from} is the bytes of the file`);
+      }
+      assert.ok(page.next === undefined || page.next === from + bytes, 'the next page starts where this one ends');
+      from = page.next;
+      pages += 1;
+    }
+    assert.ok(pages > 3000, `${pages} pages for 200 MB`);
+  } finally {
+    fs.closeSync(reader);
+  }
+  assert.ok(Math.max(...sizes) <= LARGE_PAGE_BYTES, `the largest buffer for a page is ${Math.max(...sizes)} bytes: a page, never the record`);
+
+  fs.truncateSync(file, recordStart + 5 * LARGE_PAGE_BYTES + 10);
+  const cut = await s.largePage(1, large.rec, 5 * LARGE_PAGE_BYTES);
+  assert.ok(cut.text.length > 0 && Buffer.byteLength(cut.text) <= 10, 'a record cut short while it is read gives what exists');
+  assert.equal((await s.largePage(1, large.rec, 100 * LARGE_PAGE_BYTES)).text, '', 'past the end of what exists: empty, no throw');
+  fs.rmSync(file);
+  assert.equal(await s.largePage(1, large.rec, 0), undefined, 'a missing file gives nothing, no throw');
+});
+
+test('a 1 MB assistant reply is a large item with a first page ready; a smaller one is not', async () => {
+  const t = new Transcript();
+  t.user('q');
+  t.text('y'.repeat(1024 * 1024 + 5));
+  t.text('small');
+  const { s } = await sessionOf(t);
+  const items = (await s.window(0, 3)).items;
+  assert.equal(items[1].k, 'large');
+  assert.ok(items[1].size > 1024 * 1024);
+  assert.notEqual(items[2].k, 'large');
 });
 
 test('appsec F-9: a project folder that is a link to somewhere else is not followed when the file is looked up by session id', async () => {
@@ -449,17 +568,6 @@ test('a message over the window cap is cut in the window and whole on request (S
 
 test('the index has no record cap unless a test sets one', () => {
   assert.equal(new Index().maxRecords, Infinity);
-});
-
-test('Open on a record over the memory limit still shows text, and says where the whole record lies in the file', async () => {
-  const t = new Transcript();
-  t.user('a');
-  t.text('x'.repeat(MAX_RAW_BYTES + 100));
-  const { s, file } = await sessionOf(t);
-  const raw = await s.rawOf(1);
-  assert.ok(raw.startsWith('{'), 'text of the record, not an error');
-  assert.match(raw, new RegExp(`The whole record starts at byte \\d+ of ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-  assert.ok(raw.length < MAX_RAW_BYTES + 500);
 });
 
 // ---------- the three fields that were cut for good ----------

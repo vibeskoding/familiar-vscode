@@ -2,7 +2,6 @@
 // What the chat panel does with sessions (epic E7): the History popover, New session, and keeping a tab on its session when the job gets
 // a new session id (`/clear`) or a new working folder (`/cd`). `ChatPanels` owns the tabs and delegates here; this module never opens a
 // tab itself except through `panels.open` and `panels.openDraft`, and it never starts a session except through `starter`.
-const crypto = require('crypto');
 const path = require('path');
 const vscode = require('vscode');
 const { ids, sources } = require('../core');
@@ -124,7 +123,7 @@ class PanelSessions {
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);
     if (!draft) return;
-    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, this.hookArgs(crypto.randomUUID()));
+    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, this.hookArgs(draft.state.draftId));
     if (draft.disposed || this.life.disposed) return;
     if (!result.ok) {
       this.fail(draft, result);
@@ -133,10 +132,14 @@ class PanelSessions {
     this.panels.attachDraft(draft, result);
   }
 
-  /** The CLI arguments that start the session `sessionId` with the approval hook: its id and its own settings file. No arguments when cards are off (the terminal keeps its dialogs). */
-  hookArgs(sessionId) {
+  /**
+   * The CLI arguments that start the draft `draftId`'s session with the approval hook: its own settings file, made for that draft. (`--bg`
+   * ignores `--session-id`, checked 2026-12-22, so the session id is linked to the draft's folder when the session is listed: `cards.adopt`.)
+   * No arguments when cards are off (the terminal keeps its dialogs).
+   */
+  hookArgs(draftId) {
     try {
-      return ['--session-id', sessionId, ...this.cardSettings(sessionId).args];
+      return this.cardSettings(draftId).args;
     } catch {
       return [];
     }

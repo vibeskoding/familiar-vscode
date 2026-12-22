@@ -174,6 +174,36 @@ test('the spool starts when the folder appears after the tab (a session started 
   sim.dispose();
 });
 
+test('adopt: a draft tab that became a session keeps its spool and record; after a reload the link finds the folder; a bad link finds nothing', () => {
+  const sim = setup({ sessionId: null, draftId: 'nabc1' });
+  sim.start();
+  const spool = sim.rec.spool;
+  const draftKey = sim.entry.key;
+  sim.entry.key = SID;
+  sim.entry.state = { sessionId: SID, cwd: CWD };
+  sim.cards.adopt(sim.entry, draftKey, 'nabc1');
+  assert.equal(sim.cards.recs.has(draftKey), false);
+  assert.equal(sim.cards.recs.get(SID).spool, spool, 'the same spool goes on, no second reader of the folder');
+  assert.equal(fs.readFileSync(path.join(sim.cards.bindRoot, SID), 'utf8'), 'nabc1');
+  const id = sim.request('Bash', { command: 'ls' });
+  assert.equal(sim.last(id).state, 'pending', 'a request after the switch is drawn');
+  const reloaded = new PanelCards({ panels: sim.cards.panels, storageDir: sim.storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life: sim.life });
+  assert.equal(reloaded.spoolDirOf({ state: { sessionId: SID } }), path.join(sim.cards.spoolRoot, 'nabc1'));
+  assert.equal(reloaded.spoolDirOf({ state: { sessionId: OTHER_SID } }), undefined, 'a session with no link has no folder');
+  fs.writeFileSync(path.join(sim.cards.bindRoot, OTHER_SID), '../../etc');
+  assert.equal(reloaded.boundKey(OTHER_SID), undefined, 'a link that is not a plain key is ignored');
+  assert.equal(reloaded.boundKey('../x'), undefined);
+  assert.equal(reloaded.boundKey(undefined), undefined);
+  sim.dispose();
+});
+
+test('adopt: with no storage nothing is written and the tab is not harmed', () => {
+  const sim = setup({ storage: false, sessionId: null, draftId: 'nabc2' });
+  sim.entry.state = { sessionId: SID };
+  assert.doesNotThrow(() => sim.cards.adopt(sim.entry, 'draft:nabc2', 'nabc2'));
+  sim.dispose();
+});
+
 test('a request becomes a pending card on the page and raises a typed event; the page never gets the request itself', () => {
   const sim = setup();
   sim.start();

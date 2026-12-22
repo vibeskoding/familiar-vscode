@@ -20,7 +20,7 @@ function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entr
   const { Lifecycle } = require('../../src/vscode/lifecycle');
   const life = new Lifecycle();
   const data = { sessions: rows.sessions || [], projects: rows.projects || [], visible() { return this.sessions; } };
-  const calls = { readDiff: [], addDir: [], start: [] };
+  const calls = { readDiff: [], addDir: [], start: [], startArgs: [] };
   const readDiff = async (cwd, options) => {
     calls.readDiff.push({ cwd, options });
     const value = typeof diff === 'function' ? diff(cwd, calls.readDiff.length) : diff;
@@ -32,8 +32,9 @@ function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entr
   // `start` is the result of a New session (a value, or a function of the folder), by default a fresh background job each time.
   const starter = stubs ? undefined : {
     available: true,
-    start: async (cwd, isCancelled) => {
+    start: async (cwd, isCancelled, args) => {
       calls.start.push(cwd);
+      calls.startArgs.push(args);
       if (typeof start === 'function') return start(cwd, isCancelled);
       if (start) return start;
       const n = 500 + calls.start.length;

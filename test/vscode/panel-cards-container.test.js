@@ -22,7 +22,9 @@ test('the page has the card region and loads the card scripts after the panel sc
     const html = t.all[0].webview.html;
     assert.match(html, /id="crd"/);
     const scripts = [...html.matchAll(/<script\b[^>]*src="[^"]*\/([^/"]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(scripts, ['panel.js', 'card-logic.js', 'cards.js']);
+    assert.equal(scripts[0], 'panel.js', 'the panel script is first: it owns the one VS Code api');
+    assert.ok(scripts.indexOf('card-logic.js') > 0 && scripts.indexOf('cards.js') === scripts.indexOf('card-logic.js') + 1, 'the cards\' rules load right before the cards\' script');
+    assert.ok(html.indexOf('id="crd"') < html.indexOf('id="composer-region"'), 'the card region is above the composer');
     assert.match(html, /cards\.css/);
     assert.deepEqual(t.panels.router.unhandled(), [], 'no message type without a handler');
   } finally {

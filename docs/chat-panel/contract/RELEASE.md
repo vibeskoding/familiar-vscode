@@ -36,12 +36,14 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 
 2026-12-22: fifteenth pass (spec-diff3): layout-contract.md section 28 (compaction marker and running row, LC-404, LC-405) added from ui-context; `SHA256SUMS` rewritten, `sha256sum -c` 7 of 7 OK.
 
+2026-12-22: sixteenth pass (spec-diff3): layout-contract.md section 29 (session three-dot menu, LC-406 to LC-408) and DV-L5 added from ui-menu; `SHA256SUMS` rewritten, `sha256sum -c` 7 of 7 OK.
+
 | File | Content at 0.5 | Rows | SHA-256 |
 |---|---|---|---|
 | surface-inventory.md | Unchanged at the first 0.5 pass (no new inventory row; P2-368 notes "none, no inventory row yet"); edited in the second component pass | 207 | 122218d8177ef6005c9cfc20e029e66157638f38c157be7c2cdb5d5eed6f5e98 |
-| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | f66ae6f33d836335272d12bdb57c926084f77f89a6845d3ca5e187a8cec7e082 |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | 563d9d984459bb0c66d424cfcc33362c96601785d9593b981a6975438030190a |
 | feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 55651facc9a69cca37ef4c0e51fd2a29abc2e0679fa51803b482b1ea27c5f46d |
-| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 9fa69f5fb497115cedeb13386d03e59d7c55577f2fb885164333ab707b97fa11 |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | a61af33aa430de85403265de1e113e50c8ec4405ad82981fb5f9dbf202eca3f9 |
 | copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 016d3c34997915719962bc8e1e2bd7dc3fabef8a5ca6e4f9742cb65dbafacf61 |
 | icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | a74671232719238868911e88c0978c9d4ca071d58c655e717351ce9697af3b98 |
 | copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a |

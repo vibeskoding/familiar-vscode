@@ -652,3 +652,13 @@ Counts of section 27: 5 rows (LC-399 to LC-403).
 
 Counts of section 28: 2 rows (LC-404, LC-405).
 
+## 29. Session three-dot menu in the header (ui-menu, branch feat/session-menu; our design, no reference capture shows it: the vendor header ends with new chat)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-406 | Header order (amends LC-397 and LC-402) | the add-folder button is **removed** from the header; a three-dot menu button follows "new chat" as the last button; the other buttons keep their order and the 30 pitch (the vendor buttons stay anchored to the right: with the added button the last glyph centre is 6 inside the column edge and the vendor trio shifts 30 left, a recorded deviation from LC-020, DV-L5) |
+| LC-407 | Menu rows | Open in Terminal; Rename Session...; Dismiss Background (confirm; runs `claude rm <jobId>`, keeps the conversation, never forces, shows the CLI's refusal; only for background jobs); Change Directory... (stops the process, moves with `/cd`); Add Directory... (`/add-dir`); Manage Directory... (a live list: the primary directory, the added ones from the job's respawn flags, the transcript records "Added X as a working directory" and "Removed directory X from workspace", and the settings additionalDirectories; removal only in the CLI's /permissions > Workspace); Copy Title; Copy Session ID; Copy Directory; Delete Session... (red, with a confirmation) |
+| LC-408 | Sidebar names that changed with it | "Open in Familiar Panel" is gone (Open does it); Attach to Terminal is now "Open in Terminal" (on by default); Restart on Current Version is "Restart"; Move to Folder is "Change Directory"; Add and Manage Directory appear on running sessions |
+
+Counts of section 29: 3 rows (LC-406 to LC-408).
+

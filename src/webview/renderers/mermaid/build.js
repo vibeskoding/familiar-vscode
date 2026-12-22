@@ -1,9 +1,12 @@
 'use strict';
 // What the build copies into dist/webview for this format (collected by esbuild.js).
+const { notices } = require('./notices');
+
 module.exports = {
-  copy: [['node_modules/@mermaid-js/tiny/dist/mermaid.tiny.js', 'mermaid.js']],
+  copy: [['node_modules/mermaid/dist/mermaid.min.js', 'mermaid.js']],
   licenses: [
-    ['@mermaid-js/tiny', 'node_modules/@mermaid-js/tiny/LICENSE'],
-    ['@mermaid-js/tiny, bundled packages', 'node_modules/@mermaid-js/tiny/THIRD_PARTY_NOTICES'],
+    ['mermaid', 'node_modules/mermaid/LICENSE'],
+    ['mermaid, ported code', 'node_modules/mermaid/THIRD_PARTY_NOTICES'],
+    ...notices(),
   ],
 };

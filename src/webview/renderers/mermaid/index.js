@@ -1,5 +1,5 @@
 'use strict';
-// Mermaid diagrams (FC-TRN-26). The library (@mermaid-js/tiny, bundled, no network) is loaded on the first diagram only; it runs with
+// Mermaid diagrams (FC-TRN-26), every type of the full library (bundled, no network), loaded on the first diagram only; it runs with
 // securityLevel 'strict' and no HTML labels, and its SVG is shown as an image (a data: URL), so no style, script or link of a diagram
 // reaches the page. The theme comes from the design tokens (diagram-theme.js). The box and its states are the shared shell's.
 const { createDrawer, isDark, SECURE_KEYS, CACHE_ENTRIES } = require('./view');

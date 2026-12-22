@@ -231,3 +231,23 @@ test('light theme: the box and the drawing use theme variables (no dark value); 
     await done();
   }
 });
+
+test('a message of the last actor to itself is drawn inside the view box, not cut at the right edge', { skip }, async () => {
+  const { page, done } = await open(reply('sequenceDiagram\n  Page->>Host: preview.open\n  Host->>Host: detect\n  Host-->>Page: show'));
+  try {
+    await drawn(page);
+    const m = await page.evaluate(`(() => {
+      const src = document.querySelector('figure.diagram img').src; const host = document.createElement('div');
+      host.innerHTML = decodeURIComponent(src.slice(src.indexOf(',') + 1)); document.body.append(host);
+      const svg = host.querySelector('svg'); const view = svg.viewBox.baseVal;
+      const loops = [...svg.querySelectorAll('path[class^="messageLine"]')].filter((p) => p.getAttribute('d').includes('C')).map((p) => p.getBBox());
+      const out = { count: loops.length, right: Math.max(...loops.map((b) => b.x + b.width)), edge: view.x + view.width };
+      host.remove();
+      return out;
+    })()`);
+    assert.equal(m.count, 1);
+    assert.ok(m.right <= m.edge, `the loop reaches ${m.right}, the view box ${m.edge}`);
+  } finally {
+    await done();
+  }
+});

@@ -34,7 +34,8 @@ test('open: one webview tab in the editor area, titled with the session label, w
     const html = panel.webview.html;
     const nonce = /script-src 'nonce-([0-9a-f]+)'/.exec(html)[1];
     assert.match(html, new RegExp(`<script nonce="${nonce}" src="https://fake\\.vscode-cdn\\.net/[^"]*media/panel/panel\\.js">`));
-    assert.doesNotMatch(html, /unsafe-inline|unsafe-eval/);
+    assert.doesNotMatch(html, /unsafe-inline|'unsafe-eval'/);
+    assert.match(html, /script-src 'nonce-[^']+' 'wasm-unsafe-eval';/);
     assert.match(html, /default-src 'none'/);
   } finally {
     t.cleanup();

@@ -356,6 +356,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
+    // The pictures of the result, filled by the tool-images format; rows drawn aside (a subagent's) are not of this list.
+    if (r.pics && !item.aside) wrap.append(h('div', { class: 'tool-pics', 'data-row': String(index), 'data-n': String(r.pics) }));
     if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
   }

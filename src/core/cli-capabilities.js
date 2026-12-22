@@ -14,6 +14,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const ids = require('./ids');
+const { spawnPlan } = require('./host');
 const { spawn } = require('child_process');
 const models = require('./models');
 
@@ -274,23 +276,27 @@ const PROBE_BUDGET_MS = 60000;
 /**
  * One discovery run: start the CLI headless and inert in `cwd` (the extension's private folder, passed by the service), ask `initialize`, hand the snapshot without versions to
  * `onInitial` at once, then confirm the candidate ids with `set_model` for at most `probeMs`, then stop the process and empty `cwd`. Resolves the final snapshot; rejects
- * with the reason when the folder is refused, the CLI cannot be started or answers nothing in `timeoutMs`. `spawner` and `home` are test seams. A single process, no transcript,
+ * with the reason when the program path is not absolute, the folder is refused, the CLI cannot be started or answers nothing in `timeoutMs`. The program is started as `spawnPlan` says (an npm `claude.cmd` becomes `node <entry>`, never cmd.exe). `spawner`, `home` and `lookup` (the options of `spawnPlan`) are test seams. A single process, no transcript,
  * no model turn. Time: bounded by `timeoutMs + probeMs`; space: the answer.
  */
-async function discover({ claudePath, cwd, timeoutMs = HARD_TIMEOUT_MS, probeMs = PROBE_BUDGET_MS, spawner = spawn, seed = models, clock = Date.now, home, onInitial = () => undefined } = {}) {
+async function discover({ claudePath, cwd, timeoutMs = HARD_TIMEOUT_MS, probeMs = PROBE_BUDGET_MS, spawner = spawn, seed = models, clock = Date.now, home, lookup = {}, onInitial = () => undefined } = {}) {
+  // A bare or relative name is never started: Windows looks in the working folder first, so a planted claude.exe there would run (CWE-427).
+  const flavour = (lookup.platform || process.platform) === 'win32' ? path.win32 : path.posix;
+  if (!ids.isAbsolutePath(claudePath, flavour)) throw Object.assign(new Error('the CLI path is not absolute'), { code: 'EPROGRAM' });
+  const plan = await spawnPlan(claudePath, [...INERT_ARGS], lookup);
   await prepareDiscoveryDir(cwd, { home });
   try {
-    return await converse({ claudePath, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial });
+    return await converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial });
   } finally {
     await emptyDir(cwd);
   }
 }
 
-function converse({ claudePath, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial }) {
+function converse({ plan, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial }) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawner(claudePath, [...INERT_ARGS], { cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawner(plan.file, plan.args, { ...plan.options, cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch (err) {
       reject(err);
       return;

@@ -1,7 +1,7 @@
 'use strict';
 // The Mermaid box of a reply in a real browser (the built page, the panel's policy): its layout at 320, 400 and 600 px, the three actions, Show
 // source, Expand, Copy, an error, a fence that is still open, hostile sources, and many or large diagrams. The separate panel's own page is in
-// diagram-viewer-page.test.js. Skipped, with the reason, when no Chrome or Chromium is found.
+// preview-page.test.js. Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -99,21 +99,22 @@ test('Show source toggles the drawing and the source in the same box and renames
   }
 });
 
-test('Copy puts the source on the clipboard and says so briefly; Expand sends the drawing and the source to the host, only from a click', { skip }, async () => {
+test('Copy puts the source on the clipboard and says so briefly; Expand asks the host to preview the source, only from a click', { skip }, async () => {
   const { page, stand, done } = await open(reply(FLOW));
   try {
     await drawn(page);
-    assert.equal(stand.received.some((m) => m.type === 'diagram.open'), false, 'nothing opens by itself');
+    assert.equal(stand.received.some((m) => m.type === 'preview.open'), false, 'nothing opens by itself');
     await click(page, '[data-act="diagram-copy"]');
     await stand.idle();
     assert.deepEqual(stand.calls.clips, [FLOW]);
     assert.equal(await page.evaluate("document.querySelector('[data-act=\"diagram-copy\"]').getAttribute('aria-label')"), 'Copied');
     await click(page, '.diagram-actions button:nth-child(2)');
     await stand.idle();
-    const sent = stand.received.filter((m) => m.type === 'diagram.open');
+    const sent = stand.received.filter((m) => m.type === 'preview.open');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].source, FLOW);
-    assert.match(sent[0].url, /^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+    assert.equal(sent[0].lang, 'mermaid');
+    assert.match(sent[0].key, /^diagram:/);
   } finally {
     await done();
   }
@@ -227,6 +228,26 @@ test('light theme: the box and the drawing use theme variables (no dark value); 
     await drawn(page);
     const bg = await page.evaluate("getComputedStyle(document.querySelector('figure.diagram')).backgroundColor");
     assert.notEqual(bg, 'rgb(28, 29, 30)', 'the dark fixed value is not used in a light theme');
+  } finally {
+    await done();
+  }
+});
+
+test('a message of the last actor to itself is drawn inside the view box, not cut at the right edge', { skip }, async () => {
+  const { page, done } = await open(reply('sequenceDiagram\n  Page->>Host: preview.open\n  Host->>Host: detect\n  Host-->>Page: show'));
+  try {
+    await drawn(page);
+    const m = await page.evaluate(`(() => {
+      const src = document.querySelector('figure.diagram img').src; const host = document.createElement('div');
+      host.innerHTML = decodeURIComponent(src.slice(src.indexOf(',') + 1)); document.body.append(host);
+      const svg = host.querySelector('svg'); const view = svg.viewBox.baseVal;
+      const loops = [...svg.querySelectorAll('path[class^="messageLine"]')].filter((p) => p.getAttribute('d').includes('C')).map((p) => p.getBBox());
+      const out = { count: loops.length, right: Math.max(...loops.map((b) => b.x + b.width)), edge: view.x + view.width };
+      host.remove();
+      return out;
+    })()`);
+    assert.equal(m.count, 1);
+    assert.ok(m.right <= m.edge, `the loop reaches ${m.right}, the view box ${m.edge}`);
   } finally {
     await done();
   }

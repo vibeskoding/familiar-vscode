@@ -1,7 +1,8 @@
 'use strict';
 // Bundles src/vscode/extension.js and src/core into dist/extension.js (CommonJS, Node), `vscode` external, and the chat panel's page
 // into dist/webview/: transcript.js (the page script with marked and highlight.js core), lang/<name>.js (one highlight.js language
-// each, loaded on demand), diagram-viewer.js and image-viewer.js (the page scripts of the separate diagram and image panels), mermaid.js (the prebuilt @mermaid-js/tiny, copied; loaded on the first diagram only) and LICENSES.txt.
+// each, loaded on demand), preview.js and image-viewer.js (the page scripts of the preview and image tabs), what each format under src/webview/renderers/ asks for in its build.js (mermaid.js, loaded on the first diagram only),
+// renderers.css and LICENSES.txt.
 // Usage: node esbuild.js [--production] [--watch]
 const fs = require('fs');
 const path = require('path');
@@ -13,11 +14,13 @@ const watch = process.argv.includes('--watch');
 const WEBVIEW_OUT = path.join('dist', 'webview');
 /** Chromium of the oldest supported Visual Studio Code (1.94, Electron 30). */
 const WEBVIEW_TARGET = 'chrome124';
+const FORMATS_DIR = path.join('src', 'webview', 'renderers');
+const formatFolders = () => fs.readdirSync(FORMATS_DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+/** What a format adds to the build, from its own build.js: `{ copy: [[from, name]], licenses: [[name, file]] }`, both optional. */
+const formatBuilds = () => formatFolders().map((name) => path.resolve(FORMATS_DIR, name, 'build.js')).filter((file) => fs.existsSync(file)).map((file) => require(file));
 const LICENSE_FILES = [
   ['marked', 'node_modules/marked/LICENSE'],
   ['highlight.js', 'node_modules/highlight.js/LICENSE'],
-  ['@mermaid-js/tiny', 'node_modules/@mermaid-js/tiny/LICENSE'],
-  ['@mermaid-js/tiny, bundled packages', 'node_modules/@mermaid-js/tiny/THIRD_PARTY_NOTICES'],
 ];
 
 const common = { logLevel: 'warning', minify: production, sourcemap: !production, sourcesContent: false };
@@ -38,11 +41,20 @@ const languageEntry = (name) => ({
   sourcemap: false,
 });
 
-/** The files copied as they are: the diagram library and the licence texts of what the page bundles. */
+/** The shared style of the preview box, then each format's own `style.css`, as one sheet. */
+function formatStyles() {
+  const files = [path.join(FORMATS_DIR, 'shell.css'), ...formatFolders().map((name) => path.join(FORMATS_DIR, name, 'style.css'))];
+  return files.filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, 'utf8')).join('\n');
+}
+
+/** The files made without bundling: the formats' libraries and style sheet, and the licence texts of what the page ships. */
 function copyAssets() {
   fs.mkdirSync(WEBVIEW_OUT, { recursive: true });
-  fs.copyFileSync(path.join('node_modules', '@mermaid-js', 'tiny', 'dist', 'mermaid.tiny.js'), path.join(WEBVIEW_OUT, 'mermaid.js'));
-  const text = LICENSE_FILES.map(([name, file]) => `===== ${name} =====\n${fs.readFileSync(file, 'utf8').trim()}\n`).join('\n');
+  const builds = formatBuilds();
+  for (const [from, name] of builds.flatMap((b) => b.copy || [])) fs.copyFileSync(from, path.join(WEBVIEW_OUT, name));
+  fs.writeFileSync(path.join(WEBVIEW_OUT, 'renderers.css'), formatStyles());
+  const licenses = [...LICENSE_FILES, ...builds.flatMap((b) => b.licenses || [])];
+  const text = licenses.map(([name, file]) => `===== ${name} =====\n${fs.readFileSync(file, 'utf8').trim()}\n`).join('\n');
   fs.writeFileSync(path.join(WEBVIEW_OUT, 'LICENSES.txt'), text);
 }
 
@@ -55,7 +67,7 @@ async function main() {
       entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), ...common,
     },
     {
-      entryPoints: ['src/webview/diagram-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'diagram-viewer.js'), ...common,
+      entryPoints: ['src/webview/preview.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'preview.js'), ...common,
     },
     {
       entryPoints: ['src/webview/image-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'image-viewer.js'), ...common,

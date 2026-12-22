@@ -210,3 +210,12 @@ test('yieldToLoop resolves after the I/O and timers that are due', async () => {
   order.push('after yield');
   assert.deepEqual(order, ['immediate', 'after yield']);
 });
+
+test('readLines: a line over the cap is reported as skipped, also when it starts and ends in one chunk', async () => {
+  const f = path.join(h.tempDir(), 'capped.txt');
+  fs.writeFileSync(f, 'one\nfar too long for the cap\ntwo\n');
+  const state = {};
+  const lines = [];
+  for await (const line of util.readLines(f, { maxLineBytes: 8, state })) lines.push(line);
+  assert.deepEqual([lines, state.skipped], [['one', 'two'], true]);
+});

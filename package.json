@@ -73,7 +73,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:familiar.panel"
+    "onWebviewPanel:familiar.panel",
+    "onWebviewPanel:familiar.preview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -1090,6 +1091,12 @@
           ],
           "markdownDescription": "What a click on an answer button of the decision digest does. Shift+Click (or Shift+Enter) does the other one for that click. The text is always built by Familiar from what the button shows (`{id}: {label}` or `undo #{n}`), never by the assistant, and Undo always takes two steps. Read on every use."
         },
+        "familiar.streaming.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only, with a tested Claude Code version. Off: the reply appears when each block is finished."
+        },
         "familiar.officialPanel.enabled": {
           "type": "boolean",
           "default": false,
@@ -1354,17 +1361,23 @@
     "build": "node esbuild.js --production",
     "vscode:prepublish": "npm run build",
     "test": "npm run test:unit && npm run test:page",
-    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
+    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/webview/renderers/**/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
     "test:page": "node --test --test-concurrency=1 \"test/page/*.test.js\"",
     "test:e2e": "npm run build && node test/e2e/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
     "preflight": "node tools/release/preflight.js"
   },
   "devDependencies": {
-    "@mermaid-js/tiny": "12.4.1",
     "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2",
     "highlight.js": "11.13.0",
-    "marked": "18.4.2"
+    "marked": "18.4.2",
+    "mermaid": "12.4.1",
+    "perfect-freehand": "1.2.3",
+    "roughjs": "4.6.6",
+    "temml": "0.14.1"
+  },
+  "dependencies": {
+    "@xterm/headless": "6.0.0"
   }
 }

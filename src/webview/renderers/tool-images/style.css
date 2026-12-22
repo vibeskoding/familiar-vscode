@@ -1,0 +1,35 @@
+/* The pictures under a tool row. */
+
+.tool-pics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--familiar-dg-action-gap);
+  margin: var(--familiar-dg-action-gap) 0 0 var(--familiar-tx-label-start);
+}
+
+.tool-pic {
+  min-width: 3em;
+  min-height: 2em;
+  max-width: 100%;
+  padding: 0;
+  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
+  border-radius: var(--familiar-dg-radius);
+  background: var(--familiar-dg-bg);
+  cursor: pointer;
+}
+
+.tool-pic:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.tool-pic img {
+  display: block;
+  max-width: 100%;
+  max-height: 20em;
+  border-radius: var(--familiar-dg-radius);
+}
+
+.tool-pic-note {
+  font-size: var(--familiar-tx-small-size);
+}

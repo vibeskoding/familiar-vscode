@@ -23,7 +23,7 @@ const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
-const { createDiagrams } = require('./diagram');
+const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
 const { codeSizesFor } = require('./code-size');
@@ -123,7 +123,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
   let beforeFocus;
   let colourer;
-  let diagrams;
+  let formats;
   let digestCards;
   let queueView;
   let itemRenderer;
@@ -138,7 +138,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   function build() {
     colourer = createColourer({ assets, nonce });
-    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
+    formats = createRendererPage({
+      t, post, assets, nonce,
+      epoch: () => epoch,
+      resized: () => list.schedule(),
+      colour: (code, word) => colourer.colour(code, word),
+      copySource: (target) => {
+        post('transcript.clip', { text: target.closest('figure').source || '' });
+        flash(target, 'trn.copied');
+      },
+    });
+    Object.assign(actions, formats.actions);
     agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
@@ -235,25 +245,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
   }
 
-  /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
+  /** What the formats do to a drawn item (Markdown made them as plain blocks): renderers/registry.js. */
   function enhance(node, item) {
-    let ordinal = 0;
     // A decision block of a reply of this session becomes a card (the Bookmarks pane and the side question draw replies of other sessions: plain code there).
     if (item.k === 'assistant' && digestCards) for (const figure of node.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
-    for (const figure of node.querySelectorAll('figure.code')) {
-      const code = figure.querySelector('code');
-      if (code) colourer.colour(code, figure.dataset.lang);
-    }
-    // The code of a diff snippet keeps its syntax colours, the language from the file's extension.
-    for (const box of node.querySelectorAll('.block.diff[data-file]')) {
-      const ext = (box.dataset.file.match(/\.([A-Za-z0-9]+)$/) || [])[1];
-      if (ext) for (const code of box.querySelectorAll('.diff-row code')) colourer.colour(code, ext);
-    }
-    for (const figure of node.querySelectorAll('figure.diagram')) {
-      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
-      ordinal += 1;
-    }
-    return node;
+    return formats.enhance(node, item);
   }
 
   // ---------- status, pinned prompt, working line ----------
@@ -412,9 +408,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
-  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  /** The pending bubbles in the order they were sent: the oldest first, after the reply being written and ahead of the working line. */
   function placePending(bubble) {
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble) || tail.querySelector('.tx-live');
     if (last) last.after(bubble);
     else tail.prepend(bubble);
   }
@@ -422,6 +418,28 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** Draw item `index` again for a change the host made: the reader did nothing, so a view at the end stays there. */
   function redraw(index) {
     list.refresh(index, undefined, { host: true });
+  }
+
+  /**
+   * The reply being written, as plain text above the held messages and the working line. It is drawn from the session's screen until the
+   * transcript holds it; an empty text removes it. A growing text is appended, so a selection in it stays.
+   */
+  function setPreview(text) {
+    let node = tail.querySelector('.tx-live');
+    if (!text) {
+      if (!node) return;
+      node.remove();
+    } else {
+      if (!node) {
+        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') }, document.createTextNode(''));
+        tail.prepend(node);
+      }
+      const written = node.firstChild;
+      if (text.startsWith(written.data)) written.appendData(text.slice(written.data.length));
+      else written.data = text;
+    }
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
   }
 
   /** The pending removal of each bubble that is Sent and waits for its transcript message. */
@@ -678,6 +696,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       settleDeliveries(msg.settled);
+      setPreview(msg.preview || '');
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -697,12 +716,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
+      // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
+      if (typeof msg.preview === 'string') {
+        list.syncNow();
+        setPreview(msg.preview);
+      }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
+    },
+    'transcript.preview'(msg) {
+      if (typeof msg.text === 'string') setPreview(msg.text);
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
@@ -794,8 +821,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
-    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
-    handlers[msg.type](msg);
+    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string') return;
+    if (Object.prototype.hasOwnProperty.call(handlers, msg.type)) handlers[msg.type](msg);
+    else formats.message(msg);
   });
 
   /** A new reply is announced once, politely, while the view follows the end: its first words. */
@@ -994,10 +1022,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
     'agent-open': (target) => post('agents.transcript', { ref: target.dataset.id }),
     'agent-earlier': (target) => agentSub.earlier(target.dataset.id),
-    'diagram-copy': (target) => {
-      post('transcript.clip', { text: target.closest('figure').source || '' });
-      flash(target, 'trn.copied');
-    },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
   };
 
@@ -1096,7 +1120,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
-    diagrams.themeChanged();
+    formats.themeChanged();
   });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   // A change of the editor font settings arrives as new variables on the root element: fit again.
@@ -1110,6 +1134,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
+    formats.dispose();
     colourer.clear();
   });
 

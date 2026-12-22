@@ -144,13 +144,15 @@ function toolRow(block, res, ctx) {
     row.state = 'done';
     if (res.block.is_error === true) Object.assign(row, failureRow(row, text));
   }
-  if (kind === 'run') commandBody(row, input, text, res);
+  if (kind === 'run') commandBody(row, input, text, res, extra);
   else if (kind === 'edit') editBody(row, input, extra);
   else if (kind === 'write') writeBody(row, input);
-  else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
+  else if (kind === 'search' || kind === 'fetch') resultBody(row, text, res);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
   else if (kind === 'plan') planBody(row, input, res);
+  else if (kind === 'other') toolBody(row, input, text, res);
+  if (row.hook) row.open = true;
   if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
 }
@@ -188,6 +190,15 @@ function cleanRow(row) {
   if (body && body.t === 'cmd') {
     body.cmd = visibleText(body.cmd);
     if (body.out !== undefined) body.out = visibleText(body.out);
+    if (body.err !== undefined) body.err = visibleText(body.err);
+  } else if (body && body.t === 'out') {
+    body.out = visibleText(body.out);
+  } else if (body && body.t === 'kv') {
+    for (const r of body.rows) {
+      r.k = visibleLine(r.k);
+      r.v = visibleText(r.v);
+    }
+    if (body.out !== undefined) body.out = visibleText(body.out);
   } else if (body && body.t === 'msg') {
     body.to = visibleLine(body.to);
     body.text = visibleText(body.text);
@@ -217,11 +228,31 @@ function failureRow(row, text) {
   return out;
 }
 
-function commandBody(row, input, text, res) {
+/** A Bash result that failed starts with "Exit code N" and then the output (the CLI's own wording, matched from our own transcripts). */
+const EXIT_RE = /^Exit code (-?\d+)(?:\n|$)/;
+
+/**
+ * The body of a command: the command, then its standard output and, when the record carries it apart, its standard error, and the exit
+ * code of a failed run (`exit`; zero is the normal case and is not shown). A blocked call has the hook text instead of output.
+ */
+function commandBody(row, input, text, res, extra) {
   const cmd = cap(str(input.command), MAX_FIELD);
   const body = { t: 'cmd', cmd: cmd.text, cmdCut: cmd.cut };
   if (res) {
-    const out = cap(row.hook ? '' : text, MAX_FIELD);
+    let shown = text;
+    const exit = res.block.is_error === true ? EXIT_RE.exec(text) : null;
+    if (exit) {
+      body.exit = Number(exit[1]);
+      shown = text.slice(exit[0].length);
+    }
+    const split = isObject(extra) && typeof extra.stdout === 'string' && typeof extra.stderr === 'string' && extra.stderr !== '' && !row.hook;
+    if (split) {
+      const err = cap(extra.stderr, MAX_FIELD);
+      body.err = err.text;
+      body.errCut = err.cut;
+      shown = extra.stdout;
+    }
+    const out = cap(row.hook ? '' : shown, MAX_FIELD);
     body.out = out.text;
     body.outCut = out.cut;
     body.lines = lineCount(text);
@@ -229,6 +260,36 @@ function commandBody(row, input, text, res) {
   }
   row.body = body;
   row.open = row.state === 'blocked';
+}
+
+/** The result of a search or a page fetch (Grep, Glob, WebFetch, WebSearch): the text as a folded output block; a search also counts its lines. */
+function resultBody(row, text, res) {
+  if (!res || row.state === 'pending' || row.hook) return;
+  if (row.kind === 'search' && row.state === 'done') row.lines = lineCount(text);
+  if (!text.trim()) return;
+  const out = cap(text, MAX_FIELD);
+  row.body = { t: 'out', out: out.text, outCut: out.cut };
+}
+
+/** Input fields of a call of a tool we have no kind for (an MCP tool): `k` and `v` as text, at most MAX_KV_ROWS, each value cut at MAX_KV_VALUE. */
+const MAX_KV_ROWS = 24;
+const MAX_KV_VALUE = 500;
+
+function kvValue(v) {
+  const text = typeof v === 'string' ? v : JSON.stringify(v);
+  return text === undefined ? '' : text.slice(0, MAX_KV_VALUE) + (text.length > MAX_KV_VALUE ? '\u2026' : '');
+}
+
+/** The generic body of any other tool: its input as key and value rows, then its result text. */
+function toolBody(row, input, text, res) {
+  const rows = Object.keys(input).slice(0, MAX_KV_ROWS).map((k) => ({ k: k.slice(0, 80), v: kvValue(input[k]) }));
+  const body = { t: 'kv', rows };
+  if (res && !row.hook && text.trim()) {
+    const out = cap(text, MAX_FIELD);
+    body.out = out.text;
+    body.outCut = out.cut;
+  }
+  if (rows.length || body.out !== undefined) row.body = body;
 }
 
 function editBody(row, input, extra) {
@@ -396,13 +457,25 @@ function fullText(entryKind, docs) {
   return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
 }
 
-/** The complete result text of row `rowIndex` of the group whose records are `docs`, or undefined. */
-function fullResult(docs, rowIndex, ctx = {}) {
+/**
+ * The complete text of row `rowIndex` of the group whose records are `docs`, or undefined: the result text, without the "Exit code" line of a
+ * failed run; with `part` `err` the standard error, and with `part` `out` the standard output alone when the record carries both apart.
+ */
+function fullResult(docs, rowIndex, ctx = {}, part = 'out') {
   const rows = toolRows(docs, ctx);
   const row = rows[rowIndex];
   if (!row || !row.id) return undefined;
   for (const { doc } of docs) {
-    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block));
+    for (const block of blocksOf(doc)) {
+      if (block.type !== 'tool_result' || block.tool_use_id !== row.id) continue;
+      const extra = isObject(doc.toolUseResult) ? doc.toolUseResult : {};
+      const apart = typeof extra.stdout === 'string' && typeof extra.stderr === 'string' && extra.stderr !== '';
+      if (part === 'err') return apart ? visibleText(extra.stderr) : undefined;
+      if (apart) return visibleText(extra.stdout);
+      const text = resultText(block);
+      const exit = block.is_error === true ? EXIT_RE.exec(text) : null;
+      return visibleText(exit ? text.slice(exit[0].length) : text);
+    }
   }
   return undefined;
 }

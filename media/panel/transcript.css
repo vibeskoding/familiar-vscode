@@ -386,6 +386,7 @@
 .md code,
 .md pre,
 .diff-row code,
+.kvbox .out,
 .cmd .out {
   font-family: var(--familiar-code-font);
   font-size: var(--familiar-tx-code-size);
@@ -995,6 +996,58 @@ figure.diagram {
   margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
   background: var(--familiar-widget-bg);
+}
+
+.hook-box {
+  padding: 0;
+  background: var(--familiar-widget-bg);
+}
+
+.hook-box .hook {
+  margin: 0;
+}
+
+.cmd .out.err {
+  color: var(--familiar-error);
+}
+
+.cmd .shell-label {
+  margin-top: var(--familiar-tx-chip-pad-x);
+}
+
+.exit-state {
+  margin-top: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-error);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.block.result,
+.block.kvbox {
+  background: var(--familiar-widget-bg);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 var(--familiar-tx-block-pad-x);
+  margin: 0;
+}
+
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.kvbox .out {
+  margin: var(--familiar-tx-chip-pad-x) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kvbox .out.clipped {
+  max-height: calc(12 * var(--familiar-tx-code-line));
+  overflow: hidden;
 }
 
 .diff-row {

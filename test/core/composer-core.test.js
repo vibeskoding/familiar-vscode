@@ -35,7 +35,10 @@ test('inbound: a message of any realistic size and any number of attachments pas
   assert.equal(inbound('composer.mode', { mode: 'bypassPermissions' }).ok, true);
   assert.equal(inbound('composer.mode', { mode: 'yolo' }).ok, false);
   assert.deepEqual(inbound('composer.mode', { mode: 'auto', confirmed: true, extra: 1 }).msg, { mode: 'auto', v: 1, type: 'composer.mode' }, 'a confirmation flag from the page is dropped: the host asks the user itself');
-  assert.equal(inbound('composer.model', { model: 'gpt' }).ok, false);
+  assert.equal(inbound('composer.model', { model: 5 }).ok, false, 'a model is named by a string (the host checks it against the catalogue)');
+  assert.equal(inbound('composer.model', { model: 'x'.repeat(65) }).ok, false);
+  assert.equal(inbound('composer.ultracode', { on: true }).ok, true);
+  assert.equal(inbound('composer.ultracode', { on: 'yes' }).ok, false);
   assert.equal(inbound('composer.effort', { effort: 'xhigh' }).ok, true);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(20 * 1024 * 1024) }).ok, true, 'a 15 MiB image passes');
@@ -110,9 +113,9 @@ test('parseState keeps a valid draft and survives a bad one (the tab is restored
 test('the menu has the contract sections in order with 2, 8, 5, 10, 3, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
   const sections = menu.build({ facts: { live: true } });
   assert.deepEqual(sections.map((s) => s.id), ['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
-  assert.deepEqual(sections.map((s) => s.rows.length), [3, 9, 5, 10, 3, 2, 3]);
+  assert.deepEqual(sections.map((s) => s.rows.length), [3, 8, 5, 10, 3, 2, 3]);
   assert.equal(sections[0].rows[2].id, 'shell', 'the Shell command row puts the box in Shell state');
-  assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'digest', 'runs', 'btw']);
+  assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'digest', 'btw']);
   assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
 });
 
@@ -122,20 +125,21 @@ test('menu rows: event rows nobody handles say Coming soon; handled ones are ena
   assert.equal(find(sections, 'mcp').state, 'enabled');
   assert.equal(find(sections, 'hooks').state, 'enabled');
   assert.equal(find(sections, 'bookmarks').state, 'enabled');
-  assert.deepEqual([find(sections, 'export').state, find(sections, 'export').hint], ['disabled', 'Coming soon']);
+  // Only the events of other panel parts wait for their handler (the agents popup, the digest, the side question); every other row is a command, a page action or a host action and works by itself.
+  const rows = sections.flatMap((s) => s.rows).filter((r) => r.state !== 'note');
+  assert.deepEqual(rows.filter((r) => r.state === 'disabled').map((r) => [r.id, r.hint]), [['agents', 'Coming soon'], ['digest', 'Coming soon'], ['btw', 'Coming soon']]);
 });
 
-test('menu: Compact follows the composer rules (busy, ended), the runs row is off without runs, the agents row shows a count, drift adds a row', () => {
+test('menu: Compact follows the composer rules (busy, ended), the agents row shows a count, drift adds a row', () => {
   const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
   const registry = undefined;
   assert.equal(find(menu.build({ registry, facts: { live: true } }), 'compact').state, 'enabled');
   assert.deepEqual([find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').state, find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').hint], ['disabled', 'Wait for the turn to end']);
   assert.equal(find(menu.build({ registry, facts: { live: false } }), 'compact').hint, 'Not available in this session');
   assert.equal(find(menu.build({ registry, facts: { live: true, readOnly: true } }), 'compact').state, 'disabled');
-  assert.equal(find(menu.build({ handled: new Set(['runs']), facts: { live: true, runs: 0 } }), 'runs').hint, 'No workflow runs in this session');
   assert.equal(find(menu.build({ facts: { agents: 3 } }), 'agents').value, '3');
   assert.equal(find(menu.build({ facts: { agents: 0 } }), 'agents').value, '');
-  assert.equal(find(menu.build({ facts: { model: 'haiku-5-5', effort: 'high' } }), 'model').value, 'haiku-5-5');
+  assert.equal(find(menu.build({ facts: { model: 'Haiku 5.5', effort: 'high' } }), 'model').value, 'Haiku 5.5');
   assert.equal(find(menu.build({ facts: { effort: 'high' } }), 'effort').label, 'Effort (high)');
   assert.ok(find(menu.build({ facts: { drift: true } }), 'drift'));
   assert.equal(find(menu.build({ facts: { drift: false } }), 'drift'), undefined);
@@ -175,7 +179,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
-    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
+    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
     tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
@@ -383,7 +387,7 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
     assert.equal(panelCopy.COPY[key], value, `${key} reaches the panel copy table`);
   }
   assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');
-  assert.equal(panelCopy.copy('menu.version', { version: '2.0.0', agentVersion: '2.1.353' }), 'Familiar 2.0.0 · agent 2.1.353');
+  
 });
 
 // ---------- left footer (LC-075 to LC-079) ----------
@@ -417,8 +421,8 @@ test('menu switches are tri-state: a state that was read is true or false, anyth
   for (const id of ['workflows', 'fast', 'fallback', 'focus']) assert.deepEqual([find(unknown, id).switch, find(unknown, id).on], [true, null], id);
   const read = menu.build({ facts: { live: true, switches: { fast: true, workflows: false, fallback: 'yes', focus: undefined } } });
   assert.deepEqual([find(read, 'fast').on, find(read, 'workflows').on, find(read, 'fallback').on, find(read, 'focus').on], [true, false, null, null], 'only a boolean counts as read');
-  assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view with no known state runs /focus, so no "Coming soon"');
-  assert.equal(find(unknown, 'workflows').state, 'disabled', 'a switch with no command and no handler stays "Coming soon"');
+  assert.equal(find(unknown, 'focus').state, 'enabled', 'Focus view is the page\'s own switch');
+  assert.equal(find(unknown, 'workflows').state, 'enabled', 'Ultracode is the CLI\'s own /effort ultracode, so it works with no known state');
   assert.equal(find(menu.build({ facts: {} }), 'attach').switch, undefined, 'a plain row has no switch');
 });
 

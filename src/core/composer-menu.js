@@ -9,9 +9,9 @@
 const { copy } = require('./panel-copy');
 
 /**
- * The rows that draw a switch at the right (FC-MNU-04, FC-CMP-04). `facts.switches[id]` is true or false only when the state was read; any
- * other value means unknown, and the row says so (`on: null`) instead of showing Off. No source of these states is verified yet, so today
- * every switch is unknown; a row that has an `unknownCommand` runs it, and the CLI shows the real state.
+ * The rows that draw a switch at the right (FC-MNU-04, FC-CMP-04). `facts.switches[id]` is true or false only when the state was read (the transcript's
+ * confirmation line or the CLI's settings file); any other value means unknown, and the row says so (`on: null`) instead of showing Off. The Focus
+ * view state belongs to the page, which draws it itself. A row that has an `unknownCommand` runs it, and the CLI shows the real state.
  */
 const SWITCHES = new Set(['workflows', 'fast', 'fallback', 'focus']);
 
@@ -26,21 +26,20 @@ const ROWS = Object.freeze({
   ],
   session: [
     { id: 'rewind', icon: 'discard', label: 'menu.rewind', hint: 'menu.rewind.hint', action: { command: 'rewind' } },
-    { id: 'bookmarks', icon: 'bookmark', label: 'menu.bookmarks', hint: 'menu.bookmarks.hint', action: { event: 'bookmarks' } },
-    { id: 'export', icon: 'export', label: 'menu.export', hint: 'menu.export.hint', action: { event: 'export' } },
-    { id: 'clear', icon: 'trash', label: 'menu.clear', hint: 'menu.clear.hint', action: { event: 'clear' } },
+    { id: 'bookmarks', icon: 'bookmark', label: 'menu.bookmarks', hint: 'menu.bookmarks.hint', action: { local: 'bookmarks' } },
+    { id: 'export', icon: 'export', label: 'menu.export', hint: 'menu.export.hint', action: { host: 'export' } },
+    { id: 'clear', icon: 'trash', label: 'menu.clear', hint: 'menu.clear.hint', action: { host: 'clear' } },
     { id: 'compact', icon: 'fold', label: 'menu.compact', hint: 'menu.compact.hint', action: { command: 'compact' } },
     { id: 'agents', icon: 'hubot', label: 'menu.agents', hint: 'menu.agents.hint', action: { event: 'agents' } },
     { id: 'digest', icon: 'checklist', label: 'menu.digest', hint: 'menu.digest.hint', action: { event: 'digest' } },
-    { id: 'runs', icon: 'play-circle', label: 'menu.runs', hint: 'menu.runs.hint', action: { event: 'runs' } },
     { id: 'btw', icon: 'comment', label: 'menu.btw', hint: 'menu.btw.hint', action: { event: 'sideQuestion' } },
   ],
   model: [
     { id: 'model', icon: 'robot', label: 'menu.model', action: { local: 'model' } },
     { id: 'effort', icon: 'dashboard', label: 'menu.effort', action: { local: 'effort' } },
-    { id: 'workflows', icon: 'play', label: 'menu.workflows', hint: 'menu.workflows.hint', action: { event: 'workflows' } },
+    { id: 'workflows', icon: 'play', label: 'menu.workflows', hint: 'menu.workflows.hint', action: { host: 'ultracode' } },
     { id: 'fast', icon: 'rocket', label: 'menu.fast', action: { command: 'fast' } },
-    { id: 'fallback', icon: 'shield', label: 'menu.fallback', action: { event: 'fallback' } },
+    { id: 'fallback', icon: 'shield', label: 'menu.fallback', action: { host: 'fallback' } },
   ],
   custom: [
     { id: 'mcp', icon: 'plug', label: 'menu.mcp', hint: 'menu.mcp.hint', action: { command: 'mcp' } },
@@ -56,8 +55,8 @@ const ROWS = Object.freeze({
   ],
   settings: [
     { id: 'extSettings', icon: 'gear', label: 'menu.extSettings', action: { host: 'settings' } },
-    { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { event: 'focus' }, unknownCommand: 'focus' },
-    { id: 'oldLook', icon: 'discard', label: 'menu.oldLook', hint: 'menu.oldLook.hint', action: { event: 'oldLook' } },
+    { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { local: 'focus' } },
+    { id: 'oldLook', icon: 'discard', label: 'menu.oldLook', hint: 'menu.oldLook.hint', action: { host: 'oldLook' } },
   ],
   account: [
     { id: 'usage', icon: 'graph', label: 'menu.usage', action: { command: 'usage' } },
@@ -108,7 +107,6 @@ function rowOf(def, { handled, facts }) {
   if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
   if (def.id === 'digest' && facts.digest > 0) row.value = String(facts.digest);
   if (def.action.event && !handled.has(def.action.event)) return { ...row, state: 'disabled', hint: copy('menu.hint.soon') };
-  if (def.id === 'runs' && !facts.runs) return { ...row, state: 'disabled', hint: copy('menu.runs.none') };
   return def.id === 'compact' ? compactRow(row, facts) : row;
 }
 

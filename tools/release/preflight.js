@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { channelFor, checkChannel } = require('./channel');
 const { checkInterfacePinned } = require('./interface-pinned');
-const { checkKeyRouteApproval } = require('./key-route-approval');
+const { checkKeyRouteApproval, defaultsToTrue } = require('./key-route-approval');
+const { recordProblems } = require('./dialog-contract-record');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -83,6 +84,10 @@ function checkKeyRoute() {
   const result = checkKeyRouteApproval(MANIFEST, { release: RELEASE });
   result.problems.forEach(fail);
   warnings.push(...result.warnings);
+  if (!defaultsToTrue(MANIFEST, 'familiar.cards.keyAnswers')) return;
+  // The real-CLI contract test of the dialog signatures, per CLI version they list.
+  if (RELEASE) recordProblems().forEach(fail);
+  else warnings.push(...recordProblems());
 }
 
 /** Every image of the README (Markdown and <img>): an approved host, or a file of this checkout; and it must draw. */

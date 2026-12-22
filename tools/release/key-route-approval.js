@@ -13,14 +13,18 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { OBSERVED_FROM, OBSERVED_BELOW } = require('../../src/core/waiting-hint');
+const { localClosure } = require('./local-closure');
 
 const APPROVAL_FILE = 'docs/security/key-route-release-approval.md';
 const KEY = 'familiar.cards.keyAnswers';
 const TERMINAL = 'familiar.cards.terminalSessions';
 /** The CLI versions the key table confirms (waiting-hint.js `shapesObserved`): the file must name exactly this range. */
 const CLI_RANGE = `${OBSERVED_FROM.join('.')} to ${OBSERVED_BELOW.join('.')}`;
-/** The files whose change after the approved commit voids the approval (the key route and its identity checks). */
-const KEY_ROUTE_FILES = Object.freeze(['src/core/answer-keys.js', 'src/core/answer-gateway.js', 'src/core/waiting-hint.js', 'src/core/pending-call.js', 'src/core/open-calls.js', 'src/core/call-tracker.js', 'src/core/waiting-request.js', 'src/core/input-channel.js', 'src/core/input-frames.js', 'src/core/card-model.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js']);
+/** Where the key route starts: what a click goes through, down to the byte that is written and the screen that is read before it. */
+const KEY_ROUTE_ENTRIES = Object.freeze(['src/core/answer-gateway.js', 'src/core/answer-keys.js', 'src/core/waiting-hint.js', 'src/core/input-channel.js',
+  'src/core/dialog-reader.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js']);
+/** The files whose change after the approved commit voids the approval: those entries and every file of this checkout they load. */
+const KEY_ROUTE_FILES = Object.freeze(localClosure(KEY_ROUTE_ENTRIES));
 const GIT_TIMEOUT_MS = 15000;
 /** What the file must say, each as a pattern (matched against its plain lines) and the words to show when it is missing. */
 const REQUIRED = Object.freeze([
@@ -125,4 +129,4 @@ function checkKeyRouteApproval(manifest, { release = false, root = path.resolve(
   return { problems, warnings };
 }
 
-module.exports = { checkKeyRouteApproval, plainText, defaultsToTrue, APPROVAL_FILE, REQUIRED, CLI_RANGE, KEY_ROUTE_FILES };
+module.exports = { checkKeyRouteApproval, plainText, defaultsToTrue, APPROVAL_FILE, REQUIRED, CLI_RANGE, KEY_ROUTE_ENTRIES, KEY_ROUTE_FILES };

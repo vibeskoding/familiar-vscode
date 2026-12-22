@@ -46,7 +46,7 @@ test('a missing claude CLI shows one error row per view and one notification, wi
     await waitFor(() => errorsOf(run).length > 0, 'the missing-CLI notification');
     const [note] = errorsOf(run);
     assert.equal(note.message, MISSING_TEXT);
-    assert.deepEqual(note.items, ['Open Settings', 'Install Guide']);
+    assert.deepEqual(note.items, ['Open Settings', 'Install Guide', 'Report']);
     const background = await waitFor(async () => { const rows = await rowsOf(run, 'background'); return rows[0] && rows[0].label === MISSING_TEXT && rows; }, 'the Background error row');
     assert.equal(background.length, 1, 'exactly one row');
     assert.equal((await rowsOf(run, 'projects'))[0].label, MISSING_TEXT);

@@ -4,6 +4,7 @@
 // does the timing (queue.js), the states (source, drawing, drawn, error with the source), the remembered choice and the theme redraw.
 // What `render` returns is either `{ url }`, a `data:image/` address shown in an <img> (no script or style of the content runs), or
 // `{ node }`, an element the format built from text nodes. Nothing else reaches the page.
+const { COPY: REPORT } = require('../../core/report-copy');
 const { h, markup } = require('../dom');
 const { svg: icon } = require('../../core/panel-icons');
 
@@ -94,6 +95,10 @@ function createShell({ spec, trust = 'inline', env }) {
       view.failed = true;
       select('source');
       setStatus('error', t(strings.error, { message: errorLine(error) }));
+      if (figure.dataset.format === 'mermaid') {
+        status.append(h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'data-report-code': 'diagram.failed', 'aria-label': REPORT.reportLabel }));
+        window.dispatchEvent(new CustomEvent('familiar:fault', { detail: { kind: 'diagram.failed' } }));
+      }
       resized();
     };
     const start = () => {

@@ -92,6 +92,7 @@ const MENU = Object.freeze([
   ['terminal', 'terminal'], ['rename', 'session'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
   ['compact', 'compact'], null,
   ['copyTitle'], ['copyId'], ['copyDir'], null,
+  ['report'],
   ['delete', 'session'],
 ]);
 
@@ -99,7 +100,7 @@ const MENU = Object.freeze([
 function sessionMenu(t) {
   const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
-    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
+    ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[0] === 'report' ? ' data-report="other" hidden' : ''}${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
   return `<div class="session-menu" id="session-menu" role="menu" aria-label="${escapeHtml(t('smn.button'))}" hidden${reasons}>${items}</div>
     <p class="smn-toast" id="smn-toast" role="status" aria-live="polite" data-copied="${escapeHtml(t('smn.copied'))}"></p>`;

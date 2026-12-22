@@ -10,6 +10,7 @@ const { svg } = require('../core/panel-icons');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const model = require('./bookmarks-model');
 const { jump: footnoteJump } = require('./footnotes');
+const { showRows } = require('./table-rows');
 
 const COPIED_MS = 1500;
 const LOADING_MARK = '\u2026';
@@ -361,10 +362,7 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
       post('transcript.clip', { text: target.closest('.table').dataset.md });
       flash(target, 'trn.copied');
     } else if (act === 'table-more') {
-      const open = target.getAttribute('aria-expanded') !== 'true';
-      target.setAttribute('aria-expanded', String(open));
-      target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
-      target.closest('.table').querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      showRows(target, target.getAttribute('aria-expanded') !== 'true', t);
     }
   });
 

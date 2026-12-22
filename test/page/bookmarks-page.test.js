@@ -544,3 +544,20 @@ test('Show in session end to end: the host sends the entry index, the transcript
     await page.close();
   }
 });
+
+test('"Show all rows" of a long table in a bookmarked reply adds the rows, and "Show fewer" hides them again', { skip }, async () => {
+  const table = `| n |\n| - |\n${Array.from({ length: 70 }, (_, i) => `| row ${i + 1} |`).join('\n')}`;
+  const { page, done } = await open({ sessions: { 1: [table] }, saved: () => [[1, 0]] });
+  try {
+    await page.waitFor("document.querySelector('.bm-detail [data-act=\"table-more\"]')", { what: 'the table' });
+    const shown = () => count(page, '.bm-detail tbody tr:not([hidden])');
+    assert.equal(await shown(), 50);
+    await click(page, '.bm-detail [data-act="table-more"]');
+    assert.equal(await shown(), 70);
+    await click(page, '.bm-detail [data-act="table-more"]');
+    assert.equal(await shown(), 50);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});

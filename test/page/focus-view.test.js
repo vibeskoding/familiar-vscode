@@ -90,6 +90,22 @@ test('focus view collapses every group and row, hides none, lets each open, and 
   }
 });
 
+test('focus view shows no row of a running agent under its closed header', { skip }, async () => {
+  const { page, stand, t, file } = await open({ working: { since: Date.now() - 5000, phase: 'run' } });
+  try {
+    await focusView(page, true);
+    t.user('Three.');
+    t.tool('Agent', { description: 'still running', prompt: 'work' });
+    fs.writeFileSync(file, t.text_());
+    await stand.grew();
+    await page.waitFor("document.querySelectorAll('.group-head').length === 4", { what: 'the new group' });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelectorAll('.group-rows').length"), 0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('focus view applies live: a running group that arrives stays closed with its header, and opens on request', { skip }, async () => {
   const { page, stand, t, file } = await open({ working: { since: Date.now() - 5000, phase: 'run' } });
   try {

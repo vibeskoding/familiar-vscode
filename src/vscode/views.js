@@ -62,10 +62,10 @@ class SessionItem extends vscode.TreeItem {
  * while its process runs (Stop and Kill match that).
  */
 function contextOf(s, section, folders, retry = false) {
-  if (section === 'archived') return s.pid ? 'archived.running' : 'archived';
+  if (section === 'archived') return model.hasPid(s) ? 'archived.running' : 'archived';
   if (s.inPanel) return `${section}.panelHere`;
   if (s.inOtherWindow) return `${section}.panelOther`;
-  const kind = s.kind === 'background' ? `${section}.bg.${s.pid ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
+  const kind = s.kind === 'background' ? `${section}.bg.${model.hasPid(s) ? 'running' : 'stopped'}${section === 'background' ? '.groupable' : ''}` : `${section}.saved`;
   return `${model.isElsewhere(s, folders) ? `${kind}.elsewhere` : kind}${retry ? '.retry' : ''}${s.dismissing ? '.dismissing' : ''}`;
 }
 

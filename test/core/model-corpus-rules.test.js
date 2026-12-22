@@ -97,3 +97,25 @@ test('cwdForProjectDir: only JSON true folds case', () => {
   assert.equal(m.cwdForProjectDir('-w-repo', cwds, true), '/W/Repo');
   assert.equal(m.cwdForProjectDir('-W-Repo', cwds), '/W/Repo');
 });
+
+test('hasPid: only a non-zero integer is a process', () => {
+  for (const bad of ['123', 1.5, true, 0, null, undefined, {}, [], NaN]) assert.equal(m.hasPid({ pid: bad }), false, String(bad));
+  assert.equal(m.hasPid({}), false);
+  assert.equal(m.hasPid({ pid: 123 }), true);
+});
+
+test('a string pid gives state stopped, the ring icon and no running process, consistently', () => {
+  const row = { kind: 'background', sessionId: SESSION, name: 'job', pid: '123' };
+  assert.equal(m.stateOf(row), 'stopped');
+  assert.equal(m.stateIconOf(row).icon, 'circle-outline');
+  assert.equal(m.iconOf(row, []).icon, 'circle-outline');
+  assert.equal(m.isRunningJob(row), false);
+  assert.equal(m.runsElsewhere(row, 1), false);
+  assert.deepEqual(m.tooltipRows(row).rows.find(([k]) => k === 'Process'), ['Process', 'not running']);
+  assert.match(m.accessibleLabel(row), /no process/);
+  const real = { ...row, pid: 123 };
+  assert.equal(m.stateOf(real), 'working');
+  assert.equal(m.stateIconOf(real).icon, 'loading~spin');
+  assert.equal(m.isRunningJob(real), true);
+  assert.deepEqual(m.tooltipRows(real).rows.find(([k]) => k === 'Process'), ['Process', 'pid 123']);
+});

@@ -80,7 +80,7 @@ function relationOf(s, folders, p = path) {
 
 /** A state bullet, as a ring when the session has no process any more. */
 function withShape(s, base) {
-  const noProcess = Boolean(s) && !s.pid && (s.kind === 'background' || Boolean(s.endState));
+  const noProcess = Boolean(s) && !hasPid(s) && (s.kind === 'background' || Boolean(s.endState));
   return noProcess && base.icon === 'circle-filled' ? { ...base, icon: RING } : base;
 }
 
@@ -227,7 +227,7 @@ function clip(value, max) {
 function stateTextOf(s) {
   const state = stateOf(s);
   if (state !== 'rewound') return STATES[state].label;
-  const how = s.continued ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
+  const how = s.continued === true ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
   return `${how} (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})`;
 }
 
@@ -239,7 +239,7 @@ function stateTextOf(s) {
 function tooltipRows(s, now = Date.now()) {
   const last = lastActive(s, now);
   const started = Number.isFinite(s.startedAt) ? localStamp(s.startedAt) : '';
-  const process = s.pid ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : 'not running';
+  const process = hasPid(s) ? `pid ${s.pid}${s.inOtherWindow ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
     ['State', stateTextOf(s)], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
     ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
@@ -278,7 +278,7 @@ function accessibleLabel(s, { folders = [], subpath = '', now = Date.now() } = {
   const where = relation === 'outside' ? ['folder not open in this window'] : relation === 'overlap' ? ['parent folder of this window\'s folder'] : [];
   const last = lastActive(s, now);
   const ago = agoWords(last, now);
-  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), s.pid ? 'process running' : 'no process', ...where,
+  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), hasPid(s) ? 'process running' : 'no process', ...where,
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
@@ -321,7 +321,7 @@ function isLiveJob(s) {
 
 /** True when a listed row of the same session shows it running somewhere other than the process `pid` that just ended. */
 function runsElsewhere(row, pid) {
-  return row.pid ? row.pid !== pid : isLiveJob(row);
+  return hasPid(row) ? row.pid !== pid : isLiveJob(row);
 }
 
 /** The row of a chat open in a chat panel (this or another window) under title `label` that is not session `sessionId`, if any. */
@@ -340,7 +340,7 @@ function panelStateUnknown(rows) {
 
 /** True for a background row whose job is running: it has a process id, or its state says working or blocked. */
 function isRunningJob(s) {
-  return Boolean(s) && s.kind === 'background' && (Boolean(s.pid) || isLiveJob(s));
+  return Boolean(s) && s.kind === 'background' && (hasPid(s) || isLiveJob(s));
 }
 
 /** Session ids of the background rows of `sessions`. O(n). */
@@ -369,7 +369,7 @@ function panelUri(scheme, sessionId, prompt) {
 
 /** Running background session that a chat tab labelled `label` was opened for, if exactly one matches. */
 function backgroundForTab(sessions, label, folders) {
-  const hits = sessions.filter((s) => s.kind === 'background' && s.pid && s.name === label && canOpenInPanel(s, folders));
+  const hits = sessions.filter((s) => s.kind === 'background' && hasPid(s) && s.name === label && canOpenInPanel(s, folders));
   return hits.length === 1 ? hits[0] : undefined;
 }
 
@@ -379,7 +379,7 @@ function backgroundForTab(sessions, label, folders) {
  */
 function dedupeBySession(sessions) {
   // Running means a process id or a working or waiting job: a job without a pid is not a dead one.
-  const runs = (s) => Boolean(s.pid) || isLiveJob(s);
+  const runs = (s) => hasPid(s) || isLiveJob(s);
   const live = new Set(sessions.filter((s) => runs(s) && s.sessionId).map((s) => s.sessionId));
   const best = new Map();
   for (const s of sessions) {
@@ -610,7 +610,7 @@ function isArchived(s, store, days, now = Date.now()) {
   const mark = store.archived && store.archived[key];
   if (mark && !markCleared(s, mark)) return true;
   const limit0 = Number(days);
-  if (!(limit0 > 0) || s.pid || isLiveJob(s)) return false;
+  if (!(limit0 > 0) || hasPid(s) || isLiveJob(s)) return false;
   const limit = now - limit0 * MS_PER_DAY;
   const unarchived = (store.unarchivedAt && store.unarchivedAt[key]) || 0;
   return recency(s) > 0 && recency(s) < limit && unarchived < limit;
@@ -678,6 +678,6 @@ function countSessions(node) {
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, exceedsNesting, MAX_JSON_DEPTH,
+  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

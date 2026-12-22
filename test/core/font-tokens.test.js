@@ -27,11 +27,12 @@ test('the stacks: sans for text and controls, mono for code; generic families la
   assert.match(tokens.SIZES['font-mono'], /monospace/);
 });
 
-test('the host font variables are only the last fallback of a stack, never its first member', () => {
-  for (const name of ['font-sans', 'font-mono']) {
-    const first = tokens.SIZES[name].split(',')[0];
-    assert.doesNotMatch(first, /var\(--vscode-/, name);
-  }
+test('the sans stack holds no host font; the mono stack starts with the editor font (OD-21) and always ends in the fixed stack', () => {
+  assert.doesNotMatch(tokens.SIZES['font-sans'], /--vscode/);
+  const mono = tokens.SIZES['font-mono'];
+  assert.match(mono, /^var\(--vscode-editor-font-family, /, 'the editor font leads');
+  assert.ok(mono.endsWith('), "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace'), 'the fixed stack follows it');
+  assert.doesNotMatch(mono.replace(/^var\([^)]*\)/, ''), /--vscode/, 'no other host variable');
 });
 
 test('no stylesheet names a font family or a font shorthand other than inherit or a token', () => {
@@ -45,13 +46,14 @@ test('no stylesheet names a font family or a font shorthand other than inherit o
   assert.deepEqual(bad, []);
 });
 
-test('no page script or stylesheet reads the host font families directly', () => {
+test('no page script or stylesheet reads a host font family directly: only the token file does', () => {
   const offenders = [...sheets, ...scripts].filter((f) => /--vscode-(?:editor-|chat-)?font-family/.test(fs.readFileSync(f, 'utf8')));
   assert.deepEqual(offenders.map((f) => path.relative(root, f)), []);
 });
 
 test('LC-TYPE-02, 03 (provisional): the stacks are the measured families, Arial-metric sans and plain monospace', () => {
   assert.equal(tokens.SIZES['font-sans'], 'Arial, "Liberation Sans", Arimo, Helvetica, sans-serif');
-  assert.equal(tokens.SIZES['font-mono'], '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
+  const fixed = '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace';
+  assert.equal(tokens.SIZES['font-mono'], `var(--vscode-editor-font-family, ${fixed}), ${fixed}`);
   assert.doesNotMatch(tokens.SIZES['font-sans'], /system-ui|ubuntu|cantarell|--vscode/i);
 });

@@ -1,7 +1,7 @@
 'use strict';
 // The composer's status row on the host side: the branch follows HEAD through the editor's file watcher (no polling, no git process), the pull
 // request is asked of `gh` asynchronously and only for a trusted folder (a hanging, failing or missing `gh` never blocks or shows an error), a click
-// copies the branch or opens the pull request, and the running agents are listed once a second with only the changed figures posted.
+// copies the branch or opens the pull request, and the counts of running agents and background tasks follow once a second.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -194,19 +194,15 @@ test('pull request: gh that hangs, fails or is missing never blocks, never shows
 
 const row = (extra) => ({ kind: 'agent', state: 'running', label: 'panel-e9', task: 'Running the E2E suite per the plan', ms: 2376000, tokens: 235600, ...extra });
 
-test('countsOf and listOf: running agents and background tasks counted apart; only running agents listed, tally formatted, no limit', () => {
-  const { countsOf, listOf, hook } = loadStatus();
+test('countsOf: running agents and background tasks counted apart; finished ones and the main agent do not count', () => {
+  const { countsOf, hook } = loadStatus();
   hook.uninstall();
   const rows = [{ kind: 'main', state: 'working' }, row(), row({ state: 'done' }), row({ label: '' , ms: undefined, tokens: undefined }), { kind: 'command', state: 'running' }, { kind: 'command', state: 'done' }];
   assert.deepEqual(countsOf(rows), { agents: 2, tasks: 1 });
-  const list = listOf(rows);
-  assert.deepEqual(list[0], { name: 'panel-e9', task: 'Running the E2E suite per the plan', ms: 2376000, tally: '235.6k' });
-  assert.deepEqual(list[1], { name: 'agent', task: 'Running the E2E suite per the plan' });
-  assert.equal(listOf(Array.from({ length: 500 }, () => row())).length, 500);
   assert.deepEqual(countsOf([]), { agents: 0, tasks: 0 });
 });
 
-test('ticker: posts the list when it changes (not for the elapsed time alone), asks for a refresh when a count changes, stops when stopped', async () => {
+test('ticker: asks for a refresh when a count changes (and only then), and stops when stopped', async () => {
   const { PanelStatus, hook } = loadStatus();
   const posts = [];
   let rows = [row()];
@@ -214,35 +210,33 @@ test('ticker: posts the list when it changes (not for the elapsed time alone), a
   const status = new PanelStatus({ panels: { post: (e, m) => posts.push(m) }, git: {}, agentRows: async () => rows, onCounts: () => { counts += 1; }, tickMs: 5 });
   const entry = { state: {}, disposed: false };
   status.start(entry);
-  await waitFor(() => posts.length > 0, 'the first list');
-  rows = [row({ ms: 9999999 })];
+  await waitFor(() => counts === 1, 'the first count');
+  rows = [row({ ms: 9999999, tokens: 1 })];
   await delay(40);
-  assert.equal(posts.length, 1, 'the elapsed time alone is not a change');
-  rows = [row({ tokens: 300000 }), row({ label: 'second' })];
-  await waitFor(() => posts.length === 2, 'the changed list');
-  assert.equal(posts[1].rows.length, 2);
-  await waitFor(() => counts >= 1, 'the count change');
+  assert.equal(counts, 1, 'the same counts are not a change');
+  rows = [row(), row({ label: 'second' }), { kind: 'command', state: 'running' }];
+  await waitFor(() => counts === 2, 'the changed counts');
   rows = [];
-  await waitFor(() => posts.length === 3 && posts[2].rows.length === 0, 'the empty list');
+  await waitFor(() => counts === 3, 'no agent runs');
   status.stop(entry);
-  const before = posts.length;
   rows = [row()];
   await delay(40);
-  assert.equal(posts.length, before, 'stopped');
+  assert.equal(counts, 3, 'stopped');
   assert.equal(entry.status.timer, undefined);
+  assert.equal(posts.length, 0, 'the counts go out in composer.session, not in a message of their own');
   hook.uninstall();
 });
 
-test('ticker: a read that fails keeps the last facts and never throws', async () => {
+test('ticker: a read that fails keeps the last counts and never throws', async () => {
   const { PanelStatus, hook } = loadStatus();
   let fail = false;
-  const posts = [];
-  const status = new PanelStatus({ panels: { post: (e, m) => posts.push(m) }, git: {}, agentRows: async () => { if (fail) throw new Error('read'); return [row()]; }, tickMs: 5 });
+  let counts = 0;
+  const status = new PanelStatus({ panels: { post: () => {} }, git: {}, agentRows: async () => { if (fail) throw new Error('read'); return [row()]; }, onCounts: () => { counts += 1; }, tickMs: 5 });
   const entry = { state: {}, disposed: false };
   await status.tick(entry);
   fail = true;
   await status.tick(entry);
-  assert.equal(posts.length, 1);
+  assert.equal(counts, 1);
   assert.deepEqual(entry.status.counts, { agents: 1, tasks: 0 });
   hook.uninstall();
 });

@@ -76,8 +76,6 @@ const OUTBOUND = Object.freeze({
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
-  // The running agents for the list above the text: `ms` is the elapsed time when the host read it (the page counts on from there), `tally` the formatted token count.
-  'composer.agents': { rows: { array: { shape: { name: { string: 300 }, task: { string: 600 }, ms: { optional: { int: [0, 9007199254740991] } }, tally: { optional: { string: 20 } } } }, max: MAX_LIST } },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },

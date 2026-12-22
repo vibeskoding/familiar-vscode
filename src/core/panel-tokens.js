@@ -16,6 +16,9 @@ const SIZES = Object.freeze({
   // Code (OD-21, LC-345 amendment, owner 2026-12-22: "by eye it must be the same"): the editor's own code font first, then the fixed stack. On the owner's machines both are
   // DejaVu Sans Mono. The host variable is the one documented exception to "no host font in a stack"; where it is absent the fallback list stands in for it.
   'font-mono': `var(--vscode-editor-font-family, ${MONO_STACK}), ${MONO_STACK}`,
+  // The editor's own size and line height, for source, JSON and table views.
+  'editor-font-size': 'var(--vscode-editor-font-size, 14px)',
+  'editor-line': '1.4',
   // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
   'font-size': '14px',
   'chat-font-size': '14px',

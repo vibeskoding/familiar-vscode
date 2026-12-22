@@ -3,6 +3,7 @@
 // Space). Only the lines on screen are drawn. Keys and values are the text of the source, as text nodes.
 const { h } = require('../../dom');
 const { mountVirtualRows } = require('./virtual');
+const { MASK } = require('../../source-view');
 
 let serial = 0;
 
@@ -14,8 +15,23 @@ function summary(node, t) {
   return `${object ? '{…}' : '[…]'} ${word}`;
 }
 
-/** `{ node }`: the tree of `model` (json-tree.js `createTree`). `env`: `t`, `resized`; `full` is the taller copy of the full view. */
-function treeView(model, { t, resized }, { full = false } = {}) {
+const VALUE_CLASS = Object.freeze({ '"': 'hljs-string', t: 'hljs-literal', f: 'hljs-literal', n: 'hljs-literal' });
+
+/** The number of a row is its line in the source, given once per line, like a folded editor. */
+const lineNumber = (lines, i) => (i > 0 && lines[i - 1].line === lines[i].line ? '' : String(lines[i].line));
+
+/** A value in the colour of its type; a credential (`mask`, the preview panel) is hidden until its Show button, Enter or Space. */
+function valueOf(node, { t, mask }) {
+  if (!mask || !node.secret || node.revealed) return h('span', { class: `data-value ${VALUE_CLASS[node.value[0]] || 'hljs-number'}`, text: node.value });
+  const label = t('prv.reveal');
+  return h('span', { class: 'data-value src-secret' }, MASK, h('button', { type: 'button', class: 'src-show', tabindex: '-1', 'data-label': label, 'aria-label': label }));
+}
+
+/**
+ * `{ node }`: the tree of `model` (json-tree.js `createTree`). `env`: `t`, `resized`, `mask` (hide credentials); `full` is the taller copy of
+ * the full view.
+ */
+function treeView(model, { t, resized, mask = false }, { full = false } = {}) {
   serial += 1;
   const prefix = `data-tree-${serial}`;
   const tree = h('div', { class: `data-scroll data-tree${full ? ' full' : ''}`, tabindex: '0', role: 'tree', 'aria-label': t('render.data.tree') });
@@ -30,9 +46,10 @@ function treeView(model, { t, resized }, { full = false } = {}) {
       'aria-posinset': node.parent ? String(node.position) : '1', 'aria-setsize': String(node.parent ? node.parent.children.length : 1),
     },
     h('span', { class: 'data-twist', 'aria-hidden': 'true', text: branch ? (node.open ? '▾' : '▸') : '' }),
-    node.key === undefined ? undefined : h('span', { class: 'data-key', text: `${node.key}: ` }),
-    h('span', { class: branch ? 'muted' : 'data-value', text: branch ? summary(node, t) : node.value }));
-    line.style.paddingInlineStart = `${node.depth * 2}ch`;
+    node.key === undefined ? undefined : h('span', { class: 'data-key hljs-attr', text: `${node.key}: ` }),
+    branch ? h('span', { class: 'muted', text: summary(node, t) }) : valueOf(node, { t, mask }));
+    line.dataset.n = lineNumber(model.lines, i);
+    line.firstChild.style.marginInlineStart = `${node.depth * 2}ch`;
     return line;
   };
 
@@ -47,6 +64,7 @@ function treeView(model, { t, resized }, { full = false } = {}) {
       below.style.height = `${bottom}px`;
       const lines = [];
       for (let i = first; i < last; i += 1) lines.push(lineAt(i));
+      tree.style.setProperty('--familiar-src-digits', String(model.lines[model.lines.length - 1].line).length);
       tree.replaceChildren(above, ...lines, below);
       if (active >= first && active < last) tree.setAttribute('aria-activedescendant', `${prefix}-${active}`);
       else tree.removeAttribute('aria-activedescendant');
@@ -62,6 +80,14 @@ function treeView(model, { t, resized }, { full = false } = {}) {
     select(index);
     resized();
   };
+  const reveal = (index) => {
+    const node = model.lines[index];
+    if (!mask || !node.secret) return;
+    node.revealed = true;
+    active = index;
+    list.refresh();
+  };
+  const activate = (index) => (model.lines[index].children ? toggle(index) : reveal(index));
   const parentLine = (index) => {
     let at = index;
     while (at > 0 && model.lines[at] !== model.lines[index].parent) at -= 1;
@@ -82,8 +108,8 @@ function treeView(model, { t, resized }, { full = false } = {}) {
       if (node.open) toggle(active);
       else if (node.parent) select(parentLine(active));
     },
-    Enter: () => toggle(active),
-    ' ': () => toggle(active),
+    Enter: () => activate(active),
+    ' ': () => activate(active),
   };
   tree.addEventListener('keydown', (event) => {
     if (!Object.prototype.hasOwnProperty.call(KEYS, event.key) || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -94,7 +120,8 @@ function treeView(model, { t, resized }, { full = false } = {}) {
     const line = event.target.closest('[data-row]');
     if (!line) return;
     active = Number(line.dataset.row);
-    if (model.lines[active].children) toggle(active);
+    if (event.target.closest('.src-show')) reveal(active);
+    else if (model.lines[active].children) toggle(active);
     else list.refresh();
   });
   return { node: h('div', { class: 'data-view' }, tree) };

@@ -33,9 +33,4 @@ module.exports = {
     // Read again, so opening and closing lines in the full view leaves the box as it was.
     open: ({ kind }, source, env) => env.fullView.open(viewOf(read(source, kind), env, { full: true }).node, env.t('render.data.aria')),
   },
-  page: ({ colour }) => ({
-    enhance(node) {
-      for (const code of node.querySelectorAll('figure.rnd[data-format="data"][data-kind="json"] .rnd-source code')) colour(code, 'json');
-    },
-  }),
 };

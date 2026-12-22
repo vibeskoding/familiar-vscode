@@ -273,6 +273,10 @@ const COPY = Object.freeze({
   // The preview panel (an editor tab): a block of a reply or a file, drawn large. It shares the zoom strings above and the `render.` ones.
   'prv.title': 'Preview: {name}',
   'prv.edit': 'Open in editor',
+  'prv.actual': 'Actual size',
+  'prv.showTree': 'Show tree',
+  'prv.reveal': 'Show',
+  'prv.content': 'Preview',
   'prv.copied': 'Copied',
   'prv.stage': 'Preview. Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, drag a picture to pan.',
   'prv.sourceOnly': 'This type is shown as source only.',

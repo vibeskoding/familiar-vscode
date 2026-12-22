@@ -10,6 +10,8 @@ const { createQueue } = require('./renderers/queue');
 const { createFullView } = require('./renderers/full-view');
 const { errorLine } = require('./renderers/shell');
 const { loadScript } = require('./assets');
+const { createColourer } = require('./colour');
+const { prepareSource, decorateSource, numberLines, sourceWord } = require('./source-view');
 
 const COPIED_MS = 1500;
 const IMAGE_DATA = /^data:image\//;
@@ -30,11 +32,13 @@ const button = (name, onClick) => {
 const state = { data: undefined, choice: 'preview', failed: false, drawn: false, seq: 0 };
 const stage = h('div', { class: 'dgv-stage', tabindex: '0', role: 'group', 'aria-label': t('prv.stage') });
 const pre = h('pre', { class: 'dgv-source', tabindex: '0' });
+const colourer = createColourer({ assets, nonce, done: decorateSource });
 const level = h('span', { class: 'dgv-level', role: 'status' });
 const note = h('div', { class: 'dgv-note', role: 'status' });
 const zoom = createZoomStage({ stage, level, format: (n) => t('dgv.level', { n }) });
-const zoomControls = [button('dgv.zoomOut', zoom.zoomOut), button('dgv.zoomIn', zoom.zoomIn), button('dgv.fit', zoom.fit), button('dgv.actual', zoom.actual)];
-const [zoomOut, zoomIn, fitButton, actual] = zoomControls;
+const zoomOut = button('dgv.zoomOut', zoom.zoomOut);
+const zoomIn = button('dgv.zoomIn', zoom.zoomIn);
+const zoomGroup = h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, button('dgv.fit', zoom.fit), button('prv.actual', zoom.actual));
 const toggle = button('render.showSource', () => {
   state.choice = view() === 'source' ? 'preview' : 'source';
   state.failed = false;
@@ -44,7 +48,7 @@ const toggle = button('render.showSource', () => {
 const edit = button('prv.edit', () => api.postMessage({ type: 'edit' }));
 const copyButton = button('render.copy', () => copySource());
 const bar = h('div', { class: 'dgv-bar' },
-  h('div', { class: 'dgv-group' }, zoomOut, level, zoomIn, fitButton, actual),
+  zoomGroup,
   h('div', { class: 'dgv-group' }, edit, toggle, copyButton));
 root.append(bar, note, stage, pre);
 
@@ -61,7 +65,9 @@ const env = {
   post: (type, payload = {}) => api.postMessage({ type, ...payload }),
   // The stage scrolls its content itself: a node that grows (Show all) keeps the reader's place.
   resized: () => {},
-  colour: () => {},
+  colour: (code, word) => colourer.colour(code, word),
+  // Credentials are hidden until asked for, in the tree and in the source.
+  mask: true,
   copySource,
   queue: createQueue(),
   loadAsset: (file) => loadScript(`${assets}/${file}`, nonce),
@@ -77,15 +83,32 @@ function apply() {
   const unhidden = stage.hidden && !source;
   stage.hidden = source;
   pre.hidden = !source;
-  toggle.textContent = t(source ? 'render.showPreview' : 'render.showSource');
-  for (const control of zoomControls) control.disabled = source || !state.drawn;
+  const preview = state.kind === 'json' ? 'prv.showTree' : 'render.showPreview';
+  toggle.textContent = t(source ? preview : 'render.showSource');
+  // Zoom is for pictures only.
+  zoomGroup.hidden = source || !state.drawn || !zoom.isPicture();
+  stage.setAttribute('aria-label', t(zoom.isPicture() ? 'prv.stage' : 'prv.content'));
   // A stage that was hidden had no size to fit to; a visible one keeps the reader's place.
   if (unhidden) zoom.refresh();
 }
 
+/** The source view of the content on show: numbered, coloured, credentials hidden. */
+function showSource() {
+  const { lang, name, source } = state.data;
+  const code = h('code', {});
+  prepareSource(code, source, { reveal: t('prv.reveal') });
+  colourer.clear();
+  pre.replaceChildren(code);
+  colourer.colour(code, sourceWord(state.kind, lang, name));
+}
+
 /** The drawing as an element and, for a picture, its natural size. */
 async function toContent(result, spec) {
-  if (result.url === undefined) return { element: h('div', { class: 'prv-node' }, result.node) };
+  if (result.url === undefined) {
+    // Terminal output is text of its own: numbered like a source view.
+    if (result.node.matches('pre')) numberLines(result.node);
+    return { element: h('div', { class: 'prv-node' }, result.node) };
+  }
   if (!IMAGE_DATA.test(result.url)) throw new Error('a preview address must be image data');
   const element = h('img', { alt: state.data.title, draggable: 'false', src: result.url });
   let size = spec.size && spec.size(result.url);
@@ -110,6 +133,7 @@ function draw(keep) {
   const mine = state.seq;
   const { lang, name, source } = state.data;
   const found = formatFor({ lang, name, head: source });
+  state.kind = found && found.kind;
   if (!found || !found.format.preview || found.format.trust === 'never') {
     fail(new Error(t('prv.sourceOnly')));
     return;
@@ -144,7 +168,8 @@ function show(msg) {
   api.setState({ ...(data.file ? { file: data.file } : { lang: data.lang, source: data.source, title: data.title }), session: data.session });
   if (same && before.source === data.source && before.lang === data.lang && !note.dataset.gone) return;
   delete note.dataset.gone;
-  pre.textContent = data.source;
+  state.kind = (formatFor({ lang: data.lang, name: data.name, head: data.source }) || {}).kind;
+  showSource();
   if (!same) {
     state.choice = 'preview';
     state.drawn = false;

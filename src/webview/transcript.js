@@ -28,6 +28,7 @@ const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
+const { decorateSource } = require('./source-view');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
 const { createLongText } = require('./long-text');
@@ -165,7 +166,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     ui.root = el.scroller;
     ui.long = createLongText({ onFill: enhancePart });
-    colourer = createColourer({ assets, nonce, done: (piece, code) => { if (code.closest('figure.code')) linkCode(piece, files); } });
+    colourer = createColourer({ assets, nonce, done: (piece, code) => {
+      if (code.closest('figure.code')) linkCode(piece, files);
+      decorateSource(piece, code);
+    } });
     formats = createRendererPage({
       t, post, assets, nonce,
       epoch: () => epoch,

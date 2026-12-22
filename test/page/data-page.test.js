@@ -47,7 +47,7 @@ for (const width of [320, 600]) {
   });
 }
 
-test('a small CSV wraps to the box, centred, with amounts end aligned and no sideways scroll', { skip }, async () => {
+test('a small CSV wraps to the box, headers aligned with their column, with amounts end aligned and no sideways scroll', { skip }, async () => {
   const small = `item,path,cost\ndisk,/srv/data/projects/a-very-long-folder-name/and/another/one/file.txt,"12,345.67 USD"\ncpu,/tmp/x,3.00 USD`;
   const view = await openTranscript(context.chrome, context.server, reply(['csv', small]), { width: 320 });
   const { page } = view;
@@ -56,7 +56,7 @@ test('a small CSV wraps to the box, centred, with amounts end aligned and no sid
     const m = await page.evaluate(`(() => { const s = document.querySelector('${DATA} .data-scroll'); const cells = [...s.querySelector('tbody tr').children]; return { scrollBy: s.scrollWidth - s.clientWidth, aligns: cells.map((c) => getComputedStyle(c).textAlign), head: getComputedStyle(s.querySelector('th')).textAlign }; })()`);
     assert.ok(m.scrollBy <= 0, `no sideways scroll (${m.scrollBy})`);
     assert.deepEqual(m.aligns, ['start', 'start', 'end']);
-    assert.equal(m.head, 'center');
+    assert.equal(m.head, 'start');
     await assertClean(view, context.server);
   } finally {
     await view.done();
@@ -104,6 +104,28 @@ test('a JSON tree: arrows, Enter and click open and close it, one tab stop, and 
     await click(page, '.rnd-full [role="treeitem"]', 1);
     assert.equal(await count(page, '.rnd-full [role="treeitem"]'), 3);
     assert.equal(await lines(), 7, 'the box keeps its own state');
+    await assertClean(view, context.server);
+  } finally {
+    await view.done();
+  }
+});
+
+test('a JSON fence\'s Source view is numbered, coloured and no larger than the editor\'s text; its full view starts at the top', { skip }, async () => {
+  const view = await openTranscript(context.chrome, context.server, reply(['json', '{\n  "a": 1,\n  "token": "abc"\n}']), { width: 600 });
+  const { page } = view;
+  try {
+    await page.waitFor(`document.querySelector('${DATA} [role="treeitem"]')`, { what: 'the tree' });
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-editor-font-size', '11px'), true");
+    await click(page, `${DATA} .rnd-toggle`);
+    await page.waitFor(`document.querySelectorAll('${DATA} .rnd-source .src-ln').length === 4 && document.querySelector('${DATA} .rnd-source .hljs-attr')`, { what: 'the source' });
+    const m = await page.evaluate(`(() => { const c = document.querySelector('${DATA} .rnd-source code'); return { size: parseFloat(getComputedStyle(c).fontSize), text: c.textContent, align: getComputedStyle(c).textAlign }; })()`);
+    assert.ok(m.size <= 11, `no larger than the editor: ${m.size}`);
+    assert.equal(m.text.trimEnd(), '{\n  "a": 1,\n  "token": "abc"\n}', 'the chat hides nothing');
+    assert.equal(m.align, 'start');
+    await click(page, `${DATA} .rnd-toggle`);
+    await click(page, `${DATA} .rnd-actions button.rnd-icon`);
+    await page.waitFor("document.querySelector('.rnd-full [role=\"treeitem\"]')", { what: 'the full view' });
+    assert.ok(await page.evaluate("document.querySelector('.rnd-dialog').getBoundingClientRect().top") < 40);
     await assertClean(view, context.server);
   } finally {
     await view.done();

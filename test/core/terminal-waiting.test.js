@@ -1,0 +1,96 @@
+'use strict';
+// R4 (E5b B6d): the CLI's own session file says a session waits. The file is undocumented, so an unknown shape says nothing and never throws.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const h = require('./helpers');
+const tw = require('../../src/core/terminal-waiting');
+
+test.after(h.cleanup);
+
+const SID = 'd96c0dad-1111-4222-8333-444444444444';
+/** The shape seen on CLI 2.1.348 (spikes/hook-in-extension.md E5). */
+const FILE = { pid: 1850951, sessionId: SID, cwd: '/w/proj', kind: 'interactive', entrypoint: 'cli', status: 'waiting', waitingFor: 'permission prompt', name: 'Famspike-proj in proj.txt' };
+
+function folder(files) {
+  const config = h.tempDir('terminal-waiting-');
+  fs.mkdirSync(path.join(config, 'sessions'));
+  for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(config, 'sessions', name), typeof body === 'string' ? body : JSON.stringify(body));
+  return config;
+}
+const files = (config, pids = [1850951]) => new tw.SessionFiles(config, { isAlive: (pid) => pids.includes(pid) });
+
+test('parseSessionFile: the observed shape parses; the name decides the pid and a different pid inside is refused', () => {
+  assert.deepEqual(tw.parseSessionFile(JSON.stringify(FILE), '1850951.json'), { pid: 1850951, sessionId: SID, status: 'waiting', waitingFor: 'permission prompt', kind: 'interactive', entrypoint: 'cli' });
+  assert.equal(tw.parseSessionFile(JSON.stringify({ ...FILE, pid: 7 }), '1850951.json'), undefined);
+  assert.equal(tw.parseSessionFile(JSON.stringify({ ...FILE, pid: undefined }), '1850951.json').pid, 1850951, 'a file without a pid takes it from the name');
+});
+
+test('parseSessionFile: unknown or hostile shapes give undefined, never an error', () => {
+  const name = '1850951.json';
+  for (const text of ['', 'not json', '[]', 'null', '12', '"x"', '{', JSON.stringify({ ...FILE, sessionId: 12 }), JSON.stringify({ ...FILE, sessionId: '../../etc/passwd' }), JSON.stringify({ ...FILE, sessionId: undefined })]) {
+    assert.equal(tw.parseSessionFile(text, name), undefined, text);
+  }
+  for (const bad of ['abc.json', '1.txt', '-5.json', '12345678901.json', '../1.json', '1.json.bak']) assert.equal(tw.parseSessionFile(JSON.stringify(FILE), bad), undefined, bad);
+  assert.equal(tw.parseSessionFile(JSON.stringify({ ...FILE, status: 5, waitingFor: {} }), name).status, '', 'a status that is not text counts as none');
+});
+
+test('situationOf: only a waiting permission prompt or question counts; sandbox, worker, dialog, unknown words and other states do not', () => {
+  const of = (extra) => tw.situationOf({ pid: 1, status: 'waiting', waitingFor: 'permission prompt', ...extra });
+  assert.equal(of({}), 'permission');
+  assert.equal(of({ waitingFor: 'input needed' }), 'question');
+  for (const waitingFor of ['sandbox request', 'worker request', 'dialog open', 'something new', '']) assert.equal(of({ waitingFor }), undefined, waitingFor);
+  for (const status of ['working', 'idle', 'done', '']) assert.equal(of({ status }), undefined, status);
+  assert.equal(tw.situationOf(undefined), undefined);
+});
+
+test('waitingOf: a live process whose file says waiting is found, by session id in any letter case', async () => {
+  const config = folder({ '1850951.json': FILE });
+  const s = files(config);
+  assert.deepEqual(await s.waitingOf(SID), { pid: 1850951, situation: 'permission', kind: 'interactive', entrypoint: 'cli' });
+  assert.equal((await s.waitingOf(SID.toUpperCase())).pid, 1850951);
+});
+
+test('waitingOf: not waiting, another session, a dead process (a stale file), a bad id and no folder all give undefined', async () => {
+  const config = folder({ '1850951.json': { ...FILE, status: 'working', waitingFor: undefined }, '5.json': { ...FILE, pid: 5, sessionId: 'aaaaaaaa-1111-4222-8333-444444444444' } });
+  assert.equal(await files(config, [1850951, 5]).waitingOf(SID), undefined);
+  const stale = folder({ '1850951.json': FILE });
+  assert.equal(await files(stale, []).waitingOf(SID), undefined, 'the process is gone');
+  assert.equal(await files(stale).waitingOf(undefined), undefined);
+  assert.equal(await files(stale).waitingOf(12), undefined);
+  assert.equal(await new tw.SessionFiles(path.join(config, 'nope')).waitingOf(SID), undefined);
+});
+
+test('waitingOf: junk files beside the real one are ignored (not a pid name, a folder, a huge file, bad JSON)', async () => {
+  const config = folder({ '1850951.json': FILE, 'notes.txt': 'x', 'bad.json': '{', '77.json': '{' });
+  fs.mkdirSync(path.join(config, 'sessions', '88.json'));
+  fs.writeFileSync(path.join(config, 'sessions', '99.json'), ' '.repeat(tw.MAX_FILE_BYTES + 1));
+  assert.equal((await files(config, [1850951, 77, 99]).waitingOf(SID)).pid, 1850951);
+});
+
+test('waitingOf: a file that changes is read again, an unchanged one from the cache, a removed one forgotten', async () => {
+  const config = folder({ '1850951.json': { ...FILE, status: 'working', waitingFor: undefined } });
+  const s = files(config);
+  assert.equal(await s.waitingOf(SID), undefined);
+  const target = path.join(config, 'sessions', '1850951.json');
+  fs.writeFileSync(target, JSON.stringify(FILE));
+  fs.utimesSync(target, new Date(Date.now() + 5000), new Date(Date.now() + 5000));
+  assert.equal((await s.waitingOf(SID)).situation, 'permission');
+  let reads = 0;
+  const real = fs.promises.readFile;
+  s.fs = { promises: { ...fs.promises, readFile: (...a) => { reads += 1; return real(...a); } } };
+  await s.waitingOf(SID);
+  assert.equal(reads, 0, 'unchanged: no read');
+  fs.unlinkSync(target);
+  assert.equal(await s.waitingOf(SID), undefined);
+  assert.equal(s.cache.size, 0);
+});
+
+test('waitingOf finds the session among many files', async () => {
+  const many = {};
+  for (let i = 1; i <= 12; i += 1) many[`${i}.json`] = { ...FILE, pid: i, sessionId: `00000000-1111-4222-8333-${String(i).padStart(12, '0')}` };
+  const s = files(folder(many), Array.from({ length: 12 }, (_, i) => i + 1));
+  assert.equal(tw.MAX_FILES, 1000);
+  assert.ok((await s.waitingOf('00000000-1111-4222-8333-000000000012')).pid === 12);
+});

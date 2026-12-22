@@ -15,6 +15,8 @@ const card = require('../core/card-model');
 const cardProtocol = require('../core/card-protocol');
 const hook = require('../core/hook-protocol');
 const { HookSpool, ensureFolder } = require('../core/hook-spool');
+const { SessionFiles } = require('../core/terminal-waiting');
+const { TerminalCards } = require('./panel-terminal');
 const hookSettings = require('../core/hook-settings');
 const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
@@ -47,6 +49,9 @@ class Rec {
   }
 }
 
+/** The read-only cards of sessions in other terminals look at the CLI's session files at most this often per tab. */
+const TERMINAL_LOOK_MS = 1000;
+
 class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
@@ -55,9 +60,10 @@ class PanelCards {
    * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
    * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
    * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
-   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist.
+   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist. `configDir` (the CLI's config folder) lets the read-only
+   * cards of sessions Familiar cannot answer exist (panel-terminal.js); `terminalFiles` replaces its reader in tests.
    */
-  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers, configDir, terminalFiles }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
@@ -83,6 +89,8 @@ class PanelCards {
     this.onKeys = undefined;
     /** Called when a tab of the panel attaches (the first-run question about the terminal cards hangs on it). */
     this.onTab = undefined;
+    const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
+    this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
     this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
@@ -366,6 +374,10 @@ class PanelCards {
       });
     }
     if (this.waiting && rows) this.waiting.consider(rec, rows);
+    if (this.terminalCards && this.now() - (rec.terminalLookAt || 0) >= TERMINAL_LOOK_MS) {
+      rec.terminalLookAt = this.now();
+      this.terminalCards.consider(rec, rows);
+    }
   }
 
   syncNotice(rec) {
@@ -555,7 +567,7 @@ class PanelCards {
     const waiting = rec && this.waiting && rec.store.get(msg.id);
     if (waiting && waiting.source === 'waiting') return this.waiting.answer(rec, waiting, msg);
     const item = rec && this.spool && rec.store.get(msg.id);
-    if (!item || item.state !== 'pending' || item.source === 'waiting' || card.grantLocked(item, msg.choice)) return undefined;
+    if (!item || item.state !== 'pending' || item.source === 'waiting' || item.source === 'terminal' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg);
     const decision = answer && hook.buildDecision(item.kind, item.request, answer);
     if (!decision) return undefined;

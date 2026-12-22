@@ -678,6 +678,24 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
+  // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
+  // of a double click, or a click on a link or button inside it (those match their own data-act first).
+  const CLICK_SLOP = 4;
+  const TOGGLES = new Set(['row', 'notice', 'sysnote', 'compact']);
+  let pointerDown;
+  el.scroller.addEventListener('pointerdown', (event) => {
+    pointerDown = { x: event.clientX, y: event.clientY };
+  }, true);
+  /** True when the click ended a selection or a drag over `line`, or is the second click of a double click. A key press (detail 0) always counts. */
+  function endsSelection(event, line) {
+    if (event.detail === 0) return false;
+    if (event.detail > 1) return true;
+    if (pointerDown && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) >= CLICK_SLOP) return true;
+    if (event.target.closest('button')) return false; // the chevron itself is a deliberate target; a selection left in the line does not block it
+    const selection = window.getSelection();
+    return Boolean(selection && selection.rangeCount && !selection.isCollapsed && selection.containsNode(line, true));
+  }
+
   el.scroller.addEventListener('click', (event) => {
     // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
     if (event.target.closest('.fpath')) return;
@@ -696,6 +714,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
     const target = event.target.closest('[data-act]');
     if (!target || !el.scroller.contains(target)) return;
+    if (TOGGLES.has(target.dataset.act) && endsSelection(event, target.closest('.row-line, .notice-line, .divider') || target)) return;
     const act = actions[target.dataset.act];
     if (act) act(target);
   });

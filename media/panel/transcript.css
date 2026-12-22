@@ -1661,6 +1661,24 @@ figure.code:focus-within .code-copy,
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+/* The line is the click target (the button in it is the one tab stop and the name); a line without a body is no target. */
+.notice-line[data-act],
+.divider[data-act] {
+  cursor: pointer;
+}
+
+/* Keyboard focus on the toggle rings the whole line, as a group header is ringed (LC-200). */
+.row-line:has(.chev:focus-visible),
+.notice-line:has(.notice-toggle:focus-visible) {
+  border-radius: var(--familiar-tx-block-radius);
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.row-line:has(.chev:focus-visible) .chev:focus-visible,
+.notice-line:has(.notice-toggle:focus-visible) .notice-toggle:focus-visible {
+  outline: 0;
+}
+
 .tx-item.note.large {
   flex-wrap: wrap;
 }

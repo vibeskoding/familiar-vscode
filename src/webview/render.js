@@ -294,8 +294,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const key = `s${item.i}:${index}:${k}`;
     const open = ui.openGroups.has(key);
     const label = t(open ? 'tool.note.hide' : 'tool.note.show');
-    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text: t('tool.note') }),
-      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    const line = h('div', { class: 'notice-line', 'data-act': 'sysnote', 'data-key': key }, icon('info'), h('span', { class: 'note-text', text: t('tool.note') }),
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': `${t('tool.note')}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
 
@@ -323,7 +323,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
+      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': [t(`tool.kind.${r.kind}`), r.file ? r.file.name : r.desc].filter(Boolean).join(' ') }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
     if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
@@ -443,7 +443,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const figures = item.before === undefined ? undefined : { before: format.figure(item.before, t), after: item.after === undefined ? '?' : format.figure(item.after, t) };
     const label = figures ? t(item.auto ? 'trn.compact.auto' : 'trn.compact', figures) : t('trn.compact.plain');
     const open = ui.openGroups.has(`c${item.i}`);
-    const head = h('div', { class: 'divider' }, h('span', { class: 'rule' }), h('span', { class: 'label', text: label }),
+    const head = h('div', { class: 'divider', 'data-act': item.summary ? 'compact' : undefined }, h('span', { class: 'rule' }), h('span', { class: 'label', text: label }),
       item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
       h('span', { class: 'rule' }));
     const wrap = h('div', { class: 'tx-item compact' }, head);
@@ -464,9 +464,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
         : item.summary || t('trn.notice.output.empty');
     const state = item.status === 'failed' ? 'failed' : item.status === 'stopped' || item.status === 'killed' ? 'stopped' : 'done';
     const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
-    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text }),
+    const line = h('div', { class: 'notice-line', 'data-act': item.detail ? 'notice' : undefined }, icon('info'), h('span', { class: 'note-text', text }),
       item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
-      item.detail ? h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+      item.detail ? h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': `${text}${item.status ? `, ${noticeStatus(item.status)}` : ''}. ${label}`, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'tx-item notice', 'data-variant': item.variant }, line);
     if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
     return wrap;

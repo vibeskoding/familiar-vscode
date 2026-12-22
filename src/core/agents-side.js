@@ -10,9 +10,11 @@ const { readLines, openRegular } = require('./util');
 const { toolKind, describeFull, contentText, toolRows } = require('./transcript-items');
 const { visibleLine, visibleText } = require('./visible-text');
 const { MainLedger } = require('./agents-ledger');
+const { bytesBefore } = require('./call-tracker');
 
 const FILE_NAME = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/;
 const META_MAX_BYTES = 65536;
+const HEAD_BYTES = 256;
 /** Characters of a last-action or call target line kept (a display bound; the whole file stays in the editor tab). */
 const LINE_CHARS = 400;
 /** Characters of one text item of the inline transcript; "Show the full text" is the editor tab. */
@@ -77,17 +79,24 @@ class SideFiles {
       entry.meta = await readMeta(path.join(this.dir, `agent-${id}.meta.json`));
     }
     let size;
+    let head;
+    let same;
     try {
       const handle = await openRegular(file);
       try {
         size = (await handle.stat()).size;
+        const buf = Buffer.alloc(Math.min(HEAD_BYTES, size));
+        await handle.read(buf, 0, buf.length, 0);
+        head = buf.toString('latin1');
+        same = size >= entry.offset && entry.mark.equals(await bytesBefore(handle, entry.offset));
       } finally {
         await handle.close();
       }
     } catch {
       return;
     }
-    if (size < entry.offset) Object.assign(entry, { offset: 0, ...empty(file) });
+    if (!same || (entry.offset > 0 && !head.startsWith(entry.head))) Object.assign(entry, { offset: 0, ...empty(file) });
+    if (entry.offset === 0) entry.head = head;
     entry.size = size;
     if (size === entry.offset) return;
     const state = {};
@@ -96,6 +105,12 @@ class SideFiles {
       entry.shells.take(line);
     }
     entry.offset = state.offset;
+    const after = await openRegular(file);
+    try {
+      entry.mark = await bytesBefore(after, entry.offset);
+    } finally {
+      await after.close();
+    }
   }
 }
 
@@ -103,6 +118,8 @@ class SideFiles {
 const empty = (file) => ({
   tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(),
   shells: new MainLedger({ file, side: true }),
+  // The first bytes, and those before `offset`: another file of the same agent begins the same way, so the head alone cannot tell.
+  head: '', mark: Buffer.alloc(0),
 });
 
 /** Fold one line into a summary: first and last time, the tool calls (a set of ids), the context size, the last action, the calls that started other agents. */

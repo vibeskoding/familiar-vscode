@@ -518,3 +518,15 @@ test('a transcript replaced by one that begins the same is read again from the s
   assert.equal(await ledger.update(), true);
   assert.deepEqual([...ledger.calls.keys()], ['toolu_new']);
 });
+
+test('an agent file replaced by one that begins the same is read again from the start', async () => {
+  const dir = h.tempDir('test-side-');
+  const file = path.join(dir, 'agent-a1.jsonl');
+  const opening = h.user('x'.repeat(400));
+  h.writeJsonl(file, [opening, bashCall('toolu_old', 'sleep 1')]);
+  const side = new SideFiles({ dir });
+  await side.update();
+  h.writeJsonl(file, [opening, bashCall('toolu_new', 'sleep 2'), h.user('a later line that makes the new file longer than the old one was, by a wide margin')]);
+  const agents = await side.update();
+  assert.deepEqual([...agents.get('a1').tools], ['toolu_new']);
+});

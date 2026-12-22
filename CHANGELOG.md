@@ -17,6 +17,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 56 commands and 18 settings in total (4 commands and 5 settings added).
 
+### Fixed
+- Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).
+
 ### Added
 - Keyboard in the chat panel: **Ctrl+K** (Cmd+K on a Mac) opens and closes the Command menu from anywhere on the page; **Esc** anywhere on the page closes an open popover first and then stops the turn (a held key and an input method composing do nothing); the commands **Focus the Message Box** (`familiar.panel.focusComposer`) and **Show History** (`familiar.panel.history`) show in the Command Palette while a Familiar tab is active; they have no default keybinding, bind them in Keyboard Shortcuts.
 - Message box of Familiar's panel: the file open in the editor and the text selected in it show as chips above the text (a file name, "N lines selected"), each with a cross that leaves it out of that message; on send they are named as `@path` and `@path#Lstart-end` mentions. The new settings `familiar.composer.attachOpenFile` and `familiar.composer.attachSelection` (both on) turn them off.

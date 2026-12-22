@@ -286,11 +286,18 @@ class ChatPanels {
     return { enableScripts: true, localResourceRoots: [MEDIA_DIR, WEBVIEW_DIR].map((dir) => vscode.Uri.file(path.join(this.context.extensionPath, ...dir))) };
   }
 
+  /** Familiar's own mark for the tab (one file per theme brightness). */
+  tabIcon() {
+    const file = (name) => vscode.Uri.file(path.join(this.context.extensionPath, 'media', name));
+    return { light: file('chat-panel-light.svg'), dark: file('chat-panel-dark.svg') };
+  }
+
   /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
   attach(panel, state) {
     const html = this.html(panel, state.title);
     const entry = new Entry(panelProtocol.keyOfState(state), panel, state);
     panel.webview.options = this.webviewOptions();
+    panel.iconPath = this.tabIcon();
     panel.webview.html = html;
     entry.poller = new DiffPoller({
       life: this.life,

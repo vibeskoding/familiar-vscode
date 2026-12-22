@@ -55,6 +55,7 @@ module.exports = {
   'digest-protocol': require('./digest-protocol'),
   'digest-schema': require('./digest-schema'),
   'digest-text': require('./digest-text'),
+  'current-folder': require('./current-folder'),
   'digest-tokens': require('./digest-tokens'),
   'digest-view': require('./digest-view'),
   'digest-wire': require('./digest-wire'),

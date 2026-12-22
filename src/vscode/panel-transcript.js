@@ -4,6 +4,7 @@
 // for windows of items by index; it never sends a path or a session id (the host owns both). Everything it shows comes from the file
 // and is untrusted: links are checked here before they are opened, paths come from the transcript and open only on a click.
 // Hidden panels read nothing (the tail is paused) and rebuild their list from the host's index when shown again (decision D-1).
+const { folderOf } = require('../core/current-folder');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
@@ -327,7 +328,14 @@ class Transcripts {
   /** The session folder and the user's home, as the page needs them to show a path relative to the project. */
   placeOf(entry) {
     const folders = vscode.workspace.workspaceFolders || [];
-    return { cwd: entry.state.cwd, home: this.home(), fallback: folders[0] && folders[0].uri.fsPath };
+    return { cwd: folderOf(entry), home: this.home(), fallback: folders[0] && folders[0].uri.fsPath };
+  }
+
+  /** Where a path written in the text may point: against the folder the session works in now, and, for text from before a `cd`, against the job's folder. */
+  targetsOf(written, place, entry) {
+    const now = resolveWritten(written, place);
+    const earlier = place.cwd === entry.state.cwd ? undefined : resolveWritten(written, { ...place, cwd: entry.state.cwd });
+    return earlier && earlier.abs && earlier.abs !== now.abs ? [now, earlier] : [now];
   }
 
   /** Tell the page the folder its paths are shown against: when the page is ready and again when the folder changes. */
@@ -344,9 +352,12 @@ class Transcripts {
   /** A page asks whether a path exists (hover, focus): the cached answer of a metadata lookup, never the file. */
   async onPathStat(entry, msg) {
     const place = this.placeOf(entry);
-    const target = resolveWritten(msg.path, place);
-    const key = `${place.cwd || ''}\0${msg.path}`;
-    const found = target.abs ? await this.stats.get(key, target.abs) : { state: 'missing' };
+    let found = { state: 'missing' };
+    for (const target of this.targetsOf(msg.path, place, entry)) {
+      if (!target.abs) continue;
+      found = await this.stats.get(target.abs, target.abs);
+      if (found.state !== 'missing') break;
+    }
     if (entry.disposed) return;
     this.post(entry, panelProtocol.message('file.stat', { path: msg.path, state: found.state, ...(found.real ? { real: found.real } : {}) }));
   }
@@ -358,13 +369,18 @@ class Transcripts {
 
   async openWritten(entry, written, line, col) {
     const place = this.placeOf(entry);
-    const target = resolveWritten(written, place);
+    const targets = this.targetsOf(written, place, entry);
+    let target = targets[0];
     if (!target.abs) {
       this.notice(entry, 'refused', written);
       return;
     }
     // Looked up afresh (not from the cache): the answer decides what opens.
-    const found = await inspect(target.abs);
+    let found = await inspect(target.abs);
+    if (found.state === 'missing' && targets[1]) {
+      const earlier = await inspect(targets[1].abs);
+      if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
+    }
     if (entry.disposed) return;
     if (found.state === 'exists') await this.open.file(found.real || target.abs, line, col);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);

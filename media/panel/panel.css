@@ -1216,7 +1216,8 @@ textarea {
 
 /* The session folder in the title's place: 14 px, the parent muted and cut first, the last name strong; a click shows the folder in the file manager. */
 .dir {
-  flex: 0 100 auto;
+  /* So large that the other items shrink by less than a layout unit while the folder can still give way: a fraction of a pixel already draws an ellipsis. */
+  flex: 0 10000 auto;
   display: inline-flex;
   min-width: var(--familiar-header-dir-min);
   height: 100%;
@@ -1240,7 +1241,7 @@ textarea {
 }
 
 .dir-parent {
-  flex: 0 100 auto;
+  flex: 0 10000 auto;
   color: var(--familiar-muted);
   font-weight: 400;
 }

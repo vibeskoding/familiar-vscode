@@ -2,6 +2,7 @@
 // What the chat panel does with sessions (epic E7): the History popover, New session, and keeping a tab on its session when the job gets
 // a new session id (`/clear`) or a new working folder (`/cd`). `ChatPanels` owns the tabs and delegates here; this module never opens a
 // tab itself except through `panels.open` and `panels.openDraft`, and it never starts a session except through `starter`.
+const { folderOf } = require('../core/current-folder');
 const path = require('path');
 const vscode = require('vscode');
 const { ids, sources } = require('../core');
@@ -160,7 +161,7 @@ class PanelSessions {
 
   /** The folder for the new session: this tab's folder and the open workspace folders in a quick pick (the first is the default), or the folder picker. */
   async chooseFolder(entry) {
-    const current = entry.state.cwd;
+    const current = folderOf(entry);
     const known = [...new Set([current, ...this.folders()].filter((f) => ids.isAbsolutePath(f)))];
     const items = known.map((folder) => ({
       label: plainLabel(path.basename(folder) || folder),

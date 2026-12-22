@@ -33,6 +33,7 @@ const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
+const { currentFolder, folderOf } = require('../core/current-folder');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
@@ -124,10 +125,12 @@ class ChatPanels {
       store: context.globalState,
       bookmarks: this.bookmarks,
       onInit: (entry) => {
+        this.followFolder(entry).catch(NOOP);
         this.bookmarkPanes.flushReveal(entry);
         this.digest.onInit(entry);
       },
       onGrow: (entry) => {
+        this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
         this.menu.refreshDirs(entry).catch(NOOP);
         this.digest.onGrow(entry);
@@ -266,11 +269,50 @@ class ChatPanels {
   /** `entry.state` with `patch` applied. */
   update(entry, patch) {
     const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
+    // Another session, or a job moved to another folder (`/cd`): what the old records said no longer counts.
+    const switched = 'sessionId' in patch && patch.sessionId !== entry.state.sessionId;
+    if (switched || (moved && entry.state.cwd)) {
+      entry.current = undefined;
+      entry.movedAt = switched ? undefined : Date.now();
+    }
     entry.state = { ...entry.state, ...patch };
     if (moved) {
-      this.transcripts.sendPaths(entry);
       this.menu.refreshDirs(entry).catch(NOOP);
-      if (this.composer && this.composer.status) this.composer.status.onFolder(entry).catch(NOOP);
+      this.folderChanged(entry);
+    }
+  }
+
+  /** What shows the folder the session works in: the paths the page writes against it, and the header's folder and git tags. */
+  folderChanged(entry) {
+    this.transcripts.sendPaths(entry);
+    if (this.composer && this.composer.status) this.composer.status.onFolder(entry).catch(NOOP);
+  }
+
+  /**
+   * The session may have changed folder with its own `cd` (the job's folder in the agent view does not follow): read it from the newest transcript
+   * record. Called at every transcript growth; one read at a time, and a growth during a read is read once more after it.
+   */
+  async followFolder(entry) {
+    if (entry.folderBusy) {
+      entry.folderAgain = true;
+      return;
+    }
+    entry.folderBusy = true;
+    try {
+      do {
+        entry.folderAgain = false;
+        const session = entry.tx && entry.tx.session;
+        const sessionId = entry.state.sessionId;
+        const newest = session && session.file ? await currentFolder(session.file) : undefined;
+        if (entry.disposed || !newest || entry.state.sessionId !== sessionId || (entry.movedAt && newest.at < entry.movedAt)) continue;
+        const before = folderOf(entry);
+        // A folder that is gone (a removed worktree) is not where the session works: the job's folder stands.
+        entry.current = await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
+        if (entry.disposed || entry.state.sessionId !== sessionId) continue;
+        if (folderOf(entry) !== before) this.folderChanged(entry);
+      } while (entry.folderAgain);
+    } finally {
+      entry.folderBusy = false;
     }
   }
 

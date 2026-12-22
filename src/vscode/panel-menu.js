@@ -2,6 +2,7 @@
 // The session menu of the chat panel (the three dots of the header) and the directory list behind it. The session is always the
 // tab's own: the page sends an item name, never an id or a path. Every action reuses an existing command or CLI call; the menu
 // itself only picks the row and says which items can work now.
+const { folderOf } = require('../core/current-folder');
 const vscode = require('vscode');
 const { ids, sources } = require('../core');
 const addedDirs = require('../core/added-dirs');
@@ -86,8 +87,8 @@ class PanelMenu {
   }
 
   async copy(entry, item) {
-    const { title, sessionId, cwd } = entry.state;
-    const value = item === 'copyTitle' ? title : item === 'copyId' ? sessionId : cwd;
+    const { title, sessionId } = entry.state;
+    const value = item === 'copyTitle' ? title : item === 'copyId' ? sessionId : folderOf(entry);
     if (!value) return;
     await vscode.env.clipboard.writeText(value);
     this.panels.post(entry, panelProtocol.message('menu.copied', {}));

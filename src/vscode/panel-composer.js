@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
+const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
@@ -691,7 +692,7 @@ class PanelComposer {
     const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
     // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
     if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
-    const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
+    const named = editorContext.mentionsFor(this.editor.current(), folderOf(entry), msg.context, this.editor.allowed());
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
     // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
     if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
@@ -981,7 +982,7 @@ class PanelComposer {
       await vscode.env.clipboard.writeText(exported.text);
       return this.note(entry, 'menu.export.copied', 'info');
     }
-    const cwd = entry.state.cwd || this.folders()[0];
+    const cwd = folderOf(entry) || this.folders()[0];
     const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
     if (!target || entry.disposed) return undefined;
@@ -1153,7 +1154,7 @@ class PanelComposer {
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */
   async attach(entry) {
     const composer = this.state(entry);
-    const cwd = entry.state.cwd;
+    const cwd = folderOf(entry);
     const picked = await vscode.window.showOpenDialog({
       canSelectFiles: true, canSelectFolders: false, canSelectMany: true, title: copy('cmp.add'), openLabel: copy('cmp.add.file'),
       defaultUri: cwd ? vscode.Uri.file(cwd) : undefined,
@@ -1242,7 +1243,7 @@ class PanelComposer {
 
   /** The workspace's files and folders as mention paths, read once and kept for INDEX_TTL_MS per session folder. O(files * depth) on a refresh. */
   async index(entry) {
-    const cwd = entry.state.cwd || this.folders()[0];
+    const cwd = folderOf(entry) || this.folders()[0];
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
     const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE).catch(() => []) : [];

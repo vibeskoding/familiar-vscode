@@ -223,3 +223,17 @@ for (const width of [320, 360, 400, 600]) {
     }
   });
 }
+
+for (const width of [600, 900]) {
+  test(`${width} px: a long parent path gives way first: the last name and a short branch are not cut`, { skip }, async () => {
+    const dir = { parent: '/home/someone/Developer/a-very-long-organisation/another-long-folder/and-one-more-level/', name: 'app', full: '/x/app' };
+    const { page } = await open(width, { dir, git: { branch: { name: 'feat/e2e', detached: false }, linked: false, pr: null } });
+    try {
+      // Fractions count: a text cut by less than a pixel already draws an ellipsis, which the whole-pixel scrollWidth does not show.
+      const cut = await page.evaluate("Object.fromEntries(['dir-parent', 'dir-name', 'gt-branch-text'].map((id) => { const n = document.getElementById(id); const text = document.createRange(); text.selectNodeContents(n); return [id, text.getBoundingClientRect().width - n.getBoundingClientRect().width > 0.02]; }))");
+      assert.deepEqual(cut, { 'dir-parent': true, 'dir-name': false, 'gt-branch-text': false });
+    } finally {
+      await page.close();
+    }
+  });
+}

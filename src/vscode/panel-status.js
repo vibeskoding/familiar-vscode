@@ -8,6 +8,7 @@
 // Complexity: a tick is O(bytes added to the transcripts) plus O(agents); a branch read is O(depth of the folder).
 const os = require('os');
 const vscode = require('vscode');
+const { folderOf } = require('../core/current-folder');
 const { dirParts } = require('../core/header-dir');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
@@ -121,7 +122,7 @@ class PanelStatus {
   pushDir(entry) {
     const st = this.state(entry);
     if (entry.disposed) return;
-    const dir = dirParts(entry.state.cwd, { home: os.homedir() });
+    const dir = dirParts(folderOf(entry), { home: os.homedir() });
     const sig = JSON.stringify(dir);
     if (sig === st.dirSig) return;
     st.dirSig = sig;
@@ -131,7 +132,7 @@ class PanelStatus {
   /** Follow `HEAD` of the repository of the session's folder; one watcher per panel, replaced when the folder changes. */
   async watch(entry) {
     const st = this.state(entry);
-    const cwd = entry.state.cwd;
+    const cwd = folderOf(entry);
     if (st.watchCwd === cwd && (st.watch || st.watching)) return;
     st.watchCwd = cwd;
     if (st.watch) st.watch.dispose();
@@ -155,10 +156,11 @@ class PanelStatus {
   /** Read the branch and post it with the pull request kept for it; ask for the pull request in the background and post again when it came. */
   async pushGit(entry) {
     const st = this.state(entry);
-    const cwd = entry.state.cwd;
+    const cwd = folderOf(entry);
     if (entry.disposed) return;
     const state = cwd ? await this.git.state(cwd) : undefined;
-    if (entry.disposed) return;
+    // The session moved while this folder was read: the read for the new folder posts, this one must not overwrite it.
+    if (entry.disposed || folderOf(entry) !== cwd) return;
     const branch = state ? state.branch : undefined;
     const named = branch && !branch.detached ? branch.name : undefined;
     let pr = null;
@@ -185,14 +187,14 @@ class PanelStatus {
     if (!await this.prAllowed(cwd)) return;
     await this.git.pr(cwd, branch);
     const now = this.state(entry);
-    if (!entry.disposed && entry.state.cwd === cwd && now.branch && now.branch.name === branch) await this.pushGit(entry);
+    if (!entry.disposed && folderOf(entry) === cwd && now.branch && now.branch.name === branch) await this.pushGit(entry);
   }
 
   /** A click on the folder (show it in the file manager: only the session's own folder, never a path from the page), the branch (copy its name) or the pull request (open it in the browser). */
   async act(entry, action) {
     const st = this.state(entry);
     if (action === 'reveal') {
-      const dir = dirParts(entry.state.cwd, { home: os.homedir() });
+      const dir = dirParts(folderOf(entry), { home: os.homedir() });
       if (dir) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(dir.full));
     } else if (action === 'copy' && st.branch) {
       await vscode.env.clipboard.writeText(st.branch.name);

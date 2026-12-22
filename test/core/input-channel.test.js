@@ -232,31 +232,43 @@ test('Stop works even when a send is still in flight (it does not wait behind th
   channel.dispose();
 });
 
-test('mode: Shift+Tab once per step to the target, each confirmed by a permission-mode record', async () => {
+test('mode: Shift+Tab once per step along the given order from the mode the transcript last showed; the result is sent, never set', async () => {
   const modes = ['default', 'acceptEdits', 'plan', 'auto'];
-  const { channel, log, world, clock } = setup({ records: [{ type: 'permission-mode', permissionMode: 'default' }] });
-  let at = 0;
-  world.accept = () => true;
-  const original = channel.write.bind(channel);
-  channel.write = (entry, bytes) => {
-    original(entry, bytes);
-    if (bytes === frames.KEYS.cycleMode) {
-      at = (at + 1) % modes.length;
-      world.records.push({ type: 'permission-mode', permissionMode: modes[at], timestamp: iso(clock.t) });
-    }
-  };
-  assert.deepEqual(await channel.setMode(SID, 'plan', modes), { status: 'set', mode: 'plan' });
+  const { channel, log } = setup({ records: [{ type: 'permission-mode', permissionMode: 'default' }] });
+  assert.deepEqual(await channel.setMode(SID, 'plan', modes), { status: 'sent', steps: 2 });
   assert.equal(log.writes.filter((w) => w === frames.KEYS.cycleMode).length, 2);
-  assert.deepEqual(await channel.setMode(SID, 'plan', modes), { status: 'set', mode: 'plan' });
-  assert.equal(log.writes.filter((w) => w === frames.KEYS.cycleMode).length, 2);
+  assert.ok(log.at[1] - log.at[0] >= 250, 'each press is drawn before the next');
+  assert.deepEqual(await channel.setMode(SID, 'default', modes), { status: 'sent', steps: 0 });
+  assert.equal(log.writes.length, 2, 'already there: no key');
   assert.deepEqual(await channel.setMode(SID, 'bypassPermissions', modes), { status: 'refused', reason: 'mode' });
+  assert.deepEqual(await channel.setMode(SID, 'plan', undefined), { status: 'refused', reason: 'mode' });
   channel.dispose();
 });
 
-test('mode: a press that changes nothing visible stops at once with unconfirmed', async () => {
-  const { channel, log } = setup({ records: [{ type: 'permission-mode', permissionMode: 'default' }] });
-  assert.deepEqual(await channel.setMode(SID, 'plan', ['default', 'acceptEdits', 'plan']), { status: 'unconfirmed' });
-  assert.equal(log.writes.length, 1);
+test('mode: the last prompt\'s mode counts (the transcript shows the mode on every prompt); wrapping goes around the order; an unknown mode is one press', async () => {
+  const modes = ['default', 'acceptEdits', 'plan', 'auto'];
+  const a = setup({ records: [{ type: 'user', timestamp: iso(T0 - 1000), permissionMode: 'auto', message: { content: 'hi' } }, { type: 'assistant', timestamp: iso(T0 - 500), message: { model: 'm' } }] });
+  assert.deepEqual(await a.channel.setMode(SID, 'acceptEdits', modes), { status: 'sent', steps: 2 });
+  a.channel.dispose();
+  const b = setup();
+  assert.deepEqual(await b.channel.setMode(SID, 'plan', modes), { status: 'sent', steps: 1 });
+  b.channel.dispose();
+  const c = setup();
+  c.world.row = undefined;
+  assert.deepEqual(await c.channel.setMode(SID, 'plan', modes), { status: 'noLive' });
+  c.channel.dispose();
+});
+
+test('a command that runs locally leaves a system local_command record, which confirms it (observed with /context, 2026-12-22)', async () => {
+  const { channel, log, world, terminal } = setup();
+  const write = terminal.write;
+  terminal.write = (bytes) => {
+    write(bytes);
+    if (bytes.includes('/context')) world.records.splice(world.records.length - 1, 1, { type: 'system', subtype: 'local_command', timestamp: iso(Date.parse(world.records.at(-1).timestamp)), content: '<command-name>/context</command-name>' });
+  };
+  const result = await channel.send(SID, '/context', { clientId: 'k1' });
+  assert.equal(result.status, 'sent');
+  assert.equal(log.writes.filter((w) => w.includes('/context')).length, 1, 'not written twice');
   channel.dispose();
 });
 

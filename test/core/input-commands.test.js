@@ -40,7 +40,15 @@ test('check: plain text passes; a command must be in the session list and must n
   assert.equal(cmd.check('/access', registry).reason, 'unknown');
   assert.equal(cmd.check('/access-review', registry).ok, true);
   assert.equal(cmd.check('/notifications', registry).reason, 'unavailable');
-  assert.equal(cmd.check('/context', undefined).reason, 'unknown');
+  assert.equal(cmd.check('/security-review', undefined).reason, 'unknown');
+  assert.equal(cmd.check('/context', undefined).ok, true, 'a command that is not in the headless list but runs in an attached session is known');
+});
+
+test('isKnown: the session list, or a terminal-only command the headless list omits (/add-dir, /status); anything else is not known', () => {
+  const registry = new Set(['security-review']);
+  for (const name of ['security-review', 'add-dir', 'status', 'context', 'cost', 'fast', 'model']) assert.equal(cmd.isKnown(name, registry), true, name);
+  for (const name of ['access', 'security', 'exit-plan', 'constructor', '']) assert.equal(cmd.isKnown(name, registry), false, name);
+  assert.equal(cmd.isKnown('security-review', undefined), false);
 });
 
 test('registry: one run per folder, cached, refreshed after the lifetime, last good list kept on failure', async () => {

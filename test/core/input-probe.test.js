@@ -40,6 +40,15 @@ test('inputsSince counts prompts and commands at or after the time, and queue en
   assert.equal(probe.inputsSince([], T0), 0);
 });
 
+test('a command that runs locally is a command through its system local_command record; its meta stdout record is nothing', () => {
+  const local = { type: 'system', subtype: 'local_command', timestamp: at(1), content: '<command-name>/context</command-name>' };
+  assert.equal(probe.inputKind(local), 'command');
+  assert.equal(probe.inputKind({ ...local, content: '<local-command-stdout>x</local-command-stdout>' }), undefined);
+  assert.equal(probe.inputKind({ type: 'user', isMeta: true, rowSource: 'local', timestamp: at(1), message: { content: '## Context Usage' } }), undefined);
+  assert.equal(probe.inputsSince([local], T0), 1);
+  assert.equal(probe.draftMayRemain([user('essay', 0), local]), false, 'a command ends the scan: nothing is left in the box');
+});
+
 test('interruptedSince looks for the interrupt record after the time', () => {
   const records = [user('[Request interrupted by user]', 5)];
   assert.equal(probe.interruptedSince(records, T0), true);
@@ -64,5 +73,6 @@ test('sessionInfo: mode, model, effort and context tokens from the newest record
   assert.deepEqual(probe.sessionInfo(records), { mode: 'acceptEdits', model: 'claude-sonnet-5', effort: 'low', contextTokens: 100 });
   assert.deepEqual(probe.sessionInfo([]), { mode: undefined, model: undefined, effort: undefined, contextTokens: undefined });
   assert.equal(probe.sessionInfo([{ type: 'permission-mode', permissionMode: 7 }]).mode, undefined);
+  assert.equal(probe.sessionInfo([{ type: 'permission-mode', permissionMode: 'plan' }, user('hi', 1, { permissionMode: 'bypassPermissions' })]).mode, 'bypassPermissions', 'the mode is on every prompt');
   assert.equal(probe.sessionInfo([reply(1, { isSidechain: true })]).model, undefined);
 });

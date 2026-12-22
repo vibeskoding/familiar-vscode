@@ -30,8 +30,12 @@ function userText(record) {
   return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
-/** What kind of input a record is: `prompt` (typed by someone), `command` (a slash command's own record), `interrupt` (a stop), or undefined. */
+/**
+ * What kind of input a record is: `prompt` (typed by someone), `command` (a slash command's own record: a user record, or the `local_command`
+ * system record the CLI writes for a command that runs locally, such as /context, observed 2026-12-22), `interrupt` (a stop), or undefined.
+ */
 function inputKind(record) {
+  if (record && record.type === 'system' && record.subtype === 'local_command') return String(record.content || '').startsWith('<command-name>') ? 'command' : undefined;
   if (!record || record.type !== 'user' || record.isSidechain || record.isMeta) return undefined;
   const text = userText(record);
   if (!text) return undefined;
@@ -71,7 +75,7 @@ function draftMayRemain(records) {
     const record = records[i];
     if (record.type === 'assistant' && cacheClock.isReply(record)) return false;
     const kind = inputKind(record);
-    if (kind === 'interrupt') return false;
+    if (kind === 'interrupt' || kind === 'command') return false;
     if (kind === 'prompt') return true;
   }
   return false;
@@ -101,7 +105,8 @@ function contextTokens(record) {
  */
 function sessionInfo(records) {
   return {
-    mode: lastOf(records, (r) => (r.type === 'permission-mode' && typeof r.permissionMode === 'string' ? r.permissionMode : undefined)),
+    // The mode is on the `permission-mode` records and on every prompt; it appears in the transcript only when one of them is written, not when Shift+Tab is pressed.
+    mode: lastOf(records, (r) => ((r.type === 'permission-mode' || r.type === 'user') && typeof r.permissionMode === 'string' ? r.permissionMode : undefined)),
     model: lastOf(records, (r) => (cacheClock.isReply(r) && r.message && typeof r.message.model === 'string' ? r.message.model : undefined)),
     effort: lastOf(records, (r) => (cacheClock.isReply(r) && typeof r.effort === 'string' ? r.effort : undefined)),
     contextTokens: lastOf(records, contextTokens),

@@ -1,0 +1,189 @@
+'use strict';
+// The input adapter on the fake editor: the hidden terminal that runs `claude attach <job id>`, the job row and the transcript tail it
+// reads (found again by session id), the session's command list, and the trust and teardown rules. No real claude, no real ~/.claude.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { createFake, installFake } = require('./fake-vscode');
+const { cleanup, tempDir, writeJsonl } = require('../core/helpers');
+const model = require('../../src/core/model');
+
+test.after(cleanup);
+
+const SID = '00000000-0000-4000-8000-000000000001';
+const JOB = 'aa000001';
+const PROGRAM = process.execPath;
+
+function setup({ trusted = true, rows = [], runner } = {}) {
+  const fake = createFake({ trusted });
+  const hook = installFake(fake);
+  const created = [];
+  fake.vscode.window.createTerminal = (options) => {
+    const terminal = { options, sent: [], shown: 0, hidden: 0, disposed: 0, exitStatus: undefined, sendText(text, newline) { this.sent.push([text, newline]); }, show(preserve) { this.shown += 1; this.preserve = preserve; }, hide() { this.hidden += 1; }, dispose() { this.disposed += 1; } };
+    created.push(terminal);
+    return terminal;
+  };
+  const closeListeners = [];
+  fake.vscode.window.onDidCloseTerminal = (fn) => { closeListeners.push(fn); return { dispose: () => closeListeners.splice(closeListeners.indexOf(fn), 1) }; };
+  const { PanelInput } = require('../../src/vscode/input');
+  const { Lifecycle } = require('../../src/vscode/lifecycle');
+  const life = new Lifecycle();
+  const configDir = tempDir('test-input-');
+  const calls = { list: 0 };
+  const agents = { list: async () => { calls.list += 1; return rows; } };
+  const input = new PanelInput({ life, claudePath: () => PROGRAM, agents, configDir, onDelivery() {}, onStep() {}, runner });
+  return { fake, input, created, closeListeners, configDir, calls, rows, cleanup() { input.dispose(); life.dispose(); hook.uninstall(); } };
+}
+
+const row = (extra = {}) => ({ id: JOB, kind: 'background', sessionId: SID, cwd: path.resolve('work-docs'), pid: 4242, state: 'done', status: 'idle', ...extra });
+
+test('agentRow: the live background job of the session, its folder, and a state that ignores the panel marks; none for another session or a stopped job', async () => {
+  const t = setup({ rows: [row({ id: 'bb000002', sessionId: '00000000-0000-4000-8000-000000000002' }), row({ inPanel: true, state: 'working' })] });
+  try {
+    const found = await t.input.agentRow(SID);
+    assert.deepEqual([found.jobId, found.state, found.cwd], [JOB, 'working', path.resolve('work-docs')]);
+    assert.equal(await t.input.agentRow('00000000-0000-4000-8000-0000000000ff'), undefined);
+  } finally {
+    t.cleanup();
+  }
+  const stopped = setup({ rows: [row({ pid: undefined, state: 'stopped' })] });
+  try {
+    assert.equal(await stopped.input.agentRow(SID), undefined);
+  } finally {
+    stopped.cleanup();
+  }
+});
+
+test('agentRow: a waiting dialog is reported through waitingFor; a bad job id is never used', async () => {
+  const t = setup({ rows: [row({ status: 'waiting', waitingFor: 'dialog open' })] });
+  try {
+    const found = await t.input.agentRow(SID);
+    assert.deepEqual([found.state, found.waitingFor], ['waiting', 'dialog open']);
+  } finally {
+    t.cleanup();
+  }
+  const bad = setup({ rows: [row({ id: '../../etc' })] });
+  try {
+    assert.equal(await bad.input.agentRow(SID), undefined);
+  } finally {
+    bad.cleanup();
+  }
+});
+
+test('records: the transcript tail of the session, found by session id in the folder the listing gives; unreadable is an empty list', async () => {
+  const cwd = path.resolve('work-docs');
+  const t = setup({ rows: [row({ cwd })] });
+  try {
+    const file = path.join(t.configDir, 'projects', model.encodeProjectDir(cwd), `${SID}.jsonl`);
+    writeJsonl(file, [{ type: 'user', message: { content: 'hi' } }, { type: 'assistant', message: { model: 'm' } }]);
+    assert.deepEqual((await t.input.records(SID)).map((r) => r.type), ['user', 'assistant']);
+    t.rows[0] = row({ cwd: path.resolve('work-moved') });
+    assert.deepEqual(await t.input.records(SID), [], 'after /cd the file is under the new folder and is looked up there');
+    assert.deepEqual(await t.input.records(SID, { cwd }), [], 'a live job wins over the hint');
+    t.rows.length = 0;
+    assert.equal((await t.input.records(SID, { cwd })).length, 2, 'a saved session is found by the folder hint');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('commands and checkText: the list comes from the CLI run in the session folder; plain text passes; without a list every command is refused', async () => {
+  const calls = [];
+  const runner = async (file, args, options) => {
+    calls.push({ file, args, cwd: options.cwd });
+    return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['context', 'access-review'] });
+  };
+  const t = setup({ rows: [row()], runner });
+  try {
+    assert.deepEqual(await t.input.checkText(SID, 'hello'), { ok: true });
+    assert.deepEqual(await t.input.checkText(SID, '/context'), { ok: true, name: 'context', cls: 'text' });
+    assert.equal((await t.input.checkText(SID, '/access')).reason, 'unknown');
+    assert.equal((await t.input.checkText(SID, '/exit')).reason, 'blocked');
+    assert.equal(calls.length, 1, 'one run, then the cache');
+    assert.equal(calls[0].cwd, path.resolve('work-docs'));
+  } finally {
+    t.cleanup();
+  }
+  const broken = setup({ rows: [row()], runner: async () => { throw new Error('no cli'); } });
+  try {
+    assert.equal((await broken.input.checkText(SID, '/security-review')).reason, 'unknown');
+    assert.equal((await broken.input.checkText(SID, '/add-dir /x')).ok, true, 'a terminal-only command is known without the list');
+    assert.deepEqual(await broken.input.checkText(SID, 'plain'), { ok: true });
+  } finally {
+    broken.cleanup();
+  }
+});
+
+test('open: a hidden transient terminal that runs claude attach <job id> in the session folder, without a shell', async () => {
+  const cwd = tempDir('test-input-cwd-');
+  const t = setup({ rows: [row({ cwd })] });
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd });
+    const { options } = t.created[0];
+    assert.equal(options.hideFromUser, true);
+    assert.equal(options.isTransient, true);
+    assert.deepEqual(options.shellArgs.slice(-2), ['attach', JOB]);
+    assert.equal(options.cwd, cwd);
+    assert.equal(options.shellPath, PROGRAM);
+    terminal.write('abc');
+    assert.deepEqual(t.created[0].sent, [['abc', false]], 'written as it is, with no newline added by the editor');
+    terminal.show();
+    assert.deepEqual([t.created[0].shown, t.created[0].preserve], [1, false]);
+    terminal.hide();
+    terminal.dispose();
+    assert.deepEqual([t.created[0].hidden, t.created[0].disposed], [1, 1]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('open: refused in Restricted Mode and for a job id that is not a job id; a folder that is gone starts no terminal in it', async () => {
+  const restricted = setup({ trusted: false });
+  try {
+    await assert.rejects(restricted.input.open({ jobId: JOB, cwd: path.resolve('work-docs') }));
+    assert.equal(restricted.created.length, 0);
+  } finally {
+    restricted.cleanup();
+  }
+  const t = setup();
+  try {
+    await assert.rejects(t.input.open({ jobId: '../x', cwd: path.resolve('work-docs') }));
+    await t.input.open({ jobId: JOB, cwd: path.resolve('does-not-exist') });
+    assert.equal(t.created[0].options.cwd, undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a terminal that the editor closed reads as closed, and so does one that exited', async () => {
+  const t = setup();
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: tempDir('test-input-cwd-') });
+    assert.equal(terminal.isClosed(), false);
+    t.closeListeners.forEach((fn) => fn(t.created[0]));
+    assert.equal(terminal.isClosed(), true);
+    const second = await t.input.open({ jobId: JOB, cwd: tempDir('test-input-cwd-') });
+    t.created[1].exitStatus = { code: 0 };
+    assert.equal(second.isClosed(), true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('dispose: terminals are disposed and the close listener is removed; the job keeps running (nothing is stopped)', async () => {
+  const t = setup({ rows: [row()] });
+  const written = [];
+  try {
+    const opened = t.input.channel.sessions;
+    await t.input.channel.ensure(SID);
+    assert.equal(opened.size, 1);
+  } finally {
+    t.input.dispose();
+    assert.equal(t.created[0].disposed, 1);
+    assert.equal(t.closeListeners.length, 0);
+    assert.deepEqual(written, []);
+    assert.ok(!t.created[0].sent.some(([bytes]) => /exit|quit/.test(bytes)));
+    t.cleanup();
+  }
+});

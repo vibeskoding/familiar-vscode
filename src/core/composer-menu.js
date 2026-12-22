@@ -71,23 +71,23 @@ function find(id) {
 }
 
 /**
- * The menu as the page draws it: `[{ id, label, rows: [{ id, icon, label, hint, value, state, local }] }]`. `ctx`: `registry` (a Set of the
- * session's command names, or undefined while unknown), `handled` (a Set of event names whose epic exists), `facts` (`{ agents, runs,
- * model, effort, live, working, readOnly, drift }`). A command row is disabled when the session's list does not hold the command; Compact
- * follows the reasons of FC-CMP-14 and shows the reason as its hint; an event row nobody handles is disabled with "Coming soon". O(rows).
+ * The menu as the page draws it: `[{ id, label, rows: [{ id, icon, label, hint, value, state, local }] }]`. `handled` is a Set of event names
+ * whose epic exists; `facts` is `{ agents, runs, model, effort, live, working, readOnly, drift }`. Every command of the table is one the input
+ * channel may send (input-commands.js), so a command row is always enabled except Compact, which follows the reasons of FC-CMP-14 and shows
+ * the reason as its hint; an event row nobody handles is disabled with "Coming soon". O(rows).
  */
-function build({ registry, handled = new Set(), facts = {} }) {
+function build({ handled = new Set(), facts = {} }) {
   const sections = SECTION_IDS.map((section) => ({
     id: section,
     label: copy(`menu.sec.${section}`),
-    rows: ROWS[section].map((r) => rowOf(r, { registry, handled, facts })),
+    rows: ROWS[section].map((r) => rowOf(r, { handled, facts })),
   }));
   const support = sections.find((s) => s.id === 'support');
   if (facts.drift) support.rows.unshift({ id: 'drift', icon: 'info', label: copy('menu.drift'), hint: '', value: '', state: 'enabled', local: 'drift' });
   return sections;
 }
 
-function rowOf(def, { registry, handled, facts }) {
+function rowOf(def, { handled, facts }) {
   const row = { id: def.id, icon: def.icon, label: copy(def.label), hint: def.hint ? copy(def.hint) : '', value: '', state: 'enabled', local: '' };
   if (def.action.note) return { ...row, state: 'note' };
   if (def.action.local) row.local = def.action.local;
@@ -96,14 +96,11 @@ function rowOf(def, { registry, handled, facts }) {
   if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
   if (def.action.event && !handled.has(def.action.event)) return { ...row, state: 'disabled', hint: copy('menu.hint.soon') };
   if (def.id === 'runs' && !facts.runs) return { ...row, state: 'disabled', hint: copy('menu.runs.none') };
-  if (def.action.command) return commandRow(row, def, { registry, facts });
-  return row;
+  return def.id === 'compact' ? compactRow(row, facts) : row;
 }
 
-/** A command row: off when the session's list lacks the command; Compact also off while working or for an ended or read-only session. */
-function commandRow(row, def, { registry, facts }) {
-  if (registry && !registry.has(def.action.command)) return { ...row, state: 'disabled' };
-  if (def.id !== 'compact') return row;
+/** Compact conversation is off while the agent works and for an ended or read-only session (FC-CMP-14). */
+function compactRow(row, facts) {
   if (!facts.live || facts.readOnly) return { ...row, state: 'disabled', hint: copy('cmp.ctx.off') };
   return facts.working ? { ...row, state: 'disabled', hint: copy('cmp.ctx.busy') } : row;
 }

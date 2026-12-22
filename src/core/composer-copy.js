@@ -45,6 +45,7 @@ const COPY = Object.freeze({
   'cmp.note.failed': 'The message could not be sent',
   'cmp.note.stop': 'Stop was not confirmed. Try again',
   'cmp.note.mode': 'The mode could not be changed from here',
+  'cmp.note.mode.sent': 'Mode change sent. It shows here after your next message',
   'cmp.note.step': 'This step needs the terminal. Come back here when it is done',
   'cmp.note.attach.big': 'That file is too large to attach',
   'cmp.note.attach.many': 'You can attach up to {n} files',

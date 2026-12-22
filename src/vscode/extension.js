@@ -29,6 +29,7 @@ const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const { PanelInput } = require('./input');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
@@ -164,7 +165,12 @@ function activate(context) {
     } : undefined,
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
-  const panels = new ChatPanels({ context, life, data, folders });
+  const panelInput = new PanelInput({
+    life, claudePath, agents,
+    onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
+    onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
+  });
+  const panels = new ChatPanels({ context, life, data, folders, input: panelInput, cli: () => probe.result });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -899,6 +905,7 @@ function activate(context) {
     searching.closeBox();
     terminals.dispose();
     panels.dispose();
+    panelInput.dispose();
     Object.values(providers).forEach((p) => p.dispose());
   };
   teardownCurrent = teardown;

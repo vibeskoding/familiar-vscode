@@ -19,6 +19,7 @@ const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
+const { PanelComposer } = require('./panel-composer');
 const { Router } = require('./panel-router');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -64,9 +65,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`.
+   * workspace folders), `cli()` (the CLI version probe's result). Test seams: `readDiff`, `readBase`, `input`, `starter`.
    */
-  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
+  constructor({ context, life, data, folders, cli, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -88,6 +89,11 @@ class ChatPanels {
       .on('history.open', () => this.showHistory())
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', () => this.onNewChat());
+    this.composer = new PanelComposer({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
+      input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
+      storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
+    }).register(this.router);
   }
 
   /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
@@ -205,6 +211,7 @@ class ChatPanels {
     const media = (file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...MEDIA_DIR, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: media('panel.js'), styleUri: media('panel.css'), title,
+      composerUris: { logic: media('composer-logic.js'), script: media('composer.js'), style: media('composer.css') },
     });
   }
 
@@ -225,10 +232,12 @@ class ChatPanels {
     entry.ready = true;
     this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, controls: this.controlsOf(entry) }));
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    this.composer.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
   onViewState(entry, visible) {
+    this.composer.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
       entry.poller.pause();
@@ -238,6 +247,7 @@ class ChatPanels {
   }
 
   drop(entry) {
+    this.composer.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
   }
@@ -345,7 +355,8 @@ class ChatPanels {
       const folder = picked && picked[0] && picked[0].fsPath;
       if (!ids.isAbsolutePath(folder) || entry.disposed) return;
       this.events.fire(panelProtocol.event(panelProtocol.EVENTS.addDirPicked, { sessionId, path: folder }));
-      await this.input.addDir(sessionId, folder);
+      const result = await this.input.addDir(sessionId, folder);
+      if (result && !entry.disposed) this.composer.noteAddDir(entry, folder, result);
     } finally {
       entry.picking = false;
     }
@@ -408,6 +419,7 @@ class ChatPanels {
         entry.poller.trigger().catch(NOOP);
       }
       this.updateLive(entry, rows);
+      this.composer.refresh(entry).catch(NOOP);
     }
   }
 
@@ -446,6 +458,7 @@ class ChatPanels {
    * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
   dispose() {
+    this.composer.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();
   }

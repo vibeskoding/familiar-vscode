@@ -90,19 +90,18 @@ test('the menu has the contract sections in order with 2, 8, 5, 10, 3, 1 (usage;
   assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
 });
 
-test('menu rows: a command missing from the session list is disabled; event rows nobody handles say Coming soon; handled ones are enabled', () => {
+test('menu rows: event rows nobody handles say Coming soon; handled ones are enabled; command rows are enabled', () => {
   const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
-  const sections = menu.build({ registry: new Set(['mcp', 'compact']), handled: new Set(['bookmarks']), facts: { live: true } });
+  const sections = menu.build({ handled: new Set(['bookmarks']), facts: { live: true } });
   assert.equal(find(sections, 'mcp').state, 'enabled');
-  assert.equal(find(sections, 'hooks').state, 'disabled');
+  assert.equal(find(sections, 'hooks').state, 'enabled');
   assert.equal(find(sections, 'bookmarks').state, 'enabled');
   assert.deepEqual([find(sections, 'export').state, find(sections, 'export').hint], ['disabled', 'Coming soon']);
-  assert.equal(menu.build({ facts: { live: true } }).flatMap((s) => s.rows).find((r) => r.id === 'mcp').state, 'enabled', 'an unknown list does not disable');
 });
 
 test('menu: Compact follows the composer rules (busy, ended), the runs row is off without runs, the agents row shows a count, drift adds a row', () => {
   const find = (sections, id) => sections.flatMap((s) => s.rows).find((r) => r.id === id);
-  const registry = new Set(['compact']);
+  const registry = undefined;
   assert.equal(find(menu.build({ registry, facts: { live: true } }), 'compact').state, 'enabled');
   assert.deepEqual([find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').state, find(menu.build({ registry, facts: { live: true, working: true } }), 'compact').hint], ['disabled', 'Wait for the turn to end']);
   assert.equal(find(menu.build({ registry, facts: { live: false } }), 'compact').hint, 'Not available in this session');

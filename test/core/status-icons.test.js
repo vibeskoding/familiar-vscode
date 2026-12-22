@@ -150,3 +150,13 @@ test('the only blue status mark is the needs-input dot of the tab icon', () => {
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /charts\.blue/, file);
   }
 });
+
+test('every glyph leaves 3 px to the tree guide on the box\'s first pixel, with one centre and diameter for all', () => {
+  // Outer radius 5.5: left edge 4 (guide 1 px, then 3 px clear), right edge 15.
+  const [x, y] = [9.5, 8];
+  for (const [name, text] of Object.entries(images())) {
+    const circles = [...text.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)];
+    for (const c of circles) assert.deepEqual([Number(c[1]), Number(c[2])], [x, y], name);
+    if (!circles.length) assert.match(text, /transform-origin:9\.5px 8px/, `${name}: the arc turns about the same centre`);
+  }
+});

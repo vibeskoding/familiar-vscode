@@ -525,3 +525,11 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 **Why.** The measured count is 2.6 to 3.2 layouts per frame with the late-picture fix and 2.9 to 3.5 without it, so the count cannot tell a fixed build from a broken one; the old limit sat at the measured value and flaked under load. The metrics that do discriminate (rows reinserted, main-thread ms per frame) keep their limits. The product fix is real: the list's ResizeObserver watches the border box, so the correction runs before paint, and a new test (a real image decoded late above the view, 12 runs on a 4x slowed CPU) fails when the correction is removed. `scroll-anchor.test.js` ran 15 of 15 consecutive times without a failure. Data: the comment in the test.
 
 **Undo.** Set the limit back to 3 in `scroll-perf.test.js`; expect load flakes.
+
+## D-9c. Both approval settings default on in the development line (2026-12-22, owner order)
+
+**Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": true` (machine scope stays). The terminal setting's first-run question (O-4d) became one information notice, shown once per profile. The key route is as built and reviewed: closed key table, identity from the job-file `needs` line (one-line Bash, Read, WebFetch), CLI 2.1.348 up to below 2.2.0, fail closed.
+
+**Why.** The owner is the risk owner and accepted the dogfood period that the independent review required for default-on ("then fix it", after being told the approvals icon would often read "not watched").
+
+**Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.

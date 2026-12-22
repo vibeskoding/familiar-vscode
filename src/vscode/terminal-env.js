@@ -12,8 +12,8 @@
 const approvalPlugin = require('../core/approval-plugin');
 const pluginEnv = require('../core/plugin-env');
 
-/** The text a user reads before the variable is added (owner decision O-4d, 2026-12-22). */
-const CONSENT_TEXT = 'Familiar will add one environment variable to the terminals it opens so that approval requests from Claude Code sessions started there can be answered in the Familiar panel. You can turn it off at any time.';
+/** The one-time notice that the setting is on (owner order 2026-12-22: on by default in the development line, an information notice instead of a question). */
+const INFO_TEXT = 'Familiar now watches approval requests of Claude Code sessions started in Visual Studio Code terminals. Turn off in settings.';
 const RESTART_TEXT = 'Terminals that are already open keep their old environment: open a new terminal (or restart the open ones) for this to take effect.';
 const COLLECTION_DESCRIPTION = 'Familiar: lets approval requests of Claude Code sessions started in this terminal be answered in the Familiar panel.';
 
@@ -99,4 +99,4 @@ class TerminalEnv {
   }
 }
 
-module.exports = { TerminalEnv, STATES, CONSENT_TEXT, RESTART_TEXT, COLLECTION_DESCRIPTION };
+module.exports = { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT, COLLECTION_DESCRIPTION };

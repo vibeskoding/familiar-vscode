@@ -209,6 +209,29 @@ test('transcript.copy and transcript.clip put text on the clipboard; Copy takes 
   }
 });
 
+test('transcript.copied: the host tells the page whether the text reached the clipboard, and says nothing for a stale epoch', async () => {
+  const t = setup();
+  try {
+    writeSession(t, 1, sample().tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.copy', epoch, item: 1 });
+    panel.send({ v: 1, type: 'transcript.copy', epoch, item: 2 });
+    panel.send({ v: 1, type: 'transcript.copy', epoch: epoch + 1, item: 1 });
+    await waitFor(() => panel.got('transcript.copied').length >= 2, 'the answers');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(panel.got('transcript.copied').map((m) => [m.epoch, m.item, m.ok]), [[epoch, 1, true], [epoch, 2, false]]);
+    t.fake.vscode.env.clipboard.writeText = async () => { throw new Error('refused'); };
+    panel.send({ v: 1, type: 'transcript.copy', epoch, item: 1 });
+    await waitFor(() => panel.got('transcript.copied').length === 3, 'the failure answer');
+    assert.equal(panel.got('transcript.copied')[2].ok, false, 'a refused write is a failed copy, not an error of the transcript');
+    assert.equal(panel.got('transcript.status').filter((m) => m.status === 'error').length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('BMK: a bookmark toggles for a reply on the active chain only, is stored per machine as three fields, and Undo restores it', async () => {
   const t = setup({ fake: { answers: [] } });
   try {

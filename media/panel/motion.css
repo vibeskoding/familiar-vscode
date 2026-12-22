@@ -7,12 +7,22 @@
    holding them for an exit would delay focus and screen reader updates. */
 
 /* ---- hover fades ---- */
-.actions-row,
 .rewind,
 .table-actions,
 .code-copy,
 .row-diff {
   transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+/* The press of a bookmark or copy button: a short scale up and back (the duration is 0s under reduced motion, which ends it at once). */
+@keyframes mo-press {
+  50% {
+    scale: 1.2;
+  }
+}
+
+.icon-button.pop {
+  animation: mo-press var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
 }
 
 /* Hover fills of header buttons, menu rows, list rows and chips, and the border of the composer box (UNMEASURED; at most 150 ms). */
@@ -26,6 +36,29 @@
 .bm-row,
 .bm-seg {
   transition: background-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+.actions-row > * {
+  transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out) var(--familiar-mo-dur-linger), background-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+/* The row's clicks come back after the same linger as the fade, and at once when the pointer arrives. */
+.actions-row:not(.always) {
+  transition: pointer-events calc(var(--familiar-mo-dur-linger) * 0) linear var(--familiar-mo-dur-linger);
+  transition-behavior: allow-discrete;
+}
+
+.actions-row.always > *,
+.tx-item:hover > .actions-row > *,
+.tx-item:has(> .actions-row :focus-visible) > .actions-row > *,
+.actions-row > [data-state],
+.tx-item:hover > .actions-row:not(.always),
+.tx-item:has(> .actions-row :focus-visible) > .actions-row:not(.always) {
+  transition-delay: calc(var(--familiar-mo-dur-linger) * 0);
+}
+
+.actions-row [data-act="copy"] svg {
+  transition: opacity var(--familiar-mo-dur-fade) var(--familiar-mo-ease-out);
 }
 
 .cmp-box {

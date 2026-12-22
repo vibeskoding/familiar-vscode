@@ -293,8 +293,18 @@ class Transcripts {
 
   async onCopy(entry, msg) {
     const tx = this.current(entry, msg);
-    const text = tx ? await tx.session.textOf(msg.item) : undefined;
-    if (text) await this.open.copy(text);
+    if (!tx) return;
+    const text = await tx.session.textOf(msg.item);
+    let ok = false;
+    if (text) {
+      try {
+        await this.open.copy(text);
+        ok = true;
+      } catch {
+        // The clipboard refused: the page is told, and shows it on the button.
+      }
+    }
+    this.post(entry, panelProtocol.message('transcript.copied', { epoch: tx.session.epoch, item: msg.item, ok }));
   }
 
   async onOpen(entry, msg) {

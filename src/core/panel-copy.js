@@ -104,6 +104,8 @@ const COPY = Object.freeze({
   'trn.copy': 'Copy',
   'trn.quote': 'Quote',
   'trn.copied': 'Copied',
+  'trn.copy.failed': 'Copy failed',
+  'trn.bookmarked': 'Bookmarked',
   'trn.sel.aria': 'Selection actions',
   'trn.sel.side': 'Side question',
   'trn.bookmark': 'Bookmark this reply',

@@ -50,7 +50,9 @@ class StandIn {
       const found = await this.session.imageOf(msg.item, msg.n);
       await this.page.post(protocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
     } else if (msg.type === 'transcript.copy') {
-      this.calls.copies.push(await session.textOf(msg.item));
+      const copied = await session.textOf(msg.item);
+      this.calls.copies.push(copied);
+      await this.page.post(protocol.message('transcript.copied', { epoch: msg.epoch, item: msg.item, ok: Boolean(copied) }));
     } else if (msg.type === 'transcript.full') {
       const text = await session.resultOf(msg.item, msg.row, msg.part);
       if (text !== undefined) await this.page.post(protocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, ...(msg.part ? { part: msg.part } : {}), text }));

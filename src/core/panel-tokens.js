@@ -193,6 +193,8 @@ const SIZES = Object.freeze({
   'tx-action-end-extra': '3.5px',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
+  // The transparent strip that joins the rewind icon to its bubble, so the hover is not lost between them.
+  'tx-rewind-bridge': '6px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
   // shares the column of the rewind icon, under it.
   'tx-thumb-w': '25px',
@@ -301,6 +303,7 @@ const COLOURS = Object.freeze({
   // The accent border of a pending permission, question or plan card (N-54): the activity role's value, kept in step by panel-brand.test.js.
   'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
+  'done-ink': 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   // A blocked call (LC-204, LC-209): its dot, its pill text and the group's count; the pill fill. Measured values in FIXED (dark).
   blocked: 'var(--vscode-editorWarning-foreground)',
@@ -454,6 +457,7 @@ const FIXED = Object.freeze({
     'agt-hover': '#292A2B',
     'agt-tree': '#414243',
     'agt-divider': '#2E2F30',
+    'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
     'agt-done': '#5FB983',
     'agt-box-fill': '#171819',
     'agt-box-border': '#323334',

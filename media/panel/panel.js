@@ -22,6 +22,9 @@
     api.setState(state);
   }
 
+  // ---- E3 ---- The transcript and the composer scripts share this page's one VS Code api (it can be acquired only once).
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember });
+
   function setLabel(button, text) {
     button.setAttribute('aria-label', text);
     button.title = text;
@@ -112,5 +115,7 @@
     el.bookmark.focus();
   });
 
-  post('ready');
+  // The other scripts of the page run before DOMContentLoaded, so their listeners exist when the host answers `ready`.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => post('ready'));
+  else post('ready');
 }());

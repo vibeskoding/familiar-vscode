@@ -2,7 +2,7 @@
 
 One row per user-visible feature of the Familiar chat panel (the 2.0 panel), including small ones: settings, copy changes and fixes that change what the user sees. Kept for the mobile app (owner's rule: mobile never lacks a feature the desktop has, unless a platform difference is recorded in the last column). Maintained by the spec side; updated at every install and whenever a builder pushes a branch.
 
-**Head when this version was written:** `origin/feat/panel-int` `baf6e53` (2026-12-22, updated after 7be6553). Branch states are read from git (merged = ancestor of that head; pushed = on origin, not in the head).
+**Head when this version was written:** `origin/feat/panel-int` `d00a6d3` (install 13, 2026-12-22). Branch states are read from git; "installed" means in the build installed at that head.
 
 Seeded on 2026-12-22 from the branch list and merge history of `feat/panel-int`, `CHANGELOG.md` (Unreleased) and the contract. The status and branch columns are checked against git; the one-line "what the user sees" is the spec side's reading and is corrected as builders report.
 
@@ -18,14 +18,14 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-004 | Sticky prompt | sticky-prompt | The current prompt stays at the top while its reply scrolls under a fade; click goes back to it | merged | trn.* | both |
 | F-005 | Markdown: text, lists, links, bold | ui-markdown | Body #BFBFBF, bold #D6D6D6, links in the link colour, file names that open the file | merged | link.*, fmt.* | both |
 | F-006 | Tables | tables, tables-2, tables-3 | Rounded bordered tables that shrink to content, wrap cells, scroll sideways when wide, copy button (above the table below 640 px) | merged | tbl.* | both |
-| F-007 | Inline code chips | inline-code, inline-code-gap, ui-type | Brighter chip with a border, tight padding (reference-based height 17), editor font first (OD-21) | pushed (feat/ui-type a8a1ca4: chip padding 2 px, height 17, editor font first, OD-21) | code.* | both |
+| F-007 | Inline code chips | inline-code, inline-code-gap, ui-type | Brighter chip with a border, tight padding (reference-based height 17), editor font first (OD-21) | installed (d00a6d3) | code.* | both |
 | F-008 | Code blocks | ui-markdown | Bordered block with language label, copy button, syntax colours, no size limit | merged | code.* | both |
 | F-009 | Mermaid diagrams (colours: one palette, Gantt like the reference) | ui-mermaid | Flowchart and sequence diagrams drawn in a rounded box with Show source, Expand and Copy; Expand opens a zoomable editor tab | merged | code.*, fmt.* | both (expand view is desktop) |
-| F-010 | Reply action row | polish-action, fix/response-actions | Copy and Bookmark under a finished reply, time at the right; the row stays under the pointer, a green bookmark, a copy check that fades | pushed (fix/response-actions 47b8593) | trn.* | both |
+| F-010 | Reply action row | polish-action, fix/response-actions | Copy and Bookmark under a finished reply, time at the right; the row stays under the pointer, a green bookmark, a copy check that fades | installed (d00a6d3) | trn.* | both |
 | F-011 | Selection toolbar | (Unreleased, Added) | Selecting text shows Copy, Quote and Side question next to the selection | merged | sq.*, trn.* | desktop (pointer), mobile needs a touch form |
 | F-012 | Quote into the box | ui-markdown | Quote puts the lines into the message box with a `> ` prefix | merged | trn.* | both |
 | F-013 | Live arrival fade | feat/smooth-arrival, fix/scroll-anchor-late | A block that arrives live fades in briefly and a tall one reads from its first line; late height changes above the view are corrected in the same frame | merged | none | both |
-| F-014 | Scroll behaviour | scroll-anchor, scroll-perf | Follows the end, a scroll-to-bottom button with a new-content dot, no jump when rows change above | merged; jump button follow-up pushed (fix/jump-button a386e34) | trn.* | both |
+| F-014 | Scroll behaviour | scroll-anchor, scroll-perf | Follows the end, a scroll-to-bottom button with a new-content dot, no jump when rows change above | installed (d00a6d3) | trn.* | both |
 | F-015 | Compaction divider | ui-context | A divider line "Conversation compacted . 168k to 12k tokens . auto" with a chevron | merged | trn.* | both |
 | F-016 | Shell lines (`!cmd`) | ui-toolbody | "You ran a command" row with the command and its collapsible output | merged | shell.* | both |
 
@@ -37,7 +37,7 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-021 | Nested tool rows | ui-toolbody, row-chevron | Rows with kind, description, meta and a chevron right after the text (OD-20), path on a second line for reads | merged | tool.* | both |
 | F-022 | Command card and hook output | ui-toolbody, row-colours | Command in a card with program names bold, hook output in a lighter band | merged | tool.*, shell.* | both |
 | F-023 | Diff snippets | ui-toolbody, row-colours | Edit and write rows with line numbers, red and green tints, word highlight, syntax colours | merged (colours: row-colours) | diff.* | both |
-| F-024 | Blocked rows | row-colours | Amber dot and an amber "Blocked" pill, amber group mark and "N blocked" | merged; pill alignment pushed (fix/row-colours bd60697) | tool.* | both |
+| F-024 | Blocked rows | row-colours | Amber dot and an amber "Blocked" pill, amber group mark and "N blocked" | installed (d00a6d3) | tool.* | both |
 | F-025 | Send-message rows | ui-toolbody | Row with the recipient and subject, a body card, a mono footer, a status line | merged | tool.* | both |
 | F-026 | Thinking rows | ui-toolbody, row-colours | Grey dot and "Thought for {time}", no chevron at rest | merged | tool.*, trn.* | both |
 | F-027 | Image previews and viewer | image-preview, image-viewer | Thumbnails in bubbles and chips, a viewer tab with zoom | merged | imv.* | both |
@@ -55,12 +55,12 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-043 | Stop button | ui-attach | Solid coral square on a dark glyph while working | merged | cmp.* | both |
 | F-044 | Attachments | ui-attach | Chips for files and images, paste and drop, `[Image #N]` tokens, files kept while the session exists | merged | composer.attachOpenFile, composer.attachSelection, cmp.* | both (file chips are desktop) |
 | F-045 | Open file and selection chips | ui-attach | The open file and the selected text show as chips, sent as `@path` and `@path#Lstart-end` | merged | familiar.composer.attachOpenFile, familiar.composer.attachSelection | desktop |
-| F-046 | Cache clock | cache-clock | Clock with minutes, visible while a reply runs; warm, cooling, cold states | merged; working-clock rule pushed (fix/cache-clock 9450310) | st.* | both |
+| F-046 | Cache clock | cache-clock | Clock with minutes, visible while a reply runs; warm, cooling, cold states | installed (d00a6d3) | st.* | both |
 | F-047 | Context ring | ui-context | Ring in the footer from a share of the context window | merged | familiar.contextRing.threshold, st.* | both |
 | F-048 | Command menu | ui-select, polish-menus | Ctrl+K menu with sections, toggles, effort slider, model picker, version line | merged | menu.*, cmp.* | both (keyboard parts desktop) |
 | F-049 | Keyboard | ui-keys, e5b-keys | Ctrl+K, Esc closes a popover then stops the turn, Focus the Message Box, no default key bindings | merged | commands | desktop |
 | F-050 | Waiting strip and hints | waiting-strip, hints-working | A strip when a request is waiting, working-line hints, no Esc hint (OD-14) | merged | work.*, st.* | both |
-| F-051 | Task list header button and popover | feat/todo-header | A checklist icon next to the context text, only while there is a list; hover gives a text summary, click opens a popover under it (replaces the dock) | building | todo.*, hdr.todo | both |
+| F-051 | Task list header button and popover | feat/todo-header | A checklist icon next to the context text, only while there is a list; hover gives a text summary, click opens a popover under it (replaces the dock) | installed (d00a6d3) | todo.*, hdr.todo | both |
 | F-052 | Side question | ui-btw | A popup that asks a question outside the session | merged | sq.* | both |
 | F-053 | Plan mode | ui-plan | Plan document, approval card, mode label | merged | card.*, cmp.* | both |
 | F-054 | Empty and error states | ui-empty, ui-errors | Empty session welcome, error, interrupted and offline rows | merged | new.*, err.* | both |
@@ -70,20 +70,20 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 
 | ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
 |---|---|---|---|---|---|---|
-| F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | pushed (feat/approvals-icon 8424db9, with fix/approvals-default 238797c, fix/approvals-gate 2f12dd4, fix/approvals-button-safe) | st.*, hdr.* | both |
-| F-078 | Header context text | feat/header-context (1c2a5f0) | "861k/1M 86%" after the title (warning from 80 %, danger from 95 %), hidden at 480 px and below | pushed | hdr.ctx, st.* | both |
-| F-079 | Background-tasks chip | feat/header-context (1c2a5f0) | "{n} tasks" chip before the agents chip; opens the Agents modal at Background tasks | pushed | agt.*, cmp.* | both |
+| F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | installed (d00a6d3) | st.*, hdr.* | both |
+| F-078 | Header context text | feat/header-context (1c2a5f0) | "861k/1M 86%" after the title (warning from 80 %, danger from 95 %), hidden at 480 px and below | installed (d00a6d3) | hdr.ctx, st.* | both |
+| F-079 | Background-tasks chip | feat/header-context (1c2a5f0) | "{n} tasks" chip before the agents chip; opens the Agents modal at Background tasks | installed (d00a6d3) | agt.*, cmp.* | both |
 | F-060 | Header | polish-hdr, header | Title, +added -removed pill, bookmark, history, new session | merged | hdr.* | both |
 | F-061 | History popover | e7, polish-hdr | Search row and sessions with their time, under the title row | merged | hist.* | both |
 | F-062 | Bookmarks pane | panel-e7b, polish-bmk | Bookmarked replies of the session, Show in session, undoable removal; a picker of all sessions' bookmarks | merged | bm.*, command familiar.bookmarks | both |
 | F-063 | Floating layout | ui-layout, dock-height | Header and composer float over a full-height transcript; the dock never exceeds about 60 % of the panel | merged | none | desktop layout (mobile has its own) |
-| F-064 | Agents modal | ui-agents, ui-agents-modal, fix/agents-state | A centred dialog listing the main agent, sub-agents (status, time, tokens), background tasks; detail view with report, prompt, tool calls, Open transcript; narrow and wide | merged; state rule and measured metrics pushed (fix/agents-state 1a3ee55) | agt.* | both |
+| F-064 | Agents modal | ui-agents, ui-agents-modal, fix/agents-state | A centred dialog listing the main agent, sub-agents (status, time, tokens), background tasks; detail view with report, prompt, tool calls, Open transcript; narrow and wide | installed (d00a6d3) | agt.* | both |
 | F-065 | Agents chip | ui-context | "N agents" with a three-dot mark in the footer; opens the modal | merged | agt.*, cmp.* | both |
 | F-057 | Model menu and two-step picker | ui-model (new branch) | The footer model button opens a menu with the models (description and price per row), a check on the current one, an Effort slider and an Ultracode toggle; our picker chooses the family first, then the version | planned (contract LC-360 to LC-362) | cmp.*, menu.* | both |
 | F-058 | Commands menu complete and working | ui-model (new branch) | Sections Context, Session, Model, Customize, Settings, Account, Support with hints, toggles, slider and the version line; every row works (FC-MNU-20) | planned (contract LC-350 to LC-359, Q-28 open) | menu.*, cmp.*, st.* | both (some rows host-only) |
-| F-066 | Decision digest | digest-core, digest-ui | An assistant reply that ends with a `familiar-digest` block gets answer buttons; a "Decisions" chip in the status row; a dialog listing open and decided items | merged; follow-ups pushed (feat/digest-ui 684538b) | familiar.digest.enabled, familiar.digest.answerMode, dgv.* | both |
-| F-067 | Needs-you banner and tab badge | feat/tab-badge | A bar when something needs you; a badge on the chat panel tab | pushed (feat/tab-badge 4d30b4f, fix/badge-shared 1695175) | st.* | both |
-| F-068 | File links | feat/file-links | Paths in the text open the file; the host resolves and stats them | pushed (feat/file-links c0caac7) | link.* | host |
+| F-066 | Decision digest | digest-core, digest-ui | An assistant reply that ends with a `familiar-digest` block gets answer buttons; a "Decisions" chip in the status row; a dialog listing open and decided items | installed (d00a6d3) | familiar.digest.enabled, familiar.digest.answerMode, dgv.* | both |
+| F-067 | Needs-you banner and tab badge | feat/tab-badge | A bar when something needs you; a badge on the chat panel tab | installed (d00a6d3) | st.* | both |
+| F-068 | File links | feat/file-links | Paths in the text open the file; the host resolves and stats them | installed (d00a6d3) | link.* | host |
 
 ## 5. Sessions, open flow and hand-off (extension)
 
@@ -95,8 +95,8 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-073 | Status column ring | ui-brand | A working session shows a ring with a turning amber arc | merged | none | desktop (tree) |
 | F-074 | Instant send | latency | The working line and Stop appear in the same frame; first byte about 250 ms after the press | merged | work.* | host |
 | F-075 | No artificial limits | no-limits | No caps on images, sizes, paths, commands or diagrams; context window is the only limit | merged | none | both |
-| F-076 | Transcript text antialiasing | fix/lcd-text | Transcript text is drawn with LCD subpixel antialiasing like the reference (body 0.52, bubbles 0.53 of the ink pixels fringed) | pushed (6804c73, verified on a render) | none | desktop |
-| F-077 | Row click target | fix/row-click-target | A tool or agent row opens from a click anywhere on the row | pushed (2a55293) | none | both |
+| F-076 | Transcript text antialiasing | fix/lcd-text | Transcript text is drawn with LCD subpixel antialiasing like the reference (body 0.52, bubbles 0.53 of the ink pixels fringed) | installed (d00a6d3) | none | desktop |
+| F-077 | Row click target | fix/row-click-target | A tool or agent row opens from a click anywhere on the row | installed (d00a6d3) | none | both |
 
 ## 6. How to update
 

@@ -1,6 +1,7 @@
 'use strict';
 // The host side of the pictures of a reply (no `vscode` import): which addresses the reply's text names, where each one really points and
-// whether that is inside the session's folder, and the bytes of the file when it is a picture. Symlinks are resolved before the decision.
+// whether that is inside the session's folder, and the bytes of the file when it is a picture. Symlinks are resolved before the decision,
+// one at a time (safe-path.js), so a link never leads to a network share that the user's own folders do not hold.
 // Nothing is read but the named file, and only bytes that look like a picture leave this module.
 const path = require('path');
 const fs = require('fs');
@@ -9,12 +10,14 @@ const { Marked } = require('marked');
 const { openRegular } = require('./util');
 const { localImageRef, refKey } = require('./image-ref');
 const { resolveWritten, inspect } = require('./file-target');
+const { realpathNoShare } = require('./safe-path');
 
 /** The largest file whose base64 fits the page message (panel-protocol `MAX_PICTURE_CHARS`): a ceiling of the channel, not a choice. */
 const MAX_FILE_BYTES = Math.floor(2 ** 28 / 4) * 3;
 /** How far into a file the opening `<svg` tag is looked for, past a prolog and comments. */
 const SVG_PROLOG_CHARS = 65536;
-const SVG_PROLOG = /^(?:\s|<\?[^]*?\?>|<!--[^]*?-->|<!DOCTYPE[^>[]*(?:\[[^]*?\])?[^>]*>)*/i;
+// Linear on any input: no two parts of the DOCTYPE branch can take the same character, so a file that never closes it costs one pass.
+const SVG_PROLOG = /^(?:\s|<\?[^]*?\?>|<!--[^]*?-->|<!DOCTYPE[^>[]*(?:\[[^\]]*\][^>]*)?>)*/i;
 
 /** The image addresses of the Markdown `text` that may name a local file, by key. O(length). */
 function imageRefs(text) {
@@ -62,15 +65,13 @@ const within = (root, file) => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
-/** The real paths of the folders that exist. */
+/** The real paths of the folders that exist (the user's own folders, so each is trusted for itself). */
 async function realFolders(folders) {
   const out = [];
   for (const folder of new Set(folders.filter(Boolean))) {
-    try {
-      out.push(await fs.promises.realpath(folder));
-    } catch {
-      // A folder that is gone holds nothing.
-    }
+    // A folder that is gone holds nothing.
+    const real = await realpathNoShare(folder, [folder]).catch(() => undefined);
+    if (real) out.push(real);
   }
   return out;
 }
@@ -86,7 +87,7 @@ async function locate(href, places, folders) {
     for (const place of places) {
       const { abs } = resolveWritten(written, place);
       if (!abs) continue;
-      const found = await inspect(abs);
+      const found = await inspect(abs, [place.cwd, place.home, place.fallback]);
       if (found.state !== 'exists') continue;
       const real = found.real || abs;
       return { real, inside: roots.some((root) => within(root, real)) };

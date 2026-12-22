@@ -42,6 +42,19 @@ test('sniff: by content, never by name', () => {
   for (const no of ['', '-----BEGIN OPENSSH PRIVATE KEY-----', '<html><svg>', '<svgfoo>', 'text <svg>']) assert.equal(sniff(Buffer.from(no)), undefined, no);
 });
 
+test('sniff: an unfinished prolog costs one pass, not one per character', () => {
+  const hostile = ['<!DOCTYPE', '<!DOCTYPE [', '<!DOCTYPE []', '<!--', '<?', '<!DOCTYPE>', '<!DOCTYPE '];
+  for (const start of hostile) {
+    for (const bytes of [Buffer.from(start + 'a'.repeat(65536)), Buffer.from(start.repeat(Math.ceil(65536 / start.length)))]) {
+      const began = performance.now();
+      assert.equal(sniff(bytes), undefined, start);
+      const ms = performance.now() - began;
+      assert.ok(ms < 100, `${start}: ${ms} ms`);
+    }
+  }
+  assert.equal(sniff(Buffer.from('<!DOCTYPE svg [ <!ENTITY a "b"> ]>\n<svg/>')), 'image/svg+xml');
+});
+
 test('locate: symlinks are resolved before inside or outside is decided; traversal, missing files and folders are handled', async () => {
   const base = tempDir('render-media-');
   const session = path.join(base, 'session');
@@ -95,6 +108,25 @@ test('locate: no form of a network address in a reply reaches the file system', 
   ];
   for (const href of forms) assert.equal(await locate(href, [{ cwd: session, home: session }], [session]), undefined, href);
   assert.deepEqual(asked.filter((file) => file !== session && /host/.test(file) && /^[\\/]{2}/.test(file)), []);
+});
+
+test('locate: a link to a network share is read as a link and never followed there', async (t) => {
+  const session = tempDir('render-media-share-');
+  // On this platform `//host/share` is written like a share; the link only has to name it.
+  fs.symlinkSync('//host/share/a.png', path.join(session, 'direct.png'));
+  fs.symlinkSync('direct.png', path.join(session, 'chain.png'));
+  fs.symlinkSync('//host/share', path.join(session, 'folder'));
+  const asked = [];
+  for (const name of ['realpath', 'stat', 'lstat', 'open']) {
+    const real = fs.promises[name];
+    t.mock.method(fs.promises, name, (file, ...rest) => {
+      asked.push(String(file));
+      return real(file, ...rest);
+    });
+  }
+  for (const href of ['direct.png', 'chain.png', 'folder/a.png']) assert.equal(await locate(href, [{ cwd: session, home: session }], [session]), undefined, href);
+  assert.ok(asked.includes(path.join(session, 'direct.png')), 'the link itself was looked at');
+  assert.deepEqual(asked.filter((file) => file.startsWith('//')), []);
 });
 
 test('withNamespace: added once, only on the root', () => {

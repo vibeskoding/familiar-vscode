@@ -430,6 +430,18 @@
   display: inline;
 }
 
+/* Narrowest footer: the mode is its glyph alone, and Queue is a 26 square with its glyph (both keep a target of 24 or more). */
+.cmp-mode[data-short="icon"] .cmp-mode-name,
+.cmp-mode[data-short="icon"] .cmp-mode-short,
+.cmp-queue[data-short="true"] .cmp-queue-text {
+  display: none;
+}
+
+.cmp-queue[data-short="true"] {
+  width: var(--familiar-cmp-action-size);
+  padding: 0;
+}
+
 /* Context ring: a circle, filled clockwise by the share of the context in use. */
 .cmp-ring-svg {
   transform: rotate(-90deg);

@@ -9,6 +9,7 @@ const path = require('path');
 const browser = require('./browser');
 const panelCopy = require('../../src/core/panel-copy');
 const protocol = require('../../src/core/panel-protocol');
+const composerSession = require('../../src/core/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -29,9 +30,10 @@ test.after(async () => {
 });
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A full valid composer.session: the host's own builder fills every field, so a field added to the schema cannot leave this stale. `extra` overrides. */
 const SESSION = (extra = {}) => protocol.message('composer.session', {
-  live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
-  model: 'opus-4', effort: 'high', tokens: null, agents: 0, ringAt: 25, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+  ...composerSession.sessionPayload({ row: { id: 'job' }, nowMs: Date.now(), cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' }),
+  ...extra,
 });
 
 /** A page with the composer, `posted` collecting what it sends to the host, and a transcript of `status` with `n` rows. */

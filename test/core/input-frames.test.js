@@ -54,3 +54,12 @@ test('rewind is Esc twice as two writes, each a known frame, with a gap inside t
   for (const piece of frames.REWIND) assert.equal(frames.isKnownFrame(piece), true);
   assert.ok(frames.REWIND_GAP_MS > 0 && frames.REWIND_GAP_MS < 500);
 });
+
+test('a text that ends in an @ mention gets a space, so Enter submits instead of picking a file completion', () => {
+  for (const text of ['@/tmp/a.png', 'look\n@/tmp/a.png', 'look\n@"/tmp/with space.png"', 'see @src']) {
+    assert.equal(frames.pasteFrame(text), `${frames.PASTE_START}${text} ${frames.PASTE_END}${frames.CR}`, text);
+  }
+  for (const text of ['hello', '@/tmp/a.png\nlook', 'mail a@b.example', 'at @ the end @']) {
+    assert.equal(frames.pasteFrame(text), `${frames.PASTE_START}${text}${frames.PASTE_END}${frames.CR}`, text);
+  }
+});

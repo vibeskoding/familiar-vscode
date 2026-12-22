@@ -137,6 +137,17 @@ for (const [width, scrolls] of [[320, true], [1190, false]]) {
   });
 }
 
+test('a no-break word in a cell carries no spacing of its own (it once took the notebook preview\'s box)', { skip }, async () => {
+  const page = await open(900, OWNER);
+  try {
+    const gaps = await page.evaluate("[...document.querySelectorAll('.md .table .nb')].map((e) => { const s = getComputedStyle(e); return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.marginLeft) + parseFloat(s.marginRight); })");
+    assert.ok(gaps.length > 0, 'the table has no-break words');
+    assert.equal(Math.max(...gaps), 0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('a small table is as wide as its content, centred, and amounts end aligned', { skip }, async () => {
   const page = await open(900, SMALL);
   try {

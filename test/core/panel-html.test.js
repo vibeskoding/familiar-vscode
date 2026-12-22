@@ -77,14 +77,14 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 6);
+  assert.equal(buttons.length, 5);
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 7);
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 6);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -162,9 +162,8 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 24, 'six header icons and eighteen of the transcript');
+  assert.equal(Object.keys(icons.ICONS).length, 23, 'five header icons and eighteen of the transcript');
   for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
-  assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 
@@ -184,6 +183,10 @@ test('the webview scripts read the version from the page, build no markup from m
   const withInner = files.filter((f) => /innerHTML/.test(read('src', 'webview', f))).sort();
   assert.deepEqual(withInner, ['colour.js', 'diagram.js', 'dom.js', 'markdown.js']);
   const all = `${header}\n${page}`;
-  for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
+  // `changes.files` (the host's quick pick of the edited files) lost its header button: the pill opens the changes view (FC-HDR-08). The host
+  // handler stays until the owner decides whether to remove it; no page script sends it.
+  const hostOnly = ['changes.files'];
+  for (const type of Object.keys(protocol.INBOUND).filter((t) => !hostOnly.includes(t))) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
+  assert.equal(all.includes("'changes.files'"), false, 'no script sends changes.files');
   for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);
 });

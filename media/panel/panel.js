@@ -8,7 +8,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    editedFiles: byId('edited-files'), bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
+    bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -102,8 +102,10 @@
   });
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
-  el.pill.addEventListener('click', () => post('diff.open'));
-  el.editedFiles.addEventListener('click', () => post('changes.files'));
+  // The not-counted dash opens nothing (FC-HDR-14); a figure opens the changes view (FC-HDR-08).
+  el.pill.addEventListener('click', () => {
+    if (!el.pill.classList.contains('off')) post('diff.open');
+  });
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');

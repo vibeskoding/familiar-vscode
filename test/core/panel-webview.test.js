@@ -22,7 +22,7 @@ class Element {
     this.title = '';
     this.listeners = {};
     this.classes = new Set();
-    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)) };
+    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)), contains: (name) => this.classes.has(name) };
   }
 
   setAttribute(name, value) {
@@ -59,7 +59,6 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
-    'edited-files': new Element(page, 'edited-files'),
     'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     pane: new Element(page, 'pane'),
@@ -147,12 +146,20 @@ test('the pill: hidden without a diff, only the added figure when nothing was re
   assert.equal(t.el.pill.hidden, true);
 });
 
-test('clicks: the pill asks for the changes, the edited-files button asks for the session\'s edited files (the History button belongs to history.js)', () => {
+test('clicks: the pill opens the changes view; the not-counted dash opens nothing; there is no separate edited-files button', () => {
   const t = load();
   t.clear();
   t.el.pill.emit('click');
-  t.el['edited-files'].emit('click');
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'changes.files' }]);
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }]);
+  t.clear();
+  t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
+  t.el.pill.emit('click');
+  assert.deepEqual(t.page.posted, [], 'a click on the dash does nothing');
+  t.host({ v: V, type: 'diff', diff: { added: '+1', removed: null, aria: 'a', tip: 't' } });
+  t.el.pill.emit('click');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }], 'a figure opens it again');
+  assert.equal(SOURCE.includes('edited-files'), false);
+  assert.equal(SOURCE.includes('changes.files'), false);
 });
 
 test('a state message is saved for a reload and shows nothing; one without a title is ignored', () => {

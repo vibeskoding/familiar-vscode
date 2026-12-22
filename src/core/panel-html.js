@@ -131,7 +131,6 @@ ${sprite()}
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
-        ${iconButton({ id: 'edited-files', icon: 'files', label: t('hdr.files') })}
         ${bookmark}
         ${history}
         ${addDir}

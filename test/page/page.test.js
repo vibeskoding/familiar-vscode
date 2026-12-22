@@ -927,3 +927,25 @@ test('Show the full text: a message to another agent, a hook text and a tool des
     await done();
   }
 });
+
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, add folder, new session, and no Files edited button', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t, { width: 900 });
+  try {
+    await page.post({ type: 'init', state: { title: 'Docs sweep' }, diff: { added: '+589', removed: '−77', aria: 'a', tip: 't' }, controls: { addDir: 'enabled', newChat: 'enabled' } });
+    const boxes = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('.header .actions > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id, r.width, r.height, r.left + r.width / 2]; }))"));
+    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'add-dir', 'new-chat']);
+    for (const [id, width, height] of boxes) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
+    for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i][3] - boxes[i - 1][3], 30, `${boxes[i][0]} is 30 from the one before`);
+    assert.equal(await count(page, '#edited-files'), 0);
+    const pill = JSON.parse(await page.evaluate("JSON.stringify(document.getElementById('pill').getBoundingClientRect().right <= document.getElementById('bookmark').getBoundingClientRect().left)"));
+    assert.equal(pill, true, 'the pill sits before the bookmark');
+    assert.equal(await page.evaluate("getComputedStyle(document.getElementById('pill-removed')).display !== 'none'"), true, 'both figures when both are non-zero');
+    await page.post({ type: 'diff', diff: { added: '+12', removed: null, aria: 'a', tip: 't' } });
+    assert.equal(await page.evaluate("document.getElementById('pill-removed').hidden"), true, 'no removed figure when none was removed');
+    await page.post({ type: 'diff', diff: { added: '–', removed: null, aria: 'why', tip: 'why', off: true } });
+    assert.equal(await page.evaluate("document.getElementById('pill').textContent"), '–', 'the dash sits in the same pill frame');
+  } finally {
+    await done();
+  }
+});

@@ -6,6 +6,7 @@
 // never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
+const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -118,6 +119,8 @@ const INBOUND = Object.freeze({
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // ---- E7b (Bookmarks pane) ----
+  ...BOOKMARK_INBOUND,
 });
 
 /** Host to webview. */
@@ -141,6 +144,8 @@ const OUTBOUND = Object.freeze({
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
+  // ---- E7b (Bookmarks pane) ----
+  ...BOOKMARK_OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */

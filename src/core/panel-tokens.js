@@ -39,6 +39,27 @@ const SIZES = Object.freeze({
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
   'pane-body-pad': '12px',
+  // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
+  // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
+  'bm-scope-row': '36px',
+  'bm-scope-height': '24px',
+  'bm-small-size': '12px',
+  'bm-row-inset-start': '9.5px',
+  'bm-row-inset-end': '13px',
+  'bm-row-height': '27px',
+  'bm-row-pitch': '32px',
+  'bm-row-pad': '7px',
+  'bm-row-radius': '4px',
+  'bm-twoline-height': '44px',
+  'bm-twoline-pitch': '48px',
+  'bm-list-max': '160px',
+  'bm-twoline-list-max': '192px',
+  'bm-divider-gap': '13px',
+  'bm-button-height': '24px',
+  'bm-button-pad-x': '10px',
+  'bm-button-radius': '4px',
+  'bm-undo-height': '28px',
+  'bm-empty-gap': '12px',
   // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
   // are kept as measured; ours are marked.
   'tx-body-line': '21px',

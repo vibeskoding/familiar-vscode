@@ -20,11 +20,29 @@ const COPY = Object.freeze({
   'hdr.addDir.off': 'No live chat to add a folder to',
   'addDir.pick.title': 'Choose a folder to add to this chat',
   'addDir.pick.button': 'Add folder',
-  'bm.title': 'Bookmarked replies',
-  'bm.close': 'Close bookmarked replies',
-  'bm.list.aria': 'Bookmarked replies, oldest first',
-  'bm.empty': 'No bookmarks in this chat yet',
-  'bm.empty.hint': 'Use the bookmark icon under a reply to save it here',
+  'bm.title': 'Bookmarks',
+  'bm.close': 'Close bookmarks',
+  'bm.list.aria': 'Bookmarks, oldest first',
+  'bm.list.aria.all': 'Bookmarks in all sessions, newest first',
+  'bm.empty': 'No bookmarks yet',
+  'bm.empty.hint': 'Use the bookmark icon under a reply to keep it here.',
+  'bm.empty.scope': 'No bookmarks in this session yet',
+  'bm.showAll': 'Show all sessions',
+  'bm.scope.aria': 'Bookmarks of',
+  'bm.scope.this': 'This session',
+  'bm.scope.all': 'All sessions',
+  'bm.show': 'Show in session',
+  'bm.remove': 'Remove bookmark',
+  'bm.ago': '{time} ago',
+  'bm.meta': '{title} · {time}',
+  'bm.gone.reply': 'Response no longer available',
+  'bm.gone.session': 'Session no longer available',
+  'bm.untitled': 'Untitled session',
+  'bm.detail.aria': 'Bookmarked reply',
+  'bm.cut': 'Only the first part of this reply is shown',
+  'bm.undo.aria': 'Bookmark removed',
+  'bm.pick.title': 'Bookmarks',
+  'bm.pick.placeholder': 'Search bookmarks',
   'hist.search': 'Search past chats',
   'hist.empty': 'No past chats yet',
   'hist.time.now': 'now',
@@ -150,14 +168,14 @@ const WORKING_VERBS = Object.freeze([
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
-  'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
+  'bm.title', 'bm.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
 const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.']);
-const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint']);
+const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */
 function fill(template, vars = {}) {

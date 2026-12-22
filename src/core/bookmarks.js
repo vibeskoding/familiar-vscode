@@ -31,6 +31,23 @@ class Bookmarks {
     this.store = store;
     this.now = now;
     this.list = cleanList(store.get(STORE_KEY));
+    this.listeners = new Set();
+  }
+
+  /** Call `fn()` after every change to the list (a save, a removal, an undo); returns the function that stops it. */
+  onDidChange(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** A copy of every bookmark as `{ session, id, at }`, oldest saved first. O(n). */
+  all() {
+    return this.list.map((b) => ({ ...b }));
+  }
+
+  /** Remove the bookmark of reply `id` of `sessionId`: resolves what was removed (for Undo), or undefined when there is none. */
+  async remove(sessionId, id) {
+    return this.has(sessionId, id) ? (await this.toggle(sessionId, id)).removed : undefined;
   }
 
   /** The entry ids bookmarked in `sessionId`, oldest saved first. */
@@ -72,8 +89,15 @@ class Bookmarks {
     return true;
   }
 
-  save() {
-    return Promise.resolve(this.store.update(STORE_KEY, this.list));
+  async save() {
+    await this.store.update(STORE_KEY, this.list);
+    for (const fn of [...this.listeners]) {
+      try {
+        fn();
+      } catch {
+        // A listener that fails must not undo a saved change.
+      }
+    }
   }
 }
 

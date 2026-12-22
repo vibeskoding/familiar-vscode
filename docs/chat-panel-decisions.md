@@ -402,6 +402,14 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 **Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).
 
+## D-rewind. Rewind asks, then drives the CLI's dialog; Copy beside it (2026-12-23, owner; amends D-bubble)
+
+**Decision.** A user bubble has Rewind to here and Copy at its right (owner; a gutter is always reserved there), the same small buttons as a reply's row; the time stays under the bubble. Rewind opens a confirmation in the panel. Only after it, Familiar presses Esc twice, Up to the message, Enter and the choice's digit in the CLI's dialog, reading the screen before every key (`src/core/rewind-screen.js`), for CLI 2.1.348 on Linux and macOS; anything else, or a screen that does not match, ends with the reason and "Open in Terminal".
+
+**Observed (CLI 2.1.348).** A draft in the CLI's box makes the first Esc pair clear it instead of opening the dialog (why the old Rewind often did nothing). A digit chooses at once. The CLI puts the old message back in its box and writes nothing to the transcript until the next prompt, so Familiar clears the box, cuts its own list and refills its composer; a window reload before that prompt shows the old messages again.
+
+**Copy.** The plain text holds only what the message shows. Pictures and files are remembered in Familiar's storage under a hash of that text, so a paste restores the chips; no path or marker is in the plain text. A webview cannot put files on the clipboard, and writes pictures as PNG only.
+
 ## D-9a. One answer key may reach a waiting session, after a click on its card (2026-12-22, owner order; amends D-9)
 
 **Owner order (2026-12-22, translated).** "The Familiar chat panel must be able to do approvals just like the terminal. Don't be silly. A user must not have to open the terminal just to approve." The plan is `docs/chat-panel/plan-e5b.md` with the evidence in `docs/chat-panel/spikes/confirmations.md`.

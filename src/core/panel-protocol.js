@@ -132,6 +132,9 @@ const SETTLED = { array: { string: 64 }, max: 1000 };
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
 const MAX_CLIP_CHARS = 67108864;
+/** What a rewind can restore, and how it can end (panel-rewind.js). */
+const REWIND_CHOICES = Object.freeze(['both', 'conversation', 'code']);
+const REWIND_RESULTS = Object.freeze(['done', 'busy', 'waiting', 'noLive', 'unsupported', 'noDialog', 'notFound', 'noOption', 'unconfirmed', 'changed', 'failed']);
 /** A picture to the page: base64 characters (the ceiling of one message, not a product limit; composer-protocol holds the same bound for a pasted image). */
 const MAX_PICTURE_CHARS = 2 ** 28;
 const MAX_URL_CHARS = 2048;
@@ -195,7 +198,9 @@ const INBOUND = Object.freeze({
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] } },
+  // Rewind to the prompt: `rewind` asks (the host answers `rewindAsk`), `rewindRun` is the confirmed choice (answered by `rewindResult`).
   'transcript.rewind': ITEM,
+  'transcript.rewindRun': { ...ITEM, choice: { enum: REWIND_CHOICES } },
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
@@ -287,6 +292,10 @@ const OUTBOUND = Object.freeze({
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM, terms: { optional: { array: { string: 400 }, max: 50 } } },
   'transcript.copied': { ...ITEM, ok: 'boolean' },
+  'transcript.rewindAsk': { ...ITEM, text: { string: MAX_CLIP_CHARS }, later: { int: [0, MAX_INDEX] }, edits: 'boolean', ready: 'boolean', reason: { optional: { enum: REWIND_RESULTS } } },
+  'transcript.rewindResult': { ...ITEM, result: { enum: REWIND_RESULTS } },
+  // A prompt with pictures or files copied: the page puts it on the clipboard (only a page can write a picture or HTML there).
+  'transcript.clipboard': { ...ITEM, text: { string: MAX_CLIP_CHARS }, pictures: { array: { shape: { n: { int: [1, MAX_INDEX] }, mime: { string: 40 }, data: { string: MAX_PICTURE_CHARS } } }, max: MAX_INDEX } },
   history: {
     query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, mode: { enum: HISTORY_MODES }, more: 'boolean',
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_N },

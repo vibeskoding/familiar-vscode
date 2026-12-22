@@ -10,6 +10,9 @@ const path = require('path');
 const vscode = require('vscode');
 const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
+const reuse = require('../core/reuse-message');
+const messageCopy = require('../core/message-copy');
+const { splitImageMentions, viewText } = require('../core/message-images');
 const panelProtocol = require('../core/panel-protocol');
 const sentImage = require('../core/sent-image');
 const { safeUrl } = require('../core/panel-links');
@@ -511,7 +514,12 @@ class Transcripts {
   async onCopy(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx) return;
-    const text = await tx.session.textOf(msg.item);
+    const found = tx.session.index.entries[msg.item];
+    if (found && found.kind === 'user') await this.copyPrompt(entry, tx, msg);
+    else await this.copyText(entry, tx, msg.item, await tx.session.textOf(msg.item));
+  }
+
+  async copyText(entry, tx, item, text) {
     let ok = false;
     if (text) {
       try {
@@ -521,7 +529,38 @@ class Transcripts {
         // The clipboard refused: the page is told, and shows it on the button.
       }
     }
-    this.post(entry, panelProtocol.message('transcript.copied', { epoch: tx.session.epoch, item: msg.item, ok }));
+    this.post(entry, panelProtocol.message('transcript.copied', { epoch: tx.session.epoch, item, ok }));
+  }
+
+  /**
+   * Copy of a sent message: its words as shown. With pictures or files, the page writes the clipboard (only it can hold a picture or HTML) and
+   * the files are kept behind the words, so a paste in the composer makes the same message again (message-copy.js).
+   */
+  async copyPrompt(entry, tx, { item, epoch }) {
+    const { session } = tx;
+    const raw = await session.textOf(item);
+    if (raw === undefined) return this.copyText(entry, tx, item, undefined);
+    const blocks = Math.max(0, await session.imageCountOf(item) - splitImageMentions(raw).names.length);
+    const parsed = reuse.parse(raw, { blocks });
+    parsed.text = viewText(parsed.text);
+    if (!parsed.files.length) return this.copyText(entry, tx, item, parsed.text);
+    const place = this.placeOf(entry);
+    const files = await reuse.locateAll(parsed.files, { place, trusted: [place.cwd, place.home] });
+    for (const file of files) if (file.block) Object.assign(file, this.attachmentsDir ? await messageCopy.saveBlock(session, item, file.block, this.attachmentsDir, 0o600) : { gone: true });
+    const pictures = [];
+    for (const [k, file] of files.entries()) {
+      if (file.kind !== 'image') continue;
+      const picture = await session.imageOf(item, k + 1, this.sentPicture(entry, true)).catch(() => undefined);
+      if (picture) pictures.push({ n: file.token || k + 1, mime: picture.mime, data: picture.data });
+      else file.gone = true;
+    }
+    const message = { text: parsed.text, files };
+    const alone = messageCopy.isOnePicture(message) && pictures.length === 1;
+    const text = alone ? '' : messageCopy.plainOf(message);
+    if (text) await messageCopy.remember(this.attachmentsDir, text, message);
+    if (entry.disposed || epoch !== session.epoch) return undefined;
+    this.post(entry, panelProtocol.message('transcript.clipboard', { epoch, item, text, pictures }));
+    return undefined;
   }
 
   async onOpen(entry, msg) {

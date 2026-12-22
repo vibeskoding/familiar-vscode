@@ -1,0 +1,160 @@
+'use strict';
+// The CLI's Rewind dialog (no `vscode` import): what its two screens say, and the drive through them. Observed 2026-12-23 on CLI 2.1.348:
+// Esc twice at an empty prompt opens the list ("Restore the code and/or conversation to the point before…", one row per prompt, "(current)"
+// last), with a draft in the box the first pair only clears it; Enter opens "Restore to the point before you sent this message:" with the
+// message quoted and numbered choices, and a digit chooses at once. After a restore the CLI puts the old message back in its prompt box and
+// writes nothing to the transcript. Every key is pressed only after the screen showed what it will act on. Another version: not driven.
+const { sessionScreen, READABLE } = require('./session-screen');
+const { SIGNED_VERSIONS } = require('./dialog-signatures');
+const { ESC, KEYS, REWIND_GAP_MS } = require('./input-frames');
+
+// The titles name what can be restored ("the code and/or conversation", "the conversation", or nothing).
+const LIST_TITLE = /Restore .*to the point before…/;
+const CONFIRM_TITLE = /Restore .*to the point before you sent this message/;
+/** The first and last line of either screen: the dialog is open while both are there, whatever it says in between. */
+const DIALOG_TITLE = /^\s*Rewind\s*$/;
+const DIALOG_FOOTER = /esc to (?:cancel|go back)/;
+const OPTIONS = Object.freeze({ 'Restore code and conversation': 'both', 'Restore conversation': 'conversation', 'Restore code': 'code' });
+const OPTION_ROW = /^\s*❯?\s*(\d)\. (Restore code and conversation|Restore conversation|Restore code)\s*$/;
+const RULE_ROW = /^─{10,}/;
+const PLACEHOLDER = /^(?:Try "|Press up )/;
+const WRAPPER = /^<\/?pasted_content\b[^>]*>$/;
+
+/** How long a screen may take to show what a key did (an attach is slow on a loaded machine). */
+const SETTLE_MAX_MS = 10000;
+const OPEN_MAX_MS = 6000;
+const POLL_MS = 150;
+/** The draft in the box takes one Esc pair and the dialog one more; a third covers a lost key. */
+const OPEN_ATTEMPTS = 3;
+
+const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
+const uncut = (s) => flat(s).replace(/…$/, '').trim();
+
+/** The first line of a prompt as the CLI's list shows it (without the CLI's own paste wrapper). */
+const firstLine = (text) => flat(String(text).split('\n').find((l) => l.trim() && !WRAPPER.test(l.trim())) || '');
+
+/** True when the row `shown` of the dialog can be the prompt whose first line is `first`. */
+const sameLine = (shown, first) => uncut(shown) !== '' && first.startsWith(uncut(shown));
+
+const texts = (rows) => rows.map((r) => r.text);
+const after = (lines, title) => {
+  const at = lines.findIndex((l) => title.test(l));
+  return at < 0 ? undefined : lines.slice(at + 1);
+};
+
+/** The list: `{ cursor, key }` (the row the cursor is on; `key` differs after any move), or undefined. O(rows). */
+function listOf(rows) {
+  const body = after(texts(rows), LIST_TITLE);
+  if (!body || !body.some((l) => l.includes('esc to cancel'))) return undefined;
+  const cursor = body.map((l) => /^\s*❯ (.*)$/.exec(l)).find(Boolean);
+  return cursor ? { cursor: cursor[1].trim(), key: body.map((l) => l.trimEnd()).join('\n') } : undefined;
+}
+
+/** The confirmation: `{ quote, options: { both?, conversation?, code? } }` (option number by kind), or undefined. O(rows). */
+function confirmOf(rows) {
+  const body = after(texts(rows), CONFIRM_TITLE);
+  if (!body || !body.some((l) => l.includes('esc to go back'))) return undefined;
+  const quote = body.map((l) => /^\s*│ (.*)$/.exec(l)).filter(Boolean).map((m) => m[1].trim()).filter((l) => !/^\(.* ago\)$/.test(l));
+  const options = {};
+  for (const line of body) {
+    const found = OPTION_ROW.exec(line);
+    if (found) options[OPTIONS[found[2]]] = found[1];
+  }
+  return { quote, options };
+}
+
+/** The text in the CLI's prompt box ('' when empty or a placeholder), or undefined when no prompt box is on the screen. O(rows). */
+function draftOf(rows) {
+  const lines = texts(rows);
+  const rules = lines.map((l, k) => (RULE_ROW.test(l) ? k : -1)).filter((k) => k >= 0);
+  if (rules.length < 2) return undefined;
+  const box = lines.slice(rules[rules.length - 2] + 1, rules[rules.length - 1]);
+  if (!box.length || !box[0].startsWith('❯')) return undefined;
+  const text = flat([box[0].slice(1), ...box.slice(1)].join(' '));
+  return PLACEHOLDER.test(text) ? '' : text;
+}
+
+/** True while the dialog is on the screen, in a form read or not. O(rows). */
+function dialogOf(rows) {
+  const lines = texts(rows);
+  const at = lines.findIndex((l) => DIALOG_TITLE.test(l));
+  return at >= 0 && lines.slice(at + 1).some((l) => DIALOG_FOOTER.test(l)) ? true : undefined;
+}
+
+/**
+ * Drive the rewind to the prompt whose first line is `first`, `skip` prompts with that same line further down. `io`: `press(bytes)` writes a
+ * known frame (throws when the session may no longer take keys), `look(match)` resolves the first value of `match(rows)` or undefined,
+ * `sleep`, `now`. Resolves `done`, `noDialog`, `notFound`, `noOption` (the CLI does not offer `choice` there) or `unconfirmed`; on every
+ * result but `done` and `unconfirmed` the dialog is closed again. O(prompts after the target) screen reads.
+ */
+async function driveRewind(io, { first, skip = 0, choice }) {
+  const until = async (match, maxMs = SETTLE_MAX_MS) => {
+    const end = io.now() + maxMs;
+    for (;;) {
+      const found = await io.look(match);
+      if (found !== undefined || io.now() >= end) return found;
+      await io.sleep(POLL_MS);
+    }
+  };
+  const escTwice = async () => {
+    await io.press(ESC);
+    await io.sleep(REWIND_GAP_MS);
+    await io.press(ESC);
+  };
+  const close = async (result) => {
+    // Confirmation, then list, then the prompt: at most one Esc each.
+    for (let n = 0; n < 2 && await io.look(dialogOf) !== undefined; n += 1) {
+      await io.press(ESC);
+      await io.sleep(POLL_MS);
+    }
+    return result;
+  };
+
+  let list;
+  for (let attempt = 0; attempt < OPEN_ATTEMPTS && !list; attempt += 1) {
+    await escTwice();
+    list = await until(listOf, OPEN_MAX_MS);
+  }
+  if (!list) return close('noDialog');
+  let left = skip;
+  for (;;) {
+    if (sameLine(list.cursor, first)) {
+      if (left === 0) break;
+      left -= 1;
+    }
+    await io.press(KEYS.up);
+    const at = list.key;
+    list = await until((rows) => {
+      const next = listOf(rows);
+      return next && next.key !== at ? next : undefined;
+    });
+    if (!list) return close('notFound');
+  }
+  await io.press(KEYS.enter);
+  const confirm = await until(confirmOf);
+  if (!confirm) return close('notFound');
+  if (!confirm.quote.length || !sameLine(confirm.quote[0], first)) return close('notFound');
+  const digit = confirm.options[choice];
+  if (!digit) return close('noOption');
+  await io.press(digit);
+  const draft = await until((rows) => (dialogOf(rows) === undefined && !rows.some((r) => r.text.includes('Restoring…')) ? draftOf(rows) : undefined));
+  if (draft === undefined) return 'unconfirmed';
+  // The old message is back in the CLI's box: left there, the next send from the panel would be appended to it.
+  if (draft) {
+    await escTwice();
+    if (await until((rows) => (draftOf(rows) === '' ? true : undefined), OPEN_MAX_MS) === undefined) return 'unconfirmed';
+  }
+  return 'done';
+}
+
+/** `{ supported(), look(sessionId, match) }` over the screen of a session. Parameters as in session-screen.js, plus `cliVersion()`. */
+function rewindScreen({ cliVersion, versions = SIGNED_VERSIONS, ...options }) {
+  const platform = options.platform || process.platform;
+  const lookAt = sessionScreen(options);
+  return {
+    supported: () => READABLE.includes(platform) && versions.includes(cliVersion()),
+    look: (sessionId, match) => lookAt(sessionId, () => match).catch(() => undefined),
+  };
+}
+
+module.exports = { listOf, confirmOf, draftOf, firstLine, sameLine, driveRewind, rewindScreen };

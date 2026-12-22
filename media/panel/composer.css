@@ -1466,3 +1466,36 @@
 .cmp-chip-item[data-gone] .cmp-chip-name {
   color: var(--familiar-cmp-error);
 }
+
+/* ----- the rewind confirmation (rewind-dialog.js) ----- */
+
+.rw-note,
+.rw-quote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rw-quote {
+  padding-inline-start: var(--familiar-qi-gap);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-muted);
+  white-space: pre-wrap;
+}
+
+.rw-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-qi-gap);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rw-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-qi-gap);
+}
+
+.rw-choice.off {
+  opacity: var(--familiar-disabled-opacity);
+}

@@ -198,12 +198,14 @@ test('LC-TYPE-04: the body is 14 on a 21 pitch whatever the host sets; the famil
   }
 });
 
-test('LC-033, 045: the user bubble hugs its text on the right edge of the column, rounded 10 to 12, 35 high for one line, with a chevron when clamped', { skip }, async () => {
+test('LC-033, 045: the user bubble hugs its text on the right, before the actions gutter, rounded 10 to 12, 35 high for one line, with a chevron when clamped', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
     const [short, long, letter] = m.bubbles;
-    near(short.right, m.item.right, 'right edge on the column edge');
+    // The gutter of Rewind and Copy (two 25 px buttons and 4) lies right of every sent bubble.
+    const edge = m.item.right - 54;
+    near(short.right, edge, 'right edge before the gutter');
     assert.ok(short.width < 100, `a short answer hugs its text: ${short.width}`);
     near(short.height, 35, 'one-line height');
     near(px(short.radius), 12, 'radius', 0.5);
@@ -211,12 +213,12 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
     assert.notEqual(short.bg, 'rgba(0, 0, 0, 0)');
     assert.equal(short.chev, false);
     assert.equal(long.chev, true);
-    near(long.right, m.item.right, 'right edge of the long bubble');
+    near(long.right, edge, 'right edge of the long bubble');
     near(long.height, 57, 'clamped height (LC-045)');
     assert.ok(long.width >= 646 && long.width <= 663, `the cap is about 85 % of the column (648 to 661 measured): ${long.width}`);
     near(letter.width, 33, 'one-letter answer width (LC-046; the glyph width of the letter varies)', 3);
     near(letter.height, 36, 'one-letter answer height (LC-046)');
-    near(letter.right, m.item.right, 'right edge of the one-letter answer');
+    near(letter.right, edge, 'right edge of the one-letter answer');
   } finally {
     await page.close();
   }

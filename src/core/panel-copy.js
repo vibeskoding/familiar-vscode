@@ -202,6 +202,38 @@ const COPY = Object.freeze({
   'trn.reply.aria': 'Reply',
   'trn.message.aria': 'Your message',
   'trn.rewind': 'Rewind to here',
+  // The rewind confirmation (panel-rewind.js).
+  'rew.title': 'Rewind the conversation?',
+  'rew.message': 'Back to before this message:',
+  'rew.later': 'This message and everything after it leave the conversation, {n} later messages of yours among them. The message returns to the box.',
+  'rew.later.one': 'This message and everything after it leave the conversation, one later message of yours among them. The message returns to the box.',
+  'rew.later.none': 'This message and everything after it leave the conversation. The message returns to the box.',
+  'rew.choice': 'What to restore',
+  'rew.conversation': 'Conversation only',
+  'rew.both': 'Code and conversation',
+  'rew.code': 'Code only',
+  'rew.code.none': 'No file was changed from this message on.',
+  'rew.code.note': 'Restored files go back whole, losing later changes by anyone. Changes made by shell commands are not undone.',
+  'rew.confirm': 'Rewind',
+  'rew.cancel': 'Cancel',
+  'rew.close': 'Close',
+  'rew.terminal': 'Open in Terminal',
+  'rew.running': 'Rewinding in the session\u2019s terminal\u2026',
+  'rew.done': 'Rewound',
+  'rew.busy': 'Stop the turn first. A rewind needs an idle session.',
+  'rew.waiting': 'The session waits for your answer. Answer it first.',
+  'rew.noLive': 'This session is not running.',
+  'rew.unsupported': 'Familiar cannot drive the rewind of this CLI version or system safely. Run /rewind in the terminal.',
+  'rew.noDialog': 'The rewind list did not open. Nothing was changed. Run /rewind in the terminal.',
+  'rew.notFound': 'This message was not found in the rewind list. Nothing was changed. Run /rewind in the terminal.',
+  'rew.noOption': 'The CLI does not offer that choice for this message. Nothing was changed.',
+  'rew.unconfirmed': 'The rewind could not be confirmed on screen. Check the terminal before you send anything.',
+  'rew.changed': 'The conversation changed. Close this and try again.',
+  'rew.failed': 'The rewind could not be started. Nothing was changed.',
+  // Lines a copied message holds for the files it carried.
+  'copy.file': '[File: {name}]',
+  'copy.file.gone': '[File: {name}, missing]',
+  'copy.image.gone': '[Image #{n}: missing]',
   'trn.act.off': 'Stop the turn first',
   'trn.newContent': 'New messages below',
   'trn.compact': 'Compacted · {pct}% of {window} context · {time}',
@@ -432,7 +464,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.', 'render.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['rew.', 'trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.', 'render.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

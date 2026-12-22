@@ -17,6 +17,11 @@ const OWN_FILE = /[\\/]attachments[\\/](?:paste-[0-9a-f]{16}\.[a-z]+|drop-[0-9a-
 /** A line that only opens or closes the CLI's wrapper around a long paste, as `<pasted_content id="ac2e">` and `</pasted_content id="ac2e">`: it says nothing to the reader. */
 const WRAPPER_LINE = /^<\/?pasted_content\b[^>]*>$/;
 
+/** The two lines the CLI's paste wrapper adds around a long paste, anywhere in a message, and the blank lines around it: not shown. */
+const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
+const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
+const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
+
 /** True when `name` has the shape of a file Familiar wrote. */
 const isOwnFile = (name) => OWN_FILE.test(name);
 /** An absolute path, as a picked or dropped file is named. */
@@ -120,4 +125,4 @@ function segments(text, count) {
   return out;
 }
 
-module.exports = { TOKEN, splitImageMentions, isOwnFile, segments };
+module.exports = { TOKEN, splitImageMentions, isOwnFile, segments, viewText };

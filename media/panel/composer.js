@@ -212,7 +212,8 @@
       const there = new Set(msg.chips.filter((c) => !c.gone).map((c) => c.ref));
       for (const chip of chips.filter((c) => !c.id && c.ref && c.ref.startsWith(`${msg.ref}-`) && !there.has(c.ref))) Object.assign(chip, { gone: true, ref: undefined });
     } else {
-      pasting -= 1;
+      // A rewind sends the message back unasked: no paste waits for it.
+      pasting = Math.max(0, pasting - 1);
       const offset = nextToken() - 1;
       const added = reusedChips(msg.chips.map((c) => ({ ...c, token: c.token && c.token + offset })), msg.ref);
       chips = [...chips, ...added];
@@ -222,6 +223,9 @@
     saveDraft();
     if (sendWhenNamed && !pasting && chips.every((c) => c.id || c.gone)) send(sendWhenNamed);
   }
+
+  /** The mark in the HTML of a copied message with pictures or files (clipboard.js). */
+  const COPY_MARK = 'data-familiar-copy';
 
   /** A pasted copy of a message that names Familiar's own files is taken up as that message, not as text with paths. */
   const OWN_MENTION = /(^|\n)@"?[^\n]*[\\/]attachments[\\/](paste-[0-9a-f]{16}\.|drop-[0-9a-f]{16}[\\/])/;
@@ -1613,7 +1617,8 @@
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
     const files = pastedFiles(event.clipboardData);
-    if (!files.length && OWN_MENTION.test(pasted)) {
+    const html = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text/html')) || '';
+    if (!files.length && pasted && (OWN_MENTION.test(pasted) || html.includes(COPY_MARK))) {
       event.preventDefault();
       pasting += 1;
       post('composer.reuse', { ref: newRef(), text: pasted });

@@ -13,6 +13,7 @@ const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
 const { modeReader } = require('../core/mode-screen');
+const { driveRewind, rewindScreen } = require('../core/rewind-screen');
 const attachGroup = require('../core/attach-group');
 const { attachLaunch } = require('../core/attach-plan');
 const { sessionSize } = require('../core/session-size');
@@ -115,6 +116,7 @@ class PanelInput {
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The dialog on the screen, read right before a key (condition B5): without it no key is written.
     const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
+    this.rewinder = rewindScreen({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
     this.modes = modeReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
@@ -301,6 +303,16 @@ class PanelInput {
 
   addDir(sessionId, folder) {
     return this.channel.addDir(sessionId, folder);
+  }
+
+  rewindSupported() {
+    return this.rewinder.supported();
+  }
+
+  /** Rewind to the prompt `plan` names (rewind-screen.js `driveRewind`), with the keys gated by the channel. */
+  rewind(sessionId, plan) {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    return this.channel.rewind(sessionId, (press) => driveRewind({ press, sleep, now: Date.now, look: (match) => this.rewinder.look(sessionId, match) }, plan));
   }
 
   reveal(sessionId) {

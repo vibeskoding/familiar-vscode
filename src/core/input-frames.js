@@ -10,13 +10,9 @@ const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 
 /** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode. */
-const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z` });
+const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, up: `${ESC}[A` });
 
-/**
- * Rewind: the CLI's rewind dialog opens on Esc twice at an idle prompt, which only its TUI offers. Two separate Esc writes, not one pair of bytes,
- * so the terminal cannot read them as a single Alt+Esc; the caller waits REWIND_GAP_MS between them (inside the CLI's double-press window).
- */
-const REWIND = Object.freeze([KEYS.escape, KEYS.escape]);
+/** The CLI's rewind dialog opens on Esc twice at an empty prompt: two writes, not one pair of bytes (a single Alt+Esc), this far apart (rewind-screen.js). */
 const REWIND_GAP_MS = 150;
 
 /** Bytes a frame may start with, checked again by `InputChannel` before it writes. */
@@ -73,4 +69,4 @@ function isKnownFrame(bytes) {
   return body.length > 0 && body === logic.sanitize(body) && !body.includes(ESC);
 }
 
-module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND, REWIND_GAP_MS, CHUNK_CHARS, pasteFrame, pasteParts, isKnownFrame };
+module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, REWIND_GAP_MS, CHUNK_CHARS, pasteFrame, pasteParts, isKnownFrame };

@@ -49,6 +49,7 @@ const COPY = Object.freeze({
   'st.error': 'The transcript could not be read',
   'trn.user.time.aria': 'Sent at {time}',
   'trn.copy': 'Copy',
+  'trn.quote': 'Quote',
   'trn.copied': 'Copied',
   'trn.bookmark': 'Bookmark this reply',
   'trn.bookmark.off': 'Remove bookmark',

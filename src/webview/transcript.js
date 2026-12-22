@@ -348,6 +348,44 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.scroller.focus({ preventScroll: true });
   });
 
+  // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
+
+  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true, text: t('trn.quote') });
+  root.append(quoteButton);
+  let quoteText = '';
+  let quotePending = false;
+
+  function updateQuote() {
+    quotePending = false;
+    const selection = window.getSelection();
+    const composer = window.familiarComposer;
+    const inside = selection && !selection.isCollapsed && el.rows.contains(selection.anchorNode) && el.rows.contains(selection.focusNode);
+    quoteText = inside ? selection.toString().trim() : '';
+    if (!quoteText || !composer || typeof composer.insertQuote !== 'function') {
+      quoteButton.hidden = true;
+      return;
+    }
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    quoteButton.textContent = t('trn.quote');
+    quoteButton.hidden = false;
+    quoteButton.style.top = `${Math.max(0, rect.bottom - box.top + 4)}px`;
+    quoteButton.style.left = `${Math.max(0, Math.min(rect.right - box.left, box.width - quoteButton.offsetWidth))}px`;
+  }
+
+  document.addEventListener('selectionchange', () => {
+    if (quotePending) return;
+    quotePending = true;
+    requestAnimationFrame(updateQuote);
+  });
+  // The selection is read before the click moves focus, so a click on the button never loses what was selected.
+  quoteButton.addEventListener('mousedown', (event) => event.preventDefault());
+  quoteButton.addEventListener('click', () => {
+    if (quoteText) window.familiarComposer.insertQuote(quoteText);
+    window.getSelection().removeAllRanges();
+    quoteButton.hidden = true;
+  });
+
   // ---------- code size (OD-7), theme, lifecycle ----------
 
   /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */

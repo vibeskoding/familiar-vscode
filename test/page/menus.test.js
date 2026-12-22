@@ -163,19 +163,25 @@ test('the @ list: the file name is the label, its folder the muted hint, a folde
   }
 });
 
-test('the mode picker is a centred list: every mode has its one-line effect, the current one is checked, only the next step can be picked', { skip }, async () => {
+test('the mode picker is a list above its button: every mode has its one-line effect, the current one is checked, only the next step can be picked', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate("document.getElementById('cmp-mode').click(), true");
     await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
     const pop = await rect(page, '#cmp-pop');
     const box = await rect(page, '#cmp-box');
-    near((pop.left + pop.right) / 2, (box.left + box.right) / 2, 'centred over the composer');
+    const button = await rect(page, '#cmp-mode');
+    const rightHalf = (button.left + button.right) / 2 > (box.left + box.right) / 2;
+    if (rightHalf) near(pop.right, button.right, 'its right edge on the button');
+    else near(pop.left, button.left, 'its left edge on the button');
+    assert.ok(pop.left >= box.left - 1 && pop.right <= box.right + 1, 'inside the composer');
     assert.ok(pop.bottom <= box.top);
     const rows = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => [r.children[1].textContent, r.children[2].textContent, r.getAttribute('aria-disabled'), Math.round(r.getBoundingClientRect().height)])");
     assert.deepEqual(rows.map((r) => r[0]), ['Ask first', 'Edit freely', 'Plan only', 'Auto', 'Bypass']);
     assert.ok(rows.every((r) => r[1].length > 10), 'an effect on every row');
-    assert.deepEqual(rows.map((r) => r[2]), ['true', 'false', 'true', 'true', 'true']);
+    // The current mode is checked and can be picked (it closes the menu); without a readable screen only the next step is offered besides it.
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => r.getAttribute('aria-checked'))"), ['true', 'false', 'false', 'false', 'false']);
+    assert.deepEqual(rows.map((r) => r[2]), ['false', 'false', 'true', 'true', 'true']);
     for (const row of rows) near(row[3], 44, 'a two-line row');
     for (const [selector, what] of [['#cmp-pop .cmp-row-hint', 'the effect'], ['#cmp-pop .cmp-row-label', 'the label']]) {
       assert.equal(await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].every((n) => n.scrollWidth <= n.clientWidth)`), true, `${what} is not cut off`);

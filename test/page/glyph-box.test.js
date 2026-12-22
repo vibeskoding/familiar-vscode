@@ -163,13 +163,14 @@ test('LC-231: the rows of a diff snippet and the lines of a command block are 15
 });
 
 // E9-B7: the webview of the host gives every `code` a padding of 1px 3px; a diff row (a flex row around one `code`) came out 18 px high
-// there although it is one 16 px code line. The page of this test has no host stylesheet, so the host's rule is added to it.
+// there although it is one 16 px code line. The page of this test has no host stylesheet, so the host's rule is added to it: with no specificity,
+// because the editor puts its default styles before the page's own and an adopted sheet would come after them.
 test('E9-B7: with the host stylesheet\'s padding on `code`, a diff row is still one code line (15 to 17 px) at 320, 400 and 600 px', { skip }, async () => {
   for (const width of [320, 400, 600]) {
     const page = await openAt(1, width);
     try {
       // A constructable sheet: the page's content security policy refuses an inline style element.
-      await page.evaluate("(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync('code { padding: 1px 3px; border-radius: 4px; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; })(), true");
+      await page.evaluate("(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync(':where(code) { padding: 1px 3px; border-radius: 4px; }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; })(), true");
       await page.frames();
       const rows = await page.evaluate("[...document.querySelectorAll('.diff-row')].filter((r) => !r.querySelector('.diff-more')).map((r) => r.getBoundingClientRect().height)");
       assert.ok(rows.length >= 10, `diff rows found at ${width} px: ${rows.length}`);

@@ -1754,6 +1754,14 @@ kbd {
 }
 
 /* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
+/* A blocked row keeps no room for it, so every pill ends on the column edge (LC-209); the button stays for the keyboard, left of the hidden toggle. */
+.row[data-state="blocked"] .row-diff {
+  position: absolute;
+  inset-inline-end: var(--familiar-tx-action-pitch);
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  margin: 0;
+}
+
 .row-diff + .chev {
   margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
 }

@@ -100,6 +100,8 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
+  // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
+  'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',
   // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
   'tx-mention-radius': '4px',

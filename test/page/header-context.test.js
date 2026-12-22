@@ -46,15 +46,15 @@ async function open(width, session = {}, { diff = DIFF, title = 'Fix parser cras
 const rect = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, hidden: n.hidden || getComputedStyle(n).display === 'none' }; })()`);
 const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} is not within ${tolerance} of ${expected}`);
 
-test('header context at 600 px: the text, 12 px with tabular figures and the warning tone at 86 %, between the title and the add-folder button, named in words', { skip }, async () => {
+test('header context at 600 px: the text, 12 px with tabular figures and the warning tone at 86 %, between the title and the pill, named in words', { skip }, async () => {
   const { page } = await open(600, USAGE);
   try {
     const ctx = await rect(page, '#hdr-ctx');
     const title = await rect(page, '#title');
-    const add = await rect(page, '#add-dir');
+    const pill = await rect(page, '#pill');
     assert.equal(ctx.hidden, false);
-    assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= add.left + 0.5, 'order: title, context, add-folder');
-    near(add.left - ctx.right, 6, 0.6, 'context to the add-folder button');
+    assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: title, context, pill');
+    near(pill.left - ctx.right, 8, 0.6, 'context to the pill (its 6 and the pill\'s 2)');
     const s = await page.evaluate(`(() => { const n = document.getElementById('hdr-ctx'); const c = getComputedStyle(n); return { text: n.textContent, size: c.fontSize, colour: c.color, digits: c.fontVariantNumeric, tone: n.dataset.tone, label: n.getAttribute('aria-label'), tip: n.title, role: n.getAttribute('role') }; })()`);
     assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', 'img', 'warning']);
     assert.notEqual(s.colour, 'rgb(152, 152, 153)', '86 % is past 80: the warning tone');
@@ -112,13 +112,15 @@ for (const width of [320, 360, 400, 600]) {
       near(history.cx - bookmark.cx, 30, 0.1, 'bookmark to history');
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session');
       near(inner.right - newChat.cx, 6, 0.6, 'last glyph centre inside the column edge');
-      // With the approvals shield between the pill and the bookmark (fix/approvals-button-safe) the pill's 18 goes to the shield and the shield keeps the 30 pitch.
+      // The pill is first of the buttons and drops at 400 px and below; then our add-folder button and the approvals shield keep the 30 pitch to the bookmark.
       const approvals = await rect(page, '#approvals');
-      if (approvals && !approvals.hidden) {
-        near(approvals.cx - pill.right, 18, 0.6, 'pill to approvals');
-        near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark');
-      } else near(bookmark.cx - pill.right, 18, 0.6, 'pill to bookmark');
-      assert.ok(title.right <= (ctx.hidden ? add.left : ctx.left) + 0.5, 'the title ends before what follows it');
+      const shield = approvals && !approvals.hidden;
+      near(bookmark.cx - (shield ? approvals.cx : add.cx), 30, 0.1, shield ? 'approvals to bookmark' : 'add-folder to bookmark');
+      if (shield) near(approvals.cx - add.cx, 30, 0.1, 'add-folder to approvals');
+      assert.equal(pill.hidden, width <= 400, 'the pill drops at 400 px and below');
+      if (!pill.hidden) near(add.cx - pill.right, 18, 0.6, 'pill to add-folder');
+      const next = ctx.hidden ? (pill.hidden ? add : pill) : ctx;
+      assert.ok(title.right <= next.left + 0.5, 'the title ends before what follows it');
       assert.ok(title.width > 0, 'the title keeps some width');
       const overflow = await page.evaluate("(() => { const t = document.getElementById('title'); const w = document.documentElement.clientWidth; return { cut: t.scrollWidth > t.clientWidth, page: document.documentElement.scrollWidth > w, inside: [...document.querySelectorAll('.header button, .header .ctx')].filter((n) => getComputedStyle(n).display !== 'none' && !n.hidden).every((n) => n.getBoundingClientRect().right <= w) }; })()");
       assert.deepEqual(overflow, { cut: true, page: false, inside: true });

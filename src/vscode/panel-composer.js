@@ -93,6 +93,9 @@ const isCompact = (text) => {
   return Boolean(parts) && parts.name === 'compact';
 };
 
+/** globalState key of the Focus view switch, shared by all tabs. */
+const FOCUS_VIEW_KEY = 'familiar.focusView';
+
 /** What the host keeps for one panel's composer. */
 class ComposerState {
   constructor() {
@@ -204,11 +207,22 @@ class PanelComposer {
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
+      .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
       .on('session.takeover', (e) => this.takeover(e))
       .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
       .on('transcript.rewind', (e) => this.rewind(e));
     this.queue.register(router);
     return this;
+  }
+
+  /** Keep Focus view for all tabs and show it in each at once. O(tabs). */
+  async setFocusView(on) {
+    for (const entry of this.panels.entries.values()) this.postFocusView(entry, on);
+    await this.memento?.update(FOCUS_VIEW_KEY, on);
+  }
+
+  postFocusView(entry, on) {
+    this.panels.post(entry, panelProtocol.message('composer.focusView', { on }));
   }
 
   /** A later epic says it handles menu event `name` (for example `bookmarks`): the row stops being disabled. */
@@ -234,6 +248,9 @@ class PanelComposer {
     composer.last = '';
     composer.lastMenu = '';
     composer.lastCommands = '';
+    // Never switched yet: the page keeps what it saved itself.
+    const focusView = this.memento?.get(FOCUS_VIEW_KEY);
+    if (focusView !== undefined) this.postFocusView(entry, focusView === true);
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
     this.queue.onReady(entry);
     this.postCapabilities(entry);

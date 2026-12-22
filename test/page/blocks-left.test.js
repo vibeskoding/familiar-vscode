@@ -28,7 +28,7 @@ const MEASURE = `(() => {
   const edge = md.getBoundingClientRect().left;
   const at = (selector) => { const e = md.querySelector(selector); return e ? e.getBoundingClientRect().left - edge : null; };
   const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--familiar-dg-side-pad'));
-  return { pad, svg: at('figure.rnd[data-format="svg"] .rnd-box img'), mermaid: at('figure.diagram img'), csv: at('.data-table'), math: at('.math-block math') };
+  return { pad, svg: at('figure.rnd[data-kind="svg"] .rnd-box img'), mermaid: at('figure.diagram img'), csv: at('.data-table'), math: at('.math-block math') };
 })()`;
 
 for (const width of [320, 900]) {
@@ -39,6 +39,10 @@ for (const width of [320, 900]) {
     const view = await openTranscript(context.chrome, context.server, t, { width, height: 1400 });
     const { page } = view;
     try {
+      // A ```svg block starts at its source (docs/rendering.md): the drawing is asked for.
+      const toggle = 'figure.rnd[data-kind="svg"] .rnd-toggle';
+      await page.waitFor(`document.querySelector('${toggle}')`, { what: 'the svg box' });
+      await page.evaluate(`document.querySelector('${toggle}').click(), true`);
       await page.waitFor(`(() => { const m = ${MEASURE}; return m.svg !== null && m.mermaid !== null && m.csv !== null && m.math !== null; })()`, { what: 'the blocks' });
       const m = await page.evaluate(MEASURE);
       if (process.env.FAMILIAR_SHOTS_DIR) {

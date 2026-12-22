@@ -253,6 +253,25 @@ test('a large request card in a real browser: the count not shown, Allow disable
   } finally { await page.close(); }
 });
 
+test('R4: a request that waits in a session this panel cannot answer is drawn read-only: the request, one line saying where it waits, nothing to press, Esc sends nothing', { skip }, async () => {
+  const terminal = { ...CARDS.command, state: 'pending', source: 'terminal', srcLine: 'This request is waiting in the terminal where the session started', keys: [], options: undefined };
+  const page = await open([terminal]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-actions .crd-btn, .crd-options .crd-btn').length"), 0, 'no answer button');
+    assert.equal(await page.evaluate("document.querySelector('.crd-terminal').textContent"), 'This request is waiting in the terminal where the session started');
+    assert.equal(await page.evaluate("document.querySelector('.crd-input') ? true : false"), true, 'the request itself is drawn');
+    await page.evaluate("document.querySelector('.crd-card').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    await page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })), true");
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer'), [], 'no key answers a card of a session this panel cannot answer');
+    await page.post({ type: 'card.upsert', card: { ...terminal, state: 'stale', outcome: 'This request is no longer open', resolvedAt: 1766000001000 } });
+    await page.frames();
+    assert.match(await page.evaluate("document.querySelector('.crd-done .crd-outcome').textContent"), /no longer open/);
+  } finally { await page.close(); }
+});
+
 test('a card read from the session: buttons off while it checks, one button per offered key, a click posts the choice only, Retry and the collapsed lines', { skip }, async () => {
   const read = (state, extra = {}) => ({ ...CARDS.command, state, source: 'waiting', srcLine: 'Read from the session. Answering sends the key for you', keys: ['once', 'no'], options: undefined, ...extra });
   const page = await open([read('checking')]);

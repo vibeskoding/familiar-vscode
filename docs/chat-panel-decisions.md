@@ -416,4 +416,23 @@ The cards sit in their own region directly above the composer (with the Needs yo
 |---|---|
 | O-2 | The 23 interactive TUI pages get a read-only mirror and a Close (Esc) button, not full answers. |
 | O-3 | A gate that exists before a session does (workspace trust, first run, custom API key, `/login`) gets a setup card that runs the step in a visible terminal titled for the step. No blind keys. |
-| O-4 | Not decided in this record (the hook install belongs to the hook brief B6). |
+| O-4 | See D-9c. |
+
+## D-9c. Approval cards for terminal sessions: environment plugin, read-only notice, no global write (2026-12-22, owner order, orchestrator decisions O-4a to O-4d)
+
+**Owner order (2026-12-22, translated).** A write to the global settings file is allowed in principle, but it should be possible inside the extension, the way the vendor's extension does it. Spike: `docs/chat-panel/spikes/hook-in-extension.md`.
+
+| Id | Decision |
+|---|---|
+| O-4a | Accepted: sessions started in a terminal that Visual Studio Code opens get the approval hook through `CLAUDE_CODE_PLUGIN_DIRS` (CLI 2.1.280 and later), set with the extension's environment variable collection. The plugin folder is `terminal-plugin` in the extension's own storage; nothing is written to `~/.claude/settings.json` or any file the user maintains. |
+| O-4b | External terminals and the vendor's panel get a read-only card ("This request is waiting in the terminal where the session started"): the request is shown, nothing can be pressed, nothing is written. Reviewed again after a month. R5 (a write to the global settings file) is not built. |
+| O-4c | Minimum CLI 2.1.280. An older CLI gets no variable and one note. Windows gets none either: the hook is not built there (security finding F-4). |
+| O-4d | The setting `familiar.cards.terminalSessions` (machine scope, default off) and the first-run question (asked once, when the first panel tab opens) switch it on; it applies to new terminals only. The command **Familiar: Stop Approval Cards in Terminals** turns the setting off, clears the variable and removes the folder. |
+
+**AR-1 exception.** The lint of the copy tables refuses every string that names the terminal as the place to answer. The R4 line names the terminal as where the request waits, so it is one separate key, `card.terminal.waiting`, listed as the only exception in `test/core/copy-lint.test.js`; the test fails for a second exception, for a changed text and for use of the key outside the read-only card.
+
+**What stays until a terminal restarts.** The collection is not persistent: it lives while the extension is active. Disabling or uninstalling the extension, turning the setting off or running the stop command removes the variable from terminals opened afterwards. A terminal that was open keeps its value until it is restarted; its sessions then load a plugin folder that may be gone, which the CLI reports as a non-blocking hook error, and the terminal dialog stays in charge. The same holds for a hostile repository whose `disableAllHooks` is true: the hook does not run and the terminal dialog stays.
+
+**Not covered.** A session whose process was started outside an editor terminal, or by the vendor's panel (R4 only), a background job started with `/bg` from such a terminal (the variable is carried or not: not tested), and Windows.
+
+**Undo.** `git revert` the B6 commits; for a user: the stop command.

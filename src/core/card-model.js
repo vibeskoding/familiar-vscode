@@ -265,6 +265,8 @@ function outcomeText(card) {
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
   if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy('card.src.waiting') });
+  // R4: a prompt that waits in a session Familiar cannot answer. No keys, no button: the card only says where it waits.
+  if (card.source === 'terminal') Object.assign(out, { source: 'terminal', keys: [], srcLine: copy('card.terminal.waiting') });
   if (card.large) {
     out.large = { hidden: card.large.hidden, text: copy('card.large.hidden', { n: card.large.hidden }), locked: !card.opened };
   }

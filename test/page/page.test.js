@@ -742,7 +742,8 @@ test('appsec F-1: a reply of 5,000 nested quote marks does not blank the list: i
   t.text('Reply A before');
   t.text('> '.repeat(5000));
   t.text('Reply B after');
-  const { page, done } = await open(t);
+  // A view tall enough for all three replies: what the list draws beyond the view is its own business (the overscan), not this test's.
+  const { page, done } = await open(t, { height: 2400 });
   try {
     const replies = await text(page, '.tx-item.reply .md');
     assert.equal(replies.length, 3);

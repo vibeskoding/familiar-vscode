@@ -10,12 +10,12 @@ const { Fenwick } = require('./fenwick');
 const { play } = require('./motion');
 const { morph, holdsSelection } = require('./morph');
 
-const OVERSCAN_PX = 1200;
+const OVERSCAN_PX = 1000;
 const STICK_PX = 8;
 const CACHE_MAX = 800;
 const PREFETCH = 30;
 const MAX_WANT = 60;
-const FRAME_BUDGET_MS = 8;
+const FRESH_BUDGET = 3;
 const MEASURE_EPSILON = 0.5;
 const SCROLL_SAVE_MS = 250;
 const PIN_SEARCH = 400;
@@ -24,10 +24,10 @@ class VirtualList {
   /**
    * `scroller`, `spacer`, `rows`: the page's three elements; `render(item)` makes one item's element; `want(from, to)` asks the host
    * for items; `onScroll(state)` gets `{ anchor, offset, stick }` shortly after the view moved; `onPin(item|undefined)` the prompt to
-   * pin at the top; `onStick(boolean)`. `clock` and `frame` are test seams.
+   * pin at the top; `onStick(boolean)`. `frame`, `delay` and `clearDelay` are test seams.
    */
-  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle = () => undefined, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id), clock = () => performance.now() }) {
-    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle, frame, delay, clearDelay, clock });
+  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle = () => undefined, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id) }) {
+    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle, frame, delay, clearDelay });
     this.n = 0;
     this.fen = new Fenwick([]);
     this.measured = new Uint8Array(0);
@@ -99,7 +99,7 @@ class VirtualList {
       if (fresh) fresh.enter = true;
     }
     this.spacer.style.height = `${this.fen.total}px`;
-    this.syncNow();
+    // The rows are drawn once, on the next frame, however many appends arrive before it (a burst from the host costs one pass).
     if (wasStuck) this.scrollToEnd();
     else this.holdAnchor(anchor);
     this.schedule();
@@ -178,12 +178,10 @@ class VirtualList {
       return;
     }
     this.syncing = true;
-    const begun = this.clock();
     const top = this.scroller.scrollTop;
     const viewport = this.scroller.clientHeight;
     const firstVisible = this.fen.indexAt(top);
-    const first = this.fen.indexAt(top - OVERSCAN_PX);
-    const last = this.fen.indexAt(top + viewport + OVERSCAN_PX);
+    const { first, last } = this.span(firstVisible, this.fen.indexAt(top + viewport), this.fen.indexAt(top - OVERSCAN_PX), this.fen.indexAt(top + viewport + OVERSCAN_PX));
     const order = [];
     const missing = [];
     let refocus;
@@ -193,7 +191,7 @@ class VirtualList {
       const entry = this.cache.get(i);
       let el = this.drawn.get(i);
       if (entry) {
-        if (!el || el.__rev !== entry.rev) {
+        if (this.stale(i)) {
           if (el && el.dataset.filled && holdsSelection(el)) {
             // The reader holds a selection here: patch the drawn row in place so its nodes, and with them the selection, stay.
             const fresh = this.render(entry.item);
@@ -218,11 +216,6 @@ class VirtualList {
       this.drawn.set(i, el);
       keep.add(i);
       order.push(el);
-      if (i > firstVisible + 1 && this.clock() - begun > FRAME_BUDGET_MS && i < last) {
-        this.schedule();
-        for (let k = i + 1; k <= last; k += 1) if (this.drawn.has(k)) keep.add(k);
-        break;
-      }
     }
     for (const i of this.drawn.keys()) if (!keep.has(i)) this.drawn.delete(i);
     reconcile(this.rows, order);
@@ -238,6 +231,38 @@ class VirtualList {
     this.syncing = false;
     this.request(missing, firstVisible);
     this.pin(firstVisible);
+  }
+
+  /** Whether item `i` has to be drawn (again): it is loaded and its element is missing or older than its data. */
+  stale(i) {
+    const entry = this.cache.get(i);
+    if (!entry) return false;
+    const el = this.drawn.get(i);
+    return !el || el.__rev !== entry.rev;
+  }
+
+  /**
+   * The run of items to draw: always the items in the view, then outward through the overscan while at most FRESH_BUDGET items outside the
+   * view need a new element, so one frame never lays out a screen of new rows (a long frame). The rest comes on the next frame.
+   * O(overscan items).
+   */
+  span(firstVisible, lastVisible, wantFirst, wantLast) {
+    let first = firstVisible;
+    let last = lastVisible;
+    let fresh = 0;
+    const admit = (i) => {
+      if (!this.stale(i)) return true;
+      if (fresh >= FRESH_BUDGET) return false;
+      fresh += 1;
+      return true;
+    };
+    for (let moved = true; moved && (first > wantFirst || last < wantLast);) {
+      moved = false;
+      if (last < wantLast && admit(last + 1)) { last += 1; moved = true; }
+      if (first > wantFirst && admit(first - 1)) { first -= 1; moved = true; }
+    }
+    if (first > wantFirst || last < wantLast) this.schedule();
+    return { first, last };
   }
 
   /** One batched read of the drawn items' heights, then the tree is updated and the scroll position corrected by what changed above the view. */

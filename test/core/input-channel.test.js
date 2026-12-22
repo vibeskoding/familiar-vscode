@@ -665,3 +665,65 @@ test('a late first write: the check before the second write sees the message and
   assert.equal(started.log.writes.filter((w) => w === paste('x')).length, 1);
   started.channel.dispose();
 });
+
+test('rewind: an idle session gets Esc twice, 150 ms apart, and its terminal is shown and kept (DV-3)', async () => {
+  const { channel, log, clock } = setup();
+  const result = await channel.rewind(SID);
+  assert.equal(result, 'shown');
+  assert.deepEqual(log.writes, [ESC, ESC]);
+  assert.equal(log.at[1] - log.at[0], frames.REWIND_GAP_MS);
+  assert.equal(log.shown, 1);
+  assert.deepEqual(log.steps, ['shown']);
+  clock.t += IDLE_MS * 3;
+  assert.equal(log.disposed, 0, 'a shown terminal is not released as idle');
+  channel.dispose();
+});
+
+test('rewind: nothing is written while the agent works (Esc would stop the turn) or waits (it would answer), and a missing job is noLive', async () => {
+  for (const [state, waitingFor, want] of [['working', undefined, 'busy'], ['blocked', 'permission prompt', 'waiting'], ['blocked', 'dialog open', 'waiting']]) {
+    const { channel, log, world } = setup({ state });
+    world.row.waitingFor = waitingFor;
+    assert.equal(await channel.rewind(SID), want, `${state} ${waitingFor}`);
+    assert.deepEqual(log.writes, []);
+    assert.equal(log.shown, 0);
+    channel.dispose();
+  }
+  const gone = setup();
+  gone.world.row = undefined;
+  assert.equal(await gone.channel.rewind(SID), 'noLive');
+  assert.deepEqual(gone.log.writes, []);
+  gone.channel.dispose();
+});
+
+test('rewind: a normal idle session (blocked, idle, nothing awaited) counts as idle', async () => {
+  const { channel, log, world } = setup({ state: 'blocked' });
+  world.row.row = { status: 'idle' };
+  assert.equal(await channel.rewind(SID), 'shown');
+  assert.deepEqual(log.writes, [ESC, ESC]);
+  channel.dispose();
+});
+
+test('rewind: two calls in the same tick write exactly one pair of Esc; the second is busy', async () => {
+  const { channel, log } = setup();
+  const [a, b] = await Promise.all([channel.rewind(SID), channel.rewind(SID)]);
+  assert.deepEqual([a, b].sort(), ['busy', 'shown']);
+  assert.deepEqual(log.writes, [ESC, ESC]);
+  assert.equal(await channel.rewind(SID), 'shown', 'the guard is released afterwards');
+  channel.dispose();
+});
+
+test('rewind: a turn that starts between the two Esc is not stopped by the second', async () => {
+  const { channel, log, world } = setup();
+  const original = channel.deps.agentRow;
+  let reads = 0;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (log.writes.length === 1) world.row.state = 'working';
+    return original(...args);
+  };
+  assert.equal(await channel.rewind(SID), 'busy');
+  assert.deepEqual(log.writes, [ESC]);
+  assert.equal(log.shown, 0);
+  assert.ok(reads >= 2);
+  channel.dispose();
+});

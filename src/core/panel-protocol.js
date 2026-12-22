@@ -133,6 +133,7 @@ const INBOUND = Object.freeze({
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
+  'transcript.rewind': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },

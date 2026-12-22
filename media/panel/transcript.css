@@ -157,7 +157,7 @@
 
 .msg-time {
   display: block;
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-time-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
@@ -500,14 +500,44 @@ figure.diagram {
 .actions-row {
   display: flex;
   align-items: center;
-  gap: calc(var(--familiar-tx-action-pitch) - var(--familiar-tx-action-glyph));
-  margin-top: var(--familiar-tx-chip-pad-x);
+  /* Glyph centres one pitch apart: the buttons are one pitch wide and touch; the first glyph's edge sits on the column edge. */
+  margin-top: var(--familiar-tx-action-gap);
+  margin-inline-start: calc((var(--familiar-tx-action-glyph) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
+  transition: opacity var(--familiar-tx-fade);
 }
 
 .actions-row .msg-time {
-  margin: 0 0 0 auto;
+  margin: 0;
+  margin-inline-start: auto;
+  font-size: var(--familiar-tx-small-size);
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions-row,
+  .rewind {
+    transition: none;
+  }
+}
+
+/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
+
+.rewind {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
+  top: var(--familiar-tx-rewind-top);
+  opacity: 0;
+  transition: opacity var(--familiar-tx-fade);
+}
+
+.tx-item:hover .rewind,
+.rewind:focus-visible {
+  opacity: 1;
+}
+
+.rewind:hover {
+  color: var(--familiar-fg);
 }
 
 .actions-row.always,
@@ -520,8 +550,13 @@ figure.diagram {
   color: var(--familiar-accent);
 }
 
-.bookmark.on svg {
-  fill: var(--familiar-accent);
+.bookmark .solid,
+.bookmark.on .outline {
+  display: none;
+}
+
+.bookmark.on .solid {
+  display: inline-flex;
 }
 
 /* ----- tool-call group (LC-140 to LC-144, LC-200 to LC-206) ----- */

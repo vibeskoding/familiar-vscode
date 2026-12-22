@@ -66,6 +66,7 @@ class InputChannel {
     this.chains = new Map();
     this.opening = new Map();
     this.idle = new Map();
+    this.rewinding = new Set();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
 
@@ -364,6 +365,41 @@ class InputChannel {
     this.cancelIdle(sessionId);
     got.entry.terminal.show();
     return 'shown';
+  }
+
+  /**
+   * Rewind (DV-3 terminal step): only for an idle session, never while it works or waits (a second Esc then stops the turn or answers a prompt).
+   * Writes the rewind frames (Esc twice) and shows the terminal, where the user picks the point. The terminal stays until the user closes it.
+   * One rewind per session at a time (a second call while one runs is `busy`, so two pairs never interleave), and the row is read again before
+   * the second Esc (a turn that began in the gap is not stopped). UNVERIFIED: that Esc twice opens the rewind dialog, and what it does to an
+   * unsent draft at the prompt; check in a real terminal. Resolves `shown`, `busy`, `waiting`, `noLive` or `failed`.
+   */
+  async rewind(sessionId) {
+    if (this.rewinding.has(sessionId)) return 'busy';
+    this.rewinding.add(sessionId);
+    try {
+      const got = await this.ensure(sessionId);
+      if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+      try {
+        for (let n = 0; n < frames.REWIND.length; n += 1) {
+          if (n) await this.sleep(frames.REWIND_GAP_MS);
+          const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+          if (!row) return 'noLive';
+          if (isWaiting(row)) return 'waiting';
+          if (row.state === 'working') return 'busy';
+          this.write(got.entry, frames.REWIND[n]);
+        }
+        got.entry.pinned = true;
+        this.cancelIdle(sessionId);
+        got.entry.terminal.show();
+        this.deps.onStep(sessionId, 'shown');
+        return 'shown';
+      } finally {
+        this.touch(sessionId);
+      }
+    } finally {
+      this.rewinding.delete(sessionId);
+    }
   }
 
   // ---------- dialogs and folders ----------

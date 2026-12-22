@@ -54,6 +54,8 @@ const COPY = Object.freeze({
   'cmp.note.waiting.open': 'Open terminal',
   'cmp.hidden': 'Hidden characters in this text: {list}',
   'cmp.mode.confirm.text': 'The next mode may be Bypass, which runs every tool without asking. No approval cards appear.',
+  'cmp.note.rewind.busy': 'Stop the turn first',
+  'cmp.note.rewind.failed': 'Rewind could not be started',
   'cmp.note.step': 'This step needs the terminal. Come back here when it is done',
   'cmp.note.attach.bad': 'That file cannot be attached',
   'cmp.note.btw': 'Side questions are coming soon',

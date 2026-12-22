@@ -96,7 +96,8 @@ class PanelComposer {
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
-      .on('composer.terminal', (e) => this.terminal(e));
+      .on('composer.terminal', (e) => this.terminal(e))
+      .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
 
@@ -425,6 +426,20 @@ class PanelComposer {
     if (!sessionId || !this.active) return;
     const result = await this.input.reveal(sessionId);
     if (result !== 'shown') this.note(entry, 'cmp.note.noLive');
+  }
+
+  /** The rewind icon of a user message: Esc twice and the terminal, for an idle session only (the user picks the point in the CLI's own dialog). */
+  async rewind(entry) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active || typeof this.input.rewind !== 'function') return this.note(entry, 'cmp.note.noLive');
+    const result = await this.input.rewind(sessionId);
+    if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
+    else if (result === 'waiting') {
+      this.note(entry, 'cmp.note.waiting');
+      this.offerTerminal(entry);
+    } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
+    else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');
+    return undefined;
   }
 
   /** The note after the add-folder button sent its command (FC-ADD-02): queued behind a turn, or added. */

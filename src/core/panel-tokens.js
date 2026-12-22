@@ -124,6 +124,12 @@ const SIZES = Object.freeze({
   'tx-new-dot': '7px',
   'tx-action-glyph': '16px',
   'tx-action-pitch': '25px',
+  // Response action row (LC-048): row top below the last text line = 18.5 - 12.5 (half the pitch) + 10.5 (half the body line). Rewind icon (LC-037): centre 16 left of the bubble, 19 below its top.
+  'tx-action-gap': '16.5px',
+  // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
+  'tx-fade': '150ms ease-out',
+  'tx-rewind-start': '28.5px',
+  'tx-rewind-top': '6.5px',
   'tx-divider-gap': '10px',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',

@@ -120,7 +120,7 @@ test('check: every spec kind accepts what it describes and refuses its edges', (
 test('every schema of the protocol uses only specs that exist (a typo shows here)', () => {
   const probe = (spec) => protocol.check(spec, {}) || protocol.check(spec, null) || protocol.check(spec, 'x') || protocol.check(spec, true) || protocol.check(spec, 0) || protocol.check(spec, undefined);
   for (const [type, schema] of [...Object.entries(protocol.INBOUND), ...Object.entries(protocol.OUTBOUND)]) {
-    for (const [key, spec] of Object.entries(schema)) assert.ok(probe(spec) || spec.enum || spec.shape, `${type}.${key} has a known spec`);
+    for (const [key, spec] of Object.entries(schema)) assert.ok(probe(spec) || spec.enum || spec.shape || spec.array, `${type}.${key} has a known spec`);
   }
 });
 
@@ -164,4 +164,48 @@ test('migrate: a migrated state is validated like any other (a bad id after the 
   assert.equal(protocol.parseState({ v: 0, sessionId: SID, title: 't' }, { migrations: steps }), undefined);
   assert.deepEqual(Object.keys(protocol.MIGRATIONS), [], 'no migration is defined yet: add one with the first bump of STATE_VERSION');
   for (const bad of [{ v: -1 }, { v: 0.5 }, { v: '0' }, { v: NaN }]) assert.equal(protocol.parseState({ ...bad, sessionId: SID, title: 't' }, { migrations: { 0: (x) => ({ ...x, v: 1 }) } }), undefined, JSON.stringify(bad));
+});
+
+test('check: an array spec takes a plain array of at most max items that each fit', () => {
+  const spec = { array: { int: [0, 9] }, max: 3 };
+  assert.equal(protocol.check(spec, []), true);
+  assert.equal(protocol.check(spec, [0, 9, 5]), true);
+  assert.equal(protocol.check(spec, [0, 1, 2, 3]), false, 'max + 1');
+  assert.equal(protocol.check(spec, [10]), false, 'an item that does not fit');
+  for (const bad of [undefined, null, 'x', {}, { length: 1, 0: 1 }, 5]) assert.equal(protocol.check(spec, bad), false, String(bad));
+});
+
+test('history: the page asks with words and a row number only, and the host answers with at most 100 rows', () => {
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: 'docs', extra: 1 }).msg, { v: 1, type: 'history.query', query: 'docs' });
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: '' }).ok, true);
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.query', query: 'x'.repeat(201) }).reason, 'payload');
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.query' }).reason, 'payload');
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.choose', n: 99 }).ok, true);
+  for (const n of [-1, 100, 1.5, '1', null, undefined, NaN]) assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n }).ok, false, String(n));
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n: 0, sessionId: SID }).msg.sessionId, undefined, 'the page never names a session');
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.close' }).ok, true);
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ n: i, label: `s${i}`, time: '5m', folder: 'docs' }));
+  const answer = (extra) => protocol.message('history', { query: '', state: 'ready', total: 100, rows: rows(100), ...extra });
+  assert.equal(answer().rows.length, 100);
+  assert.throws(() => answer({ rows: rows(101) }), /does not fit/);
+  assert.throws(() => answer({ state: 'done' }), /does not fit/);
+  assert.throws(() => answer({ rows: [{ n: 0, label: 'x'.repeat(201), time: '', folder: '' }] }), /does not fit/);
+  assert.throws(() => answer({ rows: [{ n: 100, label: 'x', time: '', folder: '' }] }), /does not fit/);
+  assert.deepEqual(protocol.message('history', { query: 'q', state: 'loading', total: 0, rows: [] }).rows, []);
+});
+
+test('the state message carries the whole state for the page to save', () => {
+  assert.deepEqual(protocol.message('state', { state: state({ jobId: 'aa000001' }) }), { state: state({ jobId: 'aa000001' }), v: 1, type: 'state' });
+  assert.throws(() => protocol.message('state', { state: 'x' }), /does not fit/);
+});
+
+test('parseState: a job id is kept for a session, refused for a draft or when it is not a job id', () => {
+  assert.equal(protocol.parseState(state({ jobId: 'aa000001' })).jobId, 'aa000001');
+  assert.equal(protocol.parseState(state()).jobId, undefined, 'optional: an older tab has none');
+  for (const jobId of ['', 'xyz', 'aa', 'a'.repeat(65), 5, null, '../x', 'aa000001 --x']) assert.equal(protocol.parseState(state({ jobId })), undefined, String(jobId));
+  assert.equal(protocol.parseState({ v: 1, draftId: 'n1', title: 'New session', jobId: 'aa000001', bookmarksOpen: false }), undefined);
+});
+
+test('events: the new typed events keep their type', () => {
+  for (const type of ['chat.started', 'session.followed', 'session.moved']) assert.ok(Object.values(protocol.EVENTS).includes(type), type);
 });

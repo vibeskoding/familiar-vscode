@@ -39,6 +39,14 @@ const SIZES = Object.freeze({
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
   'pane-body-pad': '12px',
+  // History popover (ours, re-check in E9): under the title row, as wide as the Bookmarks pane, never wider than the panel less the column margins.
+  'history-width': '362px',
+  'history-max-height': '320px',
+  'history-row-height': '28px',
+  'history-pad': '4px',
+  'history-gap': '8px',
+  'history-radius': '6px',
+  'history-shadow': '0 2px 8px',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
@@ -56,6 +64,16 @@ const COLOURS = Object.freeze({
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
   focus: 'var(--vscode-focusBorder)',
+  // History popover: the editor widget look, the list selection colours and the input colours of the theme.
+  'widget-bg': 'var(--vscode-editorWidget-background)',
+  'widget-fg': 'var(--vscode-editorWidget-foreground)',
+  shadow: 'var(--vscode-widget-shadow)',
+  'list-hover': 'var(--vscode-list-hoverBackground)',
+  'list-active-bg': 'var(--vscode-list-activeSelectionBackground)',
+  'list-active-fg': 'var(--vscode-list-activeSelectionForeground)',
+  'input-bg': 'var(--vscode-input-background)',
+  'input-fg': 'var(--vscode-input-foreground)',
+  'input-border': 'var(--vscode-input-border)',
 });
 
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */

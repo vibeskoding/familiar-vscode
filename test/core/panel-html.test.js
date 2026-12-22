@@ -32,6 +32,25 @@ test('every script and style element carries the nonce; there is one script, fro
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
 });
 
+test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
+  const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
+  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(scripts.length, 2);
+  assert.match(scripts[1], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[1], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
+  assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
+  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
+  assert.match(page, /id="history-list" role="listbox" aria-label="Past sessions"/);
+  assert.match(page, /id="history-status" role="status"/);
+  assert.match(page, /id="history"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"/);
+  for (const text of ['data-no-match="Nothing matches &quot;{query}&quot;"', 'data-count="{n} sessions"', 'data-more="Showing the newest {n}. Type to narrow the list"']) assert.ok(page.includes(text), text);
+  assert.equal(html().includes('history.js'), false, 'without an address there is no second script');
+  assert.equal(ids(page).length, new Set(ids(page)).size);
+  assert.throws(() => html({ historyUri: 'a" onload="x' }), /not allowed/);
+  assert.throws(() => html({ historyUri: 5 }), /not allowed/);
+});
+
 test('no inline event handler, no style attribute, no javascript: address, no iframe or object', () => {
   const page = html({ title: 'x' });
   assert.doesNotMatch(page, /\son[a-z]+\s*=/i);
@@ -71,7 +90,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New chat', 'Add a folder to this chat', 'No live chat to add a folder to', 'Bookmarked replies', 'Close bookmarked replies', 'No bookmarks in this chat yet']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this chat', 'No live chat to add a folder to', 'Bookmarked replies', 'Close bookmarked replies', 'No bookmarks in this chat yet']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -129,9 +148,9 @@ test('a widening that opens a directive to the network is refused: wildcard, htt
 
 test('both header buttons whose backend is a later epic start disabled, with the coming-soon tooltip, and carry every state label', () => {
   const page = html();
-  assert.match(page, /id="new-chat" aria-label="New chat is coming soon" title="New chat is coming soon" aria-disabled="true"/);
+  assert.match(page, /id="new-chat" aria-label="New session is coming soon" title="New session is coming soon" aria-disabled="true"/);
   assert.match(page, /id="add-dir" aria-label="Adding a folder is coming soon"/);
-  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New chat is coming soon"', 'data-label-off="No live chat to add a folder to"']) assert.ok(page.includes(text), text);
+  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New session is coming soon"', 'data-label-off="No live chat to add a folder to"']) assert.ok(page.includes(text), text);
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
@@ -144,8 +163,9 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
   assert.equal(Object.keys(icons.ICONS).length, 5);
 });
 
-test('the webview script reads the version from the page, builds no markup from messages and uses no eval', () => {
-  const js = fs.readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', 'panel.js'), 'utf8');
+test('the webview scripts read the version from the page, build no markup from messages and use no eval', () => {
+  const read = (file) => fs.readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', file), 'utf8');
+  const js = `${read('panel.js')}\n${read('history.js')}`;
   assert.match(js, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   for (const type of Object.keys(protocol.INBOUND)) assert.ok(js.includes(`'${type}'`), `the script sends ${type}`);

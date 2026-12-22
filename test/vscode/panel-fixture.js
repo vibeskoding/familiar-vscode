@@ -13,7 +13,10 @@ const MIN = 60000;
 const entry = (extra) => ({ status: 'M', path: 'a.txt', added: 1, removed: 0, binary: false, ...extra });
 
 /** ChatPanels on a fake editor. `diff` is what readDiff resolves (or a function), `fake` are createFake options. */
-function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase, stubs = false } = {}) {
+function setup({
+  diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase, stubs = false,
+  start, allSessions, index, configDir,
+} = {}) {
   const fake = createFake({ folders: [DOCS], ...fakeOptions });
   const hook = installFake(fake);
   const { ChatPanels } = require('../../src/vscode/panel');
@@ -29,9 +32,20 @@ function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entr
   };
   // Working backends, unless `stubs`: the panel's own stubs keep Add folder and New chat disabled.
   const input = stubs ? undefined : { available: true, addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return { status: 'sent' }; } };
-  const starter = stubs ? undefined : { available: true, start: async (draftId) => { calls.start.push(draftId); return { status: 'unavailable' }; } };
+  // `start` is the result of a New session (a value, or a function of the folder), by default a fresh background job each time.
+  const starter = stubs ? undefined : {
+    available: true,
+    start: async (cwd, isCancelled) => {
+      calls.start.push(cwd);
+      if (typeof start === 'function') return start(cwd, isCancelled);
+      if (start) return start;
+      const n = 500 + calls.start.length;
+      const row = { id: `aa${String(n).padStart(6, '0')}`, kind: 'background', sessionId: sid(n), cwd };
+      return { ok: true, jobId: row.id, sessionId: row.sessionId, row };
+    },
+  };
   const context = createContext(tempDir('test-panel-'));
-  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter });
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter, allSessions, index, configDir });
   const subscriptions = panels.register();
   const events = [];
   subscriptions.push(panels.onDidEmit((e) => events.push(e)));

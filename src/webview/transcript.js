@@ -13,6 +13,10 @@ const { createDiagrams } = require('./diagram');
 const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
 const format = require('../core/panel-format');
+const { MAX_DOM_ROWS } = require('../core/tool-summary');
+const { MORE_ROWS } = require('./render');
+/** Records of a long group asked for in one page (about 100 calls). */
+const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
 const FLASH_MS = 1500;
@@ -39,9 +43,22 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), working: null, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, lastIndex: -1, delivery: new Map(),
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
+    },
+    /**
+     * The rows of a tools item as the page holds them: the full rows of the window plus the pages fetched since (`drawable`), the calls
+     * still only counted (`stubs`), how many of them no page has brought yet, and how many full rows are drawn now (`limit`).
+     */
+    groupRows(item) {
+      const fetched = this.more.get(item.i);
+      const loaded = fetched ? fetched.rows : [];
+      const loadedCalls = loaded.filter((r) => r.kind !== 'think').length;
+      const stubs = item.rows.filter((r) => r.stub);
+      const rest = stubs.slice(loadedCalls);
+      const extra = Math.max(0, (item.more || 0) - Math.max(0, loadedCalls - stubs.length));
+      return { drawable: [...item.rows.filter((r) => !r.stub), ...loaded], stubs: rest, remainingCalls: rest.length + extra, limit: this.limit.get(item.i) || MAX_DOM_ROWS };
     },
   };
   let epoch = 0;
@@ -216,6 +233,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
+      ui.more.clear();
+      ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.lastIndex = msg.n - 1;
@@ -244,7 +263,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
-      ui.full.set(`${msg.item}:${msg.row}`, msg.text);
+      const item = list.itemAt(msg.item);
+      const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
+      ui.full.set(key, msg.text);
+      list.refresh(msg.item);
+    },
+    'transcript.rowsPage'(msg) {
+      if (msg.epoch !== epoch) return;
+      const fetched = ui.more.get(msg.item) || { rows: [], next: msg.from };
+      if (fetched.next !== msg.from) return;
+      fetched.rows.push(...msg.rows);
+      fetched.next = msg.next;
+      ui.more.set(msg.item, fetched);
       list.refresh(msg.item);
     },
     'transcript.status'(msg) {
@@ -297,9 +327,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   function toggleRow(index, row) {
     const item = list.itemAt(index);
-    if (!item || !item.rows || !item.rows[row]) return;
+    const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
+    if (!found) return;
     const key = `${index}:${row}`;
-    const open = ui.openRows.has(key) ? ui.openRows.get(key) : item.rows[row].open === true;
+    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
     ui.openRows.set(key, !open);
     list.refresh(index);
   }
@@ -337,7 +368,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
-    full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
+    full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
+    'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
+    'more-rows': (target) => {
+      const index = itemOf(target);
+      const item = list.itemAt(index);
+      if (!item) return;
+      const view = ui.groupRows(item);
+      ui.limit.set(index, view.limit + MORE_ROWS);
+      const fetched = ui.more.get(index);
+      const next = fetched ? fetched.next : item.parsed;
+      // Rows already fetched are shown at once; when they run out, the next page is read from the file.
+      if (view.drawable.length < view.limit + MORE_ROWS && next !== undefined && next < item.recs) post('transcript.rows', { epoch, item: index, from: next, to: next + ROWS_PAGE_RECORDS });
+      list.refresh(index);
+    },
     open: (target) => post('transcript.open', { epoch, item: itemOf(target) }),
     'more-out': (target) => {
       target.previousElementSibling.classList.remove('clipped');

@@ -620,6 +620,12 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
+.desc.whole {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .path {
   min-width: 0;
   overflow: hidden;

@@ -29,8 +29,11 @@ const FINGERPRINT_BYTES = 256;
 
 /** Record kinds (numbers: the index holds one per record). SKIP records are linked but never drawn. */
 const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11 });
-/** Records indexed at most (a file of more is read as far as this; see `truncated`). */
-const MAX_RECORDS = 2000000;
+/**
+ * Records indexed at most. None by default: every record of a transcript stays reachable (the index costs about a hundred bytes a record,
+ * so a 180 MB session is about 10 MB). A test passes a smaller number to see the stop; `truncated` then says the index is not whole.
+ */
+const MAX_RECORDS = Infinity;
 /** Record types the CLI writes for its own bookkeeping: never drawn, never "unsupported". */
 const BOOKKEEPING = new Set([
   'summary', 'file-history-snapshot', 'ai-title', 'custom-title', 'last-prompt', 'queue-operation', 'progress', 'pr-link', 'agent-name',
@@ -383,6 +386,19 @@ class TranscriptIndex {
       for (let p = i; p <= b; p += 1) this.addExtras(chain[p], b);
       i = b + 1;
     }
+  }
+
+  /** The position, among the records of entry `i`, of its `n`th thinking or tool call record (0-based), or -1. O(records of the entry). */
+  blockPos(i, n) {
+    let seen = 0;
+    const recs = this.recordsOf(i);
+    for (let p = 0; p < recs.length; p += 1) {
+      const k = this.kind[recs[p]];
+      if (k !== K.THINK && k !== K.TOOLUSE) continue;
+      if (seen === n) return p;
+      seen += 1;
+    }
+    return -1;
   }
 
   /** True when two shell records belong to one command: their prompt ids are equal, or either record has none. */

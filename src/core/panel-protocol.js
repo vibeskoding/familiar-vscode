@@ -98,11 +98,14 @@ const HISTORY_ROW = Object.freeze({
 // ---- E3 ----
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
-const MAX_CLIP_CHARS = 300000;
+/** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
+const MAX_CLIP_CHARS = 67108864;
 const MAX_URL_CHARS = 2048;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
 const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
+/** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
+const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
@@ -123,8 +126,9 @@ const INBOUND = Object.freeze({
   'chat.new': {},
   // ---- E3 ----
   'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
-  'transcript.full': { ...ITEM, row: { int: [0, 100000] } },
-  'transcript.file': { ...ITEM, row: { int: [0, 100000] } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
+  'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
+  'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
@@ -156,7 +160,8 @@ const OUTBOUND = Object.freeze({
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
   },
-  'transcript.full': { ...ITEM, row: { int: [0, 100000] }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },

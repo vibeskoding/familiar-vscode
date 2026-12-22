@@ -48,8 +48,11 @@ class StandIn {
     } else if (msg.type === 'transcript.copy') {
       this.calls.copies.push(await session.textOf(msg.item));
     } else if (msg.type === 'transcript.full') {
-      const text = await session.resultOf(msg.item, msg.row);
-      if (text !== undefined) await this.page.post(protocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, text }));
+      const text = await session.resultOf(msg.item, msg.row, msg.part);
+      if (text !== undefined) await this.page.post(protocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, ...(msg.part ? { part: msg.part } : {}), text }));
+    } else if (msg.type === 'transcript.rows') {
+      const { rows, next } = await session.rowsPage(msg.item, msg.from, msg.to);
+      await this.page.post(protocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
     } else if (msg.type === 'transcript.file') {
       this.calls.files.push(await session.fileOf(msg.item, msg.row));
     } else if (msg.type === 'transcript.open') {

@@ -86,6 +86,7 @@ class Transcripts {
     router
       .on('transcript.want', guarded((entry, msg) => this.onWant(entry, msg)))
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
+      .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
@@ -228,8 +229,17 @@ class Transcripts {
   async onFull(entry, msg) {
     const tx = this.current(entry, msg);
     if (!tx) return;
-    const text = await tx.session.resultOf(msg.item, msg.row);
-    if (text !== undefined && !entry.disposed) this.post(entry, panelProtocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, text }));
+    const text = await tx.session.resultOf(msg.item, msg.row, msg.part);
+    if (text !== undefined && !entry.disposed) this.post(entry, panelProtocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, ...(msg.part ? { part: msg.part } : {}), text }));
+  }
+
+  /** The next page of rows of a long tool group: every call of a group stays reachable, a page at a time. */
+  async onRows(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx || msg.to <= msg.from) return;
+    const { rows, next } = await tx.session.rowsPage(msg.item, msg.from, msg.to);
+    if (entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
   }
 
   async onFile(entry, msg) {

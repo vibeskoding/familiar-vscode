@@ -13,7 +13,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const session = require('../lib/session');
 const records = require('../lib/records');
 const { PanelPage, tabLabels, panelTabs, cwdOf } = require('../lib/panel');
-const { LOGIN, BILLING, NOTES, seed, basicConversation } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, NOTES, seed, basicConversation, attachedBytes, isScreenRead } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -154,7 +154,8 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
       await waitFor('the new job to be listed', () => newRows().length === 1);
       const [row] = newRows();
       assert.equal(row.cwd, path.join(session.fixture.work, 'alpha'), 'started in the folder picked');
-      const calls = session.actionCallsSinceReset().map((c) => c.args);
+      const calls = session.actionCallsSinceReset().map((c) => c.args).filter((a) => !isScreenRead(a));
+      assert.equal(attachedBytes(), '', 'nothing is written into the attach that reads the screen');
       // The panel starts the job with its approval-hook settings file (`--settings <file in Familiar's storage>`, epic E5); nothing else may follow.
       assert.equal(calls.length, 1, 'one call: no attach, stop or resume');
       const [bg, ...rest] = calls[0];
@@ -172,7 +173,8 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
       await waitFor('the folder question', async () => (await session.quickPlaceholder()) === PICK_FOLDER);
       await session.press('Escape');
       await waitPast(SETTLE_MS, 'a start would show within the host\'s next tick');
-      assert.deepEqual(session.actionCallsSinceReset(), [], 'no CLI call');
+      assert.deepEqual(session.actionCallsSinceReset().filter((c) => !isScreenRead(c.args)), [], 'no CLI call');
+      assert.equal(attachedBytes(), '', 'nothing is written into the attach that reads the screen');
       assert.equal(panelTabs().length, 1);
     });
   });

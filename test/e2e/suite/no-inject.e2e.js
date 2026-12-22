@@ -8,6 +8,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
 const session = require('../lib/session');
+const { attachedBytes, isScreenRead } = require('../lib/panel-fixture');
 const { waitFor } = require('../lib/wait');
 
 const WORKING = BACKGROUND[0];
@@ -42,8 +43,9 @@ describe('Closing and reopening a Familiar panel tab of a working session inject
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await session.settle();
     const calls = session.callsSinceReset();
-    const writes = calls.filter((c) => !isContextRead(c) && (!READ_ONLY_VERBS.has(c.args[0]) || c.args.includes('--')));
+    const writes = calls.filter((c) => !isContextRead(c) && !isScreenRead(c.args) && (!READ_ONLY_VERBS.has(c.args[0]) || c.args.includes('--')));
     assert.deepEqual(writes.map((c) => c.args), [], 'no call that starts, stops, resumes or carries a prompt');
+    assert.equal(attachedBytes(), '', 'nothing is written into the attach');
     assert.deepEqual(session.panelRequests(), [], 'no URL, so no pre-filled prompt');
   });
 });

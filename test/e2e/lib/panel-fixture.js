@@ -33,4 +33,10 @@ const attachedBytes = () => session.attachLog().filter((e) => e.kind === 'bytes'
  */
 const attachActivity = () => session.attachLog().filter((e) => e.kind !== 'detach');
 
-module.exports = { LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };
+/**
+ * The attach that reads a working session's screen for the reply being written (familiar.streaming.enabled, on by default): `claude attach <job>`.
+ * A test that allows it also checks that not one byte was written to it (`attachedBytes()`).
+ */
+const isScreenRead = (args) => args[0] === 'attach' && args.length === 2;
+
+module.exports = { isScreenRead, LOGIN, BILLING, NOTES, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity };

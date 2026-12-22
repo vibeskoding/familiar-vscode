@@ -274,7 +274,7 @@
 }
 
 .mention {
-  padding-inline: var(--familiar-tx-mention-pad-x);
+  padding: var(--familiar-tx-mention-pad-y) var(--familiar-tx-mention-pad-x);
   border-radius: var(--familiar-tx-mention-radius);
   background: var(--familiar-mention-bg);
   color: var(--familiar-mention-text);

@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { InputChannel } = require('../../src/core/input-channel');
 const { AnswerGateway } = require('../../src/core/answer-gateway');
+const { shownDialog } = require('../support/dialog-screen');
 const { fingerprint } = require('../../src/core/pending-call');
 const hint = require('../../src/core/waiting-hint');
 
@@ -30,7 +31,7 @@ function setup({ records, needs, version = V }) {
     sleep: async (ms) => { clock.t += ms; },
     timers: { set: () => 1, clear: () => undefined },
   });
-  return { gateway: new AnswerGateway({ channel, needs: async () => needs, cliVersion: () => version }), log };
+  return { gateway: new AnswerGateway({ channel, signature: shownDialog, needs: async () => needs, cliVersion: () => version }), log };
 }
 
 test('F-8 HIGH: Write is not positively identified by its path alone (the card and Allow cover the file content too)', async () => {

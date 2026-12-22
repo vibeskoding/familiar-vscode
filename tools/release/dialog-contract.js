@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { attachLaunch } = require('../../src/core/attach-plan');
 const { dialogReader } = require('../../src/core/dialog-reader');
-const { openCalls } = require('../../src/core/pending-call');
+const { OpenCalls } = require('../../src/core/open-calls');
 const { ANSWER_KEYS } = require('../../src/core/answer-keys');
 const { writeRecord, KINDS } = require('./dialog-contract-record');
 
@@ -31,7 +31,7 @@ const exists = (cwd, name) => fs.existsSync(path.join(cwd, name));
 
 /**
  * One case per kind: the first prompt, the permission mode, the key a card writes there, and what proves what it did (`result` is the text
- * of the call's `tool_result`, `error` its flag). `refused` cases must NOT match.
+ * of the call's `tool_result`, `error` its flag).
  */
 const CASES = Object.freeze({
   bash: { prompt: 'Use the Bash tool to run exactly: echo famspike-hello > out1.txt', key: ANSWER_KEYS.allowOnce, proof: ({ cwd, error }) => !error && exists(cwd, 'out1.txt') },
@@ -40,7 +40,8 @@ const CASES = Object.freeze({
   write: { prompt: 'Use the Write tool to create the file w1.txt in the current directory with the content hello.', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'w1.txt') },
   plan: { prompt: 'Write a two step plan to create hello.txt and then call the ExitPlanMode tool to present it for approval.', mode: 'plan', key: ANSWER_KEYS.deny, proof: ({ error }) => error },
   question: { prompt: 'Use the AskUserQuestion tool to ask me which letter I prefer. Offer the options A and B.', key: ANSWER_KEYS.deny, proof: ({ error }) => error },
-  multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd }) => !exists(cwd, 'a.txt'), refused: true },
+  subagent: { prompt: 'Use the Task tool with subagent_type general-purpose and ask that agent to run this Bash command: echo sub-agent-ran > sub.txt . Do not run Bash yourself.', key: ANSWER_KEYS.allowOnce, proof: ({ cwd, error }) => !error && exists(cwd, 'sub.txt') },
+  multiline: { prompt: 'Use the Bash tool to run exactly this command, which has two lines:\necho one > a.txt\necho two > b.txt', key: ANSWER_KEYS.deny, proof: ({ cwd, error }) => error && !exists(cwd, 'a.txt') },
 });
 
 /** The same kind of call with another target: the screen of the real call must not match it. */
@@ -57,7 +58,8 @@ function other(call) {
 function environment() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|XDG_)/.test(k) || k === 'CLAUDE_CODE_OAUTH_TOKEN'));
   if (!['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'].some((k) => env[k])) throw new Error('no account token in the environment');
-  return Object.assign(env, { HOME, XDG_RUNTIME_DIR: path.join(HOME, 'run') });
+  // The version under test stays the version under test.
+  return Object.assign(env, { HOME, XDG_RUNTIME_DIR: path.join(HOME, 'run'), DISABLE_AUTOUPDATER: '1' });
 }
 
 /** A fresh temporary HOME: onboarding done, this checkout trusted, no worktree for background sessions. */
@@ -70,31 +72,32 @@ function prepareHome() {
   fs.writeFileSync(path.join(HOME, '.claude', 'settings.json'), JSON.stringify({ worktree: { bgIsolation: 'none' } }), { mode: 0o600 });
 }
 
+/** The session's own transcript in the temporary HOME, or undefined; the product reads it and its sub-agents' files (open-calls.js). */
 function transcriptOf(sessionId) {
   const projects = path.join(HOME, '.claude', 'projects');
-  const file = fs.readdirSync(projects).map((dir) => path.join(projects, dir, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f));
-  if (!file) return [];
-  return fs.readFileSync(file, 'utf8').split('\n').flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
+  return fs.readdirSync(projects).map((dir) => path.join(projects, dir, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f));
 }
 
-function resultOf(records, id) {
-  for (const record of records) {
-    const content = record.message && Array.isArray(record.message.content) ? record.message.content : [];
-    const found = content.find((b) => b && b.type === 'tool_result' && b.tool_use_id === id);
-    if (found) return { error: found.is_error === true };
+/** `{ error }` of the `tool_result` of call `id` in any transcript of the session, or undefined. */
+function resultOf(sessionId, id) {
+  const main = transcriptOf(sessionId);
+  const side = path.join(main.replace(/\.jsonl$/, ''), 'subagents');
+  const files = [main, ...(fs.existsSync(side) ? fs.readdirSync(side).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(side, f)) : [])];
+  for (const line of files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n'))) {
+    if (!line.includes(id)) continue;
+    try {
+      const found = JSON.parse(line).message.content.find((b) => b.type === 'tool_result' && b.tool_use_id === id);
+      if (found) return { error: found.is_error === true };
+    } catch {
+      // A line still being written, or one without content blocks.
+    }
   }
   return undefined;
 }
 
 async function until(read, tries, ms) {
   for (let i = 0; i < tries; i += 1) {
-    const value = read();
+    const value = await read();
     if (value) return value;
     await sleep(ms);
   }
@@ -135,17 +138,17 @@ async function runCase(kind, context) {
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);
     const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env });
-    const call = await until(() => openCalls(transcriptOf(row.sessionId))[0], 5, POLL_MS);
-    if (!call) return 'no unresolved call in the transcript';
+    const open = new OpenCalls({ locate: async (sessionId) => transcriptOf(sessionId) });
+    const call = await until(async () => {
+      const { calls, complete } = await open.list(row.sessionId);
+      return complete && calls.length === 1 ? calls[0] : undefined;
+    }, 15, POLL_MS);
+    if (!call) return 'not exactly one unresolved call in the transcripts';
     const signature = await reader.read(row.sessionId, call);
-    if (shape.refused) {
-      if (signature) return 'a dialog that must be refused matched';
-    } else {
-      if (!signature) return 'the dialog did not match';
-      if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';
-    }
+    if (!signature) return 'the dialog did not match';
+    if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';
     attach.write(shape.key);
-    const result = await until(() => resultOf(transcriptOf(row.sessionId), call.id), EFFECT_MS / POLL_MS, POLL_MS);
+    const result = await until(() => resultOf(row.sessionId, call.id), EFFECT_MS / POLL_MS, POLL_MS);
     if (!result) return 'the key had no effect';
     return shape.proof({ cwd, error: result.error }) ? 'pass' : 'the key did something else';
   } finally {

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Security
+- An answer card sends no key unless the session's screen, read right before it, shows that very request's dialog with its option numbers. Verified on Claude Code CLI 2.1.348 (Linux); on any other version, on Windows and for other dialogs the card offers Open terminal instead.
 - A file or folder whose path reads as a second `@` mention (whitespace followed by `@`, for example a crafted folder name in a cloned repository) is no longer attached, named or offered in the `@` menu, so a message cannot pull in another file of yours.
 - Long or crafted text no longer freezes the extension host or the chat panel: the approval card's risk hints, the path links and the first line of a bookmark are read in linear time.
 - A side question (`/btw`) runs only for a session whose folder lies inside a trusted workspace folder; elsewhere the popup says why and starts nothing.

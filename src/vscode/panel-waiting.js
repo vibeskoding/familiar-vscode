@@ -90,7 +90,7 @@ class WaitingCards {
       const { calls, complete } = await this.open.list(sessionId, { since });
       const needs = await this.needs(sessionId).catch(() => undefined);
       const found = waitingRequest.pick({ situation, calls, complete, needs });
-      const why = this.enabled() ? found.why || (this.gateway.readable() ? undefined : 'screen') : 'off';
+      const why = this.enabled() ? found.why || (this.gateway.readable && !this.gateway.readable() ? 'screen' : undefined) : 'off';
       const signature = JSON.stringify([why, found.call && found.call.id, found.calls.map((c) => [c.id, c.fingerprint])]);
       const [shown] = this.openOf(rec);
       if (rec.disposed || rec.store.pending().some((c) => c.source !== 'waiting')) return;

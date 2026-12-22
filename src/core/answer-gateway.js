@@ -74,7 +74,7 @@ class AnswerGateway {
       } catch {
         signature = undefined;
       }
-      if (!signature || signature.tool !== call.name) return { ok: false, reason: 'screen' };
+      if (fresh && (!signature || signature.tool !== call.name)) return { ok: false, reason: 'screen' };
     }
     const identified = hint.needsConfirms(needsLine, call, this.cliVersion()) || hint.signatureConfirms(signature, call);
     if (pre.identified && !identified) return { ok: false, reason: 'identity' };

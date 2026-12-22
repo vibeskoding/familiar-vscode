@@ -10,8 +10,19 @@ const { oneLine } = require('./waiting-hint');
 /** The CLI versions whose dialogs the contract test has passed on. A new release is added only after it passes there. */
 const SIGNED_VERSIONS = Object.freeze(['2.1.348']);
 
-const AMEND_FOOTER = 'tab to amend · esc to cancel';
+// With background agents running, the footer also offers to stop them.
+const AMEND_FOOTER = /^tab to amend(?: · ctrl\+x ctrl\+k twice to stop background agents)? · esc to cancel$/;
+/** A dialog of a sub-agent's call names its agent after the title. */
+const FROM_AGENT = /^ · from the .+ agent$/;
+/** The bar the CLI puts before a long row. */
+const unbarred = (row) => String(row).replace(/^│ /, '');
 const PROCEED = 'Do you want to proceed?';
+
+/** The lines of a command as the dialog rows show them (trimmed, blank ones gone), or none when a line holds a control character. */
+function commandLines(command) {
+  const lines = String(command || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.every((line) => oneLine(line) === line) ? lines : [];
+}
 
 /** The tool-permission dialogs, one entry per tool: the title under the top rule, the question, the footer, and the check of what it names. */
 const PERMISSION = Object.freeze({
@@ -19,23 +30,27 @@ const PERMISSION = Object.freeze({
     title: 'Bash command',
     footer: AMEND_FOOTER,
     question: () => PROCEED,
-    request: (input) => oneLine(input.command),
-    // One row, so a command the screen wraps, cuts or continues is never matched; the CLI puts a bar before a long one.
-    target: ({ body, request }) => body.length === 1 && (body[0] === request || body[0] === `│ ${request}`),
+    request: (input) => commandLines(input.command).join('\n'),
+    // One row per line, so a command the screen wraps, cuts or continues is never matched. The CLI puts a bar before a long command and
+    // before each line of one with several (whose card can only deny: the identity of a grant takes one line, waiting-hint.js).
+    target: ({ body, request }) => {
+      const lines = request.split('\n');
+      return body.length === lines.length && lines.every((line, i) => body[i] === `│ ${line}` || (lines.length === 1 && body[i] === line));
+    },
   },
   Read: {
     title: 'Read file',
     footer: AMEND_FOOTER,
     question: () => PROCEED,
     request: (input) => oneLine(input.file_path),
-    target: ({ body, request }) => body.length === 1 && body[0] === `Read(${request})`,
+    target: ({ body, request }) => body.length === 1 && unbarred(body[0]) === `Read(${request})`,
   },
   WebFetch: {
     title: 'Fetch',
-    footer: 'enter to confirm · esc to cancel',
+    footer: /^enter to confirm · esc to cancel$/,
     question: () => 'Do you want to allow Claude to fetch this content?',
     request: (input) => oneLine(input.url),
-    target: ({ body, request }) => shownUrls(request).includes(body[0]) && String(body[1]).startsWith('prompt: '),
+    target: ({ body, request }) => body.length > 1 && shownUrls(request).includes(unbarred(body[0])) && unbarred(body[1]).startsWith('prompt: '),
   },
   Write: {
     title: 'Create file',
@@ -94,7 +109,7 @@ const topRule = (rows, cols, from) => lastIndex(rows, (r) => solid(r, cols), fro
 function permission(rows, cols, call, cwd) {
   const shape = PERMISSION[call.name];
   const request = shape.request(call.input || {});
-  if (!request || rows[rows.length - 1].text !== shape.footer) return undefined;
+  if (!request || !shape.footer.test(rows[rows.length - 1].text)) return undefined;
   const question = shape.question(request);
   const at = lastIndex(rows, (r) => r.text === question);
   if (at < 2 || !dashed(rows[at - 1])) return undefined;
@@ -102,12 +117,17 @@ function permission(rows, cols, call, cwd) {
   if (!options || options.length < 2 || options[0].label !== 'Yes' || !/^No\b/.test(options[options.length - 1].label)
     || !options.slice(1, -1).every((o) => o.label.startsWith('Yes, '))) return undefined;
   const top = topRule(rows, cols, at - 2);
-  if (top < 0 || rows[top + 1].text !== shape.title) return undefined;
+  if (top < 0 || !titled(rows[top + 1].text, shape.title, Boolean(call.agentId))) return undefined;
   const open = rows.findIndex((r, i) => i > top + 1 && i < at - 1 && dashed(r));
   if (open < 0) return undefined;
   const texts = (from, to) => rows.slice(from, to).map((r) => r.text);
   if (!shape.target({ head: texts(top + 2, open), body: texts(open + 1, at - 1), request, cwd })) return undefined;
   return { request, options };
+}
+
+/** True when `text` is the title of the dialog, naming an agent exactly when the call is a sub-agent's. */
+function titled(text, title, fromAgent) {
+  return fromAgent ? text.startsWith(title) && FROM_AGENT.test(text.slice(title.length)) : text === title;
 }
 
 /** A plan's first line as the dialog renders it: no heading or bold marks. */

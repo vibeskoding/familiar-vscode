@@ -540,6 +540,12 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 
 **Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.
 
+## D-9d. No key without the dialog on the screen (2026-12-23, condition B5 of the security review)
+
+**Decision.** Right before a key, Familiar reads the session's screen through a second, read-only `claude attach` at the terminal's current size and requires the bottom of the screen to be the dialog of the one unresolved call: its title, command or target, question, option numbers and footer (`src/core/dialog-signatures.js`). It applies to every key, Esc included. The versions listed there are those the real-CLI contract test passed on (`node tools/release/dialog-contract.js`, recorded in `tools/release/dialog-contract.json`); the release preflight requires that record, made with the present code, while `familiar.cards.keyAnswers` defaults to true.
+
+**Consequences.** A new CLI release turns the card buttons into Open terminal until it is driven and listed. Cards of MCP and other tools, which could be denied before, now offer Open terminal only.
+
 ## D-W3-no-previous-design. The "Use the previous design" row of the command menu is removed (2026-12-22, owner rule: every row must work)
 
 **Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work. Focus view (FC-TRN-10) never hides tool calls, thoughts or thinking (owner, 2026-12-22): it collapses every tool-call group and row to its header line, new ones arrive closed (a running group too), each still opens, and turning it off restores what was open or closed before.

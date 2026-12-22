@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const { Cdp } = require('./cdp');
 const { bounded, waitFor } = require('./wait');
 const { trace } = require('./trace');
+const { spawnTerminalProcess } = require('./terminal-process');
 const workbench = require('./workbench');
 const { removeTreeAsync, emptyTreeAsync } = require('../../support/remove-tree');
 const { BACKGROUND } = require('../fixtures/data');
@@ -33,9 +34,6 @@ const PENDING_FILE = path.join(fixture.userData, 'User', 'globalStorage', EXTENS
 let cdp;
 let resetCalls = 0;
 const children = new Set();
-/** How long `script` may take to start the process of a stand-in job. */
-const TERMINAL_START_MS = 5000;
-let terminals = 0;
 
 const familiar = () => vscode.workspace.getConfiguration('familiar');
 const settingKeys = () => Object.keys(MANIFEST.contributes.configuration.properties).map((k) => k.replace(/^familiar\./, ''));
@@ -109,23 +107,11 @@ function startProcess() {
  */
 function startTerminalProcess() {
   if (process.platform === 'win32') return startProcess();
-  const pidFile = path.join(fixture.root, `terminal-${terminals += 1}.pid`);
-  const inner = `PATH=/usr/bin:/bin stty cols 160 rows 45; echo $$ > '${pidFile}'; exec /bin/sleep 3600`;
-  const { args } = process.platform === 'darwin'
-    ? { args: '/usr/bin/script -q /dev/null /bin/sh -c "$INNER"' }
-    : { args: 'SHELL=/bin/sh /usr/bin/script -qfec "$INNER" /dev/null' };
-  // `script` reads a pipe that stays open; its own group, so reset() ends all of it.
-  const child = spawn('/bin/sh', ['-c', `/bin/sleep 3600 | ${args}`], { env: { ...process.env, INNER: inner }, stdio: 'ignore', detached: true });
-  const owner = { kill: () => { try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already gone */ } } };
+  const { pid, kill, child } = spawnTerminalProcess(fixture.root);
+  const owner = { kill };
   children.add(owner);
   child.once('exit', () => children.delete(owner));
-  const end = Date.now() + TERMINAL_START_MS;
-  while (Date.now() < end) {
-    const pid = fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, 'utf8').trim());
-    if (pid) return pid;
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-  }
-  throw new Error('the terminal process did not start');
+  return pid;
 }
 
 /** The URIs the chat panel stand-in received so far, one per entry (each is a request to open a session in the panel). */

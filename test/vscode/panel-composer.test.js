@@ -89,7 +89,7 @@ test('footer facts come from the transcript tail: mode, model, effort, context a
   }
 });
 
-test('a working session hides the clock and the menu disables Compact with its reason', async () => {
+test('a working session keeps the clock and the menu disables Compact with its reason', async () => {
   const input = makeInput();
   input.state.records = [reply()];
   input.state.row.row.state = 'working';
@@ -97,7 +97,7 @@ test('a working session hides the clock and the menu disables Compact with its r
   const { t, panel } = await open({ input });
   try {
     const facts = panel.got('composer.session')[0];
-    assert.deepEqual([facts.working, facts.clock.visible], [true, false]);
+    assert.deepEqual([facts.working, facts.clock.visible], [true, true]);
     await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
     const compact = panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'compact');
     assert.deepEqual([compact.state, compact.hint], ['disabled', 'Wait for the turn to end']);

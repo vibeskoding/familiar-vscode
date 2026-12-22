@@ -412,3 +412,15 @@ test('ringThreshold: a whole percent from 0 to 100, else the default of 50 (FC-C
   assert.equal(sessionInfo.ringThreshold(101), 100);
   assert.equal(sessionInfo.ringThreshold(-5), 0);
 });
+
+test('sessionPayload: a working turn shows the full lifetime, warm, from a two-hour-old reply; when the turn ends the count starts from its last reply (D-clock)', () => {
+  const row = (state) => ({ id: 'aa000001', kind: 'background', pid: 5, state, sessionId: SID });
+  const old = reply();
+  const working = sessionInfo.sessionPayload({ row: row('working'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(working.clock, { visible: true, state: 'warm', minutes: 60 });
+  const ended = reply({ timestamp: '2026-12-22T12:00:00.000Z' });
+  const done = sessionInfo.sessionPayload({ row: row('done'), records: [old, ended], nowMs: T0 + 2 * 3600 * 1000 + 61000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(done.clock, { visible: true, state: 'warm', minutes: 59 });
+  const idleOld = sessionInfo.sessionPayload({ row: row('done'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
+  assert.deepEqual(idleOld.clock, { visible: true, state: 'cold', minutes: 0 });
+});

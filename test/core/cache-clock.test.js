@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { cacheClock, parseTimestamp } = require('../../src/core/cache-clock');
+const { cacheClock, workingClock, parseTimestamp } = require('../../src/core/cache-clock');
 
 const FIXTURES = path.resolve(__dirname, '..', 'fixtures');
 const CORPUS_FILE = path.join(FIXTURES, 'cache-clock-corpus.json');
@@ -42,4 +42,47 @@ test('timestamps: only UTC with Z count; fractions are cut to milliseconds; impo
 test('the module is the shape the mobile runner loads: cacheClock(records, now, context)', () => {
   assert.equal(typeof require('../../src/core/cache-clock').cacheClock, 'function');
   assert.deepEqual(cacheClock([], '2026-12-22T10:00:00Z', { sessionState: 'working' }), { state: 'hidden', reason: 'busy', ttl: null, minutes: null });
+});
+
+// workingClock (decision D-clock): the footer clock while a turn runs. Not pinned by the corpus; the shared cacheClock is untouched.
+const NOW = '2026-12-22T12:00:00Z';
+const writing = (ts, ttl, extra = {}) => ({ type: 'assistant', timestamp: ts, message: { model: 'm', usage: { input_tokens: 1, cache_read_input_tokens: 100, cache_creation: ttl === '1h' ? { ephemeral_1h_input_tokens: 10 } : { ephemeral_5m_input_tokens: 10 } } }, ...extra });
+
+test('workingClock: a last record two hours old still shows the full lifetime, warm, whichever the TTL', () => {
+  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '1h')], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+  assert.deepEqual(workingClock([writing('2026-12-22T10:00:00Z', '5m')], NOW), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+});
+
+test('workingClock: never cooling or cold, at the boundaries of the idle reading', () => {
+  const rec = [writing('2026-12-22T11:55:00Z', '5m')];
+  for (const [now, idle] of [['2026-12-22T11:59:59Z', 'cooling'], ['2026-12-22T12:00:00Z', 'cold'], ['2026-12-22T12:00:01Z', 'cold']]) {
+    assert.equal(cacheClock(rec, now).state, idle, `idle reading at ${now}`);
+    assert.deepEqual(workingClock(rec, now), { state: 'warm', reason: null, ttl: '5m', minutes: 5 }, `working at ${now}`);
+  }
+});
+
+test('workingClock: an unknown TTL (a read-only record, nothing earlier) uses the default of five minutes', () => {
+  const readOnly = { type: 'assistant', timestamp: '2026-12-22T10:00:00Z', message: { model: 'm', usage: { cache_read_input_tokens: 100 } } };
+  assert.deepEqual(workingClock([readOnly], NOW), { state: 'warm', reason: null, ttl: '5m', minutes: 5 });
+  assert.deepEqual(workingClock([writing('2026-12-22T09:00:00Z', '1h'), readOnly], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+});
+
+test('workingClock: nothing to show stays hidden (no reply, no cache tokens, a compaction, an error reply only)', () => {
+  assert.equal(workingClock([], NOW).state, 'hidden');
+  assert.equal(workingClock([{ type: 'assistant', timestamp: '2026-12-22T10:00:00Z', message: { model: 'm', usage: { input_tokens: 5 } } }], NOW).state, 'hidden');
+  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h'), { type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-22T10:30:00Z' }], NOW).state, 'hidden');
+  assert.equal(workingClock([writing('2026-12-22T10:00:00Z', '1h', { isApiErrorMessage: true })], NOW).state, 'hidden');
+});
+
+test('workingClock: the turn ending hands back to cacheClock, which counts from the last real reply of the turn; a failed turn leaves its error reply out', () => {
+  const before = writing('2026-12-22T10:00:00Z', '1h');
+  const end = writing('2026-12-22T11:59:30Z', '1h');
+  assert.deepEqual(cacheClock([before, end], NOW), { state: 'warm', reason: null, ttl: '1h', minutes: 60 });
+  const failed = writing('2026-12-22T11:59:50Z', '1h', { isApiErrorMessage: true });
+  assert.equal(cacheClock([before, failed], NOW).state, 'cold', 'the error reply does not refresh the clock; the 10:00 reply counts');
+  assert.equal(workingClock([before, failed], NOW).state, 'warm');
+});
+
+test('workingClock does not change cacheClock: the working state still hides it there (the corpus, and the mobile app, rely on it)', () => {
+  assert.equal(cacheClock([writing('2026-12-22T10:00:00Z', '1h')], NOW, { sessionState: 'working' }).reason, 'busy');
 });

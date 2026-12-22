@@ -184,8 +184,8 @@ textarea {
   color: var(--familiar-removed);
 }
 
-/* The add-folder button is our addition (Q-21): it sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap,
-   so it stays on the 30 pitch when the pill is hidden. */
+/* The add-folder button is our addition (Q-21): it sits right of the pill, before the other buttons of ours and the vendor buttons, which stay anchored to the
+   right. Its right margin is the actions' gap, so it stays on the 30 pitch to the next button, and a hidden button takes no room. */
 [id="add-dir"],
 [id="todo"] {
   flex: none;
@@ -259,7 +259,7 @@ textarea {
 }
 
 /* Approvals button (ours, between the pill and the bookmark): the shield with a check when the session is watched, with a slash when it is not; the dot says a
-   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It takes no room until the host names its state, so the pill sits 18 from the bookmark centre meanwhile. */
+   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It takes no room until the host names its state, so the add-folder button sits on the 30 pitch to the bookmark meanwhile. */
 [id="approvals"] {
   position: relative;
   margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
@@ -991,4 +991,45 @@ textarea {
   .ctx {
     display: none;
   }
+}
+
+/* Drop order at narrow widths (owner, 2026-12-22): the context text first (480 px and below), then the diff pill (400 px and below); the title truncates before any
+   button moves, and the todo button and the vendor buttons never drop. All of the optional buttons together leave the title almost no room at 320 px. */
+@media (max-width: 400px) {
+  .pill {
+    display: none;
+  }
+}
+
+/* Decisions button (ours, right of the approvals shield): the digest's entry. Hidden until the host counts an item, and then it takes its 30 pitch; hidden, it takes
+   no room (the approvals rule). A number badge says how many questions wait (the tooltip says it in words). */
+.header .icon-button[id="decisions"][hidden] {
+  display: none;
+}
+
+[id="decisions"] {
+  position: relative;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+}
+
+.dec-badge {
+  position: absolute;
+  inset-block-start: var(--familiar-dgs-badge-inset);
+  inset-inline-end: var(--familiar-dgs-badge-inset);
+  box-sizing: border-box;
+  min-width: var(--familiar-dgs-badge-size);
+  height: var(--familiar-dgs-badge-size);
+  padding: 0 var(--familiar-dgs-row-gap);
+  border-radius: var(--familiar-dgs-badge-size);
+  background: var(--familiar-dgs-chip-bg);
+  color: var(--familiar-dgs-chip-fg);
+  font-size: var(--familiar-dgs-badge-font);
+  font-weight: 600;
+  line-height: var(--familiar-dgs-badge-size);
+  text-align: center;
+  pointer-events: none;
+}
+
+.dec-badge[hidden] {
+  display: none;
 }

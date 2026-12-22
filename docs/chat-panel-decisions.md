@@ -634,3 +634,17 @@ So an edit to the setting applies to a running session from its next request, wi
 **Cost** (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22): a 5-minute cache write costs 1.25 times the base input price, a 1-hour write 2 times; a read costs 0.025 to 0.1 times and refreshes the entry; the one-hour lifetime pays off after two reads.
 
 **Rules.** The choices are not offered (read-only popover with one honest line) when the CLI is older than 2.1.242 or unreadable, or when the extension host's environment has `FORCE_PROMPT_CACHING_5M` or `CLAUDE_CODE_PROMPT_CACHE_TTL` (they outrank the setting). The write is to the user file only, so it applies to every session on this computer; a project file that sets the key still wins (the transcript's usage shows the lifetime actually in force, and the clock follows it). The popover says it applies "from the next request", as proven above.
+
+## D-digest-header. The Decisions entry moves to the header, the dialog becomes a popover (wave 3, 2026-12-22, owner request, `feat/digest-header`)
+
+**Decision.** The footer chip is removed. A Decisions icon button (own fork glyph `decisions` in `panel-icons.js`) sits in the header immediately right of the approvals shield: order `title, context text, todo, pill, add folder, approvals, decisions, bookmark, history, new chat`. It is hidden until the host counts a waiting question or an unseen decision, takes no slot while hidden (the approvals rule) and keeps the 30 pitch otherwise; a number badge shows the waiting count; its name and tooltip read "Decisions: 2 waiting · 58 decided". The dialog is a popover under the button like the task list's: absolute in the header, right edge on the button when it fits, clamped inside the panel with an 8 px margin, at most 70 % of the panel high with an inner scroll, 520 wide (narrower than the panel minus 16). It is not a modal: nothing is made inert, Esc and the close cross return the focus to the button, a press outside or Tab out closes it. The Commands menu row opens it too (anchored to the header when the button is hidden).
+
+| Row part | Decision |
+|---|---|
+| Meta line | `#92 · 15 hr. ago · Read from text` muted, the tag as plain muted text (no pill); Undo and Seen as small text buttons at its right, shown on hover, on focus within and always on touch (always for the focused row) |
+| Text | Inline Markdown through the panel's own renderer (a closed list of tags: bold, code chips, inert links that the host opens, no images, raw HTML as literal text); hidden characters are spelled `U+XXXX`; clamped to 3 lines with Show more inside the clamp (a measured pass hides it when nothing is cut) |
+| Decision details | One muted line `choice · evidence` |
+| Questions | Meta line, text, option buttons with the Sends line on the same line; nothing reserved below |
+| Focus | The row that takes the focus on open draws no ring until a key is used |
+
+**Undo.** `git revert` the commit "Digest: header button and anchored popover, compact rows"; the footer chip and the modal return.

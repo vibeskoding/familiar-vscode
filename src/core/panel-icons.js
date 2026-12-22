@@ -19,6 +19,8 @@ const ICONS = Object.freeze({
   // Our own (not a codicon; DV-P5 style, a 1.25 stroke, no fill) for the approvals button of the header: a shield with a check ("approvals are watched")
   // and the same shield with a slash across it ("not watched"). No spark, star or asterisk shape; the slash is the only difference besides the check, so the state is in the shape.
   'shield-check': { stroke: true, d: 'M8 1.75L13 3.5V8C13 10.9 10.9 13.2 8 14.25C5.1 13.2 3 10.9 3 8V3.5L8 1.75ZM5.75 8L7.25 9.5L10.25 6.25' },
+  // Ours (no codicon): a path that forks in two, the decision button of the header; stroked like the shield.
+  decisions: { stroke: true, d: 'M2.5 8H6.5M6.5 8C8.5 8 8.5 4.5 10.5 4.5H13M6.5 8C8.5 8 8.5 11.5 10.5 11.5H13M11.25 3L13 4.5L11.25 6M11.25 10L13 11.5L11.25 13' },
   'shield-slash': { stroke: true, d: 'M8 1.75L13 3.5V8C13 10.9 10.9 13.2 8 14.25C5.1 13.2 3 10.9 3 8V3.5L8 1.75ZM2.5 2.5L13.5 13.5' },
   // ---- E3 ----
   'arrow-down': { d: 'M13.854 8.146C13.659 7.951 13.342 7.951 13.147 8.146L9.00096 12.292V2.5C9.00096 2.224 8.77696 2 8.50096 2C8.22496 2 8.00096 2.224 8.00096 2.5V12.293L3.85496 8.147C3.65996 7.952 3.34296 7.952 3.14796 8.147C2.95296 8.342 2.95296 8.659 3.14796 8.854L8.14796 13.854C8.24596 13.952 8.37396 14 8.50196 14C8.62996 14 8.75796 13.951 8.85596 13.854L13.856 8.854C14.051 8.659 14.051 8.342 13.856 8.147L13.854 8.146Z' },

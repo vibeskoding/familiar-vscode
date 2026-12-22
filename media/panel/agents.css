@@ -741,23 +741,70 @@
   }
 }
 
-/* ---- The decision digest: the dialog and the row (docs/chat-panel/design/decision-digest.md sections 5.3, 8; the footer chip is in composer.css). ----
-   The dialog is the Agents popup's own layer, dialog, head and scroll (classes agt-*); the rules below add what the digest needs. Only tokens. */
-.dgs-titles {
-  flex: 1 1 auto;
-  min-width: 0;
+/* ---- The decision digest: the popover and the row (docs/chat-panel/design/decision-digest.md sections 5.3, 8; the owner moved it to the header and asked for
+   compact rows, 2026-12-22). The popover lies under the header button like the task list's: absolute in the header, positioned and clamped by the page script,
+   with the History popover's surface; the header button and its badge are in panel.css. Only tokens. ---- */
+.dgs-pop {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.dgs-pop[hidden] {
+  display: none;
+}
+
+.dgs-pop:focus {
+  outline: none;
+}
+
+.dgs-pop [hidden] {
+  display: none;
+}
+
+.dgs-pop-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-dgs-button-gap);
+  padding: var(--familiar-dgs-row-pad-y) var(--familiar-dgs-button-gap) var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
+}
+
+.dgs-pop-title {
+  flex: none;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
 }
 
 .dgs-summary-line {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--familiar-muted);
   font-size: var(--familiar-dgs-small-size);
 }
 
+.dgs-close {
+  flex: none;
+  order: 3;
+}
+
 .dgs-new {
-  position: absolute;
-  inset-block-start: var(--familiar-agt-title-top);
-  inset-inline-end: calc(var(--familiar-agt-close-right) + var(--familiar-agt-icon-hit) + var(--familiar-dgs-button-gap));
+  flex: none;
+  order: 2;
   box-sizing: border-box;
   min-height: var(--familiar-dgs-new-height);
   padding: 0 var(--familiar-dgs-button-pad-x);
@@ -773,16 +820,29 @@
   background: var(--familiar-dgs-primary-hover);
 }
 
-.dgs-block[hidden],
-.dgs-new[hidden],
-.dgs-empty[hidden],
-.dgs-loading[hidden] {
-  display: none;
+.dgs-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline: var(--familiar-agt-pad);
+  padding-block-end: var(--familiar-dgs-row-pad-y);
+}
+
+.dgs-scroll::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+}
+
+.dgs-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
 }
 
 .dgs-section {
-  position: static;
-  padding-inline: 0;
+  margin: var(--familiar-dgs-row-gap) 0 0;
+  padding: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+  font-weight: 400;
 }
 
 .dgs-item {
@@ -797,32 +857,106 @@
   outline: none;
 }
 
-.dgs-dialog[data-keys] .dgs-item:focus-visible,
+.dgs-pop[data-keys] .dgs-item:focus-visible,
 .dgs-btn:focus-visible,
+.dgs-act:focus-visible,
 .dgs-summary:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: var(--familiar-focus-width);
 }
 
-.dgs-head {
-  position: relative;
+/* The meta line: id, age and a muted tag at the left, the actions of a decision at the right (visible on hover, on focus within and always on touch). */
+.dgs-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--familiar-dgs-row-gap) var(--familiar-dgs-button-gap);
+  align-items: center;
+  gap: 0 var(--familiar-dgs-button-gap);
+  min-height: var(--familiar-target-min);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
 }
 
 .dgs-id {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-dgs-id-size);
   color: var(--familiar-muted);
 }
 
+.dgs-age,
+.dgs-tagtext {
+  flex: none;
+  color: var(--familiar-muted);
+}
+
+.dgs-acts {
+  display: flex;
+  gap: var(--familiar-dgs-button-gap);
+  margin-inline-start: auto;
+  opacity: 0;
+}
+
+.dgs-item:hover .dgs-acts,
+.dgs-item:focus .dgs-acts,
+.dgs-item:focus-within .dgs-acts {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .dgs-acts {
+    opacity: 1;
+  }
+}
+
+.dgs-act {
+  min-height: var(--familiar-target-min);
+  padding: 0 var(--familiar-dgs-act-pad);
+  border: 0;
+  border-radius: var(--familiar-dgs-button-radius);
+  background: transparent;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dgs-act:hover {
+  text-decoration: underline;
+}
+
+/* The text: inline Markdown (bold, code chips, links) clamped to 3 lines, Show more at the end of the clamp. */
+.dgs-bodytext {
+  position: relative;
+}
+
 .dgs-text {
-  flex: 1 1 12ch;
   min-width: 0;
-  white-space: pre-wrap;
+}
+
+.dgs-md p,
+.dgs-md ul,
+.dgs-md ol {
+  margin: 0;
+}
+
+.dgs-md p + p,
+.dgs-md p + ul,
+.dgs-md ul + p {
+  margin-block-start: var(--familiar-dgs-row-gap);
+}
+
+.dgs-md ul,
+.dgs-md ol {
+  padding-inline-start: 1.2em;
+}
+
+.dgs-inline p {
+  display: inline;
+}
+
+.dgs-md a.link {
+  color: var(--familiar-link);
+  cursor: pointer;
 }
 
 .dgs-clamp {
@@ -830,32 +964,34 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--familiar-dgs-line-clamp);
+  line-clamp: var(--familiar-dgs-line-clamp);
 }
 
-.dgs-age {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-dgs-small-size);
+.dgs-more {
+  min-block-size: 0;
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.dgs-more-end {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  padding-inline-start: 2.5em;
+  background: linear-gradient(to right, transparent, var(--familiar-widget-bg) 45%);
 }
 
 .dgs-line,
 .dgs-state,
-.dgs-why,
-.dgs-sends,
-.dgs-tagline {
+.dgs-why {
   margin: var(--familiar-dgs-row-gap) 0 0;
   font-size: var(--familiar-dgs-small-size);
 }
 
 .dgs-muted,
-.dgs-why,
-.dgs-sends {
+.dgs-why {
   color: var(--familiar-muted);
-}
-
-.dgs-sends {
-  min-height: 1.4em;
 }
 
 .dgs-failed {
@@ -863,12 +999,19 @@
   font-weight: 600;
 }
 
-.dgs-options,
-.dgs-actions {
+.dgs-options {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--familiar-dgs-button-gap);
-  margin-block-start: var(--familiar-dgs-button-gap);
+  align-items: center;
+  gap: var(--familiar-dgs-row-gap) var(--familiar-dgs-button-gap);
+  margin-block-start: var(--familiar-dgs-row-gap);
+}
+
+/* The "Sends: ..." line follows the buttons on the same line, so it reserves no row height. */
+.dgs-sends {
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
 }
 
 .dgs-btn {
@@ -916,14 +1059,6 @@
   opacity: 0.85;
 }
 
-.dgs-tagline .dgs-tag {
-  margin: 0;
-  padding: 0 var(--familiar-dgs-button-gap);
-  border-radius: var(--familiar-dgs-button-radius);
-  background: var(--familiar-dgs-chip-bg);
-  color: var(--familiar-dgs-chip-fg);
-}
-
 .dgs-unsafe {
   display: inline-flex;
   flex-wrap: wrap;
@@ -948,7 +1083,7 @@
   gap: var(--familiar-dgs-button-gap);
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--familiar-dgs-button-height);
+  min-height: var(--familiar-target-min);
   padding: 0;
   border: 0;
   background: transparent;
@@ -961,6 +1096,9 @@
 .dgs-summary-text {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dgs-mark {
@@ -992,8 +1130,8 @@
   color: var(--familiar-fg);
 }
 
-/* High contrast: the recommended button keeps an outline besides its fill, and the dialog and rows a border. */
-body.vscode-high-contrast .dgs-dialog,
+/* High contrast: the recommended button keeps an outline besides its fill, and the popover and rows a border. */
+body.vscode-high-contrast .dgs-pop,
 body.vscode-high-contrast .dgs-item {
   border-color: var(--familiar-dgs-contrast-border);
 }

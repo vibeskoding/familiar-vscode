@@ -6,7 +6,8 @@
 // "Sends: ..." only shows the string the host built (`row.sends[i]`). A node is built once per key; when something the user can see changed,
 // its inside is rebuilt and the focus is put back on the same control, so a state change in place never drops the keyboard user.
 // Time: O(options drawn) per rebuild; space: O(rows drawn).
-const { h } = require('./dom');
+const { h, markup } = require('./dom');
+const { safeUrl } = require('../core/panel-links');
 const view = require('../core/digest-view');
 const { needsReview } = require('../core/digest-text');
 
@@ -20,7 +21,7 @@ const DOUBLE_CLICK_MS = 400;
 const newRowUi = () => ({ picks: new Map(), expanded: new Set(), limits: new Map(), rove: new Map(), clicked: new Map(), advance: undefined });
 
 /**
- * `env`: `{ t(key, vars), locale, ui }`, `ui` from `newRowUi()`: `picks` (key to the option index last clicked), `expanded` (a Set of keys, and
+ * `env`: `{ t(key, vars), locale, ui, renderMarkdown? }`, `renderMarkdown(source)` is the panel's own renderer (a closed list of safe tags; the text of an item is drawn through it, hidden characters spelled out first), `ui` from `newRowUi()`: `picks` (key to the option index last clicked), `expanded` (a Set of keys, and
  * `<key>:text` for a text opened past its clamp), `limits` (key to the option page size), `rove` (key to the option index that holds the tab
  * stop), `clicked` (key to time), `advance` (the key a keyboard answer came from). Returns `{ make, patch, showSends, bind }`.
  */
@@ -100,6 +101,8 @@ function createRowKit(env) {
       type: 'button', class: 'dgs-btn dgs-outline', 'data-act': 'other', 'data-fid': 'other', tabindex: rove === shown.length ? '0' : '-1',
       text: row.options && row.options.length ? t('digest.other') : t('digest.reply'),
     }));
+    // The "Sends: ..." line follows the buttons on the same line (it wraps under them only when there is no room), so it reserves no row height.
+    group.append(h('span', { class: 'dgs-sends', id: entry.sendsId }));
     return group;
   }
 
@@ -111,24 +114,51 @@ function createRowKit(env) {
     return kids;
   }
 
+  /** The text of an item as inline Markdown (bold, code chips, links) through the panel's renderer; plain text nodes when the page has none. */
+  function drawText(node, text) {
+    if (!env.renderMarkdown) return fill(node, text);
+    return markup(node, env.renderMarkdown(view.spellHidden(text)));
+  }
+
+  /** The item text, clamped to 3 lines with Show more at the end of the clamp; a measured pass (`fit`) hides the toggle when nothing is cut. */
+  function textBlock(row) {
+    const long = view.isLongText(row.text);
+    const open = ui.expanded.has(`${row.key}:text`);
+    const node = drawText(h('div', { class: `dgs-text dgs-md${long && !open ? ' dgs-clamp' : ''}` }), row.text);
+    const kids = [node];
+    if (long) kids.push(h('button', { type: 'button', class: `link-button dgs-link dgs-more${open ? '' : ' dgs-more-end'}`, 'data-act': 'text-toggle', 'data-fid': 'text-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
+    return h('div', { class: 'dgs-bodytext' }, kids);
+  }
+
+  /** The meta line: id, age and a muted tag on the left; Undo and Seen as small text buttons at the right (decisions that stand). */
+  function metaLine(row, now, entry) {
+    entry.age = ageEl(row, now);
+    const kids = [h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), entry.age];
+    if (row.tag === 'text') kids.push(h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), h('span', { class: 'dgs-tagtext', text: t('digest.tag.text') }));
+    if (row.kind === 'decision' && !COLLAPSED.has(row.state) && row.state !== 'sending') kids.push(decidedActions(row));
+    return h('div', { class: 'dgs-meta', id: entry.headId }, kids);
+  }
+
+  /** What was chosen and its evidence as one muted line (`choice · evidence`); nothing when the item has neither. */
   function decidedBody(row) {
-    const kids = [];
-    if (row.choice) kids.push(h('p', { class: 'dgs-line' }, fill(h('span'), row.choice)));
-    if (row.evidence) kids.push(textEl('p', 'dgs-line dgs-muted', row.evidence));
-    if (row.tag === 'text') kids.push(h('p', { class: 'dgs-tagline' }, h('span', { class: 'dgs-tag' }, t('digest.tag.text'))));
-    return kids;
+    if (!row.choice && !row.evidence) return [];
+    const line = h('div', { class: 'dgs-line dgs-muted' });
+    if (row.choice) line.append(drawText(h('span', { class: 'dgs-md dgs-inline' }), row.choice));
+    if (row.choice && row.evidence) line.append(' · ');
+    if (row.evidence) line.append(fill(h('span'), row.evidence));
+    return [line];
   }
 
   /** Undo puts `undo #n` in the composer (two steps: the second is the user's Send, owner decision Q-D2); Seen is local and sends nothing. */
   function decidedActions(row) {
     const kids = [];
     if (row.undoable) {
-      const undo = h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
+      const undo = h('button', { type: 'button', class: 'dgs-act', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
       if (row.undoText) undo.title = t('digest.sends', { text: row.undoText });
       kids.push(undo);
     }
-    kids.push(h('button', { type: 'button', class: 'dgs-btn', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
-    return h('div', { class: 'dgs-actions' }, kids);
+    kids.push(h('button', { type: 'button', class: 'dgs-act', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
+    return h('div', { class: 'dgs-acts' }, kids);
   }
 
   function statusLine(row) {
@@ -136,16 +166,6 @@ function createRowKit(env) {
     if (row.state !== 'failed') return undefined;
     return h('p', { class: 'dgs-state dgs-failed' }, t('digest.state.failed'), ' ',
       h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'retry', 'data-fid': 'retry', text: t('digest.retry') }));
-  }
-
-  /** Question text, clamped past 6 lines with a Show more toggle (no layout is read: `isLong`). */
-  function questionText(row) {
-    const long = view.isLong(row.text);
-    const open = ui.expanded.has(`${row.key}:text`);
-    const text = textEl('div', `dgs-text${long && !open ? ' dgs-clamp' : ''}`, row.text);
-    if (!long) return [text];
-    const toggle = h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'text-toggle', 'data-fid': 'text-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') });
-    return [text, toggle];
   }
 
   /** The whole answer of an answered row (the summary line is one line; nothing is cut, a long answer is clamped with Show more). */
@@ -158,21 +178,18 @@ function createRowKit(env) {
     return kids;
   }
 
-  function full(row, entry) {
-    const head = h('div', { class: 'dgs-head', id: entry.headId }, h('span', { class: `dgs-id${view.isLong(idOf(row)) && !ui.expanded.has(`${row.key}:labels`) ? ' dgs-clamp' : ''}` }, fill(h('span'), idOf(row))), ...questionText(row));
-    const kids = [head];
+  function full(row, entry, now) {
+    const kids = [metaLine(row, now, entry), textBlock(row)];
     const active = WITH_OPTIONS.has(row.state) || row.state === 'failed' || row.state === 'queued';
     if (row.kind === 'decision') {
       kids.push(...decidedBody(row));
       if (row.state === 'sending') kids.push(h('p', { class: 'dgs-state', text: t('digest.state.sending') }));
-      else if (!COLLAPSED.has(row.state)) kids.push(decidedActions(row));
       const status = statusLine(row);
       if (status) kids.push(status);
     } else if (active) {
       const disabled = !row.canSend;
       if (WITH_OPTIONS.has(row.state)) {
         kids.push(optionButtons(row, entry, disabled));
-        kids.push(h('p', { class: 'dgs-sends', id: entry.sendsId, 'aria-live': 'off' }));
         if (disabled && row.state === 'open') kids.push(...reasonBlock(row, entry));
         if (row.stale && row.state === 'open') kids.push(h('p', { class: 'dgs-state dgs-stale', text: t('digest.stale') }));
       }
@@ -181,6 +198,15 @@ function createRowKit(env) {
     }
     return kids;
   }
+
+  /** Hide the Show more toggle of a clamped text that is not cut (one measured pass per rebuilt row, after it is in the page). */
+  function fit(entry) {
+    const text = entry.item.querySelector('.dgs-text.dgs-clamp');
+    const toggle = entry.item.querySelector('[data-act="text-toggle"]');
+    if (text && toggle && text.clientHeight > 0) toggle.hidden = text.scrollHeight <= text.clientHeight + 1;
+  }
+
+  const scheduleFit = (entry) => requestAnimationFrame(() => fit(entry));
 
   // ---------- the item ----------
 
@@ -229,15 +255,13 @@ function createRowKit(env) {
       entry.age = ageEl(row, now);
       line.append(entry.age);
       entry.item.append(line);
-      if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry), ...answerBlock(row)));
+      if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry, now), ...answerBlock(row)));
       entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(summaryText(row)) }));
     } else {
-      const body = full(row, entry);
-      entry.age = ageEl(row, now);
-      body[0].append(entry.age);
-      entry.item.append(...body);
+      entry.item.append(...full(row, entry, now));
       entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(row.text) }));
     }
+    scheduleFit(entry);
     restoreFocus(entry, focus);
     return true;
   }
@@ -282,6 +306,14 @@ function createRowKit(env) {
     const toggle = (set, id) => (set.has(id) ? set.delete(id) : set.add(id));
 
     function onClick(event) {
+      // A link in an item's text is inert (`data-url`, checked); the host opens it, as for a link in the transcript.
+      const link = event.target.closest('a[data-url]');
+      if (link && root.contains(link)) {
+        event.preventDefault();
+        const url = safeUrl(link.dataset.url);
+        if (url) post('transcript.link', { url });
+        return;
+      }
       const target = event.target.closest('[data-act]');
       if (!target || !root.contains(target)) return;
       const act = target.dataset.act;

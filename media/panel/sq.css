@@ -207,20 +207,7 @@
   font-size: var(--familiar-sq-small-size);
 }
 
-/* The three dots of the working line (LC-165): a pulse in the activity colour, never a spinner. The pulse is in motion.css. */
-.sq-dots {
-  display: inline-flex;
-  flex: none;
-  justify-content: space-between;
-  width: var(--familiar-tx-working-mark);
-}
-
-.sq-dots i {
-  width: var(--familiar-sq-dot);
-  height: var(--familiar-sq-dot);
-  border-radius: 50%;
-  background: var(--familiar-sq-activity);
-}
+/* The three dots of the working line (LC-165) are the transcript's `.dots`; their motion lives in motion.css. */
 
 .sq-error {
   display: flex;

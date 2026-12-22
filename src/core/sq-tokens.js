@@ -46,7 +46,6 @@ const SIZES = Object.freeze({
   'sq-undo-height': '28px',
   'sq-undo-inset': '12px',
   'sq-error-glyph': '14px',
-  'sq-dot': '3px',
   'sq-scrollbar-width': '5px',
   'sq-scrollbar-radius': '3px',
   // Above the pinned prompt bar and the Bookmarks pane (FC-CGP-05), below the composer's own menus.
@@ -69,7 +68,6 @@ const COLOURS = Object.freeze({
   'sq-undo-bg': 'var(--vscode-editorWidget-background)',
   'sq-link': 'var(--vscode-textLink-foreground)',
   'sq-error': 'var(--vscode-errorForeground)',
-  'sq-activity': 'var(--vscode-progressBar-background)',
 });
 
 module.exports = { SIZES, COLOURS };

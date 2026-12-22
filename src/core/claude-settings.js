@@ -120,8 +120,18 @@ async function backupOnce(file) {
   });
 }
 
-/** Write `text` to `file` atomically: a temporary file in the same folder with the mode of the file, flushed to disk, then renamed over it. */
-async function replace(file, text, mode) {
+/** Whether `file` still holds `expected` (`undefined`: it did not exist). A file that cannot be read counts as changed. */
+async function unchanged(file, expected) {
+  const now = await boundedText(file).catch((err) => (err.code === 'ENOENT' ? undefined : null));
+  return now !== null && now === expected;
+}
+
+/**
+ * Write `text` to `file` atomically: a temporary file in the same folder with the mode of the file, flushed to disk, then renamed over it. Another process (a
+ * second window, the CLI) may have written since `expected` was read, so the file is compared again after the flush, immediately before the rename, which
+ * leaves only that read and the rename in the race window. Resolves false, with the file left alone, when it changed.
+ */
+async function replace(file, text, mode, expected) {
   const temp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
   const handle = await fs.promises.open(temp, 'wx', mode);
   try {
@@ -135,6 +145,10 @@ async function replace(file, text, mode) {
   }
   await handle.close();
   try {
+    if (!await unchanged(file, expected)) {
+      await fs.promises.rm(temp, { force: true });
+      return false;
+    }
     await fs.promises.rename(temp, file);
   } catch (err) {
     await fs.promises.rm(temp, { force: true }).catch(NOOP);
@@ -143,6 +157,7 @@ async function replace(file, text, mode) {
   // Make the rename itself durable; a platform that cannot open a folder skips it.
   const dir = await fs.promises.open(path.dirname(file), 'r').catch(() => undefined);
   if (dir) await dir.sync().catch(NOOP).finally(() => dir.close().catch(NOOP));
+  return true;
 }
 
 /**
@@ -176,7 +191,7 @@ function splice(text, key, value, json) {
 /**
  * Set `key` to `value` in the user settings file. Resolves `{ ok: true, changed }` (`changed: false`: the file already held the value, nothing was
  * written), or `{ ok: false, reason }` with `key` (not one the panel may write), `parse` (the file exists and is not plain JSON: it is not repaired),
- * `link` (a symbolic link to somewhere outside the config folder) or `write`. Every other key of the file stays, in its order, with its indent, line
+ * `link` (a symbolic link to somewhere outside the config folder), `changed` (another writer changed the file on every try) or `write`. Every other key of the file stays, in its order, with its indent, line
  * ends and final newline; the first write copies the file to `settings.json.familiar-bak` (an existing backup is never replaced); the mode of the file is
  * kept (0600 for a file made here). Atomic; async fs only; nothing of the file is logged. O(file size).
  */
@@ -229,11 +244,8 @@ async function writeOnce({ configDir, key, value }) {
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     if (text !== undefined) await backupOnce(file);
-    // Another process (a second window, the CLI) may have written since the read: if the file is not what was read, nothing is written and the caller tries again.
-    const now = await boundedText(file).catch((err) => (err.code === 'ENOENT' ? undefined : null));
-    if (now === null || now !== text) return { ok: false, reason: 'changed' };
-    await replace(file, out, mode);
-    return { ok: true, changed: true };
+    // When the file is no longer what was read, nothing is written and the caller tries again.
+    return await replace(file, out, mode, text) ? { ok: true, changed: true } : { ok: false, reason: 'changed' };
   } catch {
     return { ok: false, reason: 'write' };
   }

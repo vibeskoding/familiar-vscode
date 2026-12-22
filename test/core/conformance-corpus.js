@@ -21,8 +21,7 @@ const ERROR_CODES = [
 
 // What the pinned corpus holds, recounted from its files by the tests. Update all three together with the README of the
 // corpus folder when a new corpus is adopted.
-// PROVISIONAL (2026-12-22): the corpus of familiar-mobile main 45f90ba; it moves once more (a workingClock function and one more digestBlock case are queued), pin only the final one.
-const PINNED = { corpusSha256: '475db32a5c3192f18c11a6de392cbbfed3217133f596686ee806b9cdc0a1149d', suites: 14, cases: 830 };
+const PINNED = { corpusSha256: '31353f27a290d72dec5611f372d137a3eabf027c32617b697324fdf87deaa355', suites: 15, cases: 915 };
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 

@@ -81,6 +81,7 @@ module.exports = {
   'preview-viewer': require('./preview-viewer'),
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),
+  'safe-path': require('./safe-path'),
   'send-queue': require('./send-queue'),
   'queued-command': require('./queued-command'),
   'input-frames': require('./input-frames'),

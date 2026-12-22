@@ -1373,6 +1373,8 @@
     "highlight.js": "11.13.0",
     "marked": "18.4.2",
     "mermaid": "12.4.1",
+    "perfect-freehand": "1.2.3",
+    "roughjs": "4.6.6",
     "temml": "0.14.1"
   },
   "dependencies": {

@@ -2,17 +2,19 @@
 // The sentence of a finished tool-call group header (FC-TRN-29) and the figures that follow it (no `vscode` import, no Node module:
 // the page bundles this file too). Rows are the objects of `transcript-items.js` (`kind`, `state`, `file`, `add`, `del`).
 //
-// Parts, in this order: read, searched, fetched, ran, agents, used (any other tool, a message included), created, edited. A part
-// appears only when the group holds such a call. Reads and edits count DISTINCT files, the other parts count calls. One reads
+// Parts, in this order: read, searched, fetched, started commands, ran, started agents, agents, used (any other tool, a message
+// included), created, edited. A call sent to the background (`bg`) counts under "started", the others under "ran". A part appears only
+// when the group holds such a call. Reads and edits count DISTINCT files, the other parts count calls. One reads
 // "a" or "an" with the noun, more read the number; the first part starts with a capital, later parts in lowercase.
 
 /** Part order and the catalogue key of each (the "(s)" of the key is the noun). */
 const PARTS = Object.freeze([
-  ['read', 'tool.sum.read'], ['search', 'tool.sum.search'], ['fetch', 'tool.sum.fetch'], ['run', 'tool.sum.run'],
-  ['agent', 'tool.sum.agent'], ['other', 'tool.sum.other'], ['write', 'tool.sum.write'], ['edit', 'tool.sum.edit'],
+  ['read', 'tool.sum.read'], ['search', 'tool.sum.search'], ['fetch', 'tool.sum.fetch'], ['startrun', 'tool.sum.startrun'], ['run', 'tool.sum.run'],
+  ['startagent', 'tool.sum.startagent'], ['agent', 'tool.sum.agent'], ['other', 'tool.sum.other'], ['write', 'tool.sum.write'], ['edit', 'tool.sum.edit'],
 ]);
 const PART_OF_KIND = Object.freeze({ read: 'read', search: 'search', fetch: 'fetch', run: 'run', agent: 'agent', message: 'other', other: 'other', write: 'write', edit: 'edit' });
 const DISTINCT = new Set(['read', 'edit']);
+const STARTABLE = new Set(['run', 'agent']);
 const VOWEL = /^[aeiou]/i;
 
 /** `Read {n} file(s)` for `n`: "Read a file", "Read 3 files". `{n}` is followed by the noun with "(s)". */
@@ -41,7 +43,8 @@ function summarize(rows, t) {
   for (const row of rows) {
     if (row.kind === 'think') continue;
     count += 1;
-    const part = Object.prototype.hasOwnProperty.call(PART_OF_KIND, row.kind) ? PART_OF_KIND[row.kind] : 'other';
+    const base = Object.prototype.hasOwnProperty.call(PART_OF_KIND, row.kind) ? PART_OF_KIND[row.kind] : 'other';
+    const part = row.bg && STARTABLE.has(base) ? `start${base}` : base;
     if (DISTINCT.has(part)) {
       if (!files.has(part)) files.set(part, new Set());
       files.get(part).add(row.file ? row.file.path : `#${count}`);
@@ -62,14 +65,7 @@ function summarize(rows, t) {
   return { sentence, added, removed, blocked, stopped, count };
 }
 
-/** The header of a group that is still running: "Running a command" for one command, else "{n} tool calls". */
-function runningHeader(rows, t) {
-  const calls = rows.filter((r) => r.kind !== 'think');
-  if (calls.length === 1 && calls[0].kind === 'run') return t('tool.running.run');
-  return t('tool.running.count', { n: calls.length });
-}
-
 /** Rows of a group the page puts in the DOM; the calls after them are only counted. */
 const MAX_DOM_ROWS = 100;
 
-module.exports = { summarize, runningHeader, phrase, PARTS, MAX_DOM_ROWS };
+module.exports = { summarize, phrase, PARTS, MAX_DOM_ROWS };

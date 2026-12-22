@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { summarize, runningHeader, phrase } = require('../../src/core/tool-summary');
+const { summarize, phrase } = require('../../src/core/tool-summary');
 const { copy } = require('../../src/core/panel-copy');
 
 const t = (key, vars) => copy(key, vars);
@@ -44,7 +44,19 @@ test('phrase: a, an, the number; templates without the noun marker keep the numb
   assert.equal(phrase('Did {n}', 3), 'Did 3');
 });
 
-test('runningHeader: one command is "Running a command", otherwise the call count (TRN-A)', () => {
-  assert.equal(runningHeader([{ kind: 'run' }], t), 'Running a command');
-  assert.equal(runningHeader([{ kind: 'run' }, { kind: 'read' }, { kind: 'think' }, { kind: 'edit' }], t), '3 tool calls');
+test('TOL-B: calls sent to the background read "started"; commands before agents; the others keep "ran"', () => {
+  const rows = [{ kind: 'run', state: 'done', bg: true }, { kind: 'run', state: 'pending', bg: true }, { kind: 'agent', bg: true }, { kind: 'agent', bg: true }, { kind: 'agent', bg: true }, { kind: 'agent', bg: true }];
+  assert.equal(summarize(rows, t).sentence, 'Started 2 commands, started 4 agents');
+  assert.equal(summarize([{ kind: 'run', bg: true }, { kind: 'run' }, { kind: 'agent', bg: true }, { kind: 'agent' }], t).sentence, 'Started a command, ran a command, started an agent, ran an agent');
+  assert.equal(summarize([{ kind: 'read', bg: true, file: file('a') }, { kind: 'think' }], t).sentence, 'Read a file', 'only commands and agents can start');
+});
+
+test('TOL-C: one sentence for a mixed group: distinct files, singular and plural, then the figures and counts', () => {
+  const rows = [
+    { kind: 'read', state: 'done', file: file('a.js') }, { kind: 'run', state: 'done' }, { kind: 'run', state: 'blocked' }, { kind: 'other', state: 'done' },
+    { kind: 'edit', state: 'done', file: file('b.js'), add: 2, del: 2 }, { kind: 'run', state: 'pending', bg: true }, { kind: 'agent', state: 'pending', bg: true },
+  ];
+  const s = summarize(rows, t);
+  assert.equal(s.sentence, 'Read a file, started a command, ran 2 commands, started an agent, used a tool, edited a file');
+  assert.deepEqual([s.added, s.removed, s.blocked, s.count], [2, 2, 1, 7]);
 });

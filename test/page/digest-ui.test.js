@@ -414,7 +414,8 @@ test('320 px: no horizontal scroll, every target at least 24 px, long ids wrap (
     assert.deepEqual(state.small, []);
     assert.equal(state.scroll, true);
     assert.equal(state.inner, true);
-    assert.ok(state.width <= 288 + 0.5, `dialog ${state.width}`);
+    // The Agents shell's narrow rule (LC-333): the panel minus 16 below 568 px of panel, so 304 at 320.
+    assert.ok(state.width <= 304 + 0.5 && state.fits, `dialog ${state.width}`);
     await shot(page, 'dialog-320');
     await clean(page);
   } finally {

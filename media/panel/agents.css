@@ -697,13 +697,6 @@
 
 /* ---- The decision digest: the dialog and the row (docs/chat-panel/design/decision-digest.md sections 5.3, 8; the footer chip is in composer.css). ----
    The dialog is the Agents popup's own layer, dialog, head and scroll (classes agt-*); the rules below add what the digest needs. Only tokens. */
-.dgs-head-bar {
-  height: auto;
-  min-height: var(--familiar-agt-head-height);
-  align-items: flex-start;
-  padding-block: var(--familiar-agt-row-pad) 0;
-}
-
 .dgs-titles {
   flex: 1 1 auto;
   min-width: 0;
@@ -716,8 +709,9 @@
 }
 
 .dgs-new {
-  order: 1;
-  flex: none;
+  position: absolute;
+  inset-block-start: var(--familiar-agt-title-top);
+  inset-inline-end: calc(var(--familiar-agt-close-right) + var(--familiar-agt-icon-hit) + var(--familiar-dgs-button-gap));
   box-sizing: border-box;
   min-height: var(--familiar-dgs-new-height);
   padding: 0 var(--familiar-dgs-button-pad-x);
@@ -727,11 +721,6 @@
   color: var(--familiar-dgs-primary-fg);
   font: inherit;
   cursor: pointer;
-}
-
-.dgs-head-bar .agt-close {
-  order: 2;
-  margin-inline-start: 0;
 }
 
 .dgs-new:hover {
@@ -747,12 +736,13 @@
 
 .dgs-section {
   position: static;
+  padding-inline: 0;
 }
 
 .dgs-item {
   box-sizing: border-box;
   padding-block: var(--familiar-dgs-row-pad-y);
-  padding-inline: var(--familiar-agt-row-pad);
+  padding-inline: 0;
   border-block-start: var(--familiar-divider-width) solid var(--familiar-dgs-divider);
   overflow-wrap: anywhere;
 }
@@ -778,7 +768,7 @@
 
 .dgs-id {
   flex: none;
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-dgs-id-size);
   color: var(--familiar-muted);
 }
@@ -902,7 +892,7 @@
   border-radius: var(--familiar-dgs-button-radius);
   background: var(--familiar-dgs-chip-bg);
   color: var(--familiar-dgs-chip-fg);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-dgs-small-size);
 }
 
@@ -946,7 +936,7 @@
 
 .dgs-empty,
 .dgs-loading {
-  padding: var(--familiar-agt-scroll-pad);
+  padding: var(--familiar-agt-pad);
   text-align: center;
   color: var(--familiar-muted);
 }
@@ -1048,4 +1038,9 @@ body.vscode-high-contrast .dgs-card {
 .dgs-unsafe-label,
 .dgs-summary-text {
   unicode-bidi: isolate;
+}
+
+.dgs-scroll {
+  padding-inline: var(--familiar-agt-pad);
+  padding-block-end: var(--familiar-agt-pad);
 }

@@ -120,6 +120,9 @@ const INBOUND = Object.freeze({
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
+  'transcript.openDiff': { id: { string: 80 } },
+  'changes.files': {},
 });
 
 /** Host to webview. */

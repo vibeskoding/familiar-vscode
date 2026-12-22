@@ -81,25 +81,25 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** The protocol's rule that the webview never sends a path (E2) keeps a compromised page from making the host mention or read a file it did not pick.
 
-## D-7. `state.composer` is an optional field of the saved state; no version bump (2026-12-22)
+## D-8. `state.composer` is an optional field of the saved state; no version bump (2026-12-22)
 
 **Decision.** The composer draft (`text`, `caret`, `attachments` as `{ id, kind, name }`, and up to five `unsent` messages as `{ clientId, text }`) lives under one optional key `composer` of the panel state. It is not part of a state version step: a state without it is valid, a state with a malformed one is restored without it (`parseDraft` returns undefined and the tab still opens), and unknown keys are dropped at every depth. Version 2 (E3's scroll) stays the current version.
 
 **Why.** A required field would close every tab saved before E4 on restore; an optional, cleaned one costs nothing and an older build that reads a newer state ignores the key. The draft may hold text the user typed, so it is bounded (204,800 characters, 10 chips, 5 unsent) and never holds a path.
 
-## D-8. Nothing is written into a session that waits for the user (2026-12-22, orchestrator, from the appsec and tech-lead reviews)
+## D-9. Nothing is written into a session that waits for the user (2026-12-22, orchestrator, from the appsec and tech-lead reviews)
 
 **Decision.** While the agents listing says `status: waiting`, a `waitingFor` value, or state `blocked`, the channel writes no paste, no CR, no Enter, no Ctrl+U and no Shift+Tab; a send is refused with reason `waiting`, the box keeps its text, and the composer says "The session is waiting for an answer" and offers the terminal step. The row is read again after the settle and before the second write of a retry. Esc (Stop) stays allowed. The `/add-dir` trust answer is Enter only when the session was not waiting before the paste and the row then says exactly `dialog open`.
 
 **Why.** Enter in a permission, plan, question or sandbox prompt picks the highlighted option; a message typed while one is open could approve it. Checked on the real CLI (2.1.348, own haiku session with a forced permission prompt, row `blocked` / `waiting` / `permission prompt`): send, Shift+Tab and add-dir wrote 0 bytes.
 
-## D-9. The command-list probe and the mode step are host decisions (2026-12-22)
+## D-10. The command-list probe and the mode step are host decisions (2026-12-22)
 
 **Decision.** (1) `claude -p /context` runs only in a trusted window and for a folder that passes the same rule as the diff count (E2, `panel-trust`); otherwise nothing is spawned and only the static text and dialog commands pass. On a timeout the whole process group is ended (`host.run(..., { group: true })`: SIGTERM, then SIGKILL after 2 s; POSIX). A stale list is returned at once and refreshed in the background, so a send never waits for the process. With a list, a name passes when the list or its terminal-only set has it, or the panel itself emits it (`PANEL_COMMANDS`). (2) Every mode step is confirmed by the HOST with a Familiar question (`notify.confirm`, a notification: the project shows no modal dialog at all, owner rule of E1) that names the step and its effect; the page has no confirmation flag, and a `composer.mode` message is only a request. The press is remembered in the editor's global state (`familiar.panel.modePress`, shared by every window, forgotten after 24 h), so a reload, a reopened tab or a second window cannot press again; the mode stays unknown until a prompt written after the press shows it.
 
 **Why.** Appsec F2 and F3, tech-lead F4, F8 and F9.
 
-## D-10. Shell mode (`!`) (2026-12-22, owner request, orchestrator)
+## D-11. Shell mode (`!`) (2026-12-22, owner request, orchestrator)
 
 **Decision.** A text that starts with `!` (after trimming) is the Shell state of the box: a terminal glyph, the label "Shell", the editor's monospace font smaller than body text, and a note: "Runs as a shell command, without the agent", or "Runs when the turn ends" while the agent works. Backspace on a lone `!` and Esc (when no turn runs) leave it. Send writes the one paste frame and CR, as for any message; the never-send list and the command check apply to slash commands only. A multi-line paste that starts with `!` shows a one-line warning. Nothing but the user's typing, pasting or choosing the menu row can make a text start with `!`: Quote, mentions and slash commands cannot. "Runs outside the sandbox" is **not shown**: the CLI exposes no sandbox state outside its screen (`agents --json` has none), so there is nothing readable to base it on.
 
@@ -107,6 +107,16 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 1. keys `promptId, type, message, rowSource, sessionKind`; `message.content` is the string `<bash-input> echo famspike</bash-input>`;
 2. keys `promptId, type, message, rowSource, turnOrigin, turnPromptId, turnPosition, sessionKind`; `message.content` is the string `<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>` (stdout and stderr in one string, both tags always present).
 No exit status is carried, and no `isMeta`. The CLI strips exactly the `!` and keeps the rest verbatim: `!echo nospace` gives `<bash-input>echo nospace</bash-input>` and `!  echo two` gives `<bash-input>  echo two</bash-input>`, so a space after the tag is the user's own. The shape while the agent works (queued) was not observed. The probe takes `<bash-input>` as the proof that a command arrived.
+
+## D-12. How the edit diffs are rebuilt, and what they may read (2026-12-22)
+
+**Decision.** A click on an Edit, MultiEdit or Write row sends `transcript.openDiff { id }` (the tool call id; the page never sends a path). The host reads the session's transcript itself (streamed, 8 MiB per record, 256 MiB per scan), groups the calls by file, leaves out calls whose result is an error, and rebuilds both sides: a `Write` gives the whole content; edits apply to the content known at that point; when the first call on a file is an edit and the session has no `Write` of it, the file on disk is the end state and the calls are undone from it, trusted only if applying them again gives the disk text back. Otherwise the tool's own `old_string` and `new_string` open, with the title "edit text only". Both sides are `familiar-diff:` documents held in memory (128 documents, 32 million characters), keyed by a random key; the provider reads no file and has no write side.
+
+**Why.** The transcript holds the tool input, not the file; disk text is a trusted anchor only when it verifiably reproduces. A path in the transcript is untrusted, so a file is read only inside the session folder and its added folders (after `realpath`, so a link cannot leave them), only in a trusted window, at most 1 million characters, and only for that anchor.
+
+**Limits.** 200 calls per file in a chain (later ones open as snippets), 5,000 calls and 2,000 files per session, 64 million characters of tool text kept; line endings are shown as LF. Rebuilding one diff is O(calls x length), at most 200 x 1 million characters.
+
+**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") are not in the contract's copy catalogue; the designer decides the wording. The list of edited files (`changes.files`) needs a trigger in the page; the folders added to a session (`addedDirs`) are not known to the host until E4/E7 record them.
 
 ## Open items
 

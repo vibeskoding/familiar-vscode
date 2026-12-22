@@ -13,7 +13,7 @@ const MIN = 60000;
 const entry = (extra) => ({ status: 'M', path: 'a.txt', added: 1, removed: 0, binary: false, ...extra });
 
 /** ChatPanels on a fake editor. `diff` is what readDiff resolves (or a function), `fake` are createFake options. */
-function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase, stubs = false, input: customInput, cli, extension } = {}) {
+function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entries: [entry({ added: 12, removed: 3 })] }, fake: fakeOptions = {}, rows = {}, readBase, stubs = false, input: customInput, cli, extension, diffOptions } = {}) {
   const fake = createFake({ folders: [DOCS], ...fakeOptions });
   const hook = installFake(fake);
   const { ChatPanels } = require('../../src/vscode/panel');
@@ -34,7 +34,7 @@ function setup({ diff = { repo: true, root: DOCS, dirs: [DOCS, DOCS, DOCS], entr
   // The session files of the panels' transcripts: a fake tree under .cache, never the real ~/.claude.
   const configDir = path.join(tempDir('test-panel-config-'), 'claude');
   if (extension) context.extension = extension;
-  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter, cli, configDir });
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readDiff, readBase, input, starter, cli, configDir, diffOptions });
   const subscriptions = panels.register();
   const events = [];
   subscriptions.push(panels.onDidEmit((e) => events.push(e)));

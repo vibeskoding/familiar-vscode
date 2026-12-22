@@ -20,6 +20,7 @@ const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
+const { PanelDiffs } = require('./panel-diffs');
 const { Router } = require('./panel-router');
 const { Transcripts } = require('./panel-transcript');
 
@@ -69,9 +70,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `configDir` (the folder of the session files); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, configDir = host.configDir() }) {
+  constructor({ context, life, data, folders, cli, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, configDir = host.configDir(), diffOptions = {} }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -93,7 +94,8 @@ class ChatPanels {
       configDir,
       store: context.globalState,
     });
-    this.router = new Router()
+    this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
+    this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
       .on('bookmarks.toggle', (entry, msg) => this.update(entry, { bookmarksOpen: msg.open }))
@@ -117,6 +119,7 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),
+      ...this.diffs.register(),
       vscode.workspace.onDidSaveTextDocument((doc) => this.onSave(doc)),
       this.events,
       // ---- E3 ----

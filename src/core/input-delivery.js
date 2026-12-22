@@ -29,6 +29,14 @@ class DeliveryTracker {
     return item;
   }
 
+  /** The agent was working when the message went in: the CLI queues it, so it is Queued instead of Sending. */
+  queued(clientId) {
+    const item = this.items.get(clientId);
+    if (!item || item.state === STATES.SENT) return;
+    item.queued = true;
+    this.set(item, STATES.QUEUED);
+  }
+
   get(clientId) {
     return this.items.get(clientId);
   }

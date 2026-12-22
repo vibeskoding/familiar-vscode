@@ -34,7 +34,7 @@ const { ChatPanels } = require('./panel');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
-const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
+const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
@@ -82,6 +82,7 @@ function folderUri(p) {
 let teardownCurrent = () => undefined;
 
 function activate(context) {
+  warmClaudePath().catch(() => undefined);
   const life = new Lifecycle();
   const health = new CliHealth(life);
   const store = new Store(context.globalState);
@@ -957,7 +958,10 @@ function activate(context) {
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration('familiar.searchIndexMaxMB')) searchIndex.setLimits(indexLimits());
     if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
-    if (e.affectsConfiguration('familiar.claudePath')) probe.start();
+    if (e.affectsConfiguration('familiar.claudePath')) {
+      forgetClaudePath();
+      probe.start();
+    }
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 

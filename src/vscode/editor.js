@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const { host, text } = require('../core');
 const { globalCwd, isTrusted, programFromSetting } = require('./cli');
+const { ProgramCache } = require('../core/program-cache');
 
 const CLAUDE_EXT = 'anthropic.claude-code';
 const CHAT_VIEW_TYPE = 'claudeVSCodePanel';
@@ -19,8 +20,19 @@ const configuredClaude = () => {
   return found ? found.globalValue : undefined;
 };
 
-/** The claude program: an absolute, existing path from the setting, else the default lookup; throws ENOENT otherwise. */
-const claudePath = () => host.resolveProgram(programFromSetting(configuredClaude(), 'familiar.claudePath'), 'claude');
+/**
+ * The claude program is found once and kept (audit B3): no call scans PATH or touches the disk, so a dead share on PATH cannot stall the
+ * extension host. `warmClaudePath()` starts the lookup; `forgetClaudePath()` renews it after the setting changed.
+ */
+const claudeProgram = new ProgramCache('claude');
+const warmClaudePath = () => claudeProgram.warm();
+const forgetClaudePath = () => claudeProgram.invalidate();
+
+/** The claude program: an absolute path from the setting (checked once, in the background), else the remembered default lookup; throws ENOENT for a setting that is not an absolute existing file. */
+const claudePath = () => {
+  const configured = programFromSetting(configuredClaude(), 'familiar.claudePath', { exists: (file) => claudeProgram.exists(file) });
+  return configured || claudeProgram.get();
+};
 
 const folders = () => (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
 const hasClaudeExtension = () => Boolean(vscode.extensions.getExtension(CLAUDE_EXT));
@@ -43,5 +55,5 @@ async function focusTab(tab) {
 }
 
 module.exports = {
-  RECENT_LIST_MS, cfg, claudePath, configuredClaude, folders, hasClaudeExtension, isChatTab, chatTabs, status, cwdFor, focusTab,
+  RECENT_LIST_MS, cfg, claudePath, warmClaudePath, forgetClaudePath, configuredClaude, folders, hasClaudeExtension, isChatTab, chatTabs, status, cwdFor, focusTab,
 };

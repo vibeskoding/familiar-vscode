@@ -227,7 +227,7 @@ test('dispose: terminals are disposed and the close listener is removed; the job
   const written = [];
   try {
     const opened = t.input.channel.sessions;
-    await t.input.channel.ensure(SID);
+    assert.equal(await t.input.channel.reveal(SID), 'shown');
     assert.equal(opened.size, 1);
   } finally {
     t.input.dispose();

@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - The chat panel no longer shrinks the layout of a session in your terminal or on another device. It attaches to a session only while it sends (a burst of messages shares one attach), and on Linux and macOS with a wide terminal, so it is never the smallest client; on Windows the attach is 80 columns wide for the length of a send.
+- Sending from the chat panel no longer waits on a slow or stuck CLI: the message shows as Sending at once and becomes Not sent, with Retry, when a step does not answer in time (a listing 3 s, opening the terminal 5 s, the whole send 20 s); Stop never waits behind a send; a send needs one listing of the sessions instead of two; and the program lookup of the CLI no longer scans PATH on every call, so an unreachable folder on PATH cannot freeze Visual Studio Code.
 - A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.
 - A saved conversation whose recorded end state is an inherited object key (such as `constructor`) shows as saved instead of breaking its row.
 - A chat open in a chat panel is listed once in Projects, in the Chat Panel group, instead of also in its folder; it returns to its folder when the panel closes.

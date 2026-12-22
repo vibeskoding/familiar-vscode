@@ -275,6 +275,12 @@ const COPY = Object.freeze({
   'bm.removed': 'Bookmark removed',
   'bm.undo': 'Undo',
   'link.refused': 'That link was not opened',
+  'link.file.open': 'Open {path}',
+  'link.file.missing': 'Not found: {path}',
+  'link.file.pending': 'Not created yet: {path}',
+  'link.file.refused': 'This path was not opened: {path}',
+  'link.file.dismiss': 'Dismiss',
+  'link.file.line': 'line {line}',
   'link.footnote': 'Footnote {n}',
   'link.footnoteBack': 'Back to the text',
 });

@@ -449,3 +449,26 @@ test('a thumbnail in a sent bubble is a button: a click or Enter asks the host t
     }
   }
 });
+
+test('a sent "/compact" is a normal bubble with the text in the monospace face at weight 600; a longer command with arguments too; plain text keeps the body face', { skip }, async () => {
+  const t = new Transcript();
+  t.user('/compact');
+  t.text('ok');
+  t.user('/model sonnet');
+  t.text('ok');
+  t.user('compact the notes');
+  t.text('ok');
+  const { page, done } = await open(t, { width: 500, theme: 'vscode-dark' });
+  try {
+    const rows = await q(page, "[...document.querySelectorAll('.tx-item.user .bubble')].map((b) => { const s = getComputedStyle(b); const r = b.getBoundingClientRect(); return [b.textContent, b.classList.contains('slash'), s.fontWeight, s.fontFamily.includes('monospace') || s.fontFamily !== getComputedStyle(document.body).fontFamily, Math.round(r.height), s.backgroundColor, s.borderTopWidth]; })");
+    const [compact, model, plain] = rows;
+    assert.deepEqual([compact[0], compact[1], compact[2]], ['/compact', true, '600']);
+    assert.deepEqual([model[0], model[1], model[2]], ['/model sonnet', true, '600']);
+    assert.deepEqual([plain[0], plain[1], plain[2]], ['compact the notes', false, '400']);
+    assert.ok(compact[4] >= 34 && compact[4] <= 36, `one line bubble ${compact[4]} high (reference 36, one body line 35)`);
+    assert.equal(compact[5], 'rgb(35, 36, 37)', 'the same fill as any bubble');
+    assert.equal(compact[6], '0px', 'no border');
+  } finally {
+    await done();
+  }
+});

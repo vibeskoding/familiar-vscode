@@ -93,6 +93,9 @@ function diagramLayout(read) {
   const px = (name) => pixels(read(name));
   const flowchart = {};
   if (px('dg-node-pad')) flowchart.padding = px('dg-node-pad');
+  // The library keeps every node at least `minNodeWidth` wide (its default is 120): 0 lets a node fit its text.
+  const min = parseFloat(read('dg-node-min'));
+  if (Number.isFinite(min) && min >= 0) flowchart.minNodeWidth = min;
   if (px('dg-node-gap')) flowchart.nodeSpacing = px('dg-node-gap');
   if (px('dg-rank-gap')) flowchart.rankSpacing = px('dg-rank-gap');
   const sequence = { mirrorActors: false, width: 1 };

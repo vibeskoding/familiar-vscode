@@ -24,8 +24,9 @@ const SIZES = Object.freeze({
   'dg-node-radius': '4px',
   'dg-node-border-width': '1px',
   // Layout (LC-281): the reference pads text 20.6 sideways and 8 above and below, nodes 36 high, 28 side by side, 36.7 apart, actor boxes 64 x 36 fitted to the text.
-  // The library has one padding for both axes and a minimum node width: 10 keeps the height (36) and leaves the width wider than the reference (known gap).
+  // The library pads a node by 2 x this sideways and 1 x above and below: 10 gives 36 high and text + 40 wide (79 for "Attach"); its minimum node width (120) is switched off.
   'dg-node-pad': '10px',
+  'dg-node-min': '0px',
   'dg-actor-pad': '20px',
   'dg-node-gap': '28px',
   'dg-rank-gap': '37px',

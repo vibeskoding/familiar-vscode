@@ -92,7 +92,6 @@ module.exports = {
   search: require('./search'),
   'selection-place': require('./selection-place'),
   'session-state': require('./session-state'),
-  'spool-auth': require('./spool-auth'),
   'session-tokens': require('./session-tokens'),
   settings: require('./settings'),
   'shell-record': require('./shell-record'),

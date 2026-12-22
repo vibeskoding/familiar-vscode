@@ -24,13 +24,13 @@ Familiar is a companion to the Claude Code extension for Visual Studio Code, wit
 | **Find that conversation** | Search inside your transcripts, not just titles. |
 | **Stay tidy, safely** | Group, archive and delete, with a trash you can restore from. **Stop** and **Kill** sit on the row. |
 
-![Hover a running session to Stop, Kill or Delete it from the row.](docs/assets/screenshots/inline-actions.png)
-
-![Projects: the saved conversations of a folder, with how each one ended, and the sessions still running.](docs/assets/screenshots/projects.png)
+![The Familiar side bar lists sessions with a status icon each: done, working, needs input and stopped. Stop, Kill and Delete buttons sit on the row under the pointer.](docs/assets/screenshots/sidebar.png)
 
 ## New in 2.0: the Familiar chat panel
 
 One click opens a session in its own tab, whatever its folder.
+
+![The Familiar chat panel in a dark theme: a question, a reply with a flow diagram, a JavaScript code block and a table, and the message box.](docs/assets/screenshots/chat-panel.png)
 
 - **Chat without waiting.** Send, queue the next message, or stop. Attach files and pictures; the open file and your selection are offered as chips.
 - **Stay in control.** Pick the model and effort, watch the task list and the lines the session changed.
@@ -40,6 +40,10 @@ One click opens a session in its own tab, whatever its folder.
 Familiar writes into a session only what you type or pick. A session that is open in the Claude Code panel opens to read, so the conversation is never forked.
 
 Approval cards for sessions started in a terminal, and for requests that were already waiting, are **off by default**. The shield button in the panel header offers to turn them on ([guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#approvals-in-the-familiar-panel)).
+
+![An approval card in the chat panel asks to change totals.js and offers Allow once, Allow and edit freely for this session, Deny, and Deny and say what to do instead.](docs/assets/screenshots/approval-card.png)
+
+![The same chat panel in a light theme.](docs/assets/screenshots/chat-panel-light.png)
 
 ## Get started in a minute
 

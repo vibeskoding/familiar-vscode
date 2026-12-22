@@ -6,6 +6,7 @@
 // The window is headless and gets no display variables, so nothing opens on a desktop. Needs the VS Code build of the end-to-end
 // tests (test/e2e/version.js, downloaded into .vscode-test/ on the first run). Nothing real is read: no `~/.claude`, no `claude` process.
 const fs = require('fs');
+const { execFileSync } = require('child_process');
 const net = require('net');
 const path = require('path');
 const { downloadAndUnzipVSCode, runTests } = require('@vscode/test-electron');
@@ -20,10 +21,14 @@ const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;
 const RUN_WATCHDOG_MS = 3 * 60 * 1000;
 // The fixture lives inside this repository's .cache/: without `git.enabled: false` the Source Control icon would show the changes of
 // the checkout. Newer VS Code builds also open a chat side bar and show its status bar entry: not part of Familiar's pictures.
-const PICTURE_SETTINGS = { 'git.enabled': false, 'chat.disableAIFeatures': true, 'workbench.secondarySideBar.defaultVisibility': 'hidden' };
+const PICTURE_SETTINGS = {
+  'git.enabled': false, 'chat.disableAIFeatures': true, 'workbench.secondarySideBar.defaultVisibility': 'hidden',
+  'workbench.colorTheme': 'Default Dark Modern', 'window.autoDetectColorScheme': false,
+};
 const DISPLAY_VARIABLES = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE'];
 const WINDOW_GONE_WAIT_MS = 10 * 1000;
 const PORT_POLL_MS = 250;
+const GIT_TIMEOUT_MS = 10 * 1000;
 
 /** Resolves true when nothing listens on `port` of this machine any more, false once `waitMs` has passed. */
 async function portClosed(port, waitMs) {
@@ -38,6 +43,13 @@ async function portClosed(port, waitMs) {
     if (Date.now() > deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, PORT_POLL_MS));
   }
+}
+
+/** Makes the demo folder a repository of its own, so the panel's header names it and not the branch of this checkout. */
+function ownRepository(folder) {
+  const git = (...args) => execFileSync('git', ['-C', folder, ...args], { stdio: 'ignore', timeout: GIT_TIMEOUT_MS });
+  git('init', '--initial-branch=main');
+  git('-c', 'user.name=demo', '-c', 'user.email=demo@example.com', 'commit', '--allow-empty', '-m', 'Demo');
 }
 
 /**
@@ -75,6 +87,7 @@ async function main() {
     cachePath: path.join(REPO, '.vscode-test'),
   }), DOWNLOAD_WATCHDOG_MS);
   const fixture = buildFixture(root);
+  ownRepository(fixture.workspace);
   const settings = JSON.parse(fs.readFileSync(fixture.settingsFile, 'utf8'));
   fs.writeFileSync(fixture.settingsFile, JSON.stringify({ ...settings, ...PICTURE_SETTINGS }, null, 2));
   const port = await freePort();
@@ -90,6 +103,9 @@ async function main() {
     launchArgs: launchArgs(fixture, port, logsPath),
     extensionTestsEnv: {
       ...windowEnv(fixture),
+      // The panel shortens paths under the home folder to `~`: with the run folder as home, the demo folders read `~/work/alpha`.
+      HOME: fixture.root,
+      USERPROFILE: fixture.root,
       FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
       FAMILIAR_SCREENSHOTS_OUT: out,
     },

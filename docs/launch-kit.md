@@ -51,15 +51,14 @@ Record with a clean profile, no private paths or prompts. Keep the GIF under 5 M
 
 ## 3. Screenshot shot list
 
-| # | Name | Shows | Size |
+The README pictures are made by `node tools/screenshots/capture.js` from synthetic data (after `npm run build`):
+
+| # | Name | Shows | Theme |
 |---|---|---|---|
-| 1 | sidebar-overview | Projects, Background (two groups), Archived | 1280x800 |
-| 2 | chat-panel | A session in the Familiar panel | 1280x800 |
-| 3 | bullets | A tree with every bullet colour, full dot and ring | 1280x800 |
-| 4 | search | Search results with matching sentences | 1280x800 |
-| 5 | delete-plan | The Delete question | 1280x800 |
-| 6 | restore | The Restore Deleted Session picker | 1280x800 |
-| 7 | settings | Familiar settings page | 1280x800 |
+| 1 | sidebar | Background with every status icon, and the buttons of a row | Dark |
+| 2 | chat-panel | A reply with a diagram, a code block and a table | Dark |
+| 3 | approval-card | A request to edit a file | Dark |
+| 4 | chat-panel-light | The same chat as 2 | Light |
 
 Use https URLs or relative paths in the README. No SVG except badges.
 

@@ -43,25 +43,30 @@ function endStateKey(endState) {
   return typeof endState === 'string' && Object.hasOwn(END_STATE, endState) ? END_STATE[endState] : 'saved';
 }
 
+// Shared corpus rule (FORMAT.md "Wrong types"): a field of the wrong type counts as absent; JavaScript truthiness does not apply.
+/** True for a non-empty string (`waitingFor`, `rewoundTo`). */
+const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
+/** True when the row has a process: `pid` is a non-zero integer (a string, a fraction, a boolean and 0 are no process). */
+const hasPid = (s) => Number.isInteger(s.pid) && s.pid !== 0;
+
 /** State key of a session: open in a chat panel, a background state, or how a saved conversation ended. */
 function stateOf(s) {
   if (!s) return 'saved';
-  if (s.inPanel || s.inOtherWindow) return 'panel';
+  if (s.inPanel === true || s.inOtherWindow === true) return 'panel';
   // Continued in a newer session after a compaction: the old row is superseded, its stopped job record too (continuation.js).
-  // Shared corpus rule (FORMAT.md "Wrong types"): a field of the wrong type counts as absent.
-  const superseded = s.continued === true && typeof s.rewoundTo === 'string' && s.rewoundTo !== '' && !s.pid;
-  if (s.kind !== 'background') return s.rewoundTo ? 'rewound' : endStateKey(s.endState);
+  const superseded = s.continued === true && isNonEmptyString(s.rewoundTo) && !hasPid(s);
+  if (s.kind !== 'background') return isNonEmptyString(s.rewoundTo) ? 'rewound' : endStateKey(s.endState);
   const state = backgroundStateOf(s);
   return superseded && state !== 'working' && state !== 'waiting' ? 'rewound' : state;
 }
 
 /** State of a background job record from what `claude agents` says about it. O(1). */
 function backgroundStateOf(s) {
-  if (s.status === 'waiting' || s.waitingFor || s.state === 'blocked') return 'waiting';
+  if (s.status === 'waiting' || isNonEmptyString(s.waitingFor) || s.state === 'blocked') return 'waiting';
   if (s.state === 'working' || s.status === 'busy') return 'working';
   if (s.state === 'failed' || s.state === 'stopped') return 'stopped';
   if (s.state === 'done') return 'done';
-  return s.pid ? 'working' : 'stopped';
+  return hasPid(s) ? 'working' : 'stopped';
 }
 
 const OUTSIDE = { label: 'Folder not open in this window', icon: 'circle-filled', color: 'familiar.otherFolder' };
@@ -404,7 +409,8 @@ function newSessionArgs(prompt, name) {
 /** argv that continues a saved conversation as a background session under the same id. */
 function moveToBackgroundArgs(s, prompt) {
   const args = ['--resume', requireSessionId(s.sessionId), '--bg'];
-  if (cleanName(s.name)) args.push('--name', flagSafeName(s.name));
+  // A row's `name` of another type than a string is absent (corpus "Wrong types"), not the text "5".
+  if (typeof s.name === 'string' && cleanName(s.name)) args.push('--name', flagSafeName(s.name));
   if (prompt) args.push('--', prompt);
   return args;
 }
@@ -491,18 +497,53 @@ function extractCwds(text) {
 
 /** The working directory a project folder named `dirName` belongs to, among `cwds` (its encoding must match; case-insensitively when `fold`). */
 function cwdForProjectDir(dirName, cwds, fold = false) {
-  const key = (n) => (fold ? n.toLowerCase() : n);
+  const key = (n) => (fold === true ? n.toLowerCase() : n);
   const want = key(dirName);
   return cwds.find((c) => key(encodeProjectDir(c)) === want);
 }
 
-/** Parse `claude agents --json` output; anything but an array is an error. */
+// Deepest nesting of arrays and objects that `parseAgents` accepts (shared corpus, FORMAT.md): 256 is JSON, 257 is not.
+const MAX_JSON_DEPTH = 256;
+const CHAR_QUOTE = 0x22;
+const CHAR_BACKSLASH = 0x5c;
+const CHAR_OPEN = new Set([0x5b, 0x7b]); // [ {
+const CHAR_CLOSE = new Set([0x5d, 0x7d]); // ] }
+
+/**
+ * True when `json` nests more than `limit` arrays and objects at once. Counted on the text, outside strings (a string
+ * ends at an unescaped quote), not on the parsed value, so a deep value that a duplicate key discards still counts.
+ * One pass, no recursion: O(n) time, O(1) space. Malformed text may count wrongly; `JSON.parse` rejects it anyway.
+ */
+function exceedsNesting(json, limit = MAX_JSON_DEPTH) {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < json.length; i += 1) {
+    const c = json.charCodeAt(i);
+    if (inString) {
+      if (c === CHAR_BACKSLASH) i += 1;
+      else if (c === CHAR_QUOTE) inString = false;
+    } else if (c === CHAR_QUOTE) {
+      inString = true;
+    } else if (CHAR_OPEN.has(c)) {
+      depth += 1;
+      if (depth > limit) return true;
+    } else if (CHAR_CLOSE.has(c) && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
+/** Parse `claude agents --json` output as strict JSON (RFC 8259, nesting at most 256); anything but an array is an error. O(n). */
 function parseAgents(stdout) {
+  const invalid = () => new Error('claude agents --json did not return valid JSON');
+  const text = String(stdout);
+  if (exceedsNesting(text)) throw invalid();
   let data;
   try {
-    data = JSON.parse(stdout);
+    data = JSON.parse(text);
   } catch {
-    throw new Error('claude agents --json did not return valid JSON');
+    throw invalid();
   }
   if (!Array.isArray(data)) throw new Error('claude agents --json did not return an array');
   // Only JSON objects are rows: null, scalars and nested arrays are dropped (shared corpus `parseAgents/drops-array-entries`).
@@ -637,6 +678,6 @@ function countSessions(node) {
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
+  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

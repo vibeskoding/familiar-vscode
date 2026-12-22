@@ -68,10 +68,18 @@ class PanelMenu {
       dismiss: job && !elsewhere ? 'enabled' : 'notBackground',
       terminal: !switches.isAttachOn() ? 'off' : row && !elsewhere && isTrusted() ? 'enabled' : 'none',
       move: row && row.cwd && !elsewhere ? 'enabled' : 'none',
+      compact: this.compactable(entry) ? 'enabled' : 'none',
     };
   }
 
+  /** Whether `/compact` can be typed into this session: the composer's own rule (a running job that is not read only). O(1). */
+  compactable(entry) {
+    const facts = entry.composer && entry.composer.facts;
+    return Boolean(facts && facts.live && !facts.readOnly);
+  }
+
   async run(entry, item) {
+    if (item === 'compact') return this.panels.composer.compact(entry);
     if (item === 'copyTitle' || item === 'copyId' || item === 'copyDir') return this.copy(entry, item);
     const row = this.rowOf(entry);
     if (!row) {

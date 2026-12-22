@@ -57,10 +57,15 @@ test('header context at 600 px: the text, 12 px with tabular figures and the war
     assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: folder, context, pill');
     near(pill.left - ctx.right, 8, 0.6, 'context to the pill (its 6 and the pill\'s 2)');
     const s = await page.evaluate(`(() => { const n = document.getElementById('hdr-ctx'); const c = getComputedStyle(n); return { text: n.textContent, size: c.fontSize, colour: c.color, digits: c.fontVariantNumeric, tone: n.dataset.tone, label: n.getAttribute('aria-label'), tip: n.title, role: n.getAttribute('role') }; })()`);
-    assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', 'img', 'warning']);
+    assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', null, 'warning']);
     assert.notEqual(s.colour, 'rgb(152, 152, 153)', '86 % is past 80: the warning tone');
     assert.equal(s.label, 'Context: 861 thousand of 1 million tokens used, 86 percent');
     assert.equal(s.tip, s.label);
+    // A button: it opens the context popover (with Compact now) at any usage, below the ring's threshold too.
+    assert.equal(await page.evaluate("document.getElementById('hdr-ctx').tagName"), 'BUTTON');
+    await page.evaluate("document.getElementById('hdr-ctx').click(), true");
+    await page.frames();
+    assert.match(await page.evaluate("document.getElementById('cmp-pop').innerText"), /Compact now/);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
     await page.close();

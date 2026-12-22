@@ -95,9 +95,10 @@ const CONTROLS = Object.freeze({
   // The session menu (optional: a host that says nothing leaves an item usable).
   session: { optional: { enum: ['enabled', 'none'] } }, dismiss: { optional: { enum: ['enabled', 'notBackground'] } },
   terminal: { optional: { enum: ['enabled', 'off', 'none'] } }, move: { optional: { enum: ['enabled', 'none'] } },
+  compact: { optional: { enum: ['enabled', 'none'] } },
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
-const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete']);
+const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
 const DIR_ROW = Object.freeze({ path: { string: 32767 }, source: { enum: ['session', 'settings'] } });
 
 /** The popover of History: what the host sends per row. The list is drawn in pages of HISTORY_PAGE_ROWS, the newest first, and "Show more" asks for the next page; nothing is left out (FC-CGP-06). */

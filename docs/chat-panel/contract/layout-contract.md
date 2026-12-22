@@ -606,3 +606,28 @@ FC-CMP-11 (narrow footer) amendment: after the contract's movable items (clock t
 
 Counts of section 24: 4 rows (LC-385 to LC-388).
 
+## 25. Queued messages, captures S44 and S45 (the vendor's per-item queue; owner request 2026-12-22; ui-queue, branch feat/queue-items)
+
+Source: S44 (315 x 151) and S45 (315 x 276), 1.8 device px per CSS px, one capture each, a one-word message; pixel-sampled by spec-diff3. CSS px; the box's left edge is the origin.
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-390 | Queued item at rest | a compact box **127.2 x 36.1** (36.1 is also the height of a one-line sent bubble), **dashed 1 px border #585959** (dash 2.2, gap 1.0, the dash ends antialias to #3B3C3C), radius about 9, **no fill** (the panel colour shows); right edge on the column's right edge, the same edge as the sent bubble above it |
+| LC-391 | Text and label | the message 14 px #BFBFBF, its left edge 11.7 inside the box, centred vertically; "Queued" 12 px #989899, its right edge 12.2 inside the box's right edge, centred on the box |
+| LC-392 | Width | the text plus a fixed actions area: 11.7 left padding + text + 11.9 gap + 71.7 (three 23.9 buttons) + 6.1 right padding; the "Queued" label sits in the same area, so the box keeps its width on hover |
+| LC-393 | Hover | "Queued" is replaced by three buttons 23.9 x 23.9 with pitch 23.9 (touching), the last 6.1 from the box's right edge and 6.7 / 5.6 from its top and bottom: **trash** (outline glyph 11.7 x 13.9, centre 78.9), **pencil** (outline glyph 11.7 x 11.7, centre 102.8), **send now** (an up arrow 9.4 x 11.7, stroke about 1.7, #BFBFBF, in a square filled **#2A2B2C**, radius about 6, centre 126.7); trash and pencil glyphs #989899, stroke about 1.1; the box's border and fill do not change on hover |
+| LC-394 | Not observed | whether the send-now square is filled at rest (in S45 it is the only filled button, most likely the one under the pointer); the gap to the composer; the gap between several items; a maximum width; the long-text behaviour; the order of several items; the distance from the sent bubble (52.8 in S45 with other content possibly cropped) |
+| LC-395 | Our defaults for the unobserved (design) | items stacked 8 apart, each right-aligned, directly above the composer; one line of text with an ellipsis at a maximum width of the column minus 32, the full text in the tooltip and in the edit field; the actions area stays on the right; a hovered or focused button fills #2A2B2C; keyboard: Tab reaches the three buttons, each with an accessible name |
+| LC-396 | Ours on 7016a39 (render) | queued messages are drawn as solid sent bubbles with dimmed text, a "Queued" label under each and two blue text links "Send now" and "Edit" under the last one; no dashed box, no icons, no trash action |
+
+Counts of section 25: 7 rows (LC-390 to LC-396).
+
+## 26. Header order, owner's swap (ui-status, branch fix/header-swap 386bf5c; values from the code and its tests)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-397 | Header order (amends LC-150, LC-246, LC-387) | context text, todo, **diff pill, add-folder (ours), approvals (ours), decisions (ours, being added by digest-b)**, bookmark, history, new chat; the pill is no longer after add-folder; pill right edge to the add-folder glyph centre 18; from add-folder on the buttons are on the 30 pitch; the vendor buttons stay anchored to the right (last glyph centre 6 inside the column edge) and a hidden button takes no room; spacing: context text to the next item 8, todo to pill 4 |
+| LC-398 | Narrow drop order (amends LC-015 to LC-019) | the context text drops first (panel width 480 and below), then the diff pill (400 and below); the title truncates before any button moves; the title keeps 14 / 600 on the column's left edge, the header stays 35 high, the pill 23 high |
+
+Counts of section 26: 2 rows (LC-397, LC-398). Note: the owner's order moves the pill away from the vendor buttons (in the reference the pill sits directly before the bookmark): a recorded owner deviation (DV-L3).
+

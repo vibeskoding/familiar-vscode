@@ -73,6 +73,8 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | installed (7016a39) | st.*, hdr.* | both |
 | F-078 | Header context text | feat/header-context (1c2a5f0) | "861k/1M 86%" after the title (warning from 80 %, danger from 95 %), hidden at 480 px and below | installed (d00a6d3) | hdr.ctx, st.* | both |
 | F-079 | Background-tasks chip | feat/header-context (1c2a5f0) | "{n} tasks" chip before the agents chip; opens the Agents modal at Background tasks | installed (d00a6d3) | agt.*, cmp.* | both |
+| F-080 | Per-item message queue | feat/queue-items | A queued message is a dashed box above the composer with "Queued"; on hover trash, edit and send-now buttons | building | cmp.*, st.* | both |
+| F-081 | Header order swap | fix/header-swap (386bf5c) | pill before our buttons; context text and pill drop at narrow widths | pushed | hdr.* | desktop |
 | F-060 | Header | polish-hdr, header | Title, +added -removed pill, bookmark, history, new session | merged | hdr.* | both |
 | F-061 | History popover | e7, polish-hdr | Search row and sessions with their time, under the title row | merged | hist.* | both |
 | F-062 | Bookmarks pane | panel-e7b, polish-bmk | Bookmarked replies of the session, Show in session, undoable removal; a picker of all sessions' bookmarks | merged | bm.*, command familiar.bookmarks | both |

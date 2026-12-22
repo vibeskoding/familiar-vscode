@@ -79,3 +79,73 @@ test('fuzz: mixed fragments never throw and never give a question from the list'
     assert.equal(new Set(r.items.map((i) => i.key)).size, r.items.length);
   }
 });
+
+// ---------- crafted lines: every shape that made an earlier regular expression quadratic ----------
+
+const BIG = 1000000;
+const ms = (fn) => {
+  const start = process.hrtime.bigint();
+  fn();
+  return Number(process.hrtime.bigint() - start) / 1e6;
+};
+const BOUND_MS = 200;
+const HEAD = 'Decided for you\n';
+
+test('a numbered line of a million spaces then U+2028 or U+2029 costs linear time (was O(n^2): 80,000 spaces took 6.7 s)', () => {
+  for (const end of ['\u2028', '\u2029', '\u2028x', '\u2029 ']) {
+    const text = `${HEAD}1.${' '.repeat(BIG)}${end}`;
+    const took = ms(() => parseMessage(text));
+    assert.ok(took < BOUND_MS, `${JSON.stringify(end)}: ${took} ms`);
+  }
+  const text = `${HEAD}1.${'\t'.repeat(BIG)}\u2029`;
+  assert.ok(ms(() => parseMessage(text)) < BOUND_MS);
+});
+
+test('runs of digits, dots, markers, hashes, backticks, tildes and white space before a failing character are linear', () => {
+  const shapes = {
+    digits: `${HEAD}${'1'.repeat(BIG)}x`,
+    digitsThenSpace: `${HEAD}${'1'.repeat(BIG)}. x`,
+    dots: `${HEAD}1${'.'.repeat(BIG)}\u2028`,
+    markers: `${HEAD}${'1.'.repeat(BIG / 2)}\u2028`,
+    hashes: `${HEAD}${'#'.repeat(BIG)}\u2028`,
+    hashDigits: `${HEAD}#${'9'.repeat(BIG)}\u2028`,
+    nbsp: `${HEAD}1.${'\u00a0'.repeat(BIG)}\u2028`,
+    ideographic: `${HEAD}${'\u3000'.repeat(BIG)}1.`,
+    headingSpaces: `${' '.repeat(BIG)}Decided for you${' '.repeat(BIG)}\u2028x`,
+    headingStars: `${'*'.repeat(BIG)}Decided for you`,
+    backticksThenSeparator: `${'`'.repeat(BIG)}\u2028x\n`,
+    backticksThenText: `\`\`\`familiar-digest${'`'.repeat(BIG)}\u2028`,
+    tildes: `${'~'.repeat(BIG)}\u2029familiar-digest`,
+    closeFence: `\`\`\`familiar-digest\n{}\n${'`'.repeat(BIG)}${' '.repeat(BIG)}x\n`,
+    infoSpaces: `\`\`\`familiar-digest${' '.repeat(BIG)}\u2028\n{}\n\`\`\``,
+    mixed: `${HEAD}${'1. \u2028'.repeat(BIG / 4)}${'#9 '.repeat(BIG / 6)}`,
+  };
+  for (const [name, text] of Object.entries(shapes)) {
+    const took = ms(() => parseMessage(text));
+    assert.ok(took < 500, `${name}: ${took} ms for ${text.length} characters`);
+  }
+});
+
+test('a huge reply of many hostile numbered lines is read in linear total time', () => {
+  const line = `3.${' '.repeat(2000)}\u2028`;
+  const text = HEAD + line.repeat(1000);
+  const small = ms(() => parseMessage(HEAD + line.repeat(250)));
+  const big = ms(() => parseMessage(text));
+  assert.ok(big < 1000, `${big} ms for ${text.length} characters`);
+  assert.ok(big < Math.max(small, 1) * 12, `4 times the lines took ${big} ms against ${small} ms`);
+});
+
+test('U+2028 and U+2029 end a line; the whole white space set of the language is skipped; a CR LF is one terminator', () => {
+  const r = parseMessage('Decided for you\n1. one\u2028continues\n2. two');
+  assert.deepEqual(r.items.map((i) => [i.n, i.text]), [[1, 'one']], 'the list ends at the second line');
+  assert.deepEqual(parseMessage('Decided for you\r\n1.\u00a0\u3000\u2003one\u00a0\r\n2.\u2029').items.map((i) => [i.n, i.text]), [[1, 'one']]);
+  assert.deepEqual(parseMessage('Decided for you\r1. a\r2. b').items.map((i) => i.n), [1, 2]);
+  assert.equal(parseMessage('Decided for you\n1. a').items[0].text, 'a');
+});
+
+test('a fence body keeps its own characters: U+2028 inside a JSON string is not a break', () => {
+  const block = '{"v":1,"items":[{"kind":"question","id":"A","text":"line\u2028two","options":[{"label":"ok"}]}]}';
+  const r = parseMessage(`\`\`\`familiar-digest\n${block}\n\`\`\``);
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].text, 'line\u2028two');
+});

@@ -220,3 +220,35 @@ The transcript window and the digest index are separate. The page validates a bl
 | L6 | the dialog focuses the first row, not a button, on open; a repeated Enter or Space never activates a button |
 | L7 | `unicode-bidi: isolate` on labels, ids, the Sends line and the answer summary |
 | L8 | `digest.items` is posted only when the rows or the scanning flag changed |
+
+### 12.6 Regular expressions in the digest code (audit of 2026-12-22, after the numbered-line finding)
+
+Finding: `NUMBERED_RE` (`\s+(.+)$`) was O(n^2) on a numbered line of spaces followed by U+2028 or U+2029 (`.` does not match a line terminator, so after `\s+` consumed the run the engine gave one space back at a time: 80,000 spaces took 6.7 s). `OPEN_FENCE_RE` (`(`{3,}|~{3,})(.*)$`) had the same shape with a run of backticks followed by U+2028. Both are replaced by character scans (`digest-parse.js`); the fence and heading scans too. Lines end at LF, CR (CR LF is one), U+2028 and U+2029; the fence body is the raw text between the fence lines.
+
+| Regex | Where | Verdict |
+|---|---|---|
+| `OPEN_FENCE_RE`, `CLOSE_FENCE_RE`, `HEADING_RE`, `NUMBERED_RE`, the line split | `digest-parse.js` | Replaced by scans (O(length), each character read once) |
+| `ID_RE` `^[A-Za-z0-9][A-Za-z0-9._:-]*$` | `digest-schema.js`, `digest-text.js` | Linear: one class under one star, then `$`; a failure at the end costs one backtrack pass over a single class, no alternative to retry |
+| `UNSAFE_RE` (class, `\p{Default_Ignorable_Code_Point}` with a lookahead, one lookbehind of one character) | `digest-schema.js`, copied into `digest-text.js` (`UNSAFE_ALL`) and `digest-view.js` (`HIDDEN`) | Linear: no quantifier, constant work per position |
+| `MENTION_RE` `(^|[^\p{L}\p{N}_.])@\S\|\[Image #\d` | `digest-text.js` | Linear: no quantifier on a repeated class; the alternatives start at different characters |
+| `COMMAND_RE` `^\s*[!/]` | `digest-text.js` | Linear: anchored once, `\s*` then one class, a failure backtracks over the run once |
+| `/\r\n?\|\u2028\|\u2029/g`, `/\t/g`, `/\r\n/g` | `digest-text.js`, `digest-view.js` | Linear: literal alternatives, no overlap beyond the CR LF prefix |
+| `/^[ \t]+/` | `digest-index.js` (twice) | Linear: anchored, one class, no continuation that can fail |
+| `/\s+/g` replaced by a space | `digest-view.js` | Linear: global, each run consumed once, nothing follows it in the pattern |
+
+Tests: `test/core/digest-parse.test.js` (a million spaces or tabs then U+2028 or U+2029; runs of digits, dots, markers, hashes, backticks, tildes and white space; a reply of 1,000 hostile lines, each bound well under what a quadratic scan needs).
+
+### 12.7 What "duplicate key" means in the shared cases (for the mobile adapter)
+
+| Case | Rule of this implementation | Cases |
+|---|---|---|
+| The same key twice in one JSON object (`{"v":1,"v":2}`) | The last value wins, as `JSON.parse` does | `schema.json`: "duplicate JSON object key: the last value wins" |
+| Two items with the same item key (`q:<id>` or `d:<n>`) in one block, or in two blocks of one reply | Every item with that key is dropped and counted invalid (reason `duplicate`); the block itself is NOT rejected and its other items stay | `schema.json`: "same key twice...", "same key three times", "same decision number twice"; `parse.json`: "two blocks with the same key keep none of its items"; `vectors.json`: "the same key twice in one block..." |
+| The same item key in a later reply | A newer revision: the earlier one is superseded (not a duplicate) | `vectors.json` |
+| The same number twice in a "Decided for you" list | The last line wins (the list is prose, there is no ambiguity to reject) | `parse.json`: "heuristic repeated number last wins" |
+
+The rule "a duplicate key rejects the whole block" is not what this code does; if the mobile corpus expects it for any of the cases above, that expectation differs from the shared cases and needs the owner's decision.
+
+### 12.8 Known difference between the host and the page (review L9, kept)
+
+U+2028 and U+2029 end a line for the host scanner (`digest-parse.js`) but not for the page's Markdown renderer. A fence whose closing line is set off only by such a character is closed for the host (its items reach the chip and the dialog) and unclosed for the page (no inline card, the block stays plain code). It fails closed: nothing becomes clickable that the host does not hold. Kept as is; the mobile corpus pins the host rule (`parse.json`, "U+2028 ends a line").

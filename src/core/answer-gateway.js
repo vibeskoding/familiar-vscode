@@ -5,7 +5,7 @@
 // lets the channel write it once, and confirms from the transcript or the row. It never receives text of the page or of the session as bytes.
 // Every refusal writes 0 bytes. Complexity: O(records in the transcript tail) per pre-flight; the ledger holds at most MAX_LEDGER cards.
 const { KINDS, planAnswer, digitFor } = require('./answer-keys');
-const { pendingCall, hasResult, sameCall } = require('./pending-call');
+const { openCalls, hasResult, sameCall } = require('./pending-call');
 const hint = require('./waiting-hint');
 
 /** A listing at most this old will do for the read-only check that enables a card's buttons (AR-4: within 300 ms p95). */
@@ -20,10 +20,15 @@ class AnswerGateway {
   /**
    * `channel` is the InputChannel; `enabled()` is the setting `familiar.cards.keyAnswers`; `needs(sessionId)` resolves the job file's `needs`
    * line or undefined; `cliVersion()` the installed CLI's version (the job file's lines were observed on one range; an unknown version identifies nothing); `signature(sessionId, call)` resolves the matched dialog signature or undefined (route D; none exists until B5, so
-   * label-verified digits are never written without it). Every dependency may reject: a failed read refuses the answer.
+   * label-verified digits are never written without it); `open` is an OpenCalls reader over the session's transcript and its sub-agents'
+   * (without it only the session's own transcript is read). Every dependency may reject: a failed read refuses the answer.
    */
-  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, cliVersion = () => undefined }) {
+  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, cliVersion = () => undefined, open }) {
     this.channel = channel;
+    this.open = open || {
+      list: async (sessionId) => ({ calls: openCalls(await channel.records(sessionId)), complete: true }),
+      answered: async (sessionId, callId) => hasResult(await channel.records(sessionId), callId),
+    };
     this.enabled = enabled;
     this.needs = needs;
     this.signature = signature;
@@ -49,8 +54,10 @@ class AnswerGateway {
     const situation = hint.classify(raw);
     if (situation === 'none') return { ok: false, reason: 'notWaiting' };
     if (!hint.agrees(situation, pre.kind) || raw.waitingFor !== pre.waitingFor || raw.status !== 'waiting') return { ok: false, reason: 'kind' };
-    const call = pendingCall(await this.channel.records(sessionId));
-    if (!sameCall(call, pre)) return { ok: false, reason: 'call' };
+    // Exactly one call of the whole session, sub-agents included, may be open: with two the CLI's prompt cannot be told apart.
+    const { calls, complete } = await this.open.list(sessionId, { since: raw.startedAt || 0 });
+    const [call] = calls;
+    if (!complete || calls.length !== 1 || !sameCall(call, pre)) return { ok: false, reason: 'call' };
     // Which request is open, from the CLI's own job file. A line that is missing, unreadable or of another shape means "not identified": Esc may still go, nothing that grants may.
     let needsLine;
     try {
@@ -81,7 +88,7 @@ class AnswerGateway {
 
   /** True once the prompt of `callId` is gone: its result is in the transcript, or the row no longer waits. A failed read is never proof. */
   async resolved(sessionId, callId) {
-    if (hasResult(await this.channel.records(sessionId), callId)) return true;
+    if (await this.open.answered(sessionId, callId)) return true;
     try {
       const row = await this.channel.row(sessionId, { maxAgeMs: CHECK_AGE_MS });
       return Boolean(row) && hint.classify(row.row || row) === 'none';

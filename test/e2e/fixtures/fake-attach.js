@@ -148,6 +148,11 @@ class FakeAttach {
     if (trimmed.startsWith('!')) return this.shell(trimmed.slice(1).trim());
     if (trimmed.startsWith('/')) {
       const [name, ...rest] = trimmed.slice(1).split(/\s+/);
+      // A row with `compactMs` compacts as the CLI does: nothing for a while, then the boundary, the summary and the command's own record.
+      if (name === 'compact' && this.row().compactMs) {
+        this.update((t) => { t.state = 'working'; t.status = 'busy'; });
+        return this.later(Number(this.row().compactMs), () => this.compacted());
+      }
       return this.user(`<command-name>/${name}</command-name><command-args>${rest.join(' ')}</command-args>`);
     }
     const target = this.row();
@@ -155,6 +160,14 @@ class FakeAttach {
     this.user(text);
     if (typeof target.reply === 'string') this.later(Number(target.replyMs) || DEFAULT_REPLY_MS, () => this.assistant(target.reply));
     return undefined;
+  }
+
+  /** A manual compaction as the CLI records it (docs/chat-panel/spikes/compaction.md). */
+  compacted() {
+    this.append('system', { subtype: 'compact_boundary', level: 'info', content: 'Conversation compacted', compactMetadata: { trigger: 'manual', preTokens: 190000, postTokens: 12000, durationMs: 900 } });
+    this.append('user', { isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: 'Summary of the earlier conversation.' } });
+    this.user('<command-name>/compact</command-name><command-args></command-args>');
+    this.update((t) => { t.state = 'done'; t.status = 'idle'; });
   }
 
   /** `!cmd`: the CLI runs the command at once and records the input, then the output (`shell: { stdout, stderr }` on the row overrides the default). */

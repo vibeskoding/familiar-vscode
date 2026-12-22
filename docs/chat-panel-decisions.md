@@ -688,3 +688,7 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **Undo.** Revert `fix/queue-actions`.
 
+
+## D-compact-trigger. Compacting is reachable at any usage (owner report on build 807e550, 2026-12-22)
+
+**Report.** "trigger compaction tidak ada". **Cause.** The only visible trigger was the context ring, hidden below `familiar.contextRing.threshold` (50 %), whose popover holds Compact now; the header figure was not clickable; the three-dot menu had no compact item. The command menu ("/", Session section) did have "Compact conversation", two clicks deep. **Now.** Three-dot menu: Compact Conversation (off, with its reason, for a session that is not a running background job). The header context figure is a button that opens the popover (it is hidden at 480 px and narrower, where the menu item remains). A "Prompt is too long" row has Compact now, so an error Familiar does not answer (setting off, another window already answered it, an older error) has its action beside it. A blocked Compact now shows a note instead of doing nothing.

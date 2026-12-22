@@ -273,3 +273,23 @@ test('the failed message is held and sent whole, however long, with nothing adde
     t.cleanup();
   }
 });
+
+test('the session menu offers Compact Conversation to a live session only; choosing it types /compact, and a session that is not live says why', async () => {
+  const { t, panel, input, entry, composer } = await openWith([userRec('x', 'u1')]);
+  try {
+    await composer.refresh(entry);
+    await waitFor(() => panel.got('controls').some((m) => m.compact === 'enabled'), 'the menu item is offered');
+    panel.send({ v: 1, type: 'menu.run', item: 'compact' });
+    await waitFor(() => input.calls.send.length === 1, '/compact');
+    assert.equal(input.calls.send[0][1], '/compact');
+    input.state.row = undefined;
+    await composer.refresh(entry);
+    await waitFor(() => panel.got('controls').at(-1).compact === 'none', 'no live session: the item is off');
+    const before = panel.got('composer.notice').length;
+    panel.send({ v: 1, type: 'composer.compact' });
+    await waitFor(() => panel.got('composer.notice').length > before, 'a note instead of silence');
+    assert.equal(input.calls.send.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});

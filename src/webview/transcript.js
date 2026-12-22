@@ -692,6 +692,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const actions = {
     group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
+    'compact-now': () => post('composer.compact'),
     compact: (target) => {
       const key = `c${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);

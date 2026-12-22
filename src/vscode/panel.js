@@ -207,7 +207,7 @@ class ChatPanels {
         onCounts: (entry) => this.composer.refresh(entry),
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,

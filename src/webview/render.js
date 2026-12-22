@@ -55,6 +55,9 @@ const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim()
  * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
  * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML.
  */
+/** The CLI's own words for a context that no longer fits (docs/chat-panel/spikes/compaction.md). */
+const TOO_LONG = /^Prompt is too long/;
+
 function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
@@ -524,7 +527,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
-    else if (item.k === 'error') el = note('error', 'error', item.text);
+    // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
+    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined);
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));

@@ -413,6 +413,7 @@ class PanelComposer {
     payload.compacting = await this.autoCompactStep(entry, records, payload);
     if (this.disposed || entry.disposed || !entry.ready) return;
     composer.facts = payload;
+    if (typeof this.panels.syncControls === 'function') this.panels.syncControls(entry);
     const signature = JSON.stringify(payload);
     if (signature !== composer.last) {
       composer.last = signature;
@@ -1004,7 +1005,11 @@ class PanelComposer {
   async compact(entry) {
     const composer = this.state(entry);
     const facts = composer.facts;
-    if (!facts || logic.compactBlocked(facts)) return;
+    if (!facts || logic.compactBlocked(facts)) {
+      // Never silent: the header menu and the error row offer it for any session.
+      this.note(entry, 'cmp.note.noLive');
+      return;
+    }
     // While a turn runs the command waits in the queue as a visible item and runs when the turn ends (owner rule: never blocked, never silent).
     if (facts.working) {
       await this.queueVisible(entry, '/compact');

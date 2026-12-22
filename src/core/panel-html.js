@@ -89,13 +89,14 @@ const menuButton = (t) => iconButton({ id: 'session-menu-button', icon: 'ellipsi
 /** The items of the session menu in order; `null` is a separator. `gate` names the `controls` field that can switch the item off. */
 const MENU = Object.freeze([
   ['terminal', 'terminal'], ['rename', 'session'], ['dismiss', 'dismiss'], ['changeDir', 'move'], ['addDir', 'addDir'], ['manageDir', 'session'], null,
+  ['compact', 'compact'], null,
   ['copyTitle'], ['copyId'], ['copyDir'], null,
   ['delete', 'session'],
 ]);
 
 /** The session menu (the page fills nothing in: it switches items off with the reasons below and posts the item's name). */
 function sessionMenu(t) {
-  const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
+  const reasons = ['notBackground', 'terminal', 'elsewhere', 'session', 'noLive', 'soon', 'compact'].map((name) => ` data-off-${name.toLowerCase()}="${escapeHtml(t(`smn.off.${name}`))}"`).join('');
   const items = MENU.map((row) => (row
     ? `<button type="button" role="menuitem" tabindex="-1" class="smn-item${row[0] === 'delete' ? ' smn-danger' : ''}" data-item="${row[0]}"${row[1] ? ` data-gate="${row[1]}"` : ''}>${escapeHtml(t(`smn.${row[0]}`))}</button>`
     : '<div role="separator" class="smn-sep"></div>')).join('');
@@ -189,7 +190,7 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
         <button type="button" class="gtag" id="gt-pr" aria-label="${escapeHtml(t('hdr.git.pr'))}" title="${escapeHtml(t('hdr.git.pr'))}" hidden>${use('git-pull-request')}<span class="gtag-text" id="gt-pr-text"></span></button>
       </div>
       <h1 class="title" id="title">${escapeHtml(title)}</h1>
-      <span class="ctx" id="hdr-ctx" role="img" hidden></span>
+      <button type="button" class="ctx" id="hdr-ctx" aria-haspopup="true" hidden></button>
       ${todo}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       ${approvals}

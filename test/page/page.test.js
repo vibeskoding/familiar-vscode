@@ -1550,3 +1550,35 @@ test('a boundary the host names as its own draws "Auto-compacted" though the rec
     await done();
   }
 });
+
+test('compaction is reachable at 320 and 900 px: the session menu has Compact Conversation on screen, and a "Prompt is too long" row has Compact now; both post to the host', { skip }, async () => {
+  for (const width of [320, 900]) {
+    const t = new Transcript();
+    t.user('Review this');
+    t.raw({ type: 'assistant', isApiErrorMessage: true, error: 'invalid_request', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Prompt is too long' }] } });
+    const { page, done } = await open(t, { width });
+    const posted = [];
+    const forward = page.onMessage;
+    page.onMessage = (message) => {
+      posted.push(message);
+      return forward(message);
+    };
+    try {
+      await click(page, '#session-menu-button');
+      await page.frames();
+      const item = await page.evaluate("(() => { const n = document.querySelector('#session-menu [data-item=\"compact\"]'); const r = n.getBoundingClientRect(); return { text: n.textContent, left: r.left, right: r.right, width: r.width, vw: innerWidth }; })()");
+      assert.equal(item.text, 'Compact Conversation');
+      assert.ok(item.width > 0 && item.left >= 0 && item.right <= item.vw, `on screen at ${width}: ${JSON.stringify(item)}`);
+      await click(page, '#session-menu [data-item="compact"]');
+      const button = await page.evaluate("(() => { const n = document.querySelector('.tx-item.error [data-act=\"compact-now\"]'); const r = n.getBoundingClientRect(); return { text: n.textContent, left: r.left, right: r.right, vw: innerWidth }; })()");
+      assert.equal(button.text, 'Compact now');
+      assert.ok(button.left >= 0 && button.right <= button.vw, `the error row button is on screen at ${width}`);
+      await click(page, '.tx-item.error [data-act="compact-now"]');
+      await page.frames();
+      assert.ok(posted.some((m) => m.type === 'menu.run' && m.item === 'compact'), 'menu.run compact');
+      assert.ok(posted.some((m) => m.type === 'composer.compact'), 'composer.compact from the row');
+    } finally {
+      await done();
+    }
+  }
+});

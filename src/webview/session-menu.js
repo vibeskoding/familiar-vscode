@@ -13,6 +13,7 @@ const REASONS = Object.freeze({
   terminal: { off: 'terminal', none: 'elsewhere' },
   move: { none: 'elsewhere' },
   addDir: { noLive: 'nolive', soon: 'soon' },
+  compact: { none: 'compact' },
 });
 
 /** Wire the menu inside `root` (the panel element; `post(type, payload)` talks to the host). Does nothing when the page has no menu. */

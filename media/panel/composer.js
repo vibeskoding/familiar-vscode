@@ -1607,6 +1607,7 @@
   el.mode.addEventListener('click', () => (popKind === 'mode' ? closePop(true) : openModeMenu()));
   el.model.addEventListener('click', () => (popKind === 'model' ? closePop(true) : openModelMenu('')));
   el.clock.addEventListener('click', () => (popKind === 'ttl' ? closePop(true) : openTtlMenu()));
+  if (headerContext) headerContext.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
@@ -1620,7 +1621,7 @@
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
-    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
+    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text && event.target !== headerContext) closePop(false);
   });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });

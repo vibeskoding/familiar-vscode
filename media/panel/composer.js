@@ -16,7 +16,6 @@
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const SVG = 'http://www.w3.org/2000/svg';
   const NOTICE_MS = 6000;
-  const MAX_VISIBLE_COMMANDS = 60;
   const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|svg|avif)$/i;
   /** The popovers that have a box of their own (the rest are wide lists or small cards). */
   const PICKER_KINDS = ['mode', 'model', 'ttl'];
@@ -77,12 +76,14 @@
   let arrowed = false;
   /** The commands the panel closes its tab for instead of typing them (src/core/input-commands.js DETACH). */
   const DETACH_COMMANDS = ['exit', 'quit'];
+  /** Commands the panel has its own control for (their CLI screen only shows in a terminal): typed alone they open that control. */
+  const PANEL_COMMANDS = ['model', 'effort', 'focus', 'export', 'tasks'];
   /** `text` is `/exit` or `/quit` alone: the panel closes its tab for it and never types it. */
   const isLeaveCommand = (text) => DETACH_COMMANDS.some((name) => text.trim() === `/${name}`);
   /** `text` is one whole command name (`/exit`) that the session lists or the panel handles itself. */
   const isCompleteCommand = (text) => {
     const found = /^\/([^\s/]+)$/.exec(text.trim());
-    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || commands.includes(found[1]));
+    return Boolean(found) && (DETACH_COMMANDS.includes(found[1]) || PANEL_COMMANDS.includes(found[1]) || commands.includes(found[1]));
   };
   let noticeTimer;
   let mentionSeq = 0;
@@ -602,12 +603,16 @@
 
   // ---------- notices ----------
 
+  /** The reason the session waits as the host last said it (a command's screen in the terminal), shown instead of the general one while it waits. */
+  let waitText = '';
+
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
   function notice(text, tone, action) {
     clearTimeout(noticeTimer);
+    if (text && tone === 'wait') waitText = text;
     // While the session waits, the reason stays under the box (FC-SND-09) whenever no other note is shown.
     if (!text && session.waiting === true) {
-      text = t('cmp.note.waiting');
+      text = waitText || t('cmp.note.waiting');
       tone = 'wait';
       action = 'terminal';
     }
@@ -777,12 +782,24 @@
     draw();
   }
 
+  /** The rows of the menu for `filterText`: a filter that starts with `/` lists the session's commands only; the box typed `/` lists them below the menu. */
+  /** The host's rows or command names changed while the menu is open (it may have opened before they arrived): draw them, keeping the highlighted row. */
+  function redrawMenu() {
+    const filter = popKind === 'menu' && el.pop.querySelector('.cmp-filter');
+    if (!filter) return;
+    const keep = active;
+    filter.dispatchEvent(new Event('input'));
+    setActive(keep);
+  }
+
   function menuRows(filterText) {
     const out = [];
-    const q = filterText.trim();
+    const commandsOnly = filterText.startsWith('/');
+    const typed = logic.isSlashStart(el.text.value);
+    const q = filterText.replace(/^\//, '').trim();
     const ask = /^btw\s+(.+)$/i.exec(q);
     if (ask) out.push(row({ id: 'ask', iconName: 'comment', label: t('menu.btw.ask', { text: ask[1] }), run: () => runRow({ id: 'btw', local: '' }, ask[1]) }));
-    for (const section of menuSections) {
+    for (const section of commandsOnly ? [] : menuSections) {
       const rows = section.rows.filter((r) => logic.matches(q, `${r.label} ${r.hint} ${r.id === 'btw' ? 'btw' : ''}`));
       if (!rows.length) continue;
       if (out.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
@@ -792,9 +809,11 @@
           : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.id === 'focus' ? focusView : r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? levels().indexOf(shownEffort()) : undefined, onLevel: r.id === 'effort' ? chooseEffort : undefined, run: () => runRow(r) }));
       }
     }
-    if (q) {
-      const found = commands.filter((name) => logic.matches(q.replace(/^\//, ''), name)).slice(0, MAX_VISIBLE_COMMANDS);
-      if (found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+    if (q || commandsOnly || typed) {
+      const found = commands.filter((name) => logic.matches(q, name));
+      if (out.length && found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
+      if (found.length) out.push(h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
+      else if (commandsOnly && !commands.length) out.push(h('li', { cls: 'cmp-note-row', text: t('menu.slash.loading'), attrs: { role: 'presentation' } }));
       for (const name of found) {
         const info = commandInfo.get(name);
         out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, hint: info ? info.description : '', run: () => insertSlash(name) }));
@@ -805,9 +824,24 @@
     return out;
   }
 
+  /** The `/filter` typed to reach a row is not a message: it leaves the box when the row runs. */
+  function dropTypedFilter() {
+    if (!logic.isSlashStart(el.text.value)) return;
+    el.text.value = '';
+    renderAll();
+    saveDraft();
+  }
+
   function runRow(r, text) {
+    if (r.local !== 'slash') dropTypedFilter();
     if (r.local === 'attach') post('composer.attach');
-    else if (r.local === 'mention') insertAtCaret('@');
+    else if (r.local === 'mention') {
+      // The menu goes first: closing it later would throw away the file list the `@` asks for.
+      closePop(true);
+      const before = el.text.value.slice(0, el.text.selectionStart);
+      insertAtCaret(before && !/\s$/.test(before) ? ' @' : '@');
+      return;
+    }
     else if (r.local === 'shell') {
       // Only a click of the user puts the box in Shell state; nothing sends it.
       if (!isShell()) el.text.value = `!${el.text.value}`;
@@ -816,27 +850,51 @@
       return;
     }
     else if (r.local === 'bookmarks') {
-      // The header's own button opens the pane; it is pressed only when the pane is closed.
+      // The header's own button opens the pane; a pane that is open already takes the focus instead.
       const button = byId('bookmark');
       if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
+      else if (byId('pane')) {
+        closePop(false);
+        const target = byId('pane').querySelector('button, input, [tabindex]');
+        if (target) target.focus();
+        return;
+      }
     } else if (r.local === 'focus') {
-      focusView = !focusView;
-      remember({ focusView });
-      applyFocus();
       closePop(true);
+      toggleFocusView();
       return;
     } else if (r.local === 'slash') {
-      el.text.value = '/';
-      onInput();
+      // The list of commands, in the menu's own filter: the draft in the box stays.
+      const filter = el.pop.querySelector('.cmp-filter');
+      filter.value = '/';
+      filter.focus();
+      filter.dispatchEvent(new Event('input'));
       return;
     } else if (r.local === 'model' || r.local === 'effort') {
-      openModelMenu('');
+      openPicker(r.local);
       return;
     } else if (r.local === 'drift') {
       showDrift();
       return;
     } else post('composer.command', text ? { id: r.id, text } : { id: r.id });
     closePop(true);
+  }
+
+  /** The model picker, with the keys in its list (also when the box opened it) and, for Effort, the slider highlighted. */
+  function openPicker(row) {
+    openModelMenu('');
+    const list = el.pop.querySelector('.cmp-list');
+    list.tabIndex = -1;
+    list.focus({ preventScroll: true });
+    const at = row === 'effort' ? options().findIndex((n) => n.id === 'cmp-opt-effort') : -1;
+    setActive(at >= 0 ? at : active);
+  }
+
+  function toggleFocusView() {
+    focusView = !focusView;
+    remember({ focusView });
+    applyFocus();
+    notice(t(focusView ? 'cmp.note.focus.on' : 'cmp.note.focus.off'), 'info');
   }
 
   /** Focus view (FC-TRN-10): the transcript collapses its tool calls and thoughts. The page attribute is what a transcript that starts later reads. */
@@ -855,8 +913,10 @@
     el.pop.querySelector('.cmp-list').replaceChildren(body, open);
   }
 
+  /** The chosen command in the box; a draft that is there stays, as the command's argument. */
   function insertSlash(name) {
-    el.text.value = `/${name} `;
+    const draft = logic.isSlashStart(el.text.value) ? '' : el.text.value;
+    el.text.value = `/${name} ${draft}`;
     closePop(true);
     onInput();
     el.text.setSelectionRange(el.text.value.length, el.text.value.length);
@@ -1241,11 +1301,27 @@
     return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
   }
 
+  /** A command whose terminal screen the panel has its own control for: typed alone it opens that control. Returns true when it did. */
+  function panelCommand(text) {
+    const found = /^\/([a-z]+)$/.exec(text.trim());
+    if (!found || !PANEL_COMMANDS.includes(found[1])) return false;
+    el.text.value = '';
+    saveDraft();
+    closePop(false);
+    renderAll();
+    if (found[1] === 'focus') toggleFocusView();
+    else if (found[1] === 'export') post('composer.command', { id: 'export' });
+    else if (found[1] === 'tasks') post('composer.command', { id: 'agents', text: 'tasks' });
+    else openPicker(found[1]);
+    return true;
+  }
+
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
   function send({ now = false, queue = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
+    if (!shown.length && panelCommand(text)) return;
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
@@ -1582,6 +1658,7 @@
       if (popKind === 'model') openModelMenu(modelStep, true);
       if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
+      if (waitChanged && msg.waiting !== true) waitText = '';
       if (waitChanged) notice('', 'info');
     },
     'composer.cacheTtlResult': showTtlResult,
@@ -1605,10 +1682,12 @@
       if (Array.isArray(msg.sections)) menuSections = msg.sections.filter((s) => isObject(s) && Array.isArray(s.rows));
       menuVersion = String(msg.version || '');
       menuVersionTitle = String(msg.versionTitle || '');
+      redrawMenu();
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
       if (Array.isArray(msg.info)) commandInfo = new Map(msg.info.filter((c) => isObject(c) && typeof c.name === 'string').map((c) => [c.name, c]));
+      redrawMenu();
     },
     'composer.attachments': (msg) => {
       const known = new Map(chips.filter((c) => c.id).map((c) => [c.id, c]));

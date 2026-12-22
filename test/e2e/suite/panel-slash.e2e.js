@@ -1,0 +1,84 @@
+'use strict';
+// The composer's `/` menu in a real window: a command whose screen only the terminal shows (the CLI writes no record while it is open, and
+// none at all for some), a command queued behind a turn, and a command the panel has its own control for. Every row of the menu has its own
+// expectation in test/page/slash-menu.test.js and test/vscode/slash-menu.test.js.
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const { describe, it, before, beforeEach, afterEach, after } = require('node:test');
+const vscode = require('vscode');
+const session = require('../lib/session');
+const { PanelPage } = require('../lib/panel');
+const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames } = require('../lib/panel-fixture');
+const { needs } = require('../lib/features');
+const { waitFor } = require('../lib/wait');
+
+const SEND_BOUND_MS = 25000;
+const TERMINAL = 'Familiar input';
+const ESC = '\u001b';
+
+const notice = (page) => page.inner((d) => d.getElementById('cmp-notice').innerText.trim());
+const inputTerminal = () => vscode.window.terminals.find((t) => t.name === TERMINAL);
+const pasted = (text) => frames().filter((f) => f.frame === 'paste' && f.text === text);
+const screenOpen = (row) => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.some((s) => s.id === row.id && s.waitingFor === 'dialog open');
+
+async function choose(page, id) {
+  await page.click('#cmp-cmds');
+  await page.wait('the menu', (d) => Boolean(d.querySelector('#cmp-pop .cmp-row')));
+  assert.ok(await page.pointer(`#cmp-opt-${id}`), `the ${id} row is on top where it is clicked`);
+}
+
+describe('Chat panel: the / menu (E4)', needs('e2', 'e3', 'e4'), () => {
+  let page;
+  before(() => session.open());
+  beforeEach(() => session.reset());
+  afterEach(async (t) => {
+    if (page) {
+      if (!t.passed) await page.screenshot(t.name).catch(() => undefined);
+      page.close();
+      page = undefined;
+    }
+    if (!t.passed) await session.screenshot(t.name);
+  });
+  after(() => session.close());
+
+  async function openSession(row, { working = false } = {}) {
+    seed(row, basicConversation);
+    if (!working) makeIdle(row);
+    page = await PanelPage.open(row);
+    await page.wait('the composer to know the session is live', (d) => d.getElementById('cmp-text') && !d.getElementById('cmp-box').hasAttribute('data-offline'));
+    return page;
+  }
+
+  /** The terminal of the command's screen is in front and the panel says why; Esc there closes it. */
+  async function closeScreen(command, row) {
+    await waitFor('the screen to open', () => screenOpen(row), { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the terminal in front', () => vscode.window.activeTerminal && vscode.window.activeTerminal.name === TERMINAL, { timeoutMs: SEND_BOUND_MS });
+    await waitFor('the reason', async () => (await notice(page)).startsWith(`${command} opens a screen`), { timeoutMs: SEND_BOUND_MS });
+    inputTerminal().sendText(ESC, false);
+    await waitFor('the screen to close', () => !screenOpen(row), { timeoutMs: SEND_BOUND_MS });
+  }
+
+  it('a row whose screen is in the terminal types its command once, shows the terminal and says why', async () => {
+    await openSession(BILLING);
+    await choose(page, 'mcp');
+    await closeScreen('/mcp', BILLING);
+    assert.equal(pasted('/mcp').length, 1);
+  });
+
+  it('while a turn runs the command is said to be queued, and its screen is shown when the turn ends', async () => {
+    await openSession(LOGIN, { working: true });
+    await choose(page, 'usage');
+    await waitFor('the queued note', async () => (await notice(page)).startsWith('/usage is queued'), { timeoutMs: SEND_BOUND_MS });
+    makeIdle(LOGIN);
+    await closeScreen('/usage', LOGIN);
+    assert.equal(pasted('/usage').length, 1);
+  });
+
+  it('typed /model opens the panel\'s own picker and types nothing', async () => {
+    await openSession(BILLING);
+    await page.setText('/model');
+    await page.key('Enter');
+    await page.wait('the model picker', (d) => d.getElementById('cmp-pop').dataset.kind === 'model' && !d.getElementById('cmp-pop').hidden);
+    assert.equal(frames().length, 0);
+  });
+});

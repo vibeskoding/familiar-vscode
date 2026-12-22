@@ -231,17 +231,16 @@ body {
   padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
 }
 
-/* History popover (FC-HDR-10): under the title row, right-aligned to the column, never wider than the panel less its margins. */
+/* History popover (FC-HDR-10, LC-105 to LC-107): under the title row, about 92 % of the panel wide, overlapping the transcript. */
 .history {
   position: absolute;
   top: 100%;
-  inset-inline-end: var(--familiar-column-margin);
+  inset-inline: var(--familiar-history-margin);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: min(var(--familiar-history-width), calc(100% - 2 * var(--familiar-column-margin)));
-  max-height: calc(var(--familiar-history-max-height) + var(--familiar-history-row-height));
-  padding: var(--familiar-history-pad);
+  max-height: calc(var(--familiar-history-max-height) + var(--familiar-history-search-height));
+  padding: 0 var(--familiar-history-pad) var(--familiar-history-pad);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
   background: var(--familiar-widget-bg);
@@ -249,23 +248,37 @@ body {
   box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
 }
 
-.history-search {
+.history-search-row {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-history-gap);
   box-sizing: border-box;
-  width: 100%;
-  height: var(--familiar-history-row-height);
+  height: var(--familiar-history-search-height);
   padding: 0 var(--familiar-history-gap);
-  border: var(--familiar-divider-width) solid var(--familiar-input-border, var(--familiar-pill-border));
-  border-radius: var(--familiar-header-pill-radius);
-  background: var(--familiar-input-bg);
+  border-block-end: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  color: var(--familiar-muted);
+}
+
+.history-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--familiar-input-fg);
   font-family: inherit;
   font-size: inherit;
 }
 
+/* The search row shows no ring (LC-105); keyboard focus colours its divider instead. */
 .history-search:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: calc(-1 * var(--familiar-focus-width));
+  outline: none;
+}
+
+.history-search-row:focus-within {
+  border-block-end-color: var(--familiar-focus);
 }
 
 .history-list {
@@ -285,7 +298,7 @@ body {
   box-sizing: border-box;
   min-height: var(--familiar-history-row-height);
   padding: 0 var(--familiar-history-gap);
-  border-radius: var(--familiar-header-pill-radius);
+  border-radius: var(--familiar-history-row-radius);
   cursor: pointer;
 }
 
@@ -294,8 +307,7 @@ body {
 }
 
 .history-option[aria-selected="true"] {
-  background: var(--familiar-list-active-bg);
-  color: var(--familiar-list-active-fg);
+  background: var(--familiar-list-hover);
 }
 
 .history-label {
@@ -306,14 +318,22 @@ body {
   text-overflow: ellipsis;
 }
 
-.history-time {
-  flex: none;
+.history-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--familiar-muted);
   font-size: var(--familiar-header-pill-size);
 }
 
-.history-option[aria-selected="true"] .history-time {
-  color: inherit;
+.history-time {
+  flex: none;
+  text-align: end;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-header-pill-size);
 }
 
 .history-status {
@@ -594,5 +614,49 @@ body {
   .bm-row.selected,
   .bm-seg[aria-checked="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
+  }
+}
+
+/* Scrollbars (LC-006, LC-125): 5 wide, a rounded thumb, no arrows and no track. */
+.pane-body::-webkit-scrollbar,
+.bm-list::-webkit-scrollbar,
+.bm-detail::-webkit-scrollbar,
+.history-list::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+  height: var(--familiar-scrollbar-width);
+}
+
+.pane-body::-webkit-scrollbar-track,
+.bm-list::-webkit-scrollbar-track,
+.bm-detail::-webkit-scrollbar-track,
+.history-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pane-body::-webkit-scrollbar-thumb,
+.bm-list::-webkit-scrollbar-thumb,
+.bm-detail::-webkit-scrollbar-thumb,
+.history-list::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-radius);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.pane-body::-webkit-scrollbar-thumb:hover,
+.bm-list::-webkit-scrollbar-thumb:hover,
+.bm-detail::-webkit-scrollbar-thumb:hover,
+.history-list::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
+/* The popover fades in. UNMEASURED: the reference's motion is not recorded yet, so this is our own value (no parity claimed). */
+@media (prefers-reduced-motion: no-preference) {
+  .history:not([hidden]) {
+    animation: familiar-history-in var(--familiar-history-fade) ease-out;
+  }
+}
+
+@keyframes familiar-history-in {
+  from {
+    opacity: 0;
   }
 }

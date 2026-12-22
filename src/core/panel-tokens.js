@@ -41,6 +41,9 @@ const SIZES = Object.freeze({
   'pane-header-height': '30px',
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
+  // Scrollbars of the pane lists, the pane detail and the History list (LC-006, LC-125, LC-099): 5 wide, no buttons, no track.
+  'scrollbar-width': '5px',
+  'scrollbar-radius': '3px',
   'pane-body-pad': '12px',
   // ---- E7b ---- Bookmarks pane body: the scope toggle (LC-170), list rows (LC-122, LC-123, LC-171), the list region height (LC-126:
   // five rows of 32; LC-171: four rows of 48), the divider and buttons (LC-124), the undo bar (LC-173). Row insets are 9.5 left, 13 right.
@@ -158,13 +161,17 @@ const SIZES = Object.freeze({
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',
-  // History popover (ours, re-check in E9): under the title row, as wide as the Bookmarks pane, never wider than the panel less the column margins.
-  'history-width': '362px',
+  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  'history-margin': '4%',
   'history-max-height': '320px',
-  'history-row-height': '28px',
+  'history-search-height': '41px',
+  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
-  'history-radius': '6px',
+  'history-radius': '9px',
+  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
+  'history-fade': '120ms',
+  'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
 
@@ -208,6 +215,8 @@ const COLOURS = Object.freeze({
   'kbd-border': 'var(--vscode-keybindingLabel-border)',
   'kbd-fg': 'var(--vscode-keybindingLabel-foreground)',
   'list-hover': 'var(--vscode-list-hoverBackground)',
+  'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'hl-keyword': 'var(--vscode-symbolIcon-keywordForeground)',
   'hl-string': 'var(--vscode-symbolIcon-stringForeground)',
   'hl-number': 'var(--vscode-symbolIcon-numberForeground)',

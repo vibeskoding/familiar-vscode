@@ -84,7 +84,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 6);
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 7);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');

@@ -1044,7 +1044,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
-  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
+  // The row under a user bubble (Rewind, time) exists only once the pointer or focus reached the message (DOM budget); a bubble is a tab stop, Rewind follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
     if (!bubble || bubble.closest('.pending')) return;

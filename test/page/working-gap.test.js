@@ -35,8 +35,8 @@ test.after(async () => {
 
 const CASES = [
   { name: 'at chat start', build: () => {}, above: undefined },
-  { name: 'under a user bubble', build: (t) => t.user('hello there'), above: '.tx-rows .bubble' },
-  { name: 'under a bubble that follows a reply', build: (t) => { t.user('one'); t.text('two'); t.user('three'); }, above: '.tx-rows .tx-item:last-child .bubble' },
+  { name: 'under a user bubble', build: (t) => t.user('hello there'), above: '.tx-rows .tx-item.user' },
+  { name: 'under a bubble that follows a reply', build: (t) => { t.user('one'); t.text('two'); t.user('three'); }, above: '.tx-rows .tx-item:last-child' },
   { name: 'under a tool group', build: (t) => { t.user('go'); const c = t.tool('Read', { file_path: '/w/repo/a.js' }); t.result(c.id, 'x'); }, above: '.tx-rows .group-head' },
   { name: 'under a reply with its action row', build: (t) => { t.user('go'); t.text('An answer.'); }, above: '.actions-row.always' },
   { name: 'under a reply without an action row', build: (t) => { t.user('go'); t.text('An answer.'); }, above: '.tx-rows .md p', strip: true },

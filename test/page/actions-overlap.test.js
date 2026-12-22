@@ -66,7 +66,7 @@ async function open(width) {
   await page.waitFor("document.querySelectorAll('.tx-item.reply[data-filled]').length === 6", { what: 'the replies' });
   // The Rewind icon and the time of a bubble are drawn when the pointer or focus first reaches it.
   await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => ['pointerover', 'focusin'].forEach((type) => b.dispatchEvent(new Event(type, { bubbles: true })))), true");
-  await page.waitFor("document.querySelectorAll('.tx-item.user > .msg-time').length >= 4", { what: 'the times' });
+  await page.waitFor("document.querySelectorAll('.user-row .msg-time').length >= 4", { what: 'the times' });
   await page.waitFor("Boolean(document.querySelector('.tx-item.reply img[src^=data], .tx-item.reply .diagram svg'))", { what: 'the diagram' });
   await page.frames();
   return { page, done: () => page.close() };
@@ -86,7 +86,7 @@ const COVERED = `(() => {
     for (const r of range.getClientRects()) lines.push({ r, what: n.data.trim().slice(0, 30), node: owner });
   }
   const out = [];
-  for (const part of document.querySelectorAll('.actions-row > *, .code-copy, .table-copy, .rewind, .tx-item.user > .msg-time')) {
+  for (const part of document.querySelectorAll('.actions-row > *, .code-copy, .table-copy, .rewind, .user-row .msg-time')) {
     const r = part.getBoundingClientRect();
     if (!r.width) continue;
     const name = part.getAttribute('data-act') || part.className;
@@ -135,6 +135,45 @@ for (const width of [320, 900]) {
       assert.deepEqual(await page.evaluate(layout), before);
       const inside = await page.evaluate("[...document.querySelectorAll('.tx-item.reply')].filter((n) => n.querySelector('.actions-row')).every((n) => n.querySelector('.actions-row').getBoundingClientRect().bottom <= n.getBoundingClientRect().bottom + 0.5)");
       assert.equal(inside, true, 'every row lies inside its own reply');
+    } finally {
+      await done();
+    }
+  });
+}
+
+/** Every box of the transcript that must not move when a message is hovered: bubbles, texts, rows and their parts. */
+const BOXES = "JSON.stringify([...document.querySelectorAll('.tx-item, .bubble, .md, .actions-row > *, .user-row > *')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }))";
+
+for (const width of [320, 900]) {
+  test(`times and actions at ${width} px: one reserved row under its own message, in the same place hovered or not, clear of the neighbours`, { skip }, async () => {
+    const { page, done } = await open(width);
+    try {
+      await page.frames();
+      const rest = await page.evaluate(BOXES);
+      for (const selector of ['.tx-item.user', '.tx-item.reply']) {
+        const spot = await page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.right - 4, y: r.top + r.height / 2 }; })()`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y });
+        await page.frames();
+        assert.equal(await page.evaluate(BOXES), rest, `nothing moves on hovering a ${selector}`);
+      }
+      const places = await page.evaluate(`[...document.querySelectorAll('.tx-item.user .user-row')].map((row) => {
+        const item = row.parentElement; const bubble = item.querySelector('.bubble').getBoundingClientRect(); const own = row.getBoundingClientRect();
+        const next = item.nextElementSibling;
+        return { under: own.top - bubble.bottom, right: bubble.right - row.querySelector('.msg-time').getBoundingClientRect().right, inside: item.getBoundingClientRect().bottom - own.bottom,
+          clear: next ? next.getBoundingClientRect().top - own.bottom : 4 };
+      })`);
+      assert.ok(places.length >= 4);
+      for (const p of places) assert.ok(p.under >= -0.5 && p.under <= 1 && Math.abs(p.right) <= 1 && p.inside >= -0.5 && p.clear >= -0.5, JSON.stringify(p));
+      const replies = await page.evaluate(`[...document.querySelectorAll('.tx-item.reply > .actions-row')].map((row) => {
+        const own = row.getBoundingClientRect(); const next = row.parentElement.nextElementSibling; const bubble = next && next.querySelector('.bubble');
+        return { actions: row.querySelector('button').getBoundingClientRect().left - own.left, time: own.right - row.querySelector('.msg-time').getBoundingClientRect().right,
+          clear: bubble ? bubble.getBoundingClientRect().top - own.bottom : 10 };
+      })`);
+      for (const r of replies) assert.ok(Math.abs(r.actions) <= 6 && Math.abs(r.time) <= 1 && r.clear >= 9.5, JSON.stringify(r));
+      if (process.env.FAMILIAR_SHOTS_DIR) {
+        const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `rows-${width}-hover.png`), Buffer.from(data, 'base64'));
+      }
     } finally {
       await done();
     }

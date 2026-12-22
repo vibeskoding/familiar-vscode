@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: a call that waits for permission reads as waiting, not as done.
 - Chat panel: a tall approval card scrolls its request above the buttons, and a long folder is cut in the middle, with your home folder as `~`.
 - Chat panel: the working and compacting lines keep the normal gap under the block above them.
+- Chat panel: the time and Rewind of your message sit in one row under its bubble, the same place every time; the room is reserved, so nothing moves on hover and the time never reads as part of the message before it.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
 - Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.

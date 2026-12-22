@@ -81,12 +81,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon('discard'));
   }
 
-  /** What a user message adds when the pointer or focus first reaches it: the Rewind icon in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
+  /**
+   * The row of a user message, under its bubble: Rewind and the time. It is built when the pointer or focus first reaches the message (DOM budget;
+   * a screen reader gets the time from the bubble's description); the item reserves its room at all times, so nothing moves when it shows.
+   */
   function reachUser(bubble, item) {
-    const row = bubble.parentElement;
-    if (!bubble.querySelector('.rewind')) bubble.prepend(rewindButton());
-    const when = item && !row.querySelector(':scope > .msg-time') ? stamp(item.ts) : undefined;
-    if (when) row.append(when);
+    const message = bubble.parentElement;
+    if (message.querySelector(':scope > .user-row')) return;
+    message.append(h('div', { class: 'user-row' }, rewindButton(), item ? stamp(item.ts) : undefined));
   }
 
   const sentAt = (ms) => (time(ms) ? t('trn.user.time.aria', { time: clock(ms) }) : undefined);

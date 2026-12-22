@@ -353,3 +353,8 @@ The cards sit in their own region directly above the composer (with the Needs yo
 | Caps kept | 200 rows then "Show earlier agents"; 50 tool calls then "Show N earlier calls" (the host sends the last 1,000); inline transcript pages of 100 items, a text item cut at 4,000 characters with Open transcript (the whole file as a read-only tab). Each is a display bound; everything stays reachable. | Owner rule: no artificial limits. |
 | Closed group (FC-CGP-01) | A group opens while it runs; when the user closes it the running Agent rows stay under the header and every other row hides until it is opened. | Q-23 of the spec diff. |
 | Fixed on the way | `hubot` in `panel-icons.js` held only the mouth path; it is now the whole codicon. `task-notes.js` also reads `subagent_tokens`. | Found while drawing the pane header. |
+
+## Session states: read-only holder poll (2026-12-22)
+
+**Decision.** While a session is read-only (held by an interactive process outside Familiar), the host reads the agent view every 5 seconds (`HOLDER_POLL_MS` in `src/core/session-state.js`); otherwise the composer footer keeps its 20 second rhythm. FC-SES-07 asks for the switch within about 5 seconds.
+**Why.** The agent view offers no push or watch; a poll at the stated rate is the only source. It runs only for a visible panel whose session is held, so the cost is one listing per 5 seconds there and nothing elsewhere. "Continue here" lifts the read-only line for as long as the holder stays; it does not start a process.

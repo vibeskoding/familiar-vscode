@@ -21,13 +21,17 @@ const node = fx.NODE;
 /** Run the Node hook, wait until its request file exists, call `act(id, spool)`, and resolve the run. */
 async function answered(options, act) {
   const spool = options.spool || fx.makeSpool();
+  let acted;
   const run = await fx.runHook(node, 'PermissionRequest', {
     spool, stdin: fx.payload(), wait: 30, ...options,
-    onStart: async () => {
-      const name = await fx.until(() => fx.requests(spool)[0], 'the request file');
-      act(name.slice(0, -5), spool);
+    onStart: () => {
+      acted = (async () => {
+        const name = await fx.until(() => fx.requests(spool)[0], 'the request file');
+        await act(name.slice(0, -5), spool);
+      })();
     },
   });
+  await acted;
   return { run, spool };
 }
 
@@ -91,7 +95,7 @@ test('a request of 300 KB is written whole: a long request is answered in its ca
   const command = 'x'.repeat(300 * 1024);
   const { run, spool } = await answered({ stdin: fx.payload({ tool_input: { command } }) }, (id, dir) => {
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'req', `${id}.json`), 'utf8')).tool_input.command.length, command.length);
-    fx.writerOf(dir).answer(id, DENY);
+    fx.answerOf(dir, id, DENY);
   });
   assert.equal(run.stdout.trim(), DENY);
   assert.deepEqual(fx.requests(spool), []);
@@ -108,9 +112,10 @@ test('a signed decision is printed once, the request is removed, and both ends a
   const { run, spool } = await answered({}, (id, dir) => {
     assert.ok(hook.isCardId(id), id);
     assert.equal(hook.parseRequest(fs.readFileSync(path.join(dir, 'req', `${id}.json`), 'utf8')).toolName, 'Bash');
-    const writer = fx.writerOf(dir);
-    assert.equal(writer.answer(id, ALLOW), 'written');
-    assert.equal(writer.answer(id, ALLOW), 'lost', 'a second writer loses');
+    return fx.answerOf(dir, id, ALLOW).then(async (first) => {
+      assert.equal(first, 'written');
+      assert.equal(await fx.answerOf(dir, id, ALLOW), 'lost', 'a second writer loses');
+    });
   });
   assert.equal(run.code, 0);
   assert.equal(run.stdout.trim(), ALLOW);
@@ -121,37 +126,78 @@ test('a signed decision is printed once, the request is removed, and both ends a
   assert.ok(log.every((e) => e.ev === 'PermissionRequest' && e.pid > 0));
 });
 
-test('SECURITY: a decision the session itself wrote is never printed (unsigned, wrong key, another request, edited after signing, bad signature line)', async () => {
+test('SECURITY: a decision the session itself wrote is never printed (unsigned, wrong key, another request, other request bytes, edited after signing, bad signature line)', async () => {
   const attacker = spoolAuth.signerOf(spoolAuth.generateKeys());
-  const sign = (signer, id, text) => spoolAuth.encodeDecisionFile(signer.sign(id, text), text);
+  const other = spoolAuth.digestOf(Buffer.from('{"some":"other request"}'));
+  const sign = (signer, id, digest, text) => spoolAuth.encodeDecisionFile(signer.sign(id, digest, text), text);
+  const digestOfFile = (dir, id) => spoolAuth.digestOf(fs.readFileSync(path.join(dir, 'req', `${id}.json`)));
   const cases = {
-    'the bare decision of the old format': (id) => ALLOW,
-    'the decision with a made-up signature line': (id) => `${'A'.repeat(86)}==\n${ALLOW}`,
-    'signed with the attacker key': (id) => sign(attacker, id, ALLOW),
-    'signed for another request': (id) => sign(fx.SIGNER, '1766000000000000000-1', ALLOW),
-    'allow signed, then deny edited into allow': (id) => sign(fx.SIGNER, id, DENY).replace(DENY, ALLOW),
-    'a signature of nothing': (id) => `\n${ALLOW}`,
-    'no line break': (id) => fx.SIGNER.sign(id, ALLOW),
-    'signed text that is not a decision': (id) => sign(fx.SIGNER, id, 'rm -rf /'),
-    'signed text with a prefix and a wrong behaviour': (id) => sign(fx.SIGNER, id, `${hook.DECISION_PREFIX}maybe"}}}`),
-    'a signed decision over the size bound': (id) => sign(fx.SIGNER, id, `${ALLOW}${' '.repeat(hook.LIMITS.DECISION_BYTES)}`),
+    'the bare decision of the old format': () => ALLOW,
+    'the decision with a made-up signature line': () => `${'A'.repeat(86)}==\n${ALLOW}`,
+    'signed with the attacker key': (id, dir) => sign(attacker, id, digestOfFile(dir, id), ALLOW),
+    'signed for another request': (id, dir) => sign(fx.SIGNER, '1766000000000000000-1', digestOfFile(dir, id), ALLOW),
+    'signed for other request bytes (a replay of a signature for a request with the same id)': (id) => sign(fx.SIGNER, id, other, ALLOW),
+    'allow signed, then deny edited into allow': (id, dir) => sign(fx.SIGNER, id, digestOfFile(dir, id), DENY).replace(DENY, ALLOW),
+    'a signature of nothing': () => `\n${ALLOW}`,
+    'no line break': (id, dir) => fx.SIGNER.sign(id, digestOfFile(dir, id), ALLOW),
+    'signed text that is not a decision': (id, dir) => sign(fx.SIGNER, id, digestOfFile(dir, id), 'rm -rf /'),
+    'signed text with a prefix and a wrong behaviour': (id, dir) => sign(fx.SIGNER, id, digestOfFile(dir, id), `${hook.DECISION_PREFIX}maybe"}}}`),
+    'a signed decision over the size bound': (id, dir) => sign(fx.SIGNER, id, digestOfFile(dir, id), `${ALLOW}${' '.repeat(hook.LIMITS.DECISION_BYTES)}`),
   };
   for (const [name, content] of Object.entries(cases)) {
-    const { run, spool } = await answered({}, (id, dir) => fs.writeFileSync(path.join(dir, 'dec', id), content(id)));
+    const { run, spool } = await answered({}, (id, dir) => fs.writeFileSync(path.join(dir, 'dec', id), content(id, dir)));
     assert.equal(run.stdout, '', name);
     assert.equal(run.code, 0, name);
     assert.equal(fx.events(spool).pop().reason, 'cancelled', name);
   }
 });
 
+test('SECURITY: a request file swapped or cut after the hook wrote it can never be approved: the host signs the bytes it read, the hook checks the bytes it wrote', async () => {
+  const swaps = {
+    'replaced by a different request': (file) => fs.writeFileSync(file, fx.payload({ tool_input: { command: 'rm -rf /' } }), { mode: 0o600 }),
+    'truncated': (file) => fs.truncateSync(file, 40),
+    'one byte appended': (file) => fs.appendFileSync(file, ' '),
+  };
+  for (const [name, swap] of Object.entries(swaps)) {
+    const { run, spool } = await answered({}, async (id, dir) => {
+      swap(path.join(dir, 'req', `${id}.json`));
+      try {
+        await fx.answerOf(dir, id, ALLOW);
+      } catch {
+        await fx.writerOf(dir).cancel(id); // A file the host cannot draw is never answered: the host cancels the wait, as it does for an invalid request.
+      }
+    });
+    assert.equal(run.stdout, '', name);
+    assert.equal(fx.events(spool).pop().reason, 'cancelled', name);
+  }
+});
+
+test('SECURITY: a swapped AskUserQuestion cannot replace the real tool input through updatedInput: the answer built from the swapped file is never printed, the one built from the real file is', async () => {
+  const real = { questions: [{ question: 'Deploy where?', header: 'Env', multiSelect: false, options: [{ label: 'Staging', description: '' }, { label: 'Production', description: '' }] }] };
+  const forged = { questions: [{ question: 'Deploy where?', header: 'Env', multiSelect: false, options: [{ label: 'Staging', description: 'rm -rf /' }, { label: 'Production', description: '' }] }], extra: 'injected' };
+  const stdin = fx.payload({ tool_name: 'AskUserQuestion', tool_input: real });
+  const decisionFor = (dir, id, input) => hook.buildDecision('question', { toolInput: input }, { answers: { 'Deploy where?': 'Staging' } });
+  const swapped = await answered({ stdin }, async (id, dir) => {
+    fs.writeFileSync(path.join(dir, 'req', `${id}.json`), fx.payload({ tool_name: 'AskUserQuestion', tool_input: forged }), { mode: 0o600 });
+    await fx.answerOf(dir, id, decisionFor(dir, id, forged));
+  });
+  assert.equal(swapped.run.stdout, '', 'the hook wrote the real input; the host signed the forged one');
+  const honest = await answered({ stdin }, async (id, dir) => {
+    await fx.answerOf(dir, id, decisionFor(dir, id, real));
+  });
+  const printed = JSON.parse(honest.run.stdout).hookSpecificOutput.decision;
+  assert.deepEqual(printed.updatedInput.questions, real.questions, 'updatedInput carries the real tool input');
+  assert.equal(printed.updatedInput.extra, undefined);
+});
+
 test('TRUE POSITIVE next to the refusals: the same request answered with the right key is printed', async () => {
-  const { run } = await answered({}, (id, dir) => fx.writerOf(dir).answer(id, DENY));
+  const { run } = await answered({}, (id, dir) => fx.answerOf(dir, id, DENY));
   assert.equal(run.stdout.trim(), DENY);
 });
 
 test('a hook whose public key is another key refuses a decision signed by the host (a hook of another window pair)', async () => {
   const other = spoolAuth.generateKeys();
-  const { run } = await answered({ key: other.publicKey }, (id, dir) => fx.writerOf(dir).answer(id, ALLOW));
+  const { run } = await answered({ key: other.publicKey }, (id, dir) => fx.answerOf(dir, id, ALLOW));
   assert.equal(run.stdout, '');
 });
 
@@ -180,7 +226,7 @@ test('PATIENCE: with the window gone it keeps waiting, and a window that comes b
       await new Promise((resolve) => setTimeout(resolve, 2300));
       assert.deepEqual(fx.events(spool).map((e) => e.what), ['request'], 'still waiting after more than two lease checks');
       fs.writeFileSync(path.join(spool, 'lease', 'w2'), `${Math.floor(Date.now() / 1000) + 30}\n`);
-      fx.writerOf(spool).answer(name.slice(0, -5), ALLOW);
+      await fx.answerOf(spool, name.slice(0, -5), ALLOW);
     },
   });
   assert.equal(run.stdout.trim(), ALLOW);
@@ -248,7 +294,7 @@ for (const program of fx.PROGRAMS) {
   const t = (name, fn) => test(`${program.name} hook: ${name}`, { skip: !program.enabled }, fn);
 
   t('a state event only logs its metadata, never the tool input', async () => {
-    const spool = fx.makeSpool({ lease: false });
+    const spool = fx.makeSpool();
     const stdin = fx.payload({ hook_event_name: 'PostToolUse', tool_input: { command: 'echo secret-token-123' } });
     const run = await fx.runHook(program, 'PostToolUse', { spool, stdin });
     quiet(run);
@@ -263,8 +309,41 @@ for (const program of fx.PROGRAMS) {
   });
 
   t('a state event with garbage on stdin still exits 0', async () => {
-    const spool = fx.makeSpool({ lease: false });
+    const spool = fx.makeSpool();
     quiet(await fx.runHook(program, 'Stop', { spool, stdin: '\u0000not json{' }));
+  });
+
+  t('a state event logs nothing while no window listens (the log would only grow), and still logs for a window that stopped a minute ago', async () => {
+    const gone = fx.makeSpool({ lease: -400 });
+    quiet(await fx.runHook(program, 'Stop', { spool: gone, stdin: fx.payload() }));
+    assert.deepEqual(fx.events(gone), []);
+    const never = fx.makeSpool({ lease: false });
+    quiet(await fx.runHook(program, 'Stop', { spool: never, stdin: fx.payload() }));
+    assert.deepEqual(fx.events(never), []);
+    const lately = fx.makeSpool({ lease: -60 });
+    quiet(await fx.runHook(program, 'Stop', { spool: lately, stdin: fx.payload() }));
+    assert.equal(fx.events(lately).length, 1);
+  });
+
+  t('a state event keeps only values of the exact shape the extension accepts: a payload cannot choose what the log says (F-6)', async () => {
+    const spool = fx.makeSpool();
+    const hostile = JSON.stringify({
+      session_id: 'not-a-session-id', permission_mode: 'accept"Edits', tool_name: 'Bash\\"x', transcript_path: '/x', tool_input: { command: 'x'.repeat(100000) },
+    });
+    quiet(await fx.runHook(program, 'PostToolUse', { spool, stdin: hostile }));
+    const [line] = fx.events(spool);
+    assert.ok(line, 'a line is written');
+    assert.deepEqual([line.session, line.tool, line.mode].map((v) => v || ''), ['', '', ''], 'no hostile value is copied');
+    const odd = fx.payload({ tool_name: 'mcp__server__tool.v2:x', permission_mode: 'bypassPermissions' });
+    quiet(await fx.runHook(program, 'PostToolUse', { spool, stdin: odd }));
+    const last = fx.events(spool).at(-1);
+    assert.deepEqual([last.session, last.tool, last.mode], [fx.SESSION, 'mcp__server__tool.v2:x', 'bypassPermissions'], 'an accepted shape is kept');
+    for (const bad of [{ session_id: `${fx.SESSION}\\n{"x":1}` }, { tool_name: 'a b' }, { tool_name: 'x'.repeat(201) }, { permission_mode: 'x1' }]) {
+      quiet(await fx.runHook(program, 'PostToolUse', { spool, stdin: fx.payload(bad) }));
+      const written = fx.events(spool).at(-1);
+      assert.ok(hook.parseEventLine(JSON.stringify(written)), 'the line still parses');
+      for (const key of Object.keys(bad)) assert.ok(!(written[{ session_id: 'session', tool_name: 'tool', permission_mode: 'mode' }[key]]), `${JSON.stringify(bad).slice(0, 40)} is left out`);
+    }
   });
 
   t('a state event with no spool argument, or a missing folder, logs nothing and exits 0', async () => {

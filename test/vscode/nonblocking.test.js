@@ -230,8 +230,6 @@ const syncFsCounts = () => {
  * fix lands, never raise it without the owner's reason.
  */
 const SYNC_FS_ALLOWED = {
-  'src/core/hook-spool.js': { max: 22, open: 'B4', why: 'spool scan every 250 ms on the extension host, per open tab' },
-  'src/vscode/panel-cards.js': { max: 7, open: 'B4', why: 'bind and cleanup of the card spool folders when a tab starts' },
   'src/core/host.js': { max: 6, open: 'B3 and B5', why: 'resolveProgram default `exists` and isDirectorySync (PATH scan before every CLI call)' },
   'src/vscode/cli.js': { max: 2, open: 'B3 and B5', why: 'claudePath existsSync and jobCwd' },
   'src/vscode/input.js': { max: 1, open: 'B5', why: 'isDirectorySync(cwd) while creating the attach terminal' },
@@ -240,7 +238,6 @@ const SYNC_FS_ALLOWED = {
   'src/vscode/terminals.js': { max: 1, open: 'B5', why: 'cwd check before a terminal opens, user-triggered' },
   'src/core/grouping.js': { max: 2, open: 'B12', why: 'repo-root walk of the sessions tree, 60 s TTL, not the chat path' },
   'src/core/target.js': { max: 1, kept: true, why: 'injected `fsApi.statSync` of the New chat folder check; one stat on a user action [UNVERIFIED: not traced to a call site]' },
-  'src/core/hook-settings.js': { max: 2, kept: true, why: 'writes the hook settings file once before a session starts' },
 };
 
 test('NB-30 no synchronous child_process call anywhere in src or media/panel (execSync, spawnSync, execFileSync, fork)', () => {
@@ -289,7 +286,7 @@ test('NB-34 B5: the attach terminal and the channel take no sync stat of the ses
   assert.deepEqual(left, []);
 });
 
-test('NB-35 B4: the hook spool and the card spool poll with async fs only', { skip: 'B4 (nonblocking-audit.md): hook-spool.js scans with readdirSync and statSync every 250 ms; not fixed on any branch seen' }, () => {
-  const left = ['src/core/hook-spool.js', 'src/vscode/panel-cards.js'].flatMap((file) => codeLines(file).filter((l) => /Sync\b/.test(l.text)).map((l) => `${file}:${l.n}`));
+test('NB-35 B4: the hook spool, the hook settings and the card host use async fs only (fixed in E5b B7)', () => {
+  const left = ['src/core/hook-spool.js', 'src/core/hook-settings.js', 'src/vscode/panel-cards.js'].flatMap((file) => codeLines(file).filter((l) => /Sync\b/.test(l.text)).map((l) => `${file}:${l.n}`));
   assert.deepEqual(left, []);
 });

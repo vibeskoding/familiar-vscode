@@ -4,6 +4,7 @@
 // bytes: a long-running command can write for hours. The text is made visible (escapes and bidirectional characters become tokens).
 // O(bytes read) time and space.
 const path = require('path');
+const { isNetworkPath } = require('./path-scan');
 const { openRegular } = require('./util');
 const { visibleText } = require('./visible-text');
 
@@ -13,7 +14,7 @@ const GROWTH = 4;
 
 /** True when `file` is where the CLI writes the output of task `taskId`. */
 function isOutputPath(file, taskId) {
-  return typeof file === 'string' && path.isAbsolute(file) && path.basename(file) === `${taskId}.output` && path.basename(path.dirname(file)) === 'tasks';
+  return typeof file === 'string' && path.isAbsolute(file) && !isNetworkPath(file) && path.basename(file) === `${taskId}.output` && path.basename(path.dirname(file)) === 'tasks';
 }
 
 /** `{ state: 'ok' | 'none' | 'gone', text, bytes, size, more }`: `more` is true when bytes before the window exist. */

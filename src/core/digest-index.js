@@ -13,13 +13,11 @@
 //  - addUser: O(min(L, D)) by walking a trie of the ids over the start of the prompt, plus O(1) per decision lookup; no regular expression
 //    runs over the prompt past its first digits, and nothing is quadratic in L or in the number of items;
 //  - rows: O(items) (messages are kept in transcript order, so newest first is a reverse walk, no sort);
-//  - space: O(items + ids + notes); no reply text is kept beyond the item fields, and an answer's text is kept up to ANSWER_TEXT_CHARS
-//    characters (display only; a memory bound, not a rule: the transcript keeps the whole message).
+//  - space: O(items + ids + notes + the text of the prompts that answered an item); no reply text is kept beyond the item fields. Nothing is cut: an
+//    answer's text is the whole remainder of the prompt, and the view clamps what it draws with a way to see it all (owner rule 2026-12-22, no limits).
 const crypto = require('crypto');
 const { parseMessage } = require('./digest-parse');
 
-/** Characters of an answer's text kept for display. */
-const ANSWER_TEXT_CHARS = 2000;
 const SECTIONS = Object.freeze({ waiting: 'waiting', decided: 'decided', earlier: 'earlier' });
 
 const isSpace = (code) => code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12 || code === 0xa0 || code === 0xfeff || (code >= 0x2000 && code <= 0x200a) || code === 0x2028 || code === 0x2029 || code === 0x202f || code === 0x205f || code === 0x3000 || code === 0x1680;
@@ -121,6 +119,8 @@ class DigestIndex {
     this.latest = new Map();
     /** Revisions that are open and latest (a waiting question, a standing decision). */
     this.open = new Set();
+    /** key -> the id of the revision that a send made for an older one was refused as an answer to (the row says "This changed"). */
+    this.stale = new Map();
     this.ids = new IdTrie();
     /** Notes about the blocks of a message, by message id: `{ notes, invalid, source }` (only for messages that had a block or a list). */
     this.blocks = new Map();
@@ -169,33 +169,49 @@ class DigestIndex {
   }
 
   /**
-   * A user prompt `{ id, at, text, own }`: `own` says that this panel sent it (the host matched it to a send). Returns the revision it answered
-   * (a prompt answers at most one item), or undefined. A question is answered by `{id}:` at the start of the prompt; a decision by `undo #{n}`.
+   * The revision a prompt would answer, without answering it: `{ rev, shown }` or undefined (`shown` is the text after the id, or the undo prompt).
+   * A question is answered by `{id}:` at the start of the prompt, a decision by `undo #{n}`; only the latest revision of a key, and only while it is
+   * open. The host looks first so that a queued send whose revision went stale is not taken for an answer of the newer one. O(min(prompt, longest id)).
    */
-  addUser({ id, at, text, own = false }) {
+  match(text) {
     if (!this.open.size || typeof text !== 'string') return undefined;
     const from = skipBlanks(text);
     const hit = this.ids.match(text, from);
-    let rev = hit ? this.latest.get(`q:${hit.id}`) : undefined;
-    let rest;
-    if (rev && !rev.answer && !rev.superseded) {
-      rest = text.slice(hit.after, hit.after + ANSWER_TEXT_CHARS + 1);
-    } else {
-      rev = undefined;
-      const n = undoNumber(text, from);
-      const decision = n ? this.latest.get(`d:${n}`) : undefined;
-      if (decision && !decision.answer && !decision.superseded) rev = decision;
+    const question = hit ? this.latest.get(`q:${hit.id}`) : undefined;
+    if (question && !question.answer && !question.superseded) return { rev: question, shown: text.slice(hit.after).replace(/^[ \t]+/, '') };
+    const n = undoNumber(text, from);
+    const decision = n ? this.latest.get(`d:${n}`) : undefined;
+    if (decision && !decision.answer && !decision.superseded) return { rev: decision, shown: text.slice(from) };
+    return undefined;
+  }
+
+  /**
+   * A user prompt `{ id, at, text, own, sentMsg }`: `own` says that this client sent it, and `sentMsg(key)` gives, for an item this client sent an answer
+   * for that is still on its way, the id of the reply whose revision the user clicked. Returns the revision it answered (a prompt answers at most one
+   * item), or undefined. See `match` for what answers what.
+   * A send queued while the agent worked can land after the item changed: the prompt is the text the user saw when they clicked (a visible message, never
+   * edited or cancelled here), it does not answer the newer revision, and that revision is marked `stale` (its row says "This changed. Review it again.").
+   */
+  addUser({ id, at, text, own = false, sentMsg }) {
+    const found = this.match(text);
+    if (!found) return undefined;
+    const { rev, shown } = found;
+    const sent = sentMsg ? sentMsg(rev.item.key) : undefined;
+    if (sent !== undefined && sent !== rev.msg) {
+      this.stale.set(rev.item.key, rev.id);
+      this.version += 1;
+      return undefined;
     }
-    if (!rev) return undefined;
-    const shown = rev.item.kind === 'question' ? rest.replace(/^[ \t]+/, '') : text.slice(from, from + ANSWER_TEXT_CHARS + 1);
     const option = rev.item.kind === 'question' ? rev.item.options.findIndex((o) => o.safe && o.label.trimEnd() === shown.trimEnd()) : -1;
-    rev.answer = {
-      msg: id, at: Number.isFinite(at) ? at : 0, own: Boolean(own), option, custom: rev.item.kind === 'question' && option < 0,
-      text: shown.length > ANSWER_TEXT_CHARS ? shown.slice(0, ANSWER_TEXT_CHARS) : shown, cut: shown.length > ANSWER_TEXT_CHARS,
-    };
+    rev.answer = { msg: id, at: Number.isFinite(at) ? at : 0, own: Boolean(own), option, custom: rev.item.kind === 'question' && option < 0, text: shown };
     this.open.delete(rev);
     this.version += 1;
     return rev;
+  }
+
+  /** The user answered again (a new click): the "This changed" note of the key goes. */
+  clearStale(key) {
+    this.stale.delete(key);
   }
 
   /** The row of one revision: the item fields and its state and place. `seen(key, rev)` says whether the user marked it Seen on this client. */
@@ -204,7 +220,7 @@ class DigestIndex {
     let state = rev.state;
     if (state === 'open' && item.kind === 'decision' && seen && seen(item.key, rev.msg)) state = 'seen';
     const section = state === 'open' ? (item.kind === 'question' ? SECTIONS.waiting : SECTIONS.decided) : SECTIONS.earlier;
-    return { ...item, msg: rev.msg, rev: rev.id, at: rev.at, state, section, ...(rev.answer ? { answer: rev.answer } : {}) };
+    return { ...item, msg: rev.msg, rev: rev.id, at: rev.at, state, section, ...(rev.answer ? { answer: rev.answer } : {}), ...(state === 'open' && this.stale.get(item.key) === rev.id ? { stale: true } : {}) };
   }
 
   /** The row of the latest revision of `key`, or undefined. */
@@ -237,4 +253,4 @@ class DigestIndex {
   }
 }
 
-module.exports = { DigestIndex, IdTrie, undoNumber, SECTIONS, ANSWER_TEXT_CHARS };
+module.exports = { DigestIndex, IdTrie, undoNumber, SECTIONS };

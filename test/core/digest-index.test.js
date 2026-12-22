@@ -159,6 +159,22 @@ test('rows come newest first, the items of one reply in block order, with sectio
   assert.deepEqual(rows.map((r) => r.section), ['waiting', 'decided', 'earlier', 'decided']);
 });
 
+test('the text of an answer is kept whole, and match looks without answering', () => {
+  const ix = new DigestIndex();
+  reply(ix, 'a1', [q('O-4'), d(3)]);
+  const long = 'y'.repeat(300000);
+  const hit = ix.match(`O-4: ${long}`);
+  assert.equal(hit.rev.item.key, 'q:O-4');
+  assert.equal(hit.shown.length, 300000);
+  assert.equal(stateOf(ix, 'q:O-4'), 'open', 'match changes nothing');
+  user(ix, 'u1', `O-4: ${long}`);
+  assert.equal(ix.row('q:O-4').answer.text.length, 300000);
+  assert.equal('cut' in ix.row('q:O-4').answer, false);
+  assert.equal(ix.match('O-4: again'), undefined, 'an answered question matches nothing');
+  assert.equal(ix.match('undo #3').rev.item.key, 'd:3');
+  assert.equal(ix.match('hello'), undefined);
+});
+
 test('ages: the time of a reply is the epoch millisecond it carries, and a bad time is 0', () => {
   const ix = new DigestIndex();
   ix.addAssistant({ id: 'a1', at: Date.UTC(2026, 2, 8, 12), text: block([q('A')]) });

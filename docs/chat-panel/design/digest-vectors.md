@@ -8,7 +8,7 @@ A list of cases: `{ name, events, expect }`.
 
 | Field | Meaning |
 |---|---|
-| `events[]` | In transcript order. `{ role: "assistant", id, at, text }` is a reply (`at` in epoch milliseconds, `id` the reply's uuid); `{ role: "user", id, at, text, own }` is a prompt (`own` is true when this client sent it by a click, false for the terminal or another client); `{ seen: [{ key, rev }] }` marks decisions Seen on this client (`rev` is the id of the reply that carried the revision, the row's `msg`) |
+| `events[]` | In transcript order. `{ role: "assistant", id, at, text }` is a reply (`at` in epoch milliseconds, `id` the reply's uuid); `{ role: "user", id, at, text, own }` is a prompt (`own` is true when this client sent it by a click, false for the terminal or another client); `{ sent: { key, msg } }` records a click of this client that is still on its way (`msg` is the reply whose revision the user clicked); `{ seen: [{ key, rev }] }` marks decisions Seen on this client (`rev` is the id of the reply that carried the revision, the row's `msg`) |
 | `expect.counts` | `{ waiting, decided }`: open questions, and standing decisions that are not Seen (the chip) |
 | `expect.rows[]` | Newest reply first, the items of one reply in the order of their block (section 5.3) |
 
@@ -20,4 +20,4 @@ Desktop: `test/core/digest-vectors.test.js` feeds each case through `DigestIndex
 
 Related: the parse cases (a reply's text to items and notes) are in `test/fixtures/digest/parse.json` and `schema.json`.
 
-A click is bound to the revision the user read: every action message carries the row's `rev` (the reply id plus a fingerprint of the item, made by the host), and the host acts only when that is still the latest revision of the key. The vectors do not pin `rev`.
+A click is bound to the revision the user read: every action message carries the row's `rev` (the reply id plus a fingerprint of the item, made by the host), and the host acts only when that is still the latest revision of the key. `rev` is client-local (each client hashes its own serialisation of the item and never compares it with another product's): the vectors do not pin it, they pin `msg`, the state and the sent text. A row also pins `stale: true` when a send recorded by a `sent` event landed after a newer revision had replaced the item (the prompt then does not answer the newer revision and the row stays open).

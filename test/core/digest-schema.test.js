@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { validateBlock, UNSAFE_RE, ID_RE, hasUnsafe, MAX_KEY_CHARS } = require('../../src/core/digest-schema');
+const { validateBlock, UNSAFE_RE, ID_RE, hasUnsafe, MAX_JSON_DEPTH, tooDeep } = require('../../src/core/digest-schema');
 
 const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'digest', 'schema.json'), 'utf8'));
 const block = (items, v = 1) => JSON.stringify({ v, items });
@@ -38,9 +38,34 @@ test('characters next to the unsafe ranges stay safe', () => {
 test('an id has an identifier format and no size cap', () => {
   for (const id of ['O-4', 'Q.1', 'a:b', '0', 'A', 'a_b', 'x'.repeat(1000)]) assert.ok(ID_RE.test(id), id);
   for (const id of ['', '-x', '.x', ':x', '_x', 'a b', 'a\n', '\u00d6', 'a/b', 'a#b']) assert.ok(!ID_RE.test(id), JSON.stringify(id));
-  assert.equal(MAX_KEY_CHARS, 1024);
-  assert.equal(validateBlock(block([question({ id: 'A'.repeat(MAX_KEY_CHARS - 2) })])).items.length, 1, 'the longest id that fits the wire');
-  assert.equal(validateBlock(block([question({ id: 'A'.repeat(MAX_KEY_CHARS - 1) })])).items.length, 0);
+  for (const size of [1023, 1024, 1025, 2001, 70000]) assert.equal(validateBlock(block([question({ id: 'A'.repeat(size) })])).items.length, 1, `an id of ${size} characters`);
+});
+
+test('nothing but the nesting depth is limited: ids, labels, texts and counts are kept whole', () => {
+  const big = 'x'.repeat(200000);
+  const r = validateBlock(block([question({ id: big, text: big, options: [{ label: big }] })]));
+  assert.equal(r.items[0].id.length, 200000);
+  assert.equal(r.items[0].text.length, 200000);
+  assert.equal(r.items[0].options[0].label.length, 200000);
+  assert.equal(r.items[0].options[0].safe, true);
+});
+
+test('the nesting depth is the one structural safeguard: 256 levels are read, 257 are not a digest, brackets in strings do not count', () => {
+  const nested = (k) => `{"v":1,"items":[{"kind":"question","id":"a","text":"t","x":${'['.repeat(k)}${']'.repeat(k)}}]}`;
+  assert.equal(MAX_JSON_DEPTH, 256);
+  assert.equal(validateBlock(nested(253)).status, 'ok');
+  assert.equal(validateBlock(nested(254)).status, 'invalid');
+  assert.equal(tooDeep('['.repeat(256) + ']'.repeat(256)), false);
+  assert.equal(tooDeep('['.repeat(257)), true);
+  assert.equal(tooDeep(JSON.stringify({ text: '['.repeat(5000) + '{'.repeat(5000) + '\\"[[[' })), false);
+  assert.equal(tooDeep('{"a":"\\\\"}' + '['.repeat(3)), false, 'an escaped backslash before the closing quote ends the string');
+  assert.equal(validateBlock(`{"v":1,"items":[],"x":${'['.repeat(300000)}`).status, 'invalid');
+});
+
+test('a key that two items share is ambiguous: none of them is kept, and the rest of the block stays', () => {
+  const r = validateBlock(block([question({ text: 'first' }), question({ id: 'O-5' }), question({ text: 'second' }), { kind: 'decision', n: 1, text: 'a' }, { kind: 'decision', n: 1, text: 'b' }]));
+  assert.deepEqual(r.items.map((i) => i.key), ['q:O-5']);
+  assert.deepEqual(r.invalid.map((i) => [i.index, i.reason]), [[0, 'duplicate'], [2, 'duplicate'], [3, 'duplicate'], [4, 'duplicate']]);
 });
 
 test('a block never throws, whatever it holds', () => {
@@ -86,7 +111,6 @@ test('fuzz: 3,000 random documents hold the invariants', () => {
     for (const item of r.items) {
       assert.ok(!keys.has(item.key), 'unique keys');
       keys.add(item.key);
-      assert.ok(item.key.length <= MAX_KEY_CHARS);
       assert.ok(typeof item.text === 'string' && item.text.trim());
       if (item.kind === 'question') {
         assert.ok(ID_RE.test(item.id));

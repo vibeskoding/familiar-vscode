@@ -270,7 +270,8 @@ Why a fence: it needs no prose guessing; markdown renderers (terminal, GitHub, t
 | Path | Type | Required | Rule |
 |---|---|---|---|
 | `v` | integer | yes | `1`. Any other value: the whole block is shown as an ordinary code block and the card says `digest.version` |
-| `items` | array | yes | Items are validated one by one; an invalid item is dropped and counted, the others stay |
+| `items` | array | yes | Items are validated one by one; an invalid item is dropped and counted, the others stay. A key that two items share (`q:<id>` or `d:<n>`) is ambiguous: every item with it is dropped and counted (reviewed 2026-12-22; the first draft said last wins) |
+| JSON nesting | structure | | At most 256 levels of arrays and objects (the top-level object is level 1); a deeper block is not a digest and stays ordinary code. This is the only limit of the schema: it protects the stack of a recursive parser (the mobile one included), a real block is 3 or 4 levels deep. Ids, labels, texts, evidence and the number of items and options have no upper bound |
 | `items[].kind` | string | yes | `question` or `decision`; any other value: item skipped (forward compatibility), not counted as invalid |
 | `question.id` | string | yes | Pattern `^[A-Za-z0-9][A-Za-z0-9._:-]*$` (an identifier format, not a size cap) |
 | `question.text` | string | yes | Non-empty, plain text; newlines allowed |
@@ -303,7 +304,7 @@ Lookup is one regex over the message's start, then a map by key: O(length of the
 | Case | Rule |
 |---|---|
 | Same key in a later message | Latest revision wins; the earlier one shows "Replaced by a newer version" in Earlier and has no buttons |
-| Same key twice in one block | The last one wins; the other is counted invalid |
+| Same key twice in one block, or in two blocks of one reply | Ambiguous: none of the items with that key is kept, each is counted invalid (reviewed 2026-12-22) |
 | Answered, then asked again later | Answer evaluation starts after the latest revision's message, so it is Waiting again |
 | Item answered before the block was parsed (reload) | The scan reads user messages after the revision, so it comes up Answered immediately |
 | Block in an edited, rewound or cleared range | Rewind or clear removes the messages from the transcript; the index is rebuilt from the surviving transcript |
@@ -331,6 +332,7 @@ Every item row (section 5.1, 5.3):
 | Hover, focus | Sends line shown; focus ring | | none |
 | Sending | Chosen button shows `Sending…` (`card.state.sending`); others disabled | none | none |
 | Queued | Line `Queued until the agent is free` | none | none |
+| Queued, then the item changed | The queued message stands as the user's bubble (the text they saw when they clicked; the host does not edit or cancel it). When it lands, a message sent for an older revision does not answer the newer one: that row stays open with the line `digest.stale` ("This changed. Review it again."); when the revision did not change, it turns Answered here | the row's buttons | none |
 | Answered | One line, mark, text, age | expand | "Answered O-4" once |
 | Answered elsewhere | As Answered, label `Answered in the session` | expand | same |
 | Failed | `Not sent` (`card.state.failed`) | Retry (`card.error.retry`), same text | "Not sent" assertive once |
@@ -395,11 +397,11 @@ Reduced motion: no animation exists except the 120 ms opacity fade of the dialog
 | 9.3 Render | `textContent` only, no HTML, no markdown, no autolinks, no images, no `href` from the data; ids and labels are never placed in an attribute without escaping (data attributes carry only the item key hash) |
 | 9.4 What is sent | Built in the host from parsed fields by `digest-send` (section in the plan): the page sends `{itemKey, optionIndex}`, never text; the host re-reads the item and builds the string, so a compromised page cannot send arbitrary text |
 | 9.5 Auto-run | Nothing runs, opens or sends on parse, render, focus or timer. A click or key is required for every send |
-| 9.6 Length | No limit on size or on the number of items or options; rendering is paged, parse runs once per message in the host with a yield between messages (O(n) in block size) |
+| 9.6 Length | No limit on size or on the number of items, options, or characters of an id, a label or a sent text (the only structural guard is the JSON nesting depth of 256, section 6.2); the view clamps a long text with a Show more control, the sent text is never cut; rendering is paged, parse runs once per message in the host with a yield between messages (O(n) in block size) |
 | 9.7 Spoofing | The assistant can still word a question misleadingly; mitigation is that the user sees the exact sent string and the message lands as their own bubble, and the owner's rule that nothing is executed by the click itself: it is a message to the assistant |
 | 9.8 Clutter and ids | A hostile later block cannot hide an earlier answered item (answers stay in the transcript); same-id revisions are labelled "Updated" and the earlier one stays in Earlier |
 | 9.9 Fail closed | Parse error, unknown version, unsafe text: no buttons for that item, never a guessed button |
-| 9.10 Identity of a click | A click names the revision the user read (`row.rev`: the id of the reply plus a fingerprint of the item), not only the item key. The host acts only when that revision is still the latest, not answered and not superseded; otherwise it sends nothing, publishes the rows again and says `digest.stale`. A card is drawn only after the host confirmed the revision, so a block of a reply that is still streaming, or one the host does not hold, has no buttons (risk R-D13) |
+| 9.10 Identity of a click | `rev` is client-local: a hash computed by each client from its own serialisation of the item, never compared across products (the mobile app makes its own; shared vectors pin the state and the sent text, never `rev`). A click names the revision the user read (`row.rev`: the id of the reply plus a fingerprint of the item), not only the item key. The host acts only when that revision is still the latest, not answered and not superseded; otherwise it sends nothing, publishes the rows again and says `digest.stale`. A card is drawn only after the host confirmed the revision, so a block of a reply that is still streaming, or one the host does not hold, has no buttons (risk R-D13) |
 
 ## 10. Copy keys (ours, English, localisable; shared with mobile)
 

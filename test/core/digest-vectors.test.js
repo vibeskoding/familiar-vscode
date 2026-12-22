@@ -16,6 +16,7 @@ const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures'
 function project(row) {
   const out = { key: row.key, kind: row.kind, section: row.section, state: row.state, msg: row.msg, text: row.text };
   if (row.answer !== undefined) out.answer = row.answer;
+  if (row.stale) out.stale = true;
   if (row.tag !== undefined) out.tag = row.tag;
   if (row.kind === 'question') Object.assign(out, { safe: row.options.map((o) => o.safe), rec: row.options.map((o) => o.rec), sends: row.sends });
   else out.undoText = row.undoText;
@@ -25,10 +26,17 @@ function project(row) {
 function run(events) {
   const index = new DigestIndex();
   const seen = new Set();
+  /** This client's sends that are still on their way: key -> the reply of the revision the user clicked. */
+  const sent = new Map();
   for (const event of events) {
     if (event.seen) for (const s of event.seen) seen.add(`${s.key}@${s.rev}`);
+    else if (event.sent) sent.set(event.sent.key, event.sent.msg);
     else if (event.role === 'assistant') index.addAssistant({ id: event.id, at: event.at, text: event.text });
-    else index.addUser({ id: event.id, at: event.at, text: event.text, own: event.own === true });
+    else {
+      const hit = index.match(event.text);
+      const rev = index.addUser({ id: event.id, at: event.at, text: event.text, own: event.own === true, sentMsg: (key) => sent.get(key) });
+      if (hit && (rev || index.stale.get(hit.rev.item.key) === hit.rev.id)) sent.delete(hit.rev.item.key);
+    }
   }
   const isSeen = (key, rev) => seen.has(`${key}@${rev}`);
   return { counts: index.counts(isSeen), rows: index.rows(isSeen).map((row) => project(wireRow(row, undefined, { ok: true }))) };

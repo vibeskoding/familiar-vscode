@@ -34,7 +34,7 @@ class DigestState {
     /** Keys of the cards the page draws, and whether its dialog is open. */
     this.watch = new Set();
     this.open = false;
-    /** Sends on their way: key -> `{ clientId, text, state: 'sending' | 'queued' | 'sent' | 'failed' }`. */
+    /** Sends on their way: key -> `{ clientId, text, rev, msg, state: 'sending' | 'queued' | 'sent' | 'failed' }` (`rev` the revision the user clicked, `msg` the reply that carried it). */
     this.local = new Map();
     /** Seen on this client: `rev key`. */
     this.seen = new Set(seen.map((s) => `${s.rev} ${s.key}`));
@@ -177,8 +177,13 @@ class PanelDigest {
       dg.index.addAssistant({ id: e.id, at: e.at, text: e.text });
       return;
     }
-    const rev = dg.index.addUser({ id: e.id, at: e.at, text: e.text });
-    if (!rev) return;
+    // A send queued while the agent worked can land after the item changed: the index then does not take it for an answer of the newer revision.
+    const hit = dg.index.match(e.text);
+    const rev = dg.index.addUser({ id: e.id, at: e.at, text: e.text, sentMsg: (key) => (dg.local.get(key) || {}).msg });
+    if (!rev) {
+      if (hit && dg.index.stale.get(hit.rev.item.key) === hit.rev.id) dg.local.delete(hit.rev.item.key);
+      return;
+    }
     // A prompt that answers an item this panel has a send for is this panel's own; any other is the terminal's or another client's.
     if (dg.local.has(rev.item.key)) rev.answer.own = true;
     dg.local.delete(rev.item.key);
@@ -200,7 +205,8 @@ class PanelDigest {
   }
 
   rowFor(entry, dg, row, ctx) {
-    return wireRow(row, dg.local.get(row.key), ctx);
+    const local = dg.local.get(row.key);
+    return wireRow(row, local && local.rev === row.rev ? local : undefined, ctx);
   }
 
   /** Tell the page what changed: the counts, the watched rows that differ from the last push, and every row while the dialog is open. */
@@ -287,20 +293,22 @@ class PanelDigest {
       this.insert(entry, value);
       return;
     }
-    if (dg.local.has(msg.key) && dg.local.get(msg.key).state !== 'failed') return;
+    const sent = dg.local.get(msg.key);
+    if (sent && sent.rev === rev.id && sent.state !== 'failed') return;
     if (!this.ctxOf(entry).ok) {
       this.publishNow(entry, dg);
       return;
     }
-    await this.send(entry, dg, msg.key, value);
+    await this.send(entry, dg, msg.key, value, rev);
   }
 
   /** Send `value` for `key` through the composer's path: the bubble shows at once, the channel queues, refuses or delivers. */
-  async send(entry, dg, key, value) {
+  async send(entry, dg, key, value, rev) {
     const sessionId = entry.state.sessionId;
     this.counter += 1;
     const clientId = `${CLIENT_PREFIX}${this.counter}`;
-    dg.local.set(key, { clientId, text: value, state: 'sending' });
+    dg.index.clearStale(key);
+    dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: 'sending' });
     const composer = this.composer.state(entry);
     composer.pending.set(clientId, { text: value, state: 'sending' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [...composer.pending].map(([id, p]) => ({ clientId: id, state: p.state, text: p.text })) }));
@@ -316,10 +324,10 @@ class PanelDigest {
       this.panels.post(entry, panelProtocol.message('input.dropped', { clientId }));
       this.composer.report(entry, undefined, result);
     } else if (result.status === 'failed') {
-      dg.local.set(key, { clientId, text: value, state: 'failed' });
+      dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: 'failed' });
       this.composer.report(entry, undefined, result);
     } else if (dg.local.has(key)) {
-      dg.local.set(key, { clientId, text: value, state: result.status === 'queued' ? 'queued' : 'sent' });
+      dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: result.status === 'queued' ? 'queued' : 'sent' });
     }
     this.composer.track();
     this.composer.refresh(entry).catch(NOOP);
@@ -343,7 +351,7 @@ class PanelDigest {
   async retry(entry, msg) {
     const dg = this.state(entry);
     const local = dg.local.get(msg.key);
-    if (!local || local.state !== 'failed' || !this.live(entry, dg, msg.key, msg.rev)) return;
+    if (!local || local.state !== 'failed' || local.rev !== msg.rev || !this.live(entry, dg, msg.key, msg.rev)) return;
     dg.local.set(msg.key, { ...local, state: 'sending' });
     this.publish(entry);
     await this.composer.retry(entry, { clientId: local.clientId });

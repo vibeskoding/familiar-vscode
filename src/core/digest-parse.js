@@ -73,7 +73,7 @@ function decidedList(lines, inside) {
  *  - `source` is `fence` when a `familiar-digest` block was present (it wins over the heuristic even when it is unreadable), `text` for the
  *    numbered list, else `none`.
  *  - `notes` has one entry per block that could not be used: `{ status: 'version' | 'invalid' | 'open', version? }`, for the card's note.
- * The same key in two blocks of one message: the later block wins. Never throws.
+ * The same key in two blocks of one message: none of its items is kept (ambiguous). Never throws.
  */
 function parseMessage(text) {
   const empty = { items: [], invalid: [], skipped: 0, notes: [], source: 'none' };
@@ -86,7 +86,8 @@ function parseMessage(text) {
   const blocks = found.filter((f) => f.info === FENCE_TAG);
   if (!blocks.length) return wantsList ? { ...empty, items: decidedList(lines, inside), source: 'text' } : empty;
   const out = { ...empty, source: 'fence' };
-  const byKey = new Map();
+  const read = [];
+  const uses = new Map();
   for (const block of blocks) {
     if (!block.closed) {
       out.notes.push({ status: 'open' });
@@ -100,12 +101,15 @@ function parseMessage(text) {
     out.invalid.push(...result.invalid);
     out.skipped += result.skipped;
     for (const item of result.items) {
-      if (byKey.has(item.key)) out.invalid.push({ index: -1, field: 'key', reason: 'duplicate' });
-      byKey.delete(item.key);
-      byKey.set(item.key, item);
+      read.push(item);
+      uses.set(item.key, (uses.get(item.key) || 0) + 1);
     }
   }
-  out.items = [...byKey.values()];
+  // A key that two blocks of one reply share is as ambiguous as one repeated inside a block: none of its items is kept.
+  for (const item of read) {
+    if (uses.get(item.key) > 1) out.invalid.push({ index: -1, field: 'key', reason: 'duplicate' });
+    else out.items.push(item);
+  }
   return out;
 }
 

@@ -6,14 +6,19 @@
 //
 // Complexity: JSON.parse is O(n) in the block size; each item is checked once, O(its size); each character class is a single linear
 // pass (no nested quantifiers, no backreferences), so nothing is quadratic on any input. Space: O(items) beyond the parsed JSON. There is no
-// cap on the size of a block, the number of items or the number of options (owner rule 2026-12-22); paging is the view's job.
+// cap on the size of a block, an id, a label, a text, the number of items or the number of options (owner rule 2026-12-22); paging is the view's job.
+// The one structural safeguard is the nesting depth below.
 
 /** The info string of the fence (exact, after trimming). A later major version is a new tag, so an old client draws plain code. */
 const FENCE_TAG = 'familiar-digest';
 const VERSION = 1;
 const MAX_N = Number.MAX_SAFE_INTEGER;
-/** The longest `key` the wire accepts (`q:<id>`); an id is not limited by the schema, a message needs a ceiling. */
-const MAX_KEY_CHARS = 1024;
+/**
+ * The deepest nesting of arrays and objects a block may have (the top-level object is level 1). A technical safeguard, not a product limit: a parser
+ * recurses once per level, so a deeper block can overflow the stack of some client (the mobile one included); it is simply not a digest. A real block
+ * is 3 or 4 levels deep. Nothing else is limited: ids, labels, texts, options and items have no upper bound (owner rule 2026-12-22).
+ */
+const MAX_JSON_DEPTH = 256;
 
 /** An identifier format, not a size cap. `$` without the `m` flag matches only at the very end, so a trailing line feed does not pass. */
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
@@ -65,7 +70,6 @@ function readOptions(item, index) {
 /** The question item, or `{ failure }`. */
 function readQuestion(item, index) {
   if (typeof item.id !== 'string' || !ID_RE.test(item.id)) return { failure: bad(index, 'id', 'id') };
-  if (key.question(item.id).length > MAX_KEY_CHARS) return { failure: bad(index, 'id', 'key') };
   if (typeof item.text !== 'string' || !item.text.trim()) return { failure: bad(index, 'text', 'text') };
   if (item.multi === true) return { failure: bad(index, 'multi', 'multi') };
   const { options, failure } = readOptions(item, index);
@@ -93,14 +97,15 @@ function readDecision(item, index) {
 
 /**
  * The items of an `items` array. A kind that is not `question` or `decision` is skipped and counted (a later minor version may add kinds);
- * an item that fails a rule is dropped and listed in `invalid`; the same key twice: the last wins and the earlier one is listed as a duplicate.
- * Returns `{ items, invalid, skipped }`; the items keep the order of their last position. O(total size).
+ * an item that fails a rule is dropped and listed in `invalid`; a key that two items share is ambiguous (the user cannot tell which one a button
+ * answers), so every item with it is dropped and listed as a duplicate (strict and safe: neither is clickable, the rest of the block stays).
+ * Returns `{ items, invalid, skipped }`; the items keep their order. O(total size).
  */
 function readItems(list) {
   const invalid = [];
   let skipped = 0;
-  const slots = [];
-  const latest = new Map();
+  const read = [];
+  const uses = new Map();
   for (let index = 0; index < list.length; index += 1) {
     const raw = list[index];
     if (!isObject(raw) || typeof raw.kind !== 'string') {
@@ -111,20 +116,38 @@ function readItems(list) {
       skipped += 1;
       continue;
     }
-    const read = raw.kind === 'question' ? readQuestion(raw, index) : readDecision(raw, index);
-    if (read.failure) {
-      invalid.push(read.failure);
+    const result = raw.kind === 'question' ? readQuestion(raw, index) : readDecision(raw, index);
+    if (result.failure) {
+      invalid.push(result.failure);
       continue;
     }
-    const before = latest.get(read.item.key);
-    if (before !== undefined) {
-      invalid.push(bad(slots[before].index, 'key', 'duplicate'));
-      slots[before] = undefined;
-    }
-    latest.set(read.item.key, slots.length);
-    slots.push({ index, item: read.item });
+    read.push({ index, item: result.item });
+    uses.set(result.item.key, (uses.get(result.item.key) || 0) + 1);
   }
-  return { items: slots.filter(Boolean).map((s) => s.item), invalid: invalid.sort((a, b) => a.index - b.index), skipped };
+  const items = [];
+  for (const { index, item } of read) {
+    if (uses.get(item.key) > 1) invalid.push(bad(index, 'key', 'duplicate'));
+    else items.push(item);
+  }
+  return { items, invalid: invalid.sort((a, b) => a.index - b.index), skipped };
+}
+
+/** True when the JSON text nests arrays and objects deeper than MAX_JSON_DEPTH. One pass that follows strings and escapes; O(length), O(1) space. */
+function tooDeep(source) {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const c = source.charCodeAt(i);
+    if (inString) {
+      if (c === 92) i += 1;
+      else if (c === 34) inString = false;
+    } else if (c === 34) inString = true;
+    else if (c === 123 || c === 91) {
+      depth += 1;
+      if (depth > MAX_JSON_DEPTH) return true;
+    } else if (c === 125 || c === 93) depth -= 1;
+  }
+  return false;
 }
 
 /**
@@ -138,6 +161,7 @@ function readItems(list) {
 function validateBlock(source) {
   const none = { items: [], invalid: [], skipped: 0 };
   let doc;
+  if (typeof source !== 'string' || tooDeep(source)) return { status: 'invalid', ...none };
   try {
     doc = JSON.parse(source);
   } catch {
@@ -149,4 +173,4 @@ function validateBlock(source) {
   return { status: 'ok', ...readItems(doc.items) };
 }
 
-module.exports = { FENCE_TAG, VERSION, MAX_KEY_CHARS, ID_RE, UNSAFE_RE, hasUnsafe, validateBlock, readItems, key };
+module.exports = { FENCE_TAG, VERSION, MAX_JSON_DEPTH, tooDeep, ID_RE, UNSAFE_RE, hasUnsafe, validateBlock, readItems, key };

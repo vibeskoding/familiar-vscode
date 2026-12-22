@@ -354,19 +354,16 @@
   }
  },
  {
-  "name": "two blocks the later wins",
+  "name": "two blocks with the same key keep none of its items",
   "text": "```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"first\"}]}\n```\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"second\"}]}\n```",
   "expect": {
-   "items": [
-    {
-     "kind": "question",
-     "key": "q:O-4",
-     "id": "O-4",
-     "text": "second",
-     "options": []
-    }
-   ],
+   "items": [],
    "invalid": [
+    {
+     "index": -1,
+     "field": "key",
+     "reason": "duplicate"
+    },
     {
      "index": -1,
      "field": "key",

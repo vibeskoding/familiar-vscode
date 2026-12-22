@@ -386,3 +386,58 @@ test('the revision names the reply and the content: the same item in another rep
     t.cleanup();
   }
 });
+
+test('a click queued while the agent works, then the item changes before it lands: the message stands, the new revision stays open and says it changed', async () => {
+  const { t, panel, input, tr, file } = await open((tr) => { tr.text(reply()); });
+  try {
+    const r = await revs(panel, ['q:O-4']);
+    input.state.sendResult = { status: 'queued' };
+    click(panel, 'digest.answer', { key: 'q:O-4', rev: r['q:O-4'], option: 0 });
+    await waitFor(() => lastRows(panel)['q:O-4'].state === 'queued', 'the queued row');
+    assert.equal(input.calls.send[0][1], 'O-4: yes');
+    // The item changes (a newer reply asks the same id something else) while the message is still waiting in the CLI's queue.
+    const next = new Transcript();
+    next.leaf = tr.leaf;
+    next.text(reply(JSON.stringify({ v: 1, items: [{ kind: 'question', id: 'O-4', text: 'Delete everything?', options: [{ label: 'yes, delete' }, { label: 'no' }] }] })));
+    fs.appendFileSync(file, next.text_());
+    await waitFor(() => lastRows(panel)['q:O-4'].text === 'Delete everything?', 'the newer revision', 8000);
+    assert.equal(lastRows(panel)['q:O-4'].state, 'open', 'the queued state belongs to the old revision');
+    // Now the queued message reaches the transcript.
+    const landed = new Transcript();
+    landed.leaf = next.leaf;
+    landed.user('O-4: yes');
+    fs.appendFileSync(file, landed.text_());
+    await waitFor(() => lastRows(panel)['q:O-4'].stale === true, 'the changed note', 8000);
+    assert.equal(lastRows(panel)['q:O-4'].state, 'open', 'it did not answer the newer question');
+    assert.equal(lastCounts(panel).waiting, 1);
+    assert.equal(panel.got('input.dropped').length, 0, 'the queued bubble is not cancelled');
+    assert.equal(panel.got('input.refused').length, 0);
+    assert.equal(input.calls.send.length, 1, 'nothing else was sent');
+    // The user can answer the new question; that click carries the new revision and the stale note goes.
+    input.state.sendResult = { status: 'sent' };
+    click(panel, 'digest.answer', { key: 'q:O-4', rev: lastRows(panel)['q:O-4'].rev, option: 1 });
+    await waitFor(() => input.calls.send.length === 2, 'the second send');
+    assert.equal(input.calls.send[1][1], 'O-4: no');
+    await waitFor(() => lastRows(panel)['q:O-4'].stale !== true, 'the note gone');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a queued click whose item did not change is answered here when its message lands', async () => {
+  const { t, panel, input, tr, file } = await open((tr) => { tr.text(reply()); });
+  try {
+    const r = await revs(panel, ['q:O-4']);
+    input.state.sendResult = { status: 'queued' };
+    click(panel, 'digest.answer', { key: 'q:O-4', rev: r['q:O-4'], option: 0 });
+    await waitFor(() => lastRows(panel)['q:O-4'].state === 'queued', 'the queued row');
+    const landed = new Transcript();
+    landed.leaf = tr.leaf;
+    landed.user('O-4: yes');
+    fs.appendFileSync(file, landed.text_());
+    await waitFor(() => lastRows(panel)['q:O-4'].state === 'answered', 'answered here', 8000);
+    assert.notEqual(lastRows(panel)['q:O-4'].stale, true);
+  } finally {
+    t.cleanup();
+  }
+});

@@ -12,7 +12,7 @@ function stateOf(row, local) {
 
 /**
  * `{ key, kind, id | n, text, options?, choice?, evidence?, undoable, tag?, section, state, answer?, at, msg, rev, sends?, undoText?, canSend, why? }` (`msg` is the id of the reply, `rev` names the revision: reply and item fingerprint).
- * `local` is the host's record of a send for this key (`{ state: 'sending' | 'queued' | 'sent' | 'failed' }`); `ctx` is `{ ok, why }`: whether the session takes a
+ * `stale` (from the index) that a queued send of an older revision landed and the row stays open; `local` is the host's record of a send for this key (`{ state: 'sending' | 'queued' | 'sent' | 'failed' }`); `ctx` is `{ ok, why }`: whether the session takes a
  * message now and, when not, `waiting` or `ended`. O(options).
  */
 function wireRow(row, local, ctx) {
@@ -30,6 +30,8 @@ function wireRow(row, local, ctx) {
     out.undoable = Boolean(out.undoText);
   }
   if (row.source) out.tag = row.source;
+  // A send made for an older revision of this item landed after it changed: the page says "This changed. Review it again." on the open row.
+  if (row.stale) out.stale = true;
   if (row.answer) out.answer = row.answer.text;
   out.canSend = row.kind === 'question' && row.state === 'open' && state === 'open' && ctx.ok;
   if (row.kind === 'question' && row.state === 'open' && !ctx.ok) out.why = ctx.why;

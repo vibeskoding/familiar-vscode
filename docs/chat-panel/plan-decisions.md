@@ -195,3 +195,13 @@ Checked in the code of `feat/panel-int` on 2026-12-22.
 ### 12.3 Where the page learns an item's state
 
 The transcript window and the digest index are separate. The page validates a block itself with the shared pure `digest-schema.js` (bundled into the page, as `markdown.js` already bundles `../core`), so an inline card needs no block ordinal from the host. The host owns the state of each item key and pushes it (`digest.*` messages, D2). An item of an older revision (the key's latest revision is in another message) is drawn Superseded.
+
+### 12.4 Changes after the reviews of 2026-12-22
+
+| Change | Why | Where |
+|---|---|---|
+| No limit on an id, a label, a text, an answer or a count: `MAX_KEY_CHARS` (1,024) and the 2,000 characters of an answer text were removed; nothing is truncated or refused for its length | Owner rule: no artificial limits, the context window is the only limit | `digest-schema.js`, `digest-index.js` |
+| Technical safeguards that stay, each with its reason: the JSON nesting depth of 256 (a recursive parser can overflow its stack; a deeper block is not a digest); wire ceilings of the page-to-host messages (2^26 characters per key, as the composer's message; 100,000 watched keys, 10,000,000 Seen records), which cap a runaway page and cut nothing a person writes | A parser needs a bound on recursion; a schema needs a ceiling | `digest-schema.js` (`MAX_JSON_DEPTH`), `digest-protocol.js` |
+| A key that two items share (in one block or in two blocks of one reply) drops every item with that key | Ambiguous: the user cannot tell which one a button answers; the strictest safe choice. Deviation from spec 6.2 and 6.4 (last wins), proposed by the mobile review, to be confirmed by the owner | `digest-schema.js`, `digest-parse.js`, spec 6.2, 6.4 |
+| `rev` is client-local | Each client hashes its own serialisation; the vectors pin `msg`, state and sent text only | spec 9.10, `digest-vectors.md` |
+| A click queued while the agent works and a revision that changes before it lands: the message stays as the user saw it; it does not answer the newer revision; that row stays open and says `digest.stale`; an unchanged item turns Answered here | The queued bubble is the user's visible text; answering a different question with it would be a message they did not read | `DigestIndex.addUser` (`sentMsg`), `panel-digest.js`, vectors |

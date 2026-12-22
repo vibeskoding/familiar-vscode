@@ -1274,13 +1274,13 @@
   }
  },
  {
-  "name": "the same key twice in one block: the last one wins",
+  "name": "the same key twice in one block: neither item is kept (ambiguous), the rest of the block stays",
   "events": [
    {
     "role": "assistant",
     "id": "a1",
     "at": 1000,
-    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Second?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Second?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-5\",\"text\":\"Other?\",\"options\":[{\"label\":\"ok\"}]}]}\n```\n"
    }
   ],
   "expect": {
@@ -1290,23 +1290,20 @@
    },
    "rows": [
     {
-     "key": "q:O-4",
+     "key": "q:O-5",
      "kind": "question",
      "section": "waiting",
      "state": "open",
      "msg": "a1",
-     "text": "Second?",
+     "text": "Other?",
      "safe": [
-      true,
       true
      ],
      "rec": [
-      true,
       false
      ],
      "sends": [
-      "O-4: yes",
-      "O-4: no"
+      "O-5: ok"
      ]
     }
    ]
@@ -1384,7 +1381,7 @@
     "role": "assistant",
     "id": "a1",
     "at": 1000,
-    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"bad‮label\"}]}]}\n```\n"
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"bad\u202elabel\"}]}]}\n```\n"
    }
   ],
   "expect": {
@@ -1423,7 +1420,7 @@
     "role": "assistant",
     "id": "a1",
     "at": 1000,
-    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"a​b\",\"recommended\":true},{\"label\":\"c\\u0007d\"},{\"label\":\"e󠁁f\"},{\"label\":\"ok\"}]}]}\n```\n"
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"a\u200bb\",\"recommended\":true},{\"label\":\"c\\u0007d\"},{\"label\":\"e\udb40\udc41f\"},{\"label\":\"ok\"}]}]}\n```\n"
    }
   ],
   "expect": {
@@ -1468,7 +1465,7 @@
     "role": "assistant",
     "id": "a1",
     "at": 1000,
-    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"שלום\",\"recommended\":true},{\"label\":\"é\"},{\"label\":\"👍\"},{\"label\":\"yes \"}]}]}\n```\n"
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"\u05e9\u05dc\u05d5\u05dd\",\"recommended\":true},{\"label\":\"e\u0301\"},{\"label\":\"\ud83d\udc4d\"},{\"label\":\"yes \"}]}]}\n```\n"
    }
   ],
   "expect": {
@@ -1497,9 +1494,9 @@
       false
      ],
      "sends": [
-      "O-4: שלום",
-      "O-4: é",
-      "O-4: 👍",
+      "O-4: \u05e9\u05dc\u05d5\u05dd",
+      "O-4: e\u0301",
+      "O-4: \ud83d\udc4d",
       "O-4: yes "
      ]
     }
@@ -1857,6 +1854,259 @@
       "O-4: no"
      ],
      "answer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ]
+  }
+ },
+ {
+  "name": "JSON nested 257 levels is not a digest: no row",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}\n```\n"
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 0,
+    "decided": 0
+   },
+   "rows": []
+  }
+ },
+ {
+  "name": "JSON nested exactly 256 levels is read",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}\n```\n"
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 1,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "waiting",
+     "state": "open",
+     "msg": "a1",
+     "text": "t",
+     "safe": [],
+     "rec": [],
+     "sends": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "a click for the revision of a1 whose message lands while a1 is still the latest: answered here",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "sent": {
+     "key": "q:O-4",
+     "msg": "a1"
+    }
+   },
+   {
+    "role": "user",
+    "id": "u1",
+    "at": 2000,
+    "text": "O-4: yes",
+    "own": true
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 0,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "earlier",
+     "state": "answered",
+     "msg": "a1",
+     "text": "First?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ],
+     "answer": "yes"
+    }
+   ]
+  }
+ },
+ {
+  "name": "a queued click for a1 lands after a2 replaced the item: it does not answer a2, a2 stays open and says it changed; a1 is superseded",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "sent": {
+     "key": "q:O-4",
+     "msg": "a1"
+    }
+   },
+   {
+    "role": "assistant",
+    "id": "a2",
+    "at": 2000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Changed?\",\"options\":[{\"label\":\"ok\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "role": "user",
+    "id": "u1",
+    "at": 3000,
+    "text": "O-4: yes",
+    "own": true
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 1,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "waiting",
+     "state": "open",
+     "msg": "a2",
+     "text": "Changed?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: ok",
+      "O-4: no"
+     ],
+     "stale": true
+    },
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "earlier",
+     "state": "superseded",
+     "msg": "a1",
+     "text": "First?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "a prompt that this client did not send answers the latest revision even if it was written for an older one",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "role": "assistant",
+    "id": "a2",
+    "at": 2000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Changed?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "role": "user",
+    "id": "u1",
+    "at": 3000,
+    "text": "O-4: yes",
+    "own": false
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 0,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "earlier",
+     "state": "elsewhere",
+     "msg": "a2",
+     "text": "Changed?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ],
+     "answer": "yes"
+    },
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "earlier",
+     "state": "superseded",
+     "msg": "a1",
+     "text": "First?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ]
     }
    ]
   }

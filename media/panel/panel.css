@@ -115,7 +115,8 @@ body {
   margin-inline-end: 0;
 }
 
-.icon-button {
+/* Scoped to the header: transcript.css loads later and sizes its own .icon-button at the action pitch, which made these 25 wide at a 27 pitch. */
+.header .icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;

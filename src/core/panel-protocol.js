@@ -139,7 +139,6 @@ const INBOUND = Object.freeze({
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
-  'changes.files': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...card.INBOUND,

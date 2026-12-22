@@ -52,8 +52,8 @@ at run time and is not bundled. The chat panel's page (`dist/webview/`) bundles 
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause, © the highlight.js contributors; the licence text ships in `dist/webview/LICENSES.txt` | Code colouring, language files loaded on demand |
 | [@mermaid-js/tiny](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors, with the licences of the packages it bundles (listed in the header of the file) | Diagram preview, loaded on the first diagram only |
 
-One third-party asset ships: the path data of 24 icons of the chat panel (the header: `bookmark`, `history`, `add`,
-`root-folder`, `close`, `files`; the transcript: `arrow-down`, `chevron-right`, `chevron-down`, `copy`, `error`, `info`, `check`, `file`,
+One third-party asset ships: the path data of 23 icons of the chat panel (the header: `bookmark`, `history`, `add`,
+`new-folder`, `close`; the transcript: `arrow-down`, `chevron-right`, `chevron-down`, `copy`, `error`, `info`, `check`, `file`,
 `edit`, `new-file`, `terminal`, `search`, `globe`, `hubot`, `tools`, `lightbulb`, `go-to-file`, `warning`), copied into `src/core/panel-icons.js` from
 [vscode-codicons](https://github.com/microsoft/vscode-codicons), © Microsoft Corporation, licensed under the
 [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) licence (the codicons

@@ -16,7 +16,6 @@ const COPY = Object.freeze({
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
-  'hdr.files': 'Files edited in this session',
   'hdr.new': 'New session',
   'hdr.new.soon': 'New session is coming soon',
   'hdr.addDir.soon': 'Adding a folder is coming soon',
@@ -67,12 +66,9 @@ const COPY = Object.freeze({
   'chg.empty': 'No changes in this folder yet',
   'chg.notRepo': 'This folder is not a git repository, so there is nothing to compare',
   'diff.tab.edit': '{file} \u00b7 this edit',
-  'diff.tab.file': '{file} \u00b7 all edits in this session',
   'diff.tab.snippet': '{file} \u00b7 edit text only',
   'diff.none': 'No edits to show',
   'diff.error': 'Could not build this diff: {reason}',
-  'diff.files.title': 'Files edited in this session \u00b7 {n}',
-  'diff.files.none': 'No files edited in this session yet',
   'plc.tab.new': 'New session',
   'plc.limit': 'Too many sessions are open here. Close one to open another',
   'err.load': 'This session could not load',
@@ -205,7 +201,7 @@ const WORKING_VERBS = Object.freeze([
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
-  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.files', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
+  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
   'bm.title', 'bm.close',
   // ---- E3 ----

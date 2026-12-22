@@ -44,14 +44,14 @@ const probe = (page, html) => page.evaluate(`(() => {
   return out;
 })()`);
 
-test('working dots pulse with the token period and a step delay; the chip three are offset by a third of a period', { skip }, async () => {
+test('working dots pulse with the token period and a step delay; the three chip dots step by the same delay', { skip }, async () => {
   const page = await open(false);
   try {
     const dots = await page.evaluate(`(() => { const host = document.createElement('div'); host.innerHTML = '<span class="dots"><i></i><i></i><i></i></span><span class="cmp-dots"><i></i><i></i><i></i></span>'; document.body.append(host);
       const get = (sel) => [...host.querySelectorAll(sel)].map((e) => { const s = getComputedStyle(e); return [s.animationName, s.animationDuration, s.animationDelay]; });
       const out = { work: get('.dots i'), chip: get('.cmp-dots i') }; host.remove(); return out; })()`);
     assert.deepEqual(dots.work, [['mo-pulse-work', '1.2s', '0s'], ['mo-pulse-work', '1.2s', '0.2s'], ['mo-pulse-work', '1.2s', '0.4s']]);
-    assert.deepEqual(dots.chip, [['cmp-pulse', '1.2s', '0s'], ['cmp-pulse', '1.2s', '0.4s'], ['cmp-pulse', '1.2s', '0.8s']]);
+    assert.deepEqual(dots.chip, [['cmp-pulse', '1.2s', '0s'], ['cmp-pulse', '1.2s', '0.2s'], ['cmp-pulse', '1.2s', '0.4s']]);
   } finally {
     await page.close();
   }

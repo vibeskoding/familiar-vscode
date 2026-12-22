@@ -1,0 +1,173 @@
+'use strict';
+// Tables in the real page (owner, 2026-12-23): no sideways scroll while wrapping can avoid it, chips and paths wrap inside their rows,
+// the table is centred, columns are aligned by their content, and the copy button covers nothing. Skipped, with the reason, when no
+// browser is found. FAMILIAR_SHOTS_DIR=<folder> also writes a screenshot per width.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { Transcript } = require('../core/transcript-fixture');
+const { tempDir, cleanup } = require('../core/helpers');
+const browser = require('./browser');
+const { StandIn } = require('./stand-in');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer();
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+  cleanup();
+});
+
+const row = (...cells) => `| ${cells.join(' | ')} |`;
+const SESSIONS = [
+  ['c6e0b4f4', 'acme/ap', 'acme/prompting/ops_region', 'bg', 'idle / **blocked**'],
+  ['fb4c5565', 'acme/planning: core pillar', 'acme/prompting/ops_region', 'bg', 'idle / **blocked**'],
+  ['67575186', 'dev/acme/dokumentasi: 2', 'acme/shared/dokumentasi', 'bg', 'idle / done'],
+  ['b7ef3e4c', 'sec/acme/watchtower', 'acme-new/acme-security/ai-watchtower', 'bg', 'idle / **blocked**'],
+  ['2c15d282', 'dev/vk/familiar-vscode', 'vibeskoding', 'bg', 'busy / working'],
+  ['— (pid 3427493)', 'dev/vk/familiar-mobile-happy-kettle', 'vibeskoding/familiar-mobile/.cache/20261221_spikes/projects/s4x-fork', 'interactive', 'busy'],
+  ['e9f6747c', 'spk12-bash', 'vibeskoding/familiar-mobile/.cache/20261221_spikes/projects/spk12', 'bg', 'idle / done'],
+];
+const OWNER = [row('#', 'id', 'name', 'cwd (relatif `~/Developer/`)', 'kind', 'state'), row('---', '---', '---', '---', '---', '---'),
+  ...SESSIONS.map(([id, name, cwd, kind, state], i) => row(i + 1, id, name, `\`${cwd}\``, kind, state))].join('\n');
+const MANY = 14;
+const columns = (make) => row(...Array.from({ length: MANY }, (_, i) => make(i)));
+const WIDE = [columns((i) => `column${i}`), columns(() => '---'), columns((i) => `value-${i}-abcdefgh`)].join('\n');
+const SMALL = [row('item', 'cost'), row('---', '---'), row('disk', '12,345.67 USD'), row('cpu', '(3.00) USD')].join('\n');
+
+const VARS = { '--vscode-foreground': '#cccccc', '--vscode-editor-background': '#1f1f1f', '--vscode-sideBar-background': '#181818', '--vscode-widget-border': '#454545', '--vscode-textPreformat-background': '#3c3c3c', '--vscode-textPreformat-foreground': '#f2f2f2' };
+
+async function open(width, markdown) {
+  const t = new Transcript();
+  t.user('list');
+  t.text(`Sessions:\n\n${markdown}\n\nText after the table.`);
+  t.user('y');
+  const file = path.join(tempDir('test-tables-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
+  const page = await browser.openPage(chrome, server, { width, height: 1600 });
+  page.onMessage = stand.attach(page);
+  await browser.load(page);
+  await page.evaluate(`document.body.className = 'vscode-dark'; for (const [k, v] of Object.entries(${JSON.stringify(VARS)})) document.documentElement.style.setProperty(k, v); true`);
+  await page.waitFor("document.querySelector('.md .table table')", { what: 'the table' });
+  await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))');
+  return page;
+}
+
+const MEASURE = `(() => {
+  const wrapper = document.querySelector('.md .table');
+  const box = wrapper.querySelector('.table-scroll');
+  const table = box.querySelector('table');
+  const md = wrapper.closest('.md').getBoundingClientRect();
+  const t = table.getBoundingClientRect();
+  const scroller = document.querySelector('.tx-scroller');
+  const escaped = [];
+  for (const cell of table.querySelectorAll('th, td')) {
+    const c = cell.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    // Text and chip fills alike stay inside their own cell: nothing crosses a row or column border.
+    const drawn = [...range.getClientRects(), ...[...cell.querySelectorAll('code')].flatMap((e) => [...e.getClientRects()])];
+    if (drawn.some((r) => r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5 || r.left < c.left - 0.5 || r.right > c.right + 0.5)) escaped.push(cell.textContent.slice(0, 30));
+  }
+  const copy = wrapper.querySelector('.table-copy').getBoundingClientRect();
+  return { scrollBy: box.scrollWidth - box.clientWidth, pageScrollBy: scroller.scrollWidth - scroller.clientWidth, squeeze: wrapper.classList.contains('squeeze'),
+    left: t.left - md.left, right: md.right - t.right, escaped, copyGap: t.top - copy.bottom, copyEnd: t.right - copy.right,
+    heads: [...table.tHead.rows[0].cells].map((c) => getComputedStyle(c).textAlign), aligns: [...table.tBodies[0].rows[0].cells].map((c) => getComputedStyle(c).textAlign),
+    narrowest: Math.min(...[...table.rows[0].cells].map((c) => c.getBoundingClientRect().width)), numeric: getComputedStyle(table).fontVariantNumeric,
+    idLines: (() => { const r = document.createRange(); r.selectNodeContents(table.tBodies[0].rows[0].cells[1]); return r.getClientRects().length; })() };
+})()`;
+
+async function shot(page, name) {
+  const dir = process.env.FAMILIAR_SHOTS_DIR;
+  if (!dir) return;
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(data, 'base64'));
+}
+
+for (const width of [320, 600, 900]) {
+  test(`the owner's session table fits the message at ${width} px, with its columns aligned and the copy button off the cells`, { skip }, async () => {
+    const page = await open(width, OWNER);
+    try {
+      const m = await page.evaluate(MEASURE);
+      await shot(page, `owner-${width}`);
+      assert.ok(m.scrollBy <= 0, `no sideways scroll in the table box (${m.scrollBy})`);
+      assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
+      assert.deepEqual(m.escaped, [], 'text and chips stay inside their cells');
+      assert.ok(Math.abs(m.left - m.right) <= 1.5, `centred (${m.left} and ${m.right})`);
+      assert.ok(m.copyGap >= 0, `the copy button is above the table (${m.copyGap})`);
+      assert.ok(Math.abs(m.copyEnd) <= 1.5, `and at its end (${m.copyEnd})`);
+      assert.deepEqual(m.heads, Array(6).fill('center'));
+      assert.deepEqual(m.aligns, ['end', 'center', 'start', 'start', 'center', 'center']);
+      assert.equal(m.numeric, 'tabular-nums');
+      assert.equal(m.squeeze, width === 320, 'words break inside only when nothing milder fits');
+      if (width >= 600) assert.equal(m.idLines, 1, 'a short id stays whole when there is room');
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+for (const [width, scrolls] of [[320, true], [1190, false]]) {
+  test(`${MANY} columns at ${width} px ${scrolls ? 'scroll inside their box, no column thinner than its floor' : 'fit by wrapping'}`, { skip }, async () => {
+    const page = await open(width, WIDE);
+    try {
+      const m = await page.evaluate(MEASURE);
+      await shot(page, `wide-${width}`);
+      assert.equal(m.squeeze, true, 'words may break before anything scrolls');
+      assert.equal(m.scrollBy > 0, scrolls, `box scroll ${m.scrollBy}`);
+      assert.ok(m.pageScrollBy <= 0, 'no sideways scroll in the transcript');
+      assert.ok(m.narrowest >= 20, `narrowest column ${m.narrowest}`);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('a no-break word in a cell carries no spacing of its own (it once took the notebook preview\'s box)', { skip }, async () => {
+  const page = await open(900, OWNER);
+  try {
+    const gaps = await page.evaluate("[...document.querySelectorAll('.md .table .nb')].map((e) => { const s = getComputedStyle(e); return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.marginLeft) + parseFloat(s.marginRight); })");
+    assert.ok(gaps.length > 0, 'the table has no-break words');
+    assert.equal(Math.max(...gaps), 0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a small table is as wide as its content, centred, and amounts end aligned', { skip }, async () => {
+  const page = await open(900, SMALL);
+  try {
+    const m = await page.evaluate(MEASURE);
+    await shot(page, 'small-900');
+    assert.equal(m.squeeze, false);
+    assert.ok(m.left > 100 && Math.abs(m.left - m.right) <= 1.5, `centred with room on both sides (${m.left}, ${m.right})`);
+    assert.deepEqual(m.aligns, ['start', 'end']);
+  } finally {
+    await page.close();
+  }
+});
+
+test('a squeezed table is measured again when the panel widens', { skip }, async () => {
+  const page = await open(320, OWNER);
+  try {
+    assert.equal((await page.evaluate(MEASURE)).squeeze, true, 'six columns at 320 need the last step');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1600, deviceScaleFactor: 1, mobile: false });
+    await page.waitFor("!document.querySelector('.md .table').classList.contains('squeeze')", { what: 'the table to relax' });
+  } finally {
+    await page.close();
+  }
+});

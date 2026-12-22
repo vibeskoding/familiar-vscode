@@ -6,6 +6,7 @@ const notify = require('./notify');
 const { host, ids, model, tasks, text, util } = require('../core');
 const { cwdFor } = require('./editor');
 const { cliMessage } = require('./cli');
+const { REASONS, queuedLine } = require('../core/session-events');
 
 const CONCURRENCY = 4;
 const MAX_TITLES_SHOWN = 8;
@@ -16,7 +17,7 @@ const hasProcess = (s) => model.isRunningJob(s) && ids.isJobId(s.id);
 
 /**
  * `deps`: confirm(message, detail, button), runJob(verb, id, cwd), stopJob(row), store (Store), isArchived(session, snapshot),
- * deletion (Deletion), moving (Moving), refresh().
+ * deletion (Deletion), moving (Moving), refresh(), and optionally events (SessionEvents) and queuedOf(sessionId).
  */
 class GroupActions {
   constructor(deps) {
@@ -77,7 +78,8 @@ class GroupActions {
     const titles = list.slice(0, MAX_TITLES_SHOWN).map((s) => `· ${text.forNotice(model.labelOf(s))}${notes.has(s) ? ` (${notes.get(s).reason})` : ''}`);
     const more = list.length > MAX_TITLES_SHOWN ? [`and ${list.length - MAX_TITLES_SHOWN} more`] : [];
     const busy = notes.size ? [...tasks.batchLossLines([...notes.values()]), ''] : [];
-    return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, '', ...busy, ...titles, ...more].join('\n'), spec.verb);
+    const queued = spec.discards && this.deps.queuedOf ? queuedLine(list.reduce((n, s) => n + this.deps.queuedOf(s.sessionId), 0)) : undefined;
+    return this.deps.confirm(`${spec.verb} ${list.length} session(s) of "${label}"?`, [spec.detail, ...(queued ? [queued] : []), '', ...busy, ...titles, ...more].join('\n'), spec.verb);
   }
 
   stop(folder) {
@@ -103,7 +105,11 @@ class GroupActions {
     return this.apply(folder, {
       verb: 'Remove', past: 'Removed', eligible: (s) => isBackground(s) && ids.isJobId(s.id), why: 'not in the agent view',
       detail: 'The conversations stay in Projects and claude --resume. A worktree is deleted only when that is safe.',
-      each: (s) => this.deps.runJob('rm', s.id, cwdFor(s)),
+      discards: true,
+      each: async (s) => {
+        await this.deps.runJob('rm', s.id, cwdFor(s));
+        if (this.deps.events) this.deps.events.gone(s.sessionId, REASONS.dismissed, { purge: true });
+      },
     });
   }
 

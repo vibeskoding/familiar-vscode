@@ -315,3 +315,29 @@ test('the page keeps its element budget: one button with two glyphs and a dot, n
     await page.close();
   }
 });
+
+test('watch all: the popover shows the scope and one button that only posts the request to the host; it fits at 320 px', { skip }, async () => {
+  const { page, posted } = await open(320, { ...STATES.notCovered, all: 'off', terminals: 'on' });
+  try {
+    await page.evaluate("document.getElementById('approvals').click()");
+    await page.frames();
+    const pop = await page.evaluate(POPOVER);
+    assert.deepEqual(pop.lines, [C['card.appr.r.elsewhere'], C['card.appr.all.editor'], C['card.appr.all.what']]);
+    assert.deepEqual(pop.buttons, ['Watch all sessions']);
+    assert.equal(await page.evaluate("(() => { const r = document.getElementById('approvals-pop').getBoundingClientRect(); return r.left >= 0 && r.right <= 320; })()"), true);
+    await shot(page, 'watch-all-off-320');
+    await page.evaluate("document.querySelector('#approvals-pop button').click()");
+    await page.frames();
+    assert.equal(posted.filter((m) => m.type === 'approvals.watchAll').length, 1);
+    await page.post({ type: 'card.approvals', ...STATES.watching, all: 'on', terminals: 'on' });
+    await page.evaluate("document.getElementById('approvals').click()");
+    await page.frames();
+    assert.deepEqual((await page.evaluate(POPOVER)).buttons, ['Stop watching all sessions']);
+    await shot(page, 'watch-all-on-320');
+    await page.evaluate("document.querySelector('#approvals-pop button').click()");
+    await page.frames();
+    assert.equal(posted.filter((m) => m.type === 'approvals.stopAll').length, 1);
+  } finally {
+    await page.close();
+  }
+});

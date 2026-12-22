@@ -6,10 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-61 commands and 25 settings in total.
+63 commands and 26 settings in total.
 
 ### Added
+- Watch all sessions: one button in the approvals popover (or **Familiar: Watch All Sessions**, or the setting `familiar.cards.watchAll`, off by default) adds a hook to your user-level Claude Code settings after you confirm, so a permission request of any session on this computer can be answered in the chat panel while that session is open there. Your other settings and hooks stay, a copy of the file is saved first, and **Stop Watching All Sessions** removes exactly what was added. The hook does nothing when Familiar is not there. It is refused when the editor runs from an AppImage mount, a temporary folder or a place another user can write. Linux and macOS.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
+
+### Changed
+- Chat panel: the context ring is now a pie, a purple ring with a translucent wedge for the share of the context in use (orange from 80 %, red from 95 %, as before).
+- The context ring shows at every level of use: `familiar.contextRing.threshold` now defaults to `0` (was `50`). A value you set yourself is kept.
 
 ### Security
 - On Windows, a path in the text such as `~///host/share`, a share written as `\??\UNC\host\share`, or a folder the session moved to on a network share, could make the extension look at that share without a click, sending the user's credentials to its host. Every path is now checked again after it is resolved, and a network path is touched only when it lies inside one of your own folders on that share. The same holds for a repository's `.git` or `gitdir:`, for a symbolic link or junction, for `additionalDirectories` in a project's settings, and for a project's `.claude` folder or settings files that link to a share.
@@ -22,6 +27,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Deleting or dismissing a session, from the sidebar, a group action, the chat panel or outside Visual Studio Code, closes its chat tab and the viewers opened from it; a dismiss you restore brings the tab back. The question says how many queued messages are discarded with the session.
+- Changes made in a terminal or another window show within about a second.
+- Background in your own groups mode lists the sessions directly while you have no group; Ungrouped appears only next to a group of yours.
+- A pasted or attached picture of a message sent while the agent was working shows its thumbnail and opens again (it was a blank chip and "no longer in the session file"), also when several waiting messages were joined into one. The picture is read from its file: one in Familiar's attachment folder or the session's folder shows by itself, one elsewhere opens when clicked.
+- Taking up an earlier message again (Up arrow, or pasting a copy of it) brings back its pictures and files as chips instead of showing `@path` lines, so sending it writes the same message; a file that is gone is marked and not sent. Up arrow and Copy now also include messages sent while the agent was working.
+- A PDF or other file attached to a sent message shows as a chip with its name, not as an `@path` line: a click opens it, and a file that is gone says so.
+- Old pasted and dropped files are deleted only when no session's transcript can show them; the clean-up at start no longer depends on the session list having loaded.
+- Chat panel: short words such as `src/app` or `Q-D1` no longer carry wide gaps around them.
+- Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all are centred, with centred headers and columns aligned by their content.
+- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It is centred in the message with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button has its own strip above the table and no longer covers a header.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.
 - After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
@@ -39,6 +54,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel code highlighting has no size limit (it stopped at 2,000 characters): a long block shows as plain text first and is coloured in pieces while on screen, without blocking the page.
 - Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
 - Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
+- Chat panel Agents window: a modal in the middle of the panel, at most 560 wide and 70 % of its height, the list scrolling under a fixed header.
 - Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
 - Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
@@ -65,6 +81,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 - New session bullets (they replace the dot and ring): the colour is the status (purple idle, orange turning arc running, yellow needs input, green done, red killed, grey archived) and the shape says where the folder lies (open here, below, elsewhere) and whether the conversation was forked. A session open in the Claude Code panel shows its own status, with the fact in its tooltip; blue appears only as the needs-input dot of a chat panel tab, which now follows the session within a second. The needs-input notification is a warning, so its icon is yellow. The border of a pending permission, question or plan card is that yellow too, and sorting by status orders by these six states (needs input, killed, running, done, idle, archived). On the tab icon the dot sits at 5 o'clock. The colours `familiar.otherFolder`, `familiar.needsInput` and `familiar.failed` are no longer used.
+- The session bullets sit a little further right in their box, so a group's indent guide no longer nearly touches them.
+- The running arc turns over a faint full circle of the size and stroke of the outline bullets, so it no longer looks out of line with them.
 - The session menu labels: Attach to Terminal is now Open in Terminal (on by default; a setting you turned off stays off), Move to Folder is Change Directory, Restart on Current Version is Restart, Rename is Rename Session, Delete is Delete Session, Dismiss is Dismiss Background. Open in Familiar Panel is gone from the menu: Open (and a click on a row) does it.
 - The add-folder button of the chat panel header is gone; Add Directory is in the session menu.
 - The chat panel's History button (now "Chat history") lists the messages of THIS chat instead of your sessions: with the search field empty it shows your own messages, newest first, with the time at the right (HH:mm today, then 5m, 3h, 2d) and a picture marker; typing searches your messages and the assistant's replies, ignoring case and accents, with a You or AI marker and the hit marked in a snippet. The search runs in the extension host over an index built from the end of the transcript, so it never blocks the chat and has no cap on results; the list follows the chat live. Choosing a message (click, or Enter) scrolls the chat to it, loading older parts of the transcript as needed, keeps it clear of the pinned prompt bar and highlights it for about 1.5 seconds (still, under reduced motion), marking the matched words inside a reply. Sessions are switched, renamed, archived and deleted from the sidebar or from the new command **Familiar: Switch Session…**, a quick pick with Rename, Archive and Delete buttons on each row.

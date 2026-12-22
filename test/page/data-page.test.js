@@ -47,6 +47,22 @@ for (const width of [320, 600]) {
   });
 }
 
+test('a small CSV wraps to the box, centred, with amounts end aligned and no sideways scroll', { skip }, async () => {
+  const small = `item,path,cost\ndisk,/srv/data/projects/a-very-long-folder-name/and/another/one/file.txt,"12,345.67 USD"\ncpu,/tmp/x,3.00 USD`;
+  const view = await openTranscript(context.chrome, context.server, reply(['csv', small]), { width: 320 });
+  const { page } = view;
+  try {
+    await page.waitFor(`document.querySelectorAll('${DATA} .data-table tbody tr[data-row]').length === 2`, { what: 'the table' });
+    const m = await page.evaluate(`(() => { const s = document.querySelector('${DATA} .data-scroll'); const cells = [...s.querySelector('tbody tr').children]; return { scrollBy: s.scrollWidth - s.clientWidth, aligns: cells.map((c) => getComputedStyle(c).textAlign), head: getComputedStyle(s.querySelector('th')).textAlign }; })()`);
+    assert.ok(m.scrollBy <= 0, `no sideways scroll (${m.scrollBy})`);
+    assert.deepEqual(m.aligns, ['start', 'start', 'end']);
+    assert.equal(m.head, 'center');
+    await assertClean(view, context.server);
+  } finally {
+    await view.done();
+  }
+});
+
 test('hostile cells stay text; many columns come a hundred at a time; a broken table shows its source and why', { skip }, async () => {
   const view = await openTranscript(context.chrome, context.server, reply(['tsv', hostile], ['csv', wide], ['csv', 'a,"b']), { width: 600 });
   const { page } = view;

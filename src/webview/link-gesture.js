@@ -5,7 +5,7 @@
 // it, so cached and patched HTML needs no rewrite. One listener per event type on the window; O(1) per event.
 const { isMac, modifierOf, activates } = require('../core/link-gesture');
 
-const LINKS = 'a[data-url], a[data-fn], a[data-fn-back], .fpath[data-linked], .file-link';
+const LINKS = 'a[data-url], a[data-fn], a[data-fn-back], .fpath[data-linked], .file-link, .fchip';
 const linkOf = (event) => (event.target && event.target.closest ? event.target.closest(LINKS) : null);
 
 /** `t(key)` is the copy lookup. */
@@ -14,11 +14,11 @@ function createLinkGesture({ t }) {
   let modifier = modifierOf(mac, undefined);
   const hint = () => t(`link.hint.${modifier.name}`);
 
-  /** The tooltip of a URL, a footnote or a file button; a path writes its own, with the absolute path (file-links.js). */
+  /** The tooltip of a URL, a footnote, a file button or an attachment chip: what it said, then the hint. A path writes its own (file-links.js). */
   function describe(el) {
     if (el.classList.contains('fpath')) return;
-    const url = el.dataset.url;
-    el.title = url ? `${url}\n${hint()}` : hint();
+    if (el.dataset.tip === undefined) el.dataset.tip = el.dataset.url || el.title;
+    el.title = el.dataset.tip ? `${el.dataset.tip}\n${hint()}` : hint();
   }
 
   const track = (event) => document.body.classList.toggle('link-mod', event[modifier.key] === true);

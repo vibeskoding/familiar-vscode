@@ -547,15 +547,15 @@ class TranscriptSession {
     return found[0] && found[0].k === 'user' ? found[0].images || 0 : 0;
   }
 
-  /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are not in the transcript. */
-  imageOf(i, n) {
+  /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are nowhere (`fromPath`: see `pictureOf`). */
+  imageOf(i, n, fromPath) {
     return this.locked(async () => {
       const ix = this.index;
       const entry = ix.entries[i];
       if (!entry || entry.kind !== E.USER || !Number.isInteger(n) || n < 1) return undefined;
       const r = ix.recordsOf(i)[0];
       if (ix.len[r] > MAX_IMAGE_RECORD_BYTES) return undefined;
-      return images.pictureOf(this.file, ix.off[r], ix.len[r], n);
+      return images.pictureOf(this.file, ix.off[r], ix.len[r], n, fromPath);
     });
   }
 

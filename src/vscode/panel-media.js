@@ -39,7 +39,7 @@ class PanelMedia {
     const tx = this.host.current(entry, msg);
     if (!tx || !this.host.images) return;
     const count = await tx.session.resultImageCount(msg.item, msg.row);
-    this.host.images.open({ n: msg.n, count, load: (n) => tx.session.resultImageOf(msg.item, msg.row, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    this.host.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.resultImageOf(msg.item, msg.row, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
   }
 
   async onReplyImage(entry, msg) {

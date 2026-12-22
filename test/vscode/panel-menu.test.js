@@ -164,19 +164,15 @@ test('the controls say what works: a background job, a saved session, one held b
   assert.deepEqual(await state([job(1)], { 'familiar.attachInTerminal.enabled': false }), ['enabled', 'enabled', 'off', 'enabled']);
 });
 
-test('delete asks through the existing command; the tab stays while the session file is there and closes once it is gone', async () => {
-  const config = tempDir('menu-config-');
-  const file = path.join(config, 'projects', 'p', `${sid(1)}.jsonl`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, '{}\n');
-  const t = setup({ rows: { sessions: [job(1)] }, configDir: config });
+test('delete asks through the existing command; the tab closes on the session-change event of the delete, not before', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
   try {
     const panel = await t.open(1);
     panel.send({ v: 1, type: 'menu.run', item: 'delete' });
     await waitFor(() => commandsOf(t).length === 1, 'the delete command');
     await flush();
-    assert.equal(panel.disposed, false, 'cancelled or still there: the tab stays');
-    t.fake.vscode.commands.executeCommand = async (id) => { if (id === 'familiar.deletePermanently') fs.rmSync(file); };
+    assert.equal(panel.disposed, false, 'cancelled: the tab stays');
+    t.fake.vscode.commands.executeCommand = async () => t.panels.sessionEvents.gone(sid(1), 'deleted', { purge: true });
     panel.send({ v: 1, type: 'menu.run', item: 'delete' });
     await waitFor(() => panel.disposed, 'the tab to close');
   } finally {

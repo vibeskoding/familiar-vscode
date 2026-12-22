@@ -14,6 +14,7 @@ const { fenceInfo } = require('../core/code-language');
 const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
+const { columnAlignment, cellText } = require('./table-columns');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -23,11 +24,16 @@ const DIGEST_TAG = 'familiar-digest';
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
 const NO_BREAK_MAX = 24;
+/** The same for a path written as code in a table cell. */
+const NO_BREAK_PATH_MAX = 12;
 const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
 /** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
 function protectShortWords(text) {
   return text.split(/(\s+)/).map((part) => (part.length <= NO_BREAK_MAX && BREAKABLE_INSIDE.test(part) ? `<span class="nb">${escapeHtml(part)}</span>` : escapeHtml(part))).join('');
 }
+
+/** A chip in a table cell: a short one stays whole, so auto layout never squeezes its column to a letter; a path wraps sooner. */
+const keptWhole = (inCell, source, html) => (inCell && source.length <= (source.includes('/') ? NO_BREAK_PATH_MAX : NO_BREAK_MAX) ? `<span class="nb">${html}</span>` : html);
 
 /** Nesting (block quote marks, list markers) beyond which marked is not asked to parse: its parser recurses once per level, and a text of a few thousand levels overflows the stack. */
 const MAX_NESTING = 32;
@@ -68,6 +74,7 @@ function withPaths(text, files) {
 /** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in the text links. */
 function createRenderer(t, { parse, files } = {}) {
   let inLink = false;
+  let inCell = false;
   const copyIcon = svg('copy');
   const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
@@ -106,7 +113,7 @@ function createRenderer(t, { parse, files } = {}) {
       },
       codespan: ({ text }) => {
         const hit = files && !inLink ? codePathOf(text) : undefined;
-        return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
+        return keptWhole(inCell, text, hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`);
       },
       code: codeBlock,
       link(token) {
@@ -123,9 +130,19 @@ function createRenderer(t, { parse, files } = {}) {
         return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
       },
       table(token) {
-        const cell = (c, tag) => `<${tag}${c.align ? ` class="align-${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
-        const head = `<thead><tr>${token.header.map((c) => cell(c, 'th')).join('')}</tr></thead>`;
-        const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c) => cell(c, 'td')).join('')}</tr>`;
+        // An alignment written in the Markdown is the whole column's; else headers are centred and the body follows its cells.
+        const derived = token.header.map((c, i) => (c.align ? '' : columnAlignment(cellText(c.tokens), token.rows.map((row) => cellText(row[i].tokens)))));
+        const cell = (c, tag, i) => {
+          const align = c.align || (tag === 'th' ? 'center' : derived[i]);
+          inCell = true;
+          try {
+            return `<${tag}${align ? ` class="align-${align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+          } finally {
+            inCell = false;
+          }
+        };
+        const head = `<thead><tr>${token.header.map((c, i) => cell(c, 'th', i)).join('')}</tr></thead>`;
+        const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c, i) => cell(c, 'td', i)).join('')}</tr>`;
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
         const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';

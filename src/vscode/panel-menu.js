@@ -13,6 +13,7 @@ const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
 const { cliMessage, isTrusted } = require('./cli');
 const notify = require('./notify');
+const { REASONS, queuedLine } = require('../core/session-events');
 const switches = require('./switches');
 const fs = require('fs');
 const path = require('path');
@@ -93,7 +94,8 @@ class PanelMenu {
     if (item === 'terminal') return vscode.commands.executeCommand('familiar.attach', { session: row });
     if (item === 'changeDir') return vscode.commands.executeCommand('familiar.moveToFolder', { session: row });
     if (item === 'dismiss') return this.dismiss(entry, row);
-    return this.remove(entry, row);
+    // The sidebar's own command: it asks, and the session-change event closes this tab once the session is gone.
+    return vscode.commands.executeCommand('familiar.deletePermanently', { session: row });
   }
 
   async copy(entry, item) {
@@ -102,13 +104,6 @@ class PanelMenu {
     if (!value) return;
     await vscode.env.clipboard.writeText(value);
     this.panels.post(entry, panelProtocol.message('menu.copied', {}));
-  }
-
-  /** Delete through the sidebar's own command (it asks, naming the session); the tab closes once the session file is gone. */
-  async remove(entry, row) {
-    const had = await this.panels.transcriptOf(entry);
-    await vscode.commands.executeCommand('familiar.deletePermanently', { session: row });
-    if (had && !entry.disposed && !await this.panels.transcriptOf(entry)) entry.panel.dispose();
   }
 
   /**
@@ -127,6 +122,8 @@ class PanelMenu {
     if (worktree) lines.push(panelCopy.copy('smn.dismiss.worktree', { path: worktree }));
     else if (!shares) lines.push(panelCopy.copy('smn.dismiss.worktreeUnknown'));
     if (row.pid) lines.push(panelCopy.copy('smn.dismiss.running'));
+    const queued = queuedLine(this.panels.queuedCount(row.sessionId));
+    if (queued) lines.push(queued);
     if (!await notify.confirm(panelCopy.copy('smn.dismiss.question', { title }), lines.join('\n\n'), DISMISS, { life: this.life })) return;
     // The question can stay open for a while: the job it named must still be this tab's.
     const now = this.rowOf(entry);
@@ -138,6 +135,7 @@ class PanelMenu {
     try {
       const out = String(await this.jobs.run('rm', now.id, now.cwd) || '').trim();
       if (KEPT.test(out)) notify.warn(panelCopy.copy('smn.dismiss.refused', { title, reason: out.slice(0, MAX_NOTICE_CHARS) }));
+      else this.panels.sessionEvents.gone(row.sessionId, REASONS.dismissed, { purge: true });
     } catch (e) {
       notify.warn(panelCopy.copy('smn.dismiss.refused', { title, reason: cliMessage(e) }));
     } finally {

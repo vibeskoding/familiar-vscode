@@ -100,6 +100,21 @@ class PanelQueue {
     this.composer.panels.post(entry, panelProtocol.message('queue.items', { items }));
   }
 
+  /** How many items are kept for session `sessionId`. O(1). */
+  countOf(sessionId) {
+    const saved = this.memento && (this.memento.get(QUEUE_KEY) || {})[sessionId];
+    return Array.isArray(saved) ? saved.length : 0;
+  }
+
+  /** The session was deleted or dismissed: what was held for it is dropped, with the files the queue made for it. O(items). */
+  discard(sessionId) {
+    const map = this.memento && this.memento.get(QUEUE_KEY);
+    if (!map || !map[sessionId]) return;
+    const { [sessionId]: items, ...rest } = map;
+    this.composer.removeFiles(items.flatMap((i) => i.files || []));
+    this.memento.update(QUEUE_KEY, rest).then(NOOP, NOOP);
+  }
+
   async save(entry) {
     const key = this.keyOf(entry);
     if (!this.memento || !key) return;

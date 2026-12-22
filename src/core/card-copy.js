@@ -67,6 +67,18 @@ const COPY = Object.freeze({
   'card.appr.keys': 'A prompt that is already open cannot be answered here while answering by keys is off.',
   'card.appr.turnOn': 'Turn on for terminals',
   'card.appr.settings': 'Open settings',
+  // Which sessions are watched, and the buttons of "watch all sessions" (ours).
+  'card.appr.all.on': 'All sessions on this computer are watched, in every project. Restart a running one that still asks only where it runs.',
+  'card.appr.all.editor': 'Watched now: sessions of Familiar and of the terminals of this editor, not every session.',
+  'card.appr.all.familiar': 'Watched now: only the sessions that Familiar starts, not every session.',
+  'card.appr.all.stale': 'Watching all sessions needs a renewal: the editor or its key changed, so the hook no longer works.',
+  'card.appr.all.disabled': 'Hooks are turned off in your Claude Code settings (disableAllHooks), so not every session is watched.',
+  'card.appr.all.unsafe': 'The hook that watches all sessions runs a program that another user could replace. Stop watching all sessions.',
+  'card.appr.all.blocked': 'Familiar cannot watch all sessions: your Claude Code user settings cannot be read or safely written.',
+  'card.appr.all.what': 'Watch all sessions adds a hook to your Claude Code user settings (all projects on this computer; with Remote-SSH, the remote one). You see it and confirm first.',
+  'card.appr.watchAll': 'Watch all sessions',
+  'card.appr.renewAll': 'Renew the hook',
+  'card.appr.stopAll': 'Stop watching all sessions',
   'card.notice.nokey': 'Approvals are unavailable on this machine: the system key storage did not answer', // ours
   'card.appr.r.nokey': 'Not watched: this window has no signing key, so answer where the session runs.',
   'card.appr.r.nospool': 'Not watched: this window is not listening for requests yet, so answer where the session runs.',
@@ -102,6 +114,7 @@ const WEBVIEW_KEYS = Object.freeze([
   'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
+  'card.appr.all.on', 'card.appr.all.editor', 'card.appr.all.familiar', 'card.appr.all.stale', 'card.appr.all.disabled', 'card.appr.all.blocked', 'card.appr.all.unsafe', 'card.appr.all.what', 'card.appr.watchAll', 'card.appr.renewAll', 'card.appr.stopAll',
   'card.src.waiting', 'card.src.unverified', 'card.terminal.waiting', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
 ]);
 

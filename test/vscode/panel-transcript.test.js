@@ -694,3 +694,42 @@ test('the reply read from the screen reaches the page, and the record replaces i
     t.cleanup();
   }
 });
+
+test('a mid-turn message with a pasted picture: the thumbnail and the viewer read the file it names; a file elsewhere opens only on a click', async () => {
+  const t = setup();
+  try {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    const elsewhere = path.join(path.dirname(t.context.globalStorageUri.fsPath), 'elsewhere');
+    fs.mkdirSync(storage, { recursive: true });
+    fs.mkdirSync(elsewhere, { recursive: true });
+    const pasted = path.join(storage, 'paste-0123456789abcdef.png');
+    const picked = path.join(elsewhere, 'shot.png');
+    fs.writeFileSync(pasted, png);
+    fs.writeFileSync(picked, png);
+    const tr = new Transcript();
+    tr.user('go');
+    tr.midTurn(`see [Image #1] [Image #2]\n@${pasted}\n@${picked}`);
+    tr.text('ok');
+    writeSession(t, 1, tr);
+    const opened = [];
+    t.panels.images.open = (request) => opened.push(request);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch, items } = init(panel);
+    assert.equal(items[1].images, 2);
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 1, n: 1 });
+    await waitFor(() => panel.got('transcript.imageData').length === 1, 'the pasted picture');
+    assert.equal(panel.got('transcript.imageData')[0].data, png.toString('base64'));
+    panel.send({ v: 1, type: 'transcript.image', epoch, item: 1, n: 2 });
+    await waitFor(() => panel.got('transcript.imageData').length === 2, 'the answer for the other file');
+    assert.equal(panel.got('transcript.imageData')[1].data, undefined);
+    panel.send({ v: 1, type: 'transcript.view', epoch, item: 1, n: 2 });
+    await waitFor(() => opened.length === 1, 'the viewer');
+    assert.equal((await opened[0].load(2)).data, png.toString('base64'));
+    fs.rmSync(pasted);
+    assert.equal(await opened[0].load(1), undefined, 'a file that is gone: the viewer says so');
+  } finally {
+    t.cleanup();
+  }
+});

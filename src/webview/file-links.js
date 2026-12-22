@@ -105,6 +105,15 @@ function createFileLinks({ post, t, root, hint }) {
   const attrHtml = (map) => Object.entries(map).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
   const node = (info, orig, cls, text) => h('span', { class: cls, ...attrs(info, orig), text });
 
+  /** A chip of a file that is gone says so, in its label and to a screen reader. */
+  function markChip(el, state) {
+    el.dataset.state = state;
+    const name = el.dataset.path.split(/[\\/]/).pop();
+    const gone = state === 'missing';
+    el.firstChild.textContent = gone ? t('link.file.gone', { name }) : name;
+    el.setAttribute('aria-label', gone ? t('link.file.gone', { name }) : t('link.file.open', { path: name }));
+  }
+
   return {
     /** The session folder and home the paths are shown against: the text on the page is shown again and every path is asked about again. */
     setPaths({ cwd, home }) {
@@ -114,6 +123,11 @@ function createFileLinks({ post, t, root, hint }) {
         // Code blocks (no `data-orig`) and mentions show the text as written.
         if (el.dataset.orig !== undefined && !el.classList.contains('mention')) el.textContent = label(infoOf(el));
         paint(el);
+        want(el.dataset.path);
+      }
+      for (const el of document.querySelectorAll('.fchip')) {
+        el.title = absoluteOf(el.dataset.path, where);
+        delete el.dataset.tip;
         want(el.dataset.path);
       }
     },
@@ -166,6 +180,19 @@ function createFileLinks({ post, t, root, hint }) {
       want(el.dataset.path);
     },
 
+    /**
+     * The chip of an attached file: its name, a click or Enter opens it. Whether it is still there is asked when it is drawn; a chip of a file
+     * that is gone says so in words.
+     */
+    chip(path) {
+      const name = path.split(/[\\/]/).pop();
+      const el = h('button', { type: 'button', class: 'chip fchip', 'data-path': path, title: absoluteOf(path, where), 'aria-label': t('link.file.open', { path: name }) }, h('span', { text: name }));
+      const known = answers.get(path);
+      if (known) markChip(el, known.state);
+      want(path);
+      return el;
+    },
+
     /** The host's answers: the paths found become links, the others stay plain text. */
     onStat({ results }) {
       const answered = new Set();
@@ -174,6 +201,7 @@ function createFileLinks({ post, t, root, hint }) {
         answers.set(path, { state, real });
         answered.add(path);
       }
+      for (const el of document.querySelectorAll('.fchip')) if (answered.has(el.dataset.path)) markChip(el, answers.get(el.dataset.path).state);
       while (answers.size > KEEP_ANSWERS) answers.delete(answers.keys().next().value);
       for (const el of drawn()) if (answered.has(el.dataset.path)) paint(el);
     },
@@ -228,7 +256,7 @@ function createFileLinks({ post, t, root, hint }) {
       const at = (event, selector) => (event.target && event.target.closest ? event.target.closest(selector) : null);
       const self = this;
       document.addEventListener('click', (event) => {
-        const el = at(event, '.fpath[data-linked]');
+        const el = at(event, '.fpath[data-linked], .fchip');
         if (!el) return;
         const selection = window.getSelection();
         // A drag that ends on a link selects text; it does not open.
@@ -238,13 +266,13 @@ function createFileLinks({ post, t, root, hint }) {
       }, { signal });
       document.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
-        const el = at(event, '.fpath[data-linked]');
+        const el = at(event, '.fpath[data-linked], .fchip');
         if (!el || event.target !== el) return;
         event.preventDefault();
         self.open(el);
       }, { signal });
-      document.addEventListener('mouseover', (event) => { const el = at(event, '.fpath'); if (el) self.reach(el); }, { signal });
-      document.addEventListener('focusin', (event) => { const el = at(event, '.fpath'); if (el) self.reach(el); }, { signal });
+      document.addEventListener('mouseover', (event) => { const el = at(event, '.fpath, .fchip'); if (el) self.reach(el); }, { signal });
+      document.addEventListener('focusin', (event) => { const el = at(event, '.fpath, .fchip'); if (el) self.reach(el); }, { signal });
       window.addEventListener('focus', recheck, { signal });
       const observer = new MutationObserver(onAdded);
       observer.observe(document.body, { childList: true, subtree: true });

@@ -10,6 +10,7 @@ const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quo
 const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { watchTables } = require('./table-fit');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { createLinkGesture } = require('./link-gesture');
@@ -1104,6 +1105,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   build();
   fitCodeSize();
+  const unwatchTables = watchTables(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
@@ -1119,6 +1121,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     filesAbort.abort();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
+    unwatchTables();
     list.dispose();
     agentSub.dispose();
     formats.dispose();

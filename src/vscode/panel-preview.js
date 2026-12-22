@@ -14,6 +14,7 @@ const { renderCsp } = require('../core/render-csp');
 const { viewerHtml } = require('../core/diagram-viewer');
 const { isSourceOnly, restoredState, blockTitle } = require('../core/preview-viewer');
 const { cleanTitle } = require('../core/panel-protocol');
+const { isSessionId } = require('../core/ids');
 const { realpathNoShare } = require('../core/safe-path');
 const { pagesOf } = require('../webview/renderers/drawio/source');
 const { formatFor } = require('../webview/renderers/registry');
@@ -95,10 +96,14 @@ async function drawnExport(file, trusted) {
 }
 
 class PreviewPanel {
-  /** `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor; `copy` and `watch` are test seams. */
-  constructor({ extensionPath, openEditor, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS }) {
+  /**
+   * `extensionPath` is the folder of the extension; `openEditor(file)` opens a file in the editor; `goneReason(sessionId)` says why a session is
+   * no longer there (undefined while it is); `copy` and `watch` are test seams.
+   */
+  constructor({ extensionPath, openEditor, goneReason = async () => undefined, copy = (text) => vscode.env.clipboard.writeText(text), watch = fs.watch, reloadMs = RELOAD_MS }) {
     this.extensionPath = extensionPath;
     this.openEditor = openEditor;
+    this.goneReason = goneReason;
     this.copy = copy;
     this.watch = watch;
     this.reloadMs = reloadMs;
@@ -112,7 +117,7 @@ class PreviewPanel {
 
   /** Handle the chat page's `preview.*`. A block is named by its chat tab and its place there. */
   register(router) {
-    router.on('preview.open', (entry, msg) => this.showBlock(`${entry.key}|${msg.key}`, msg));
+    router.on('preview.open', (entry, msg) => this.showBlock(`${entry.key}|${msg.key}`, msg, entry.state.sessionId));
     router.on('preview.update', (entry, msg) => this.updateBlock(`${entry.key}|${msg.key}`, msg.source));
     return this;
   }
@@ -123,10 +128,10 @@ class PreviewPanel {
   }
 
   /** Show a block. False, and nothing opens or changes, when no format draws it. */
-  showBlock(id, { lang, source, title }) {
+  showBlock(id, { lang, source, title }, session) {
     // The page offers no preview for a fence without a language, so the host takes none.
     if (!lang || !drawable({ lang, head: source })) return false;
-    return this.show({ id, lang, source, name: '', title: title || blockTitle(lang, source, panelCopy.copy) });
+    return this.show({ id, lang, source, session, name: '', title: title || blockTitle(lang, source, panelCopy.copy) });
   }
 
   updateBlock(id, source) {
@@ -140,9 +145,9 @@ class PreviewPanel {
    * Show `file` (an absolute path that was checked to be a file). `trusted` are the folders of the chat that names it, beside the user's
    * own. Resolves false when it is not one to draw: the caller opens it in the editor.
    */
-  async openFile(file, trusted = []) {
+  async openFile(file, trusted = [], session = undefined) {
     const content = await this.read(file, [...trusted, ...ownFolders()]);
-    return content !== undefined && this.show(content);
+    return content !== undefined && this.show({ ...content, session });
   }
 
   async read(file, trusted) {
@@ -217,8 +222,14 @@ class PreviewPanel {
       return;
     }
     const content = saved.file ? await this.read(saved.file, ownFolders()) : drawable({ lang: saved.lang, head: saved.source }) && { id: 'restored', name: '', ...saved };
-    if (!content || this.panel) panel.dispose();
-    else this.show(content, panel);
+    const gone = isSessionId(state.session) && await this.goneReason(state.session);
+    if (!content || gone || this.panel) panel.dispose();
+    else this.show({ ...content, session: state.session }, panel);
+  }
+
+  /** Close the preview when what it shows was opened from the chat tab of session `sessionId`. */
+  closeOf(sessionId) {
+    if (this.current && this.current.session === sessionId) this.dispose();
   }
 
   /** `ready` from the page, `copy` and `edit`; anything else is dropped. */
@@ -236,8 +247,8 @@ class PreviewPanel {
 
   send() {
     if (!this.current) return;
-    const { id, lang, name, source, file, title } = this.current;
-    this.post({ type: 'show', id, lang, name, source, title, ...(file ? { file } : {}) });
+    const { id, lang, name, source, file, title, session } = this.current;
+    this.post({ type: 'show', id, lang, name, source, title, ...(file ? { file } : {}), ...(session ? { session } : {}) });
   }
 
   /** A page that is not ready yet gets the content on its `ready`. */

@@ -11,6 +11,7 @@ const { openRegular } = require('../core/util');
 const { localImageRef, refKey } = require('../core/image-ref');
 const { resolveWritten, inspect } = require('../core/file-target');
 const { realpathNoShare } = require('../core/safe-path');
+const { sessionRoots, within } = require('../core/session-roots');
 
 /** The largest file whose base64 fits the page message (panel-protocol `MAX_PICTURE_CHARS`): a ceiling of the channel, not a choice. */
 const MAX_FILE_BYTES = Math.floor(2 ** 28 / 4) * 3;
@@ -58,26 +59,6 @@ function pathsOf(href) {
   } catch {
     return [href];
   }
-}
-
-const within = (root, file) => {
-  const rel = path.relative(root, file);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-};
-
-/** The real path of one of the user's own folders (each is trusted for itself), or undefined when there is none: a folder that is gone holds nothing. */
-const realFolder = async (folder) => (folder ? realpathNoShare(folder, [folder]).catch(() => undefined) : undefined);
-
-/**
- * The real paths of the folders that count as the session's: the folder it works in now (`current`) and the job's (`job`). A filesystem
- * root, a folder that is or holds the home folder, and a folder above the job's never count: after such a `cd` every picture below it
- * would show without a click.
- */
-async function sessionRoots({ current, job, home }) {
-  const [now, started, homeReal] = await Promise.all([current, job, home].map(realFolder));
-  const tooWide = (folder) => folder === path.parse(folder).root || folder === homeReal
-    || (homeReal !== undefined && within(folder, homeReal)) || (started !== undefined && within(folder, started));
-  return [...new Set([now, started])].filter((folder) => folder !== undefined && !tooWide(folder));
 }
 
 /**

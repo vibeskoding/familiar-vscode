@@ -454,7 +454,7 @@ function capped(key, text) {
 function userText(doc) {
   const { text, images } = contentText(contentOf(doc));
   const split = splitImageMentions(text);
-  return { ...capped('text', split.text), images: images + split.names.length };
+  return { ...capped('text', split.text), images: images + split.names.length, ...(split.files.length ? { files: split.files } : {}) };
 }
 
 /** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */
@@ -495,7 +495,7 @@ function fullShell(docs, rowIndex) {
 function fullText(entryKind, docs) {
   const first = docs[0] && docs[0].doc;
   if (!first) return '';
-  return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
+  return entryKind === E.USER ? contentText(contentOf(first)).text : assistantText(first);
 }
 
 /**

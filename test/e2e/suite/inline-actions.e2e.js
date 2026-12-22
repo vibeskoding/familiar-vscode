@@ -96,8 +96,19 @@ for (const { title } of rounds('inline-actions.e2e.js', 'Inline Stop, Kill and D
 
   it('a custom group of Background shows Stop All, Kill All and Delete All while a session in it runs', async () => {
     await session.familiar().update('background.groupBy', 'custom', vscode.ConfigurationTarget.Global);
+    // Ungrouped appears only next to a group of the user's own.
+    const creating = vscode.commands.executeCommand('familiar.newGroup');
+    await waitFor('the group name box', async () => (await session.quickPlaceholder()) === 'e.g. backend');
+    await session.type('backend');
+    await session.press('Enter');
+    await creating;
     await waitFor('the Ungrouped group', async () => ((await session.rows('Background')) || []).some((r) => r.text.startsWith('Ungrouped')));
     assert.deepEqual(await session.hoverActions('Background', 'Ungrouped'), [STOP_ALL, KILL_ALL, DELETE_ALL]);
+    // The group is kept in global state: take it away so that later tests start without one.
+    const removing = vscode.commands.executeCommand('familiar.deleteGroup', { label: 'backend' });
+    await waitFor('the delete group question', async () => (await session.notices('Delete group "backend"?'))[0]);
+    assert.ok(await session.clickNoticeButton('Delete group "backend"?', 'Delete Group'));
+    await removing;
   });
 
   it('Delete that reaches Familiar without its row asks which session: the sign clickAction treats as a lost click', async () => {

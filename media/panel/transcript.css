@@ -493,6 +493,21 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+/* An attached file that is no picture: its name; one that is gone takes the error colour beside the words that say so. */
+.chip.fchip {
+  max-width: 100%;
+  padding-inline-start: var(--familiar-tx-chip-pad-x);
+}
+
+.chip.fchip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip.fchip[data-state='missing'] {
+  color: var(--familiar-error);
+}
+
 .chip.inline {
   vertical-align: middle;
   margin-inline: 1px;
@@ -998,10 +1013,9 @@ figure.code[data-long]:not(.open) .code-body {
 
 /* ----- tables (LC-039, FC-TRN-25) ----- */
 
-/* The scroll box is the only wrapper. The table is as wide as its content needs, never wider than the column (shrink-to-fit), and lays out by content (auto layout): a column never gets less than its longest unbreakable word
-   (`overflow-wrap: normal`, so nothing breaks inside a word and a code chip counts whole), a short column keeps its natural width and the free
-   width goes to the long-text columns in proportion to their max-content width. A table whose minimum is wider than the column scrolls
-   inside this box; the transcript never scrolls sideways. */
+/* The box is as wide as the table and centred in the message. The table lays out by content (auto layout): a column never gets less than
+   its longest unbreakable word, a short column keeps its natural width and the free width goes to the long-text columns. Long code,
+   paths and addresses break anywhere. A table that still does not fit gives up room in steps (table-fit.js). Only a table that does not fit even then scrolls inside its box; the transcript never scrolls sideways. */
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -1018,6 +1032,7 @@ figure.code[data-long]:not(.open) .code-body {
   border-radius: var(--familiar-tx-table-radius);
   background: var(--familiar-table-fill);
   color: var(--familiar-table-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .table th,
@@ -1029,10 +1044,32 @@ figure.code[data-long]:not(.open) .code-body {
   overflow-wrap: normal;
 }
 
+/* A chip in a cell is inline text: it wraps with the cell, each line with its own fill, and never adds to the row's height. */
 .table code.inline {
+  display: inline;
   max-width: none;
-  padding-inline: var(--familiar-tx-cell-chip-pad-x);
-  overflow-wrap: normal;
+  margin-block: 0;
+  padding: 0 var(--familiar-tx-cell-chip-pad-x);
+  /* An inline fill is as high as the font; a border on top of it would reach past the text box of the line. */
+  border: 0;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.table .fpath,
+.table .link,
+.table .file-link {
+  overflow-wrap: anywhere;
+}
+
+/* A link in a cell wraps like the text around it (an inline link needs no 24 px target of its own). */
+.table .link,
+.table .file-link {
+  display: inline;
+  min-block-size: 0;
+  min-inline-size: 0;
+  margin-block: 0;
 }
 
 .table thead th {
@@ -1047,32 +1084,59 @@ figure.code[data-long]:not(.open) .code-body {
   border-top-color: var(--familiar-table-head-divider);
 }
 
+.table .align-left {
+  text-align: start;
+}
+
 .table .align-center {
   text-align: center;
 }
 
 .table .align-right {
   text-align: end;
-  font-variant-numeric: tabular-nums;
 }
 
-/* The action line hangs below the table without taking room, so the next paragraph starts 12 clear of it (LC-242); "Show all rows" stays in the flow. */
+/* A column of long code gets a readable share: it can wrap anywhere, so auto layout would otherwise hand its room to prose. Only a
+   short chip is inside `nb`, so a direct child is a long one. */
+.table:not(.narrow) td:has(> code.inline) {
+  min-width: var(--familiar-tx-cell-path-width);
+}
+
+/* The steps of a table that does not fit (table-fit.js). First tighter cells, and names and paths break at a slash or hyphen. */
+.table.snug th,
+.table.snug td {
+  padding-inline: var(--familiar-tx-chip-pad-x);
+}
+
+.table.snug .nb {
+  white-space: normal;
+}
+
+/* The last resort before scrolling. The floor keeps a column from becoming one letter wide. */
+.table.squeeze th,
+.table.squeeze td {
+  min-width: var(--familiar-tx-cell-min-width);
+  overflow-wrap: anywhere;
+}
+
+/* The copy button has its own strip above the table, at its end, so it never covers a cell; the action line below takes no room. */
 .md .table {
   position: relative;
-  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 .md .table + * {
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-/* The copy button is a small icon button inside the box, top right on the header row (the header row is 28 high, the button one action pitch):
-   it takes no room, so it never reaches the paragraph below. It shows on hover or focus within, and stays shown where there is no hover. */
+/* It shows on hover or focus within, and stays shown where there is no hover; its strip is always there, so nothing moves. */
 .table-copy {
-  position: absolute;
-  top: var(--familiar-tx-table-copy-inset);
-  inset-inline-end: var(--familiar-tx-table-copy-inset);
-  background: var(--familiar-table-fill);
+  order: -1;
+  align-self: flex-end;
   opacity: 0;
 }
 
@@ -1088,22 +1152,6 @@ figure.code[data-long]:not(.open) .code-body {
 
 @media (hover: none) {
   .table-copy {
-    opacity: 1;
-  }
-}
-
-/* In a narrow column the table is scrolled or fills the box, so any corner of it is cell area: the button leaves the table and sits in its own
-   strip above it, at the end, always shown (same breakpoint as the panel's narrow layout). */
-@container (max-width: 639px) {
-  .table {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .table-copy {
-    position: static;
-    order: -1;
-    align-self: flex-end;
     opacity: 1;
   }
 }

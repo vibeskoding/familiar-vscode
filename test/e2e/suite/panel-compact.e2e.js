@@ -72,10 +72,10 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     return page;
   }
 
-  it('at low usage (no context ring) the session menu has Compact Conversation: two clicks send /compact once, the row animates and the divider appears', async () => {
+  it('at low usage the session menu has Compact Conversation: two clicks send /compact once, the row animates and the divider appears', async () => {
     await open(lowUsage);
     const before = await state(page);
-    assert.equal(before.ring, false, 'the ring is below its threshold');
+    assert.equal(before.ring, true, 'the ring shows at every level');
     assert.equal(before.menuItem, true);
     assert.equal(await clickMenuCompact(page), true);
     await waitFor('/compact at the fake attach', () => compactFrames().length === 1, { timeoutMs: SEND_BOUND_MS });

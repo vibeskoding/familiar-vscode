@@ -6,6 +6,8 @@
 const panelProtocol = require('../core/panel-protocol');
 const { ChatIndex } = require('../core/chat-index');
 const { HistoryView } = require('../core/chat-history');
+const reuse = require('../core/reuse-message');
+const os = require('os');
 const { NOOP } = require('./lifecycle');
 
 /** The least time between two live refreshes of an open popover and of the recall tail, in milliseconds. */
@@ -53,7 +55,8 @@ class PanelChat {
       chat.timer = undefined;
       if (entry.disposed || entry.chat !== chat) return;
       if (chat.view) chat.view.answer(chat.view.query, chat.rows).catch(NOOP);
-      if (chat.recall) this.sendTail(entry, chat);
+      // One after the other: reading the files of a message must not let an older tail land after a newer one.
+      if (chat.recall) chat.tail = Promise.resolve(chat.tail).then(() => this.sendTail(entry, chat)).catch(NOOP);
     }, LIVE_MS);
   }
 
@@ -123,7 +126,9 @@ class PanelChat {
       if (found.length >= count || done) {
         if (entry.disposed || entry.chat !== chat) return;
         if (below === null) chat.high = chat.index.count ? chat.index.itemAt(0).i : -1;
-        this.post(entry, panelProtocol.message('recall.page', { below, items: found.map(({ i, text }) => ({ i, text })), end: found.length < count }));
+        const items = await this.recallItems(entry, chat, found);
+        if (entry.disposed || entry.chat !== chat) return;
+        this.post(entry, panelProtocol.message('recall.page', { below, items, end: found.length < count }));
         return;
       }
       await new Promise((resolve) => {
@@ -136,14 +141,32 @@ class PanelChat {
     }
   }
 
+  /** The page's view of `found`: a message that carried files gets its words with the picture tokens, without the `@path` lines, and its chips. O(items). */
+  async recallItems(entry, chat, found) {
+    const items = [];
+    for (const { i, text, pics } of found) {
+      const parsed = pics || text.includes('@') ? await reuse.ofEntry(chat.index.source, i).catch(() => undefined) : undefined;
+      if (!parsed) {
+        items.push({ i, text });
+        continue;
+      }
+      const place = { cwd: entry.state.cwd, home: os.homedir() };
+      const files = await reuse.locateAll(parsed.files, { place, trusted: [place.cwd, place.home] });
+      items.push({ i, text: parsed.text, files: files.map(reuse.chipOf) });
+    }
+    return items;
+  }
+
   /** What changed in the user's messages from the lowest changed entry on, for a page that already holds the newest ones. */
-  sendTail(entry, chat) {
+  async sendTail(entry, chat) {
     const from = Math.min(chat.recallFrom, chat.high + 1);
     const items = chat.index.after(from - 1).filter((item) => item.role === 'you' && item.text);
     const cut = chat.recallFrom !== Infinity;
     chat.recallFrom = Infinity;
     chat.high = chat.index.count ? chat.index.itemAt(0).i : -1;
-    if (items.length || cut) this.post(entry, panelProtocol.message('recall.tail', { from: Math.max(0, from), items: items.map(({ i, text }) => ({ i, text })) }));
+    if (!items.length && !cut) return;
+    const list = await this.recallItems(entry, chat, items);
+    if (!entry.disposed && entry.chat === chat) this.post(entry, panelProtocol.message('recall.tail', { from: Math.max(0, from), items: list }));
   }
 
   /** The panel is gone, or its session changed under it. */

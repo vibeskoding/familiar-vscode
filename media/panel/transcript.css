@@ -2348,7 +2348,7 @@ figure.diagram .diagram-source {
   justify-content: space-between;
   gap: var(--familiar-sel-button-gap);
   box-sizing: border-box;
-  padding: var(--familiar-sel-pad);
+  padding: var(--familiar-sel-pad) var(--familiar-sel-button-pad);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-pop-radius);
   background: var(--familiar-cmp-pop-bg);

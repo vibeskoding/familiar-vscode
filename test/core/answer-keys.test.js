@@ -77,13 +77,13 @@ test('question: the digit is the line whose label equals the picked label', () =
 });
 
 test('question: Unicode, RTL and combining labels compare exactly, never folded', () => {
-  const composed = 'café';
-  const combining = 'café';
+  const composed = 'caf\u00e9';
+  const combining = 'cafe\u0301';
   assert.equal(planAnswer(card('question'), { choice: 'answer', label: composed }, sig('x', composed)).frame, '2');
   assert.equal(planAnswer(card('question'), { choice: 'answer', label: composed }, sig('x', combining)), undefined);
-  const rtl = 'שלום';
+  const rtl = '\u05e9\u05dc\u05d5\u05dd';
   assert.equal(planAnswer(card('question'), { choice: 'answer', label: rtl }, sig(rtl)).frame, '1');
-  assert.equal(planAnswer(card('question'), { choice: 'answer', label: '‮' + rtl }, sig(rtl)), undefined);
+  assert.equal(planAnswer(card('question'), { choice: 'answer', label: '\u202e' + rtl }, sig(rtl)), undefined);
 });
 
 test('digit boundary: 9 is sent, 10 is not', () => {

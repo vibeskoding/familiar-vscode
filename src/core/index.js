@@ -14,6 +14,8 @@ module.exports = {
   approvals: require('./approvals'),
   'attach-plan': require('./attach-plan'),
   'attach-ready': require('./attach-ready'),
+  'auto-compact': require('./auto-compact'),
+  'auto-compact-claims': require('./auto-compact-claims'),
   'bookmark-reader': require('./bookmark-reader'),
   'bookmark-rows': require('./bookmark-rows'),
   bookmarks: require('./bookmarks'),

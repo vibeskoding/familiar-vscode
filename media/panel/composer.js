@@ -39,7 +39,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, compacting: false, ringAt: undefined, ttlSetting: null, ttlSupported: false, ttlLocked: false, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
   let context = null;
@@ -320,11 +320,12 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
+    el.ring.dataset.compacting = String(Boolean(session.compacting));
+    el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
-    const label = t('cmp.ctx.aria', { pct: percent });
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
     el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
@@ -506,6 +507,15 @@
       const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
       open.addEventListener('click', () => post('composer.terminal'));
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else if (action === 'compact' && text) {
+      // A failed compaction stays until it is answered: Compact now tries again (the host queues it behind a running turn).
+      const retry = h('button', { cls: 'link-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button' } });
+      retry.addEventListener('click', () => {
+        post('composer.compact');
+        notice('', 'info');
+      });
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
+      return;
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
@@ -891,19 +901,22 @@
     if (!session.tokens) return;
     const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
     openPop('ctx', true);
-    const block = logic.compactBlocked({ working: session.working, live: session.live, readOnly: session.readOnly });
+    const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
     const fill = h('div', { cls: 'cmp-bar-fill' });
     fill.style.width = `${percent}%`;
-    const button = h('button', { cls: 'cmp-pop-button', text: t('cmp.ctx.compactNow'), attrs: { type: 'button', 'aria-disabled': String(Boolean(block)) } });
+    // The button sits beside the figures (owner, 2026-12-22). It is never disabled by a running turn: the host queues `/compact` as a visible item that runs when the turn ends.
+    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.compactNow');
+    const button = h('button', { cls: 'cmp-pop-button', text: label, attrs: { type: 'button', 'aria-disabled': String(Boolean(block) || session.compacting) } });
+    if (session.working && !block && !session.compacting) button.title = t('cmp.ctx.queued');
     button.addEventListener('click', () => {
-      if (block) return;
+      if (block || session.compacting) return;
       post('composer.compact');
       closePop(true);
     });
-    const parts = [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
-      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) }),
-      h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill]), button];
-    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(block === 'busy' ? 'cmp.ctx.busy' : 'cmp.ctx.off') }));
+    const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
+      h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
+    if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
     button.focus();
   }
@@ -1396,8 +1409,13 @@
       chosen = {};
       clearTimeout(pendingTimer);
       renderAll();
+      const tx = window.familiarTranscript;
+      if (tx && tx.setContextLimit) tx.setContextLimit(session.tokens ? session.tokens.limit : undefined);
+      if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
+      if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
       if (popKind === 'model') openModelMenu(modelStep, true);
+      if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },

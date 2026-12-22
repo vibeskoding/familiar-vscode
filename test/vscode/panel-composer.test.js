@@ -89,7 +89,7 @@ test('footer facts come from the transcript tail: mode, model, effort, context a
   }
 });
 
-test('a working session keeps the clock and the menu disables Compact with its reason', async () => {
+test('a working session keeps the clock and the menu offers Compact as queued', async () => {
   const input = makeInput();
   input.state.records = [reply()];
   input.state.row.row.state = 'working';
@@ -100,7 +100,7 @@ test('a working session keeps the clock and the menu disables Compact with its r
     assert.deepEqual([facts.working, facts.clock.visible], [true, true]);
     await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
     const compact = panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'compact');
-    assert.deepEqual([compact.state, compact.hint], ['disabled', 'Wait for the turn to end']);
+    assert.deepEqual([compact.state, compact.hint], ['enabled', 'Queued: runs when the turn ends']);
   } finally {
     t.cleanup();
   }
@@ -572,7 +572,7 @@ test('model, effort and ultracode are the CLI\'s own commands, typed visibly thr
   }
 });
 
-test('compact: sent when the footer allows it; ignored while working or for a session that is not live', async () => {
+test('compact: sent when the footer allows it; while a turn works it is queued as a visible item, never silently dropped', async () => {
   const { t, panel, input } = await open();
   try {
     panel.send({ v: 1, type: 'composer.compact' });
@@ -582,9 +582,11 @@ test('compact: sent when the footer allows it; ignored while working or for a se
     input.state.row.state = 'working';
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
     panel.send({ v: 1, type: 'composer.compact' });
-    await flush();
-    await flush();
-    assert.equal(input.calls.send.length, 1);
+    await waitFor(() => input.calls.send.length === 2, 'the queued compact');
+    assert.equal(input.calls.send[1][1], '/compact');
+    const pending = panel.got('input.pending').flatMap((m) => m.items).filter((i) => i.text === '/compact' && i.state === 'queued');
+    assert.equal(pending.length, 1, 'the page was told to draw one queued item');
+    assert.ok(input.calls.send[1][2] === pending[0].clientId, 'sent under the same client id, so its delivery follows the bubble');
   } finally {
     t.cleanup();
   }

@@ -6,6 +6,7 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
+const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
@@ -66,7 +67,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -265,7 +266,38 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     renderWorking();
   }
 
+  /** A compaction is running (the host knows: it sent `/compact`): a row with the wavy line replaces the working line until the boundary arrives. */
+  function setCompacting(on) {
+    const next = Boolean(on);
+    if (next === ui.compacting) return;
+    ui.compacting = next;
+    renderWorking();
+  }
+
+  /** The boundaries of the compactions Familiar started; the dividers on screen are drawn again when the list changes. */
+  function setOwnCompactions(uuids) {
+    if (uuids.length === ui.ownCompactions.size && uuids.every((u) => ui.ownCompactions.has(u))) return;
+    ui.ownCompactions = new Set(uuids);
+    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => list.refresh(Number(node.dataset.i)));
+  }
+
+  function renderCompacting() {
+    tail.querySelector('.working')?.remove();
+    stopTimers();
+    workingPhase = undefined;
+    let row = tail.querySelector('.compacting-row');
+    if (!row) row = h('div', { class: 'compacting-row', role: 'status' }, waveSpan('rule'), h('span', { class: 'label', text: t('trn.compacting') }), waveSpan('rule'));
+    if (tail.lastChild !== row) tail.append(row);
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
   function renderWorking() {
+    if (ui.compacting) {
+      renderCompacting();
+      return;
+    }
+    tail.querySelector('.compacting-row')?.remove();
     const kept = tail.querySelector('.working');
     const now = workingNow();
     // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
@@ -874,7 +906,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.

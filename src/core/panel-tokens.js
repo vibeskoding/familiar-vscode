@@ -224,6 +224,10 @@ const SIZES = Object.freeze({
   'tx-chev-bottom': '5px',
   'tx-chev-clear': '22px',
   'tx-divider-gap': '10px',
+  // The wavy rule of a compaction (the drawing in webview/render.js is 12 wide and 6 high; the row height follows the token).
+  'tx-wave-height': '6px',
+  'tx-wave-period': '12px',
+  'tx-wave-opacity': '0.5',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
@@ -304,6 +308,8 @@ const COLOURS = Object.freeze({
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // The wavy rule and the label of a compaction divider (spec: the description colour at reduced opacity).
+  wave: 'var(--vscode-descriptionForeground)',
   // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
   meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',

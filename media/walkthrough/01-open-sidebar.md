@@ -1,6 +1,6 @@
 ## Open the Familiar sidebar
 
-Familiar lives under its own icon in the activity bar. It lists every Claude Code session in four sections: **Projects**, **Background**, **Archived** and **Search**.
+Every Claude Code session, one click away: **Projects**, **Background**, **Archived** and **Search**.
 
 [Open the Familiar sidebar](command:workbench.view.extension.familiar)
 

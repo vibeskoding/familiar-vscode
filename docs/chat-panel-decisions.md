@@ -765,3 +765,9 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 | Numbers | An accent circle of radius 9 with bold digits that read on it; the number of a self message sits in the middle of its loop, off the label. | `test/page/diagram-contrast.test.js` |
 | Finish | Frames with a thin solid border and a tinted tag, notes and activations tinted with the accent. | picture review |
 | Contrast | Every text of every type reaches 4.5:1 (large 3:1) against what is painted behind it in dark, light and both contrast themes. Text on a mid-tone fill that neither token reads on is white or black; where one text colour serves several fills the fills are tinted. Node borders use the description colour outside the dark kind. | `test/page/diagram-contrast.test.js` |
+
+## D-9d. Release 2.0.0 ships both approval settings on (owner, 2026-12-23)
+
+**Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": true` in 2.0.0, as in D-9c. This supersedes the earlier plan to ship them off.
+
+**Condition.** A release with `keyAnswers` on needs the owner's written approval in `docs/security/key-route-release-approval.md` (conditions in D-9c); only the owner writes that file, and `tools/release/key-route-approval.js` fails the release preflight without it.

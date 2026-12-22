@@ -1,12 +1,13 @@
 # Familiar guide
 
-The detailed reference for Familiar 0.1.5: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
+The detailed reference for Familiar 2.0.0: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
-Familiar puts every Claude Code session in one sidebar. Close a chat tab and the session does not end: it moves to **Background** under the same id and keeps going. Come back later, find it by searching, and pick up where it stopped.
+Familiar puts every Claude Code session in one sidebar, with its own chat panel. Close a Familiar tab and the session keeps going. Come back later, find it by searching, and pick up where you left off.
 
-- **Sessions that outlive the tab.** Closing a chat tab hands the session to a background process. An interrupted step carries on.
+- **Sessions that outlive the tab.** Closing a Familiar tab does not stop its session.
+- **Chat with any of them.** One click opens a session in the window you are in, whatever its folder.
 - **One place for all of it.** Saved conversations, running agents and archived work, grouped by project, with a colour for each state.
 - **Find anything.** Search the titles and transcripts of your sessions, with matching sentences shown under each result.
 
@@ -28,7 +29,7 @@ A session with a tab in the Familiar panel keeps its state colour; its tooltip s
 
 ### Projects and Chat Panel
 
-**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Claude Code chat panel. Sub-folders come first, in order of name, then the folder's own sessions; the sort order (**Sort Sessions…**) applies to sessions only.
+**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Familiar panel. Sub-folders come first, in order of name, then the folder's own sessions; the sort order (**Sort Sessions…**) applies to sessions only.
 
 The **Chat Panel** group at the top of Projects (Familiar's mark, in orange) shows sessions that are open in the Claude Code panel right now, in any VS Code window on this machine. Click one: Familiar opens it in its own panel to read, with a banner above the composer; no second process is attached to it, because that would fork the conversation (see **Held by the Claude Code panel** under Open). A saved conversation shows a **Delete** button when the mouse is over its row, and a parent folder shows **Delete All Sessions…** (see **Inline buttons** under Background); the Chat Panel group and its rows have none. A parent row shows `· <count>`; its path is in the tooltip.
 
@@ -135,9 +136,36 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Sort Sessions… | Changes the sort order |
 | Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
 
+### Approvals in the Familiar panel
+
+A session you start from the Familiar panel gets an approval hook for that one session, so its requests show as cards in its tab; your own settings files are not changed, and the CLI's dialog stays in charge when no answer arrives. Answering other sessions from the panel is on by default too. The shield button in the panel header says whether Familiar watches the session's requests and offers to turn on a setting you turned off:
+
+- **Terminal sessions** (`familiar.cards.terminalSessions`): Familiar adds one environment variable, `CLAUDE_CODE_PLUGIN_DIRS`, to the terminals it opens (terminals already open need a restart) and says so in one notice, once. The terminal dialog stays in charge when no answer arrives.
+- **Waiting sessions** (`familiar.cards.keyAnswers`): a click on a card writes one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
+
+Both are user settings only; a workspace cannot set them.
+
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session**, **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe), **Change Directory**, **Add Directory**, **Manage Directory**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
+
+### Queue, agents and compaction
+
+- **Queue.** Each queued message has **Send now**, **Edit** and **Remove from queue** (with **Undo**).
+- **Agents window.** It lists the main agent, sub-agents and background commands. Open it from the Agents row of the command menu.
+- **Auto-compact.** After a "Prompt is too long" error the CLI did not handle, Familiar sends `/compact` once and queues the message again (`familiar.autoCompact`).
+- **Enter** sends at once, also while a turn runs. The **Queue** button holds a message.
+- **History** searches the messages of this chat and jumps to the one you pick. Up and Down arrow in the message box recall what you sent.
+- **Links.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside code blocks; with `editor.multiCursorModifier` set to Ctrl/Cmd, use Alt (Option) instead. A plain click only selects.
+- **Formats.** Mermaid, draw.io, Excalidraw, math, tables and images are drawn. A picture inside the session's folder shows at once and one elsewhere loads when you click; a remote image stays its alt text, and an `svg` block starts at its source. Graphviz, HTML and scripts are shown as source and never run.
+- **Report Issue** (Command Palette or a view's `…` menu) prepares a GitHub issue that you read and submit. Credentials, email and IP addresses, and user, host and home folder names are removed from the text; images are not redacted, so black out private areas before you attach them. Turn it off with `familiar.reportIssue.enabled`.
+
+### More in the Familiar panel
+
+- **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
+- **Choose.** Model and effort from the message box; the task list and the changes count in the header.
+- **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
 
 ### The changes count in the Familiar panel
 
@@ -176,8 +204,8 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
 | `familiar.streaming.enabled` | `true` | true / false; machine scope | Shows the reply being written in the panel, line by line, while the session works and the panel is visible (Linux and macOS, tested CLI versions). It only reads the session's screen through one more `claude attach` (about 89 MB, at most two at once), at the size your terminal already has. A line is as long as that terminal is wide, and a finished block replaces the preview |
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
-| `familiar.cards.keyAnswers` | `true` (development line) | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. No key at all, not even Deny, is sent unless the session's screen, read at that moment, shows the dialog of that very request: a shell command, file read, web fetch, new file, plan or single question as drawn by CLI 2.1.348 on Linux or macOS. Anything else (another CLI version, Windows, another tool, a line too long for the screen) shows Open terminal. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. A release needs the owner's written approval to keep this on |
-| `familiar.cards.terminalSessions` | `true` (development line) | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
+| `familiar.cards.keyAnswers` | `true` | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. No key at all, not even Deny, is sent unless the session's screen, read at that moment, shows the dialog of that very request: a shell command, file read, web fetch, new file, plan or single question as drawn by CLI 2.1.348 on Linux or macOS. Anything else (another CLI version, Windows, another tool, a line too long for the screen) shows Open terminal. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. |
+| `familiar.cards.terminalSessions` | `true` | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
 | `familiar.cards.watchAll` | `false` | true / false; machine scope | Watch all sessions: adds a hook to your user-level Claude Code settings (all projects on this computer; with Remote-SSH, the remote one), so a permission request of any session can be answered in the panel while the session is open there. A copy of the file is saved first, your own hooks stay, project settings are not touched. **Watch all sessions** in the approvals popover adds it at once and says which file changed, with **Undo** and **Show file**; **Familiar: Watch All Sessions** (which other extensions and tasks can run too) and turning this setting on ask first. **Familiar: Stop Watching All Sessions** or turning the setting off removes exactly that hook. The hook does nothing when no Familiar window shows the request within 2 seconds, and after Familiar is uninstalled. Familiar refuses when the editor runs from an AppImage mount, a temporary folder, or a place another user can write. Running sessions normally pick a change up at once; restart one that does not. Not on Windows |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
@@ -187,13 +215,13 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 
 | Question | Answer |
 |---|---|
-| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, move, delete, restore) and, through settings you can turn off, without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
+| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, move, delete, restore) and, only with `familiar.officialPanel.enabled` on (off by default), without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
 | What data? | Claude Code's local files on the workspace machine: `~/.claude/projects/**.jsonl` (transcripts, for titles and search) and `~/.claude/jobs/*/state.json` (state), under `~/.claude` or `CLAUDE_CONFIG_DIR` if set. Familiar never uses, stores or sends credentials. From job state files it keeps only status fields. |
 | How is it used and stored? | Titles and the search index are kept in memory only, capped by `familiar.searchIndexMaxMB`. Familiar stores its own state locally: groups and archive marks in VS Code global state (and, for at most 60 s, a pending Dismiss: session id, title, job ids, process id, deadline), small request files (`pending/`) and one heartbeat file per window (`windows.json.d/`, process id and timestamps only) in its global storage folder, and in workspace state `familiar.panelSeen` (session id, name, folder, status and process id of this window's chats, to recover them after a reload) and `familiar.removedHere` (session id and deadline of the removals this window made, so only it offers Restore after a reload). Folder aliases are stored in the same global state. Deleted sessions move to the `trash` folder of Claude Code's config folder. Moving a session is Claude Code's own `/cd`: Familiar copies and rewrites nothing. While a background start is made, a small lock file per session (process id, time, a random token) lives in `familiar-locks-<user id>/` in the operating system's temp folder and is removed when the start settles. |
 | Where is it sent? | Nowhere by Familiar. No telemetry and no network calls of its own. |
 | Personal data? | Transcripts can contain personal data. Familiar does not copy, anonymise or share it; it stays on your machine. |
 
-**One thing to know.** Familiar starts your locally installed `claude` CLI. The CLI sends session content to Anthropic (or the provider you configured) under your own account and terms. With `familiar.continueOnClose` on (the default), Familiar automatically tells a background session to continue when its chat tab closes mid-step, so the CLI may transmit data in the background without a click from you. Turn the setting off to prevent that.
+**One thing to know.** Familiar starts your locally installed `claude` CLI. The CLI sends session content to Anthropic (or the provider you configured) under your own account and terms. With `familiar.officialPanel.enabled` (off by default) and `familiar.continueOnClose` on, Familiar automatically tells a background session to continue when its chat tab closes mid-step, so the CLI may transmit data in the background without a click from you. Turn the setting off to prevent that.
 
 Your use of Claude Code is governed by Anthropic's terms; you install it and sign in to it yourself.
 

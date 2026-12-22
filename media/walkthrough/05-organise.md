@@ -1,6 +1,6 @@
 ## Organise by folder or in your own groups
 
-Background groups sessions by folder. Switch to your own groups with the button in the section title.
+Keep a busy history calm. Background groups sessions by folder; switch to your own groups with the button in the section title.
 
 [Use Custom Groups](command:familiar.groupByCustom.background)
 

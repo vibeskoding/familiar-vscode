@@ -1,6 +1,8 @@
 # FAQ
 
-Describes Familiar 0.1.1.
+Quick answers for Familiar 2.0.0.
+
+**What do I get that the official extension does not give me?** One sidebar for the sessions of every folder and window, search inside transcripts, groups, archive and a restorable trash, plus a chat panel that opens any of them in the window you are in.
 
 **Is Familiar from Anthropic?**
 No. It is independent and unofficial. See the disclaimer in the [index](index.md).
@@ -9,23 +11,27 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Does it send my data anywhere?** Familiar sends nothing and has no telemetry. It starts the `claude` CLI, which talks to Anthropic or your configured provider under your own account. See [Privacy](privacy.md).
 
-**Do I need the official Claude Code VS Code extension?** No. Familiar opens sessions in its own panel. The Claude Code panel is used only when you turn on `familiar.officialPanel.enabled`; **Open in Terminal** needs `familiar.attachInTerminal.enabled`. Both are off by default.
+**Do I need the official Claude Code extension?** No. Familiar opens sessions in its own panel. The Claude Code panel is used only when you turn on `familiar.officialPanel.enabled` (off by default).
 
 **What does the Claude Code CLI need?** Background sessions: `claude agents` and `claude --bg`.
 
-**Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes the tab and continues the session in the background; for another window, close the chat there.
+**If I close a Familiar tab, does the session stop?** No. It keeps running. Use **Stop** to end it.
 
 **How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, whatever its folder, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
-**Where did Send to Background go?** It is off by default: turn on `familiar.officialPanel.enabled` for Send to Background, Retry in Chat Panel and the hand-off to the Claude Code panel (including keeping a session in Background when its Claude Code chat tab closes).
+**Can I approve requests from the panel?** Yes. Sessions started from the panel, sessions started in a terminal of this editor and requests a session is already waiting on show cards; both settings for the last two are on by default. See [approvals](guide.md#approvals-in-the-familiar-panel).
 
-**A session vanished from Background. Is it lost?** No. If you used Dismiss, press **Restore** in its notification within 60 s; later the conversation is still in Projects. Claude Code can also resume a background session in a chat panel by itself: the row then stays in Background as a chat-panel row and is listed under **Chat Panel** in Projects.
+**Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes that tab and continues the session in the background; for another window, close the chat there.
 
-**I closed a Claude Code chat tab and the session is still running. Is that a bug?** No, that is the point (with `familiar.officialPanel.enabled` on). Turn it off with `familiar.keepOnClose`.
+**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory…** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
-**How do I stop a session from continuing a step after I close a Claude Code chat tab?** Set `familiar.continueOnClose` to `false`, or use **Stop**.
+**Where did Send to Background go?** It is off by default: turn on `familiar.officialPanel.enabled` for Send to Background, Retry in Chat Panel and the hand-off to the Claude Code panel.
 
-**Does Delete really delete?** A session that runs only as a background job is stopped in the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused (close it there first). Then it moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Use **Restore Deleted Session…** to undo it.
+**A session vanished from Background. Is it lost?** No. If you used **Dismiss Background**, press **Restore** in its notification within 60 s; later the conversation is still in Projects. Claude Code can also resume a background session in its chat panel by itself: the row then stays in Background as a chat-panel row and is listed under **Chat Panel** in Projects.
+
+**I closed a Claude Code chat tab. Does the session keep working?** Only with `familiar.officialPanel.enabled` on. Then `familiar.keepOnClose` continues it in Background, and `familiar.continueOnClose` continues an interrupted step.
+
+**Does Delete really delete?** It moves files to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default); **Restore Deleted Session…** brings them back. A session that runs only as a background job is stopped in the same question (**Stop and Delete**); one open in a chat panel or a terminal is refused.
 
 **Can I use it over Remote-SSH or WSL?** Yes. It runs where the workspace is, so the CLI and `~/.claude` must be on that machine.
 

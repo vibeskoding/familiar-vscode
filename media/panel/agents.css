@@ -304,7 +304,7 @@
 }
 
 .agt-item[data-kind="main"] .agt-row {
-  padding-inline-start: calc(var(--familiar-agt-main-mark-left) - var(--familiar-agt-band-start));
+  padding-inline-start: var(--familiar-agt-main-mark-left);
   gap: calc(var(--familiar-agt-main-text-left) - var(--familiar-agt-main-mark-left) - var(--familiar-agt-dots-width));
 }
 
@@ -412,13 +412,22 @@
 }
 
 .agt-mark[data-state="stopped"],
+.agt-mark[data-state="unknown"],
 .agt-mark[data-state="idle"] {
   background: transparent;
   border: var(--familiar-divider-width) solid var(--familiar-agt-muted-ink);
 }
 
-.agt-item[data-kind="agent"] .agt-row[data-state="stopped"] .agt-name {
+.agt-item[data-kind="agent"] .agt-row[data-state="stopped"] .agt-name,
+.agt-item[data-kind="agent"] .agt-row[data-state="done"] .agt-name,
+.agt-item[data-kind="agent"] .agt-row[data-state="unknown"] .agt-name,
+.agt-item[data-kind="command"] .agt-row[data-state="done"] .agt-name,
+.agt-item[data-kind="command"] .agt-row[data-state="unknown"] .agt-name {
   color: var(--familiar-agt-muted-ink);
+}
+
+.agt-item[data-kind="main"] .agt-mark {
+  width: var(--familiar-agt-dots-width);
 }
 
 /* ----- detail ----- */

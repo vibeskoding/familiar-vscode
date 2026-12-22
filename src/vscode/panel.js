@@ -166,7 +166,7 @@ class ChatPanels {
       fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
       factsOf: (entry) => {
         const facts = (entry.composer && entry.composer.facts) || {};
-        return { live: Boolean(facts.live), working: Boolean(facts.working), model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
+        return { live: Boolean(facts.live), working: Boolean(facts.working), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
     this.composer = new PanelComposer({

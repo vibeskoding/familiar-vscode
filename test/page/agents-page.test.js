@@ -71,7 +71,7 @@ const THEME = {
   '--vscode-focusBorder': '#0078d4', '--vscode-toolbar-hoverBackground': '#2a2d2e', '--vscode-icon-foreground': '#c5c5c5', '--vscode-progressBar-background': '#0e70c0',
   '--vscode-editorWidget-border': '#454545', '--vscode-widget-border': '#454545', '--vscode-quickInput-background': '#252526', '--vscode-widget-shadow': '#00000080',
   '--vscode-list-hoverBackground': '#2a2d2e', '--vscode-list-activeSelectionBackground': '#04395e', '--vscode-list-activeSelectionForeground': '#ffffff',
-  '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-errorForeground': '#f48771', '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace',
+  '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-errorForeground': '#f48771', '--vscode-charts-green': '#5fb983', '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace',
 };
 
 const applyTheme = (page) => page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
@@ -138,7 +138,7 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     await openDialog(page);
     assert.deepEqual(kinds(sent, 'agents.open').map((m) => m.open), [true]);
     assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog'); return [d.getAttribute('role'), d.getAttribute('aria-modal'), d.getAttribute('aria-labelledby'), document.getElementById('agents-title').textContent]; })()"), ['dialog', 'true', 'agents-title', 'Agents']);
-    assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents']);
+    assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents, 2 running'], 'the count says how many run');
     assert.deepEqual(await text(page, '.agt-name'), ['Session', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', 'npm run build', 'npm run lint'], 'the main row carries the session name; an agent row shows its description only');
     assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished', 'shell', 'shell']);
     assert.deepEqual(await text(page, '.agt-time'), ['', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens; none for the main agent');
@@ -169,6 +169,36 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.equal(await count(page, '.agt-dialog .agt-dialog, .agt-scroll .agt-scroll'), 0);
     await clean(page);
     await shot(page, 'dialog-1000');
+  } finally {
+    await done();
+  }
+});
+
+test('every state has its word and look: running, finished, failed, stopped and "No result"; finished rows are muted, running ones come first; the main mark clears its title', { skip }, async () => {
+  const { page, done } = await open(plain());
+  try {
+    const rows = [
+      ROWS[0],
+      { ref: 'b1', kind: 'agent', depth: 1, label: 'x', task: 'Running one', state: 'running', ms: 5000 },
+      { ref: 'b2', kind: 'agent', depth: 1, label: 'x', task: 'Finished one', state: 'done', ms: 5000, tokens: 1000 },
+      { ref: 'b3', kind: 'agent', depth: 1, label: 'x', task: 'Failed one', state: 'failed', ms: 5000 },
+      { ref: 'b4', kind: 'agent', depth: 1, label: 'x', task: 'Stopped one', state: 'stopped', ms: 5000 },
+      { ref: 'b5', kind: 'agent', depth: 1, label: 'x', task: 'Never answered', state: 'unknown' },
+      { ref: 'b6', kind: 'command', depth: 0, label: 'c', task: 'npm run old', state: 'unknown' },
+    ];
+    await openDialog(page, rows);
+    assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Finished', 'Failed', 'Stopped', 'No result', 'shell']);
+    assert.deepEqual(await text(page, '.agt-subtitle'), ['5 agents, 1 running']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-row .agt-mark')].map((m) => m.dataset.state)"), ['working', 'running', 'done', 'failed', 'stopped', 'unknown', 'unknown']);
+    assert.deepEqual(await text(page, '.agt-time'), ['', '5s', '5s', '5s', '5s', '', ''], 'an absent time is left out');
+    const ink = await page.evaluate("(() => { const c = (i) => getComputedStyle(document.querySelectorAll('.agt-name')[i]).color; return [c(1) !== c(2), c(2) === c(4), c(2) === c(5)]; })()");
+    assert.deepEqual(ink, [true, true, true], 'a running title is brighter than a finished, stopped or unanswered one');
+    const gap = await page.evaluate("(() => { const m = document.querySelector('.agt-item[data-kind=\"main\"] .agt-mark i:last-child').getBoundingClientRect(); const n = document.querySelector('.agt-item[data-kind=\"main\"] .agt-name').getBoundingClientRect(); return Math.round((n.left - m.right) * 10) / 10; })()");
+    assert.ok(gap >= 2, `the three dots of the main row clear its title by ${gap} px`);
+    const left = await page.evaluate("Math.round(document.querySelector('.agt-item[data-kind=main] .agt-mark').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)");
+    assert.ok(left >= 16 && left <= 18, `the main mark starts 16 from the dialog edge, not on its border (${left})`);
+    await shot(page, 'states-1000');
+    await clean(page);
   } finally {
     await done();
   }

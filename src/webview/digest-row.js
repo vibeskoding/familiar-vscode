@@ -72,8 +72,9 @@ function createRowKit(env) {
       const sending = row.state === 'sending' && picked === i;
       const button = h('button', {
         type: 'button', class: `dgs-btn${option.rec ? ' dgs-rec' : ''}`, 'data-act': 'opt', 'data-i': i, 'data-fid': `opt${i}`,
-        'aria-describedby': entry.sendsId, tabindex: i === rove ? '0' : '-1', 'aria-disabled': disabled || row.state === 'sending' ? 'true' : undefined,
+        'aria-describedby': disabled ? `${entry.whyId} ${entry.sendsId}` : entry.sendsId, tabindex: i === rove ? '0' : '-1', 'aria-disabled': disabled || row.state === 'sending' ? 'true' : undefined,
       });
+      if (option.rec && !sending) button.setAttribute('aria-label', t('digest.option.aria', { label: option.label }));
       if (sending) button.append(t('digest.state.sending'));
       else {
         button.append(fill(h('span', { class: 'dgs-label' }), option.label));
@@ -201,7 +202,6 @@ function createRowKit(env) {
     const focus = focusId(entry.item);
     entry.sig = sig;
     entry.item.replaceChildren();
-    entry.item.removeAttribute('aria-labelledby');
     if (collapsed) {
       const line = h('button', { type: 'button', class: 'dgs-summary', 'data-fid': 'summary', 'aria-expanded': String(expanded), 'data-act': 'expand' },
         h('span', { class: 'dgs-mark', 'aria-hidden': 'true' }), h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), textEl('span', 'dgs-summary-text', summaryText(row)));
@@ -209,14 +209,13 @@ function createRowKit(env) {
       line.append(entry.age);
       entry.item.append(line);
       if (expanded) entry.item.append(h('div', { class: 'dgs-expanded' }, ...full(row, entry)));
-      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: summaryText(row) }));
+      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(summaryText(row)) }));
     } else {
       const body = full(row, entry);
       entry.age = ageEl(row, now);
       body[0].append(entry.age);
       entry.item.append(...body);
-      entry.item.setAttribute('aria-labelledby', entry.headId);
-      entry.item.removeAttribute('aria-label');
+      entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(row.text) }));
     }
     restoreFocus(entry, focus);
     return true;

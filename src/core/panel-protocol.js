@@ -11,7 +11,6 @@ const composer = require('./composer-protocol');
 const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
-const digestSeen = require('./digest-seen');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -143,6 +142,8 @@ const INBOUND = Object.freeze({
   // A picture of a prompt, numbered from 1 (see message-images.js; the host answers a 0 with no bytes): read from the session file on demand, never part of an item.
   'transcript.image': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
+  // Open picture N of a prompt in the separate image viewer (the host reads the bytes; the page sends two numbers).
+  'transcript.view': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] } },
@@ -289,9 +290,6 @@ function parseState(raw, { migrations } = {}) {
   const draft = composer.parseDraft(current.composer);
   if (draft) state.composer = draft;
   if (current.jobId !== undefined) state.jobId = current.jobId;
-  // Additive and optional (an older state has none): the digest items this tab marked Seen. A restored value is cleaned; an empty list is left out.
-  const seen = digestSeen.parseSeen(current.digestSeen);
-  if (seen.length) state.digestSeen = seen;
   return state;
 }
 

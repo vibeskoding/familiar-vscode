@@ -69,6 +69,15 @@ function splitHidden(text) {
   return parts;
 }
 
+/** The longest text of an accessible name (a screen reader reads the whole name); the visible text is never cut. */
+const NAME_CHARS = 160;
+
+/** `text` as one line for an accessible name: hidden characters as `U+XXXX`, white space collapsed, cut at NAME_CHARS with an ellipsis. O(length). */
+function nameOf(text) {
+  const line = splitHidden(text).map((p) => (p.hex ? `U+${p.hex}` : p.text)).join('').replace(/\s+/g, ' ').trim();
+  return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
+}
+
 /** Lines a text may take before "Show more" (spec 5.1), and the length that is long even on one wrapped line at the narrowest width. */
 const CLAMP_LINES = 6;
 const CLAMP_CHARS = 300;
@@ -192,5 +201,5 @@ const differs = (mine, row) => COMPARED.some((field) => !same(mine[field], row[f
 
 module.exports = {
   SECTIONS, SECTION_PAGE, OPTION_PAGE, SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS, NOW_BELOW_MS,
-  chipState, shouldAnnounce, splitHidden, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
+  chipState, shouldAnnounce, splitHidden, nameOf, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
 };

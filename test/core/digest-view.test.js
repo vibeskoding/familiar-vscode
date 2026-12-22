@@ -54,6 +54,15 @@ test('hidden characters become chips: bidi, zero width, controls, tag characters
   assert.deepEqual(view.splitHidden(undefined), []);
 });
 
+test('accessible name: one line, hidden characters spelled out, cut at 160 characters, short text untouched', () => {
+  assert.equal(view.nameOf('Allow  a\nhook?'), 'Allow a hook?');
+  assert.equal(view.nameOf('a\u202Eb'), 'aU+202Eb');
+  assert.equal(view.nameOf('x'.repeat(160)), 'x'.repeat(160));
+  assert.equal(view.nameOf('x'.repeat(161)), `${'x'.repeat(159)}…`);
+  assert.equal(view.nameOf(undefined), '');
+  assert.equal(view.nameOf('x'.repeat(300000)).length, 160);
+});
+
 test('long text: more than 6 lines or more than 300 characters; boundaries', () => {
   assert.equal(view.isLong(''), false);
   assert.equal(view.isLong('a\n'.repeat(5) + 'a'), false, '6 lines');

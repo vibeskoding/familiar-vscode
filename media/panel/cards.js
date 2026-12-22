@@ -19,6 +19,9 @@
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
   const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
+  /** Unsent choices and notes kept across a page rebuild (a hidden tab drops its page); the oldest goes first. */
+  const MAX_DRAFTS = 20;
+  const FOCUSABLE = 'button, input, textarea, [tabindex]';
   const NOTICES = { bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
@@ -200,7 +203,11 @@
   function metaLine(card) {
     const meta = card.meta;
     if (!isObject(meta)) return [];
-    return [h('p', { cls: 'crd-meta' }, [h('span', { text: text(meta.folder) }), h('span', { cls: 'crd-added', text: text(meta.added) })])];
+    const folder = text(meta.folder);
+    // Cut from the middle, as the header does: the last name always shows, its parents give way.
+    const at = Math.max(folder.lastIndexOf('/'), folder.lastIndexOf('\\')) + 1;
+    const shown = h('span', { cls: 'crd-folder' }, [h('span', { cls: 'dir-parent', text: folder.slice(0, at) }), h('span', { cls: 'dir-name', text: folder.slice(at) })]);
+    return [h('p', { cls: 'crd-meta', attrs: { title: folder } }, [shown, h('span', { cls: 'crd-added', text: text(meta.added) })])];
   }
 
   function post1(type, card, extra) {
@@ -399,11 +406,13 @@
     const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
-    node.append(header, ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
-    if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-    node.append(...editActions(card), ...riskLine(card));
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
-    node.append(...body(card, node, busy));
+    const preview = isObject(card.preview) ? [rowsBlock(card.preview.rows, card.preview.more, 'crd-preview')] : [];
+    const parts = [...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card), ...preview, ...editActions(card), ...riskLine(card), ...body(card, node, busy)];
+    // What is read scrolls by itself; what is pressed (from the first row of buttons or the note on) stays below it, so neither covers the other.
+    const press = parts.findIndex((part) => /\bcrd-(options|actions|note)\b/.test(part.className));
+    const at = press < 0 ? parts.length : press;
+    node.append(header, h('div', { cls: 'crd-scroll' }, parts.slice(0, at)), ...parts.slice(at));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }
@@ -440,13 +449,78 @@
     return wrap;
   }
 
+  // ---------- the drafts: what the user chose or typed and did not send ----------
+
+  const stored = shared.api?.getState()?.cardDrafts;
+  /** By card id: `{ values, noteOpen }`, `values` in the document order of the card's inputs. */
+  const drafts = new Map(list(stored).filter((d) => Array.isArray(d) && typeof d[0] === 'string' && isObject(d[1])));
+
+  const isCheck = (control) => control.type === 'radio' || control.type === 'checkbox';
+  const fields = (node) => [...node.querySelectorAll('input, textarea')];
+
+  function keepDrafts() {
+    for (const id of drafts.keys()) {
+      if (drafts.size <= MAX_DRAFTS) break;
+      drafts.delete(id);
+    }
+    shared.remember?.({ cardDrafts: [...drafts] });
+  }
+
+  function saveDraft(node) {
+    const id = node.getAttribute('data-id');
+    const values = fields(node).map((control) => (isCheck(control) ? control.checked : control.value));
+    const note = node.querySelector('.crd-note-row');
+    drafts.delete(id);
+    if (values.some(Boolean)) drafts.set(id, { values, noteOpen: Boolean(note && !note.hidden) });
+    keepDrafts();
+  }
+
+  function restoreDraft(node, id) {
+    const draft = drafts.get(id);
+    if (!draft) return;
+    fields(node).forEach((control, i) => {
+      const value = list(draft.values)[i];
+      if (isCheck(control)) control.checked = value === true;
+      else control.value = text(value);
+    });
+    const note = node.querySelector('.crd-note-row');
+    if (note && draft.noteOpen === true) note.hidden = false;
+  }
+
+  function dropDraft(id) {
+    if (drafts.delete(id)) keepDrafts();
+  }
+
   // ---------- the list, the bar and the announcements ----------
 
+  /** Where the focus is inside `node` (undefined when it is elsewhere): its place among the focusable parts and the caret. */
+  function focusIn(node) {
+    const active = document.activeElement;
+    if (!node || !active || !node.contains(active)) return undefined;
+    return { index: [...node.querySelectorAll(FOCUSABLE)].indexOf(active), start: active.selectionStart, end: active.selectionEnd };
+  }
+
+  function focusBack(node, held) {
+    const target = node.querySelectorAll(FOCUSABLE)[held.index];
+    if (!target || target.disabled) {
+      node.tabIndex = -1;
+      node.focus({ preventScroll: true });
+      return;
+    }
+    target.focus({ preventScroll: true });
+    if (typeof held.start === 'number') target.setSelectionRange(held.start, held.end);
+  }
+
   function draw(entry) {
-    const node = OPEN_STATES.includes(entry.card.state) ? openCard(entry.card) : collapsed(entry);
+    const open = OPEN_STATES.includes(entry.card.state);
+    const held = focusIn(entry.node);
+    const node = open ? openCard(entry.card) : collapsed(entry);
+    if (open) restoreDraft(node, entry.card.id);
+    else dropDraft(entry.card.id);
     if (entry.node) entry.node.replaceWith(node);
     else el.list.append(node);
     entry.node = node;
+    if (held) focusBack(node, held);
     refresh();
   }
 
@@ -631,6 +705,12 @@
     handlers[msg.type](msg);
   });
   el.review.addEventListener('click', review);
+  const onDraft = (event) => {
+    const node = event.target.closest('.crd-card');
+    if (node) saveDraft(node);
+  };
+  el.list.addEventListener('input', onDraft);
+  el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
 }());

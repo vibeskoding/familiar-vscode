@@ -11,8 +11,8 @@
 //   7 the only write into a session that waits is `answer` (decision D-9a): one key of the closed table of answer-keys.js, after two pre-flights;
 //   8 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
 //     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
-// Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session lays out at the smallest size
-// among its attached clients, so the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
+// Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session takes the size of the client
+// that attached or resized last, so the adapter attaches at the session's own size, and the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
 // and is disposed as soon as the last one has finished and the CLI has taken its bytes. Operations that arrive while it is attached join it
 // (one burst, one attach; the per-session chain keeps their order). Only a terminal the user asked to see (Open in terminal, rewind, a
 // dialog left open) is kept. A terminal that someone detached can never turn into agent view and start a new session on the next paste.
@@ -96,7 +96,7 @@ class InputChannel {
    * resolves `{ jobId, cwd, state, waitingFor }` from a fresh `claude agents --json`, or undefined when no live job exists;
    * `checkText(sessionId, text)` resolves `{ ok, name?, cls? }` (input-commands.check against the session's own list);
    * `onDelivery(sessionId, clientId, state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panel.
-   * `keepWhileWorking`: keep a terminal that is wide (POSIX: it cannot shrink another client) while its session runs a turn, so Stop writes Esc
+   * `keepWhileWorking`: keep a terminal that cannot change another client (POSIX: it has the session's size and closes itself when that changes) while its session runs a turn, so Stop writes Esc
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */

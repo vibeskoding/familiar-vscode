@@ -173,7 +173,8 @@ test('file.open and file.stat: the host validates the type and the size of what 
     w.open('x'.repeat(32768));
     w.open('src/a.js', { line: 'one' });
     w.open('src/a.js', { line: -1 });
-    w.panel.send({ v: 1, type: 'file.stat', path: 7 });
+    w.panel.send({ v: 1, type: 'file.stat', paths: [7] });
+    w.panel.send({ v: 1, type: 'file.stat', paths: 'src/a.js' });
     await new Promise((r) => setTimeout(r, 150));
     assert.deepEqual([w.files, w.dirs, w.panel.got('file.notice'), w.panel.got('file.stat')], [[], [], [], []]);
     assert.equal(protocol.parseInbound({ v: 1, type: 'file.open', path: 'a'.repeat(32767) }).ok, true);
@@ -188,9 +189,11 @@ test('file.stat: exists, dir and missing; a symlink reports its target; answers 
     let looks = 0;
     const inner = w.t.panels.transcripts.stats.look;
     w.t.panels.transcripts.stats.look = (abs) => { looks += 1; return inner(abs); };
-    for (const p of ['src/a.js', 'src/', 'src/none.js', 'link/secret.txt', 'src/a.js']) w.panel.send({ v: 1, type: 'file.stat', path: p });
-    await waitFor(() => w.panel.got('file.stat').length === 5, 'five answers');
-    const by = (p) => w.panel.got('file.stat').find((m) => m.path === p);
+    w.panel.send({ v: 1, type: 'file.stat', paths: ['src/a.js', 'src/', 'src/none.js', 'link/secret.txt', 'src/a.js'] });
+    await waitFor(() => w.panel.got('file.stat').length === 1, 'one answer for the batch');
+    const { results } = w.panel.got('file.stat')[0];
+    assert.equal(results.length, 5);
+    const by = (p) => results.find((m) => m.path === p);
     assert.equal(by('src/a.js').state, 'exists');
     assert.equal(by('src/').state, 'dir');
     assert.equal(by('src/none.js').state, 'missing');
@@ -219,6 +222,31 @@ test('the default opener: a file goes through vscode.open at its line, in a colu
     assert.equal(ran[0][2].viewColumn, -2);
     assert.equal(ran[0][2].selection.start.line, 2);
     assert.equal(ran[0][2].selection.start.character, 1);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('code.open: the block text opens as an untitled document in the editor language of the fence word', async () => {
+  const w = await world();
+  try {
+    const opened = [];
+    w.t.panels.transcripts.open.code = async (text, language) => { opened.push([text, language]); };
+    w.panel.send({ v: 1, type: 'code.open', text: 'echo 1\n', language: 'sh' });
+    w.panel.send({ v: 1, type: 'code.open', text: 'x' });
+    w.panel.send({ v: 1, type: 'code.open', text: 'x', language: 'y'.repeat(25) });
+    await waitFor(() => opened.length === 2, 'two documents');
+    assert.deepEqual(opened, [['echo 1\n', 'shellscript'], ['x', '']]);
+  } finally {
+    w.t.cleanup();
+  }
+});
+
+test('file.paths: it carries the multi-cursor setting, which picks the modifier that opens a link', async () => {
+  const w = await world();
+  try {
+    await waitFor(() => w.panel.got('file.paths').length, 'file.paths');
+    assert.equal(w.panel.got('file.paths')[0].multiCursor, 'alt');
   } finally {
     w.t.cleanup();
   }

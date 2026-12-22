@@ -3,12 +3,14 @@
 // FC-CRD-09 as a small state machine, and the page's view of a card. Everything here is data in, data out; the host (src/vscode/
 // panel-cards.js) wires it to the spool and the page. Complexity: O(size of the request) to build a card, O(cards) for a lookup in a
 // store, and a store keeps at most `maxHistory` resolved cards besides the pending ones.
+const os = require('os');
 const nodePath = require('path');
 const text = require('./text');
 const hook = require('./hook-protocol');
 const risk = require('./card-risk');
 const logic = require('./card-logic');
 const { copy } = require('./card-copy');
+const { dirParts } = require('./header-dir');
 
 /**
  * A request whose input text is longer than this is drawn as a large card: the head and the tail of the text, how many characters are
@@ -144,11 +146,17 @@ function headTail(value) {
 /** The characters of a request's input, counted without building a second copy for the common small case. */
 const inputChars = (toolInput) => JSON.stringify(toolInput).length;
 
+/** `folder` as the card shows it: `~/…` under the home folder, as the header does. */
+function shownFolder(folder, home) {
+  const parts = dirParts(folder, { home });
+  return parts ? `${parts.parent}${parts.name}` : folder;
+}
+
 /**
  * `{ title, input, fields, preview?, meta?, partial?, risks, edit, large? }` of a permission request. A request longer than MAX_INPUT_CHARS is
  * drawn as its head and tail (`large: { hidden }`), with the hidden fields left to the editor.
  */
-function permissionBody(request, folders) {
+function permissionBody(request, folders, home) {
   const { toolName, toolInput } = request;
   const target = risk.targetOf(toolName, toolInput);
   const command = risk.rawCommand(toolName, toolInput);
@@ -170,7 +178,7 @@ function permissionBody(request, folders) {
     body.title = copy('card.edit.title', { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS) || target });
     body.preview = { rows: preview.rows, more: preview.more };
     body.partial = preview.partial;
-    body.meta = { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS), folder: text.cleanDisplay(nodePath.dirname(target), TITLE_CHARS), added: copy('card.edit.added', { n: preview.added }) };
+    body.meta = { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS), folder: text.cleanDisplay(shownFolder(nodePath.dirname(target), home), TITLE_CHARS), added: copy('card.edit.added', { n: preview.added }) };
   } else body.title = copy('card.tool.title', { tool: text.cleanDisplay(toolName, 60) });
   body.risks = risk.risks({ toolName, toolInput, cwd: request.cwd, folders });
   body.edit = edit;
@@ -206,7 +214,7 @@ const RAW_OPTIONS = Object.freeze([{ key: 'no', label: copy('card.opt.no') }, { 
  * request is a large card (`large: { hidden }`): head and tail, Deny at once, and no grant until the full text was opened (`item.opened`).
  * A request that does not fit its form (a malformed question or plan) is a raw card: the text it sent, and only Deny.
  */
-function build({ id, request, folders = [] }) {
+function build({ id, request, folders = [], home = os.homedir() }) {
   const kind = hook.kindOf(request.toolName);
   const card = { id, sessionId: request.sessionId, kind, toolName: request.toolName, request, state: 'pending', outcome: undefined, client: undefined, t: idMs(id), large: undefined, opened: false, view: undefined, subject: '' };
   const raw = () => {
@@ -218,7 +226,7 @@ function build({ id, request, folders = [] }) {
     return card;
   };
   if (kind === 'permission') {
-    const body = permissionBody(request, folders);
+    const body = permissionBody(request, folders, home);
     card.large = body.large;
     card.subject = text.cleanDisplay(body.input, SUBJECT_CHARS);
     card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit || body.large !== undefined, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };

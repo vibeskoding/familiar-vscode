@@ -7,7 +7,7 @@ const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
-const { summarize } = require('../core/tool-summary');
+const { summarize, phrase } = require('../core/tool-summary');
 const format = require('../core/panel-format');
 const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
@@ -82,12 +82,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon('discard'));
   }
 
-  /** What a user message adds when the pointer or focus first reaches it: the Rewind icon in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
+  /**
+   * The row of a user message, under its bubble: Rewind and the time. It is built when the pointer or focus first reaches the message (DOM budget;
+   * a screen reader gets the time from the bubble's description); the item reserves its room at all times, so nothing moves when it shows.
+   */
   function reachUser(bubble, item) {
-    const row = bubble.parentElement;
-    if (!bubble.querySelector('.rewind')) bubble.prepend(rewindButton());
-    const when = item && !row.querySelector(':scope > .msg-time') ? stamp(item.ts) : undefined;
-    if (when) row.append(when);
+    const message = bubble.parentElement;
+    if (message.querySelector(':scope > .user-row')) return;
+    message.append(h('div', { class: 'user-row' }, rewindButton(), item ? stamp(item.ts) : undefined));
   }
 
   const sentAt = (ms) => (time(ms) ? t('trn.user.time.aria', { time: clock(ms) }) : undefined);
@@ -135,7 +137,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     for (const match of text.matchAll(MENTION)) {
       const start = match.index + match[1].length;
       if (start > at) out.push(...pathNodes(text.slice(at, start)));
-      out.push(h('span', { class: 'mention', text: match[2] }));
+      out.push(ui.files ? ui.files.mention(match[2]) : h('span', { class: 'mention', text: match[2] }));
       at = start + match[2].length;
     }
     if (at < text.length) out.push(...pathNodes(text.slice(at)));
@@ -303,6 +305,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    * the last one and the session works.
    */
   const running = (item, r) => r.state === 'pending' && (r.bg ? ui.live : ui.workingLast(item.i));
+  /**
+   * A call with no result while the session is alive, the transcript ends on it and nothing works: it waits for the reader (a permission prompt)
+   * and is not done. A background call never waits.
+   */
+  const waiting = (item, r) => r.state === 'pending' && !r.bg && ui.live && !ui.working && item.i === ui.lastIndex;
   /** A hidden-tag block that came with a tool result (text a file or a page put in front of the model): a collapsed muted line, the text one click away. */
   function systemNote(item, index, k, note) {
     const key = `s${item.i}:${index}:${k}`;
@@ -327,7 +334,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
     const expandable = Boolean(r.body) || Boolean(r.hook) || r.big || (r.kind === 'agent' && Boolean(agentBody));
-    const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
+    const state = r.state === 'pending' ? (running(item, r) ? 'running' : waiting(item, r) ? 'waiting' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const descText = descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc;
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc }, ...pathNodes(descText));
@@ -350,7 +357,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
-      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
+      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t, pathNodes)));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }), ...largeBody(item, r.bigRec, r.big));
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
@@ -397,21 +404,24 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const rows = [...view.drawable, ...view.stubs];
     const live = rows.filter((r) => running(item, r)).length;
     const isRunning = live > 0;
-    const sum = summarize(rows, t);
+    const held = rows.filter((r) => waiting(item, r)).length;
+    // What waits has changed nothing yet: it is left out of the words and the figures of what was done.
+    const sum = summarize(rows.filter((r) => !waiting(item, r)), t);
+    const state = isRunning ? 'running' : held ? 'waiting' : 'done';
     // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
-    const open = ui.openGroups.has(item.i) || (isRunning && !collapsing(item) && !ui.closedGroups.has(item.i));
+    const open = ui.openGroups.has(item.i) || ((isRunning || held > 0) && !collapsing(item) && !ui.closedGroups.has(item.i));
     const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
-    const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const sentence = sum.sentence || (held ? phrase(t('tool.sum.waiting'), held) : rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const thinkOnly = rows.length > 0 && rows.every((r) => r.kind === 'think');
     const head = h('button', { type: 'button', class: `group-head${thinkOnly ? ' think-only' : ''}`, 'data-act': 'group', 'aria-expanded': String(open) },
-      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': isRunning ? 'running' : 'done', 'aria-hidden': 'true' }),
+      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': state, 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
       sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
       h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
-        isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined),
+        isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined, held && sum.count ? dotted('running-count', t('tool.waiting.n', { n: held })) : undefined),
       icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
-    const wrap = h('div', { class: 'tx-item group', 'data-state': isRunning ? 'running' : 'done' }, head);
+    const wrap = h('div', { class: 'tx-item group', 'data-state': state }, head);
     if (open) {
       // At most `limit` full rows are in the DOM; the rest of the group is one button away (rows already fetched show at once, the others are
       // read from the file a page at a time), so no call of a group is ever out of reach.
@@ -420,7 +430,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, at.length ? at[i] : i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
+      if (state === 'done') list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
       wrap.append(list);
     } else if (peek.length) {
       wrap.append(h('div', { class: 'group-rows peek', role: 'list' }, peek.map((r, i) => row(item, r, i))));

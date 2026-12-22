@@ -9,22 +9,28 @@
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { safeUrl } = require('../core/panel-links');
+const { foldLoose } = require('../core/chat-fold');
 const view = require('../core/digest-view');
+const { fitText, toggleButton } = require('./inline-clamp');
+const { svg } = require('../core/panel-icons');
 const { needsReview } = require('../core/digest-text');
 
-const COLLAPSED = new Set(['answered', 'elsewhere', 'undone', 'seen', 'superseded']);
+const COLLAPSED = new Set(['answered', 'elsewhere', 'undone', 'superseded']);
 const WITH_OPTIONS = new Set(['open', 'sending']);
 const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+/** The message each row action posts. */
+const POSTS = Object.freeze({ undo: 'digest.undo', seen: 'digest.seen', explain: 'digest.explain', retry: 'digest.retry' });
 /** A second click on the same row inside this window is the same click (AC-17: two clicks 20 ms apart send one message). */
 const DOUBLE_CLICK_MS = 400;
 
 /** What the page remembers per key, shared by the dialog and the inline cards: the option last clicked, the keys opened, option page sizes, tab stops, click times. */
-const newRowUi = () => ({ picks: new Map(), expanded: new Set(), limits: new Map(), rove: new Map(), clicked: new Map(), advance: undefined });
+const newRowUi = () => ({ picks: new Map(), expanded: new Set(), limits: new Map(), rove: new Map(), clicked: new Map(), advance: undefined, words: [] });
 
 /**
- * `env`: `{ t(key, vars), locale, ui, renderMarkdown? }`, `renderMarkdown(source)` is the panel's own renderer (a closed list of safe tags; the text of an item is drawn through it, hidden characters spelled out first), `ui` from `newRowUi()`: `picks` (key to the option index last clicked), `expanded` (a Set of keys, and
+ * `env`: `{ t(key, vars), locale, ui, renderMarkdown?, onFit? }`, `renderMarkdown(source)` is the panel's own renderer (a closed list of safe tags; the text of an item is drawn through it, hidden characters spelled out first), `ui` from `newRowUi()`: `picks` (key to the option index last clicked), `expanded` (a Set of keys, and
  * `<key>:text` for a text opened past its clamp), `limits` (key to the option page size), `rove` (key to the option index that holds the tab
- * stop), `clicked` (key to time), `advance` (the key a keyboard answer came from). Returns `{ make, patch, showSends, bind }`.
+ * stop), `clicked` (key to time), `advance` (the key a keyboard answer came from), `words` (the folded words being searched: rows show what
+ * matches). Returns `{ make, patch, fit, showSends, bind }`.
  */
 function createRowKit(env) {
   const { t, ui } = env;
@@ -49,7 +55,6 @@ function createRowKit(env) {
       case 'answered': return t('digest.state.answered', { text: answer });
       case 'elsewhere': return t('digest.state.elsewhere', { text: answer });
       case 'undone': return t('digest.state.undone');
-      case 'seen': return t('digest.state.seen');
       default: return t('digest.state.superseded');
     }
   }
@@ -121,22 +126,61 @@ function createRowKit(env) {
     return markup(node, env.renderMarkdown(view.spellHidden(text)));
   }
 
-  /** The item text, clamped to 3 lines with Show more at the end of the clamp; a measured pass (`fit`) hides the toggle when nothing is cut. */
-  function textBlock(row) {
-    const long = view.isLongText(row.text);
-    const open = ui.expanded.has(`${row.key}:text`);
-    const node = drawText(h('div', { class: `dgs-text dgs-md${long && !open ? ' dgs-clamp' : ''}` }), row.text);
-    const kids = [node];
-    if (long) kids.push(h('button', { type: 'button', class: 'mini-button dgs-link dgs-more', 'data-act': 'text-toggle', 'data-fid': 'text-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
-    return h('div', { class: 'dgs-bodytext' }, kids);
+  /** The clamped texts drawn: what each needs to be fitted again. */
+  const clamps = new WeakMap();
+  const widths = new WeakMap();
+  // A new row has no layout until it is placed, and the panel can change width: both show as a width change of the text's box.
+  const resized = new ResizeObserver((observed) => {
+    for (const { target, contentRect } of observed) {
+      if (widths.get(target) === contentRect.width) continue;
+      widths.set(target, contentRect.width);
+      // Outside the observer's own callback: the fit changes the height it watches.
+      requestAnimationFrame(() => fitClamp(target));
+    }
+  });
+
+  /** True when a searched word is only in the part of `all` past its first `count` characters. O(words x length). */
+  function cutOff(all, count) {
+    const folded = foldLoose(all);
+    return ui.words.some((word) => folded.indexOf(word) >= 0 && folded.slice(0, count).indexOf(word) < 0);
   }
 
-  /** The meta line: id, age and a muted tag on the left; Undo and Seen as small buttons at the right (decisions that stand). */
+  function fitClamp(wrap) {
+    const clamp = clamps.get(wrap);
+    if (clamp) fitText(wrap.firstElementChild, { full: clamp.full, button: clamp.button, open: ui.expanded.has(clamp.key), hidden: ui.words.length ? cutOff : undefined });
+    // A fit draws the text anew: whatever pointed into the old nodes (the search marks) has to be made again.
+    if (clamp && env.onFit) env.onFit();
+  }
+
+  /** `node` in a box that fits it to 3 lines, with `act` as its Show more or Show less button after the last word. */
+  function clamped(node, key, act) {
+    const wrap = h('div', { class: 'dgs-bodytext' }, node);
+    const button = toggleButton({ act, more: t('digest.text.more'), less: t('digest.text.less') });
+    clamps.set(wrap, { full: node.cloneNode(true), button, key });
+    if (!ui.expanded.has(key)) node.classList.add('dgs-clamp');
+    resized.observe(wrap);
+    return wrap;
+  }
+
+  /** The item text; a long one is clamped to 3 lines. */
+  function textBlock(row) {
+    const node = drawText(h('div', { class: 'dgs-text dgs-md' }), row.text);
+    return view.isLongText(row.text) ? clamped(node, `${row.key}:text`, 'text-toggle') : h('div', { class: 'dgs-bodytext' }, node);
+  }
+
+  /** Fit every clamped text of `entry` to the layout and the search as they are now. */
+  function fit(entry) {
+    for (const wrap of entry.item.querySelectorAll('.dgs-bodytext')) fitClamp(wrap);
+  }
+
+  /** The meta line: id, age and a muted tag on the left; the row's actions as small icon buttons at the right. */
   function metaLine(row, now, entry) {
     entry.age = ageEl(row, now);
     const kids = [h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), entry.age];
-    if (row.tag === 'text') kids.push(h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), h('span', { class: 'dgs-tagtext', text: t('digest.tag.text') }));
-    if (row.kind === 'decision' && !COLLAPSED.has(row.state) && row.state !== 'sending') kids.push(decidedActions(row));
+    if (row.tag === 'text') kids.push(h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), h('span', { class: 'dgs-tagtext', title: t('digest.tag.text'), text: t('digest.tag.text') }));
+    if (row.asked) kids.push(h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), h('span', { class: 'dgs-asked', role: 'status', text: t('digest.explain.asked') }));
+    // Every decision and every waiting question can be explained; a replaced version cannot.
+    if (row.state !== 'superseded' && (row.kind === 'decision' || row.section === 'waiting')) kids.push(rowActions(row));
     return h('div', { class: 'dgs-meta', id: entry.headId }, kids);
   }
 
@@ -150,15 +194,35 @@ function createRowKit(env) {
     return [line];
   }
 
-  /** Undo puts `undo #n` in the composer (two steps: the second is the user's Send, owner decision Q-D2); Seen is local and sends nothing. */
-  function decidedActions(row) {
+  const GLYPHS = Object.freeze({ undo: 'discard', seen: 'check', explain: 'help' });
+  const iconButton = (act, name, tip) => markup(h('button', { type: 'button', class: 'dgs-act', 'data-act': act, 'data-fid': act, 'aria-label': name, title: tip }), svg(GLYPHS[act]));
+
+  /** Explain asks the agent for a plain explanation; while one is awaited the button is off. */
+  function explainButton(row) {
+    const button = iconButton('explain', `${t('digest.explain')} ${idOf(row)}`, t('digest.explain'));
+    if (row.asked) button.setAttribute('aria-disabled', 'true');
+    return button;
+  }
+
+  /**
+   * Undo puts `undo #n` in the composer (two steps: the second is the user's Send, owner decision Q-D2); Explain sends a request to have the
+   * item explained; Seen is local, sends nothing and is final: its check turns green and stays.
+   */
+  function rowActions(row) {
+    const standing = row.kind === 'decision' && !COLLAPSED.has(row.state) && row.state !== 'sending';
     const kids = [];
-    if (row.undoable) {
-      const undo = h('button', { type: 'button', class: 'mini-button dgs-act', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
-      if (row.undoText) undo.title = t('digest.sends', { text: row.undoText });
-      kids.push(undo);
+    if (standing && row.undoable) kids.push(iconButton('undo', `${t('digest.undo')} ${idOf(row)}`, row.undoText ? t('digest.sends', { text: row.undoText }) : t('digest.undo')));
+    kids.push(explainButton(row));
+    if (standing) {
+      const done = row.state === 'seen';
+      const label = done ? t('digest.state.seen') : t('digest.seen.mark');
+      const seen = iconButton('seen', `${label} ${idOf(row)}`, label);
+      if (done) {
+        seen.setAttribute('aria-disabled', 'true');
+        seen.dataset.done = '';
+      }
+      kids.push(seen);
     }
-    kids.push(h('button', { type: 'button', class: 'mini-button dgs-act', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
     return h('div', { class: 'dgs-acts' }, kids);
   }
 
@@ -173,11 +237,8 @@ function createRowKit(env) {
   /** The whole answer of an answered row (the summary line is one line; nothing is cut, a long answer is clamped with Show more). */
   function answerBlock(row) {
     if (!row.answer) return [];
-    const open = ui.expanded.has(`${row.key}:answer`);
-    const long = view.isLong(row.answer);
-    const kids = [textEl('p', `dgs-line dgs-answer${long && !open ? ' dgs-clamp' : ''}`, row.answer)];
-    if (long) kids.push(h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'answer-toggle', 'data-fid': 'answer-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
-    return kids;
+    const node = textEl('p', 'dgs-line dgs-answer', row.answer);
+    return [view.isLong(row.answer) ? clamped(node, `${row.key}:answer`, 'answer-toggle') : node];
   }
 
   function full(row, entry, now) {
@@ -201,15 +262,6 @@ function createRowKit(env) {
     return kids;
   }
 
-  /** Hide the Show more toggle of a clamped text that is not cut (one measured pass per rebuilt row, after it is in the page). */
-  function fit(entry) {
-    const text = entry.item.querySelector('.dgs-text.dgs-clamp');
-    const toggle = entry.item.querySelector('[data-act="text-toggle"]');
-    if (text && toggle && text.clientHeight > 0) toggle.hidden = text.scrollHeight <= text.clientHeight + 1;
-  }
-
-  const scheduleFit = (entry) => requestAnimationFrame(() => fit(entry));
-
   // ---------- the item ----------
 
   /** A new, empty entry for `row`; `patch` fills it. */
@@ -222,7 +274,7 @@ function createRowKit(env) {
 
   const signature = (row, collapsed, expanded) => JSON.stringify([
     row.state, row.canSend, row.why, row.answer, row.text, row.choice, row.evidence, row.tag, row.undoable, row.undoText, row.n, row.id, row.at,
-    row.options, row.stale, ui.expanded.has(`${row.key}:labels`), ui.expanded.has(`${row.key}:answer`), ui.picks.get(row.key), ui.limits.get(row.key), ui.rove.get(row.key), collapsed, expanded, ui.expanded.has(`${row.key}:text`),
+    row.options, row.stale, row.asked, row.section, ui.expanded.has(`${row.key}:labels`), ui.expanded.has(`${row.key}:answer`), ui.picks.get(row.key), ui.limits.get(row.key), ui.rove.get(row.key), collapsed, expanded, ui.expanded.has(`${row.key}:text`),
   ]);
 
   /** Where the focus is inside `item` (its `data-fid`), so a rebuild can put it back. */
@@ -240,7 +292,8 @@ function createRowKit(env) {
   /** Make `entry` show `row` at `now`; unchanged rows cost nothing. Returns true when the inside was rebuilt. */
   function patch(entry, row, now) {
     const collapsed = COLLAPSED.has(row.state);
-    const expanded = collapsed && ui.expanded.has(row.key);
+    // A search shows what it matched, so a one-line row opens while one runs.
+    const expanded = collapsed && (ui.expanded.has(row.key) || ui.words.length > 0);
     const sig = signature(row, collapsed, expanded);
     entry.item.dataset.state = row.state;
     entry.item.dataset.kind = row.kind;
@@ -263,7 +316,8 @@ function createRowKit(env) {
       entry.item.append(...full(row, entry, now));
       entry.item.setAttribute('aria-label', t(row.kind === 'decision' ? 'digest.row.aria.decision' : 'digest.row.aria', { id: row.kind === 'decision' ? row.n : row.id, text: view.nameOf(row.text) }));
     }
-    scheduleFit(entry);
+    // A row already on screen is fitted at once, so its button exists for the focus to return to; a new one when it gets its layout.
+    if (entry.item.isConnected) fit(entry);
     restoreFocus(entry, focus);
     return true;
   }
@@ -338,8 +392,9 @@ function createRowKit(env) {
         post('digest.other', { key: row.key, rev: row.rev });
         if (ctx.onOther) ctx.onOther();
         return;
-      } else if (['undo', 'seen', 'retry'].includes(act)) {
-        post(`digest.${act}`, { key: row.key, rev: row.rev });
+      } else if ((act === 'seen' && row.state === 'seen') || (act === 'explain' && row.asked)) return;
+      else if (Object.hasOwn(POSTS, act)) {
+        post(POSTS[act], { key: row.key, rev: row.rev });
         return;
       } else return;
       rerender(row);
@@ -395,7 +450,7 @@ function createRowKit(env) {
     };
   }
 
-  return { make, patch, showSends, bind };
+  return { make, patch, fit, showSends, bind };
 }
 
 module.exports = { createRowKit, newRowUi, COLLAPSED, DOUBLE_CLICK_MS };

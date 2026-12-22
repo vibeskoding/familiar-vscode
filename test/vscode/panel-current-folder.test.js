@@ -53,10 +53,9 @@ test('a cd into a repository shows the folder and the short sha within 1 s; a pa
     const entry = t.panels.entries.get(sid(1));
     assert.equal(entry.state.cwd, launch, 'the job folder, which finds the transcript, is unchanged');
 
-    panel.send({ v: 1, type: 'file.stat', path: 'README.md' });
-    panel.send({ v: 1, type: 'file.stat', path: 'NOTES.md' });
-    await waitFor(() => panel.got('file.stat').length === 2, 'the two answers');
-    assert.deepEqual(panel.got('file.stat').map((m) => [m.path, m.state]).sort(), [['NOTES.md', 'exists'], ['README.md', 'exists']], 'relative to the current folder, else to the job folder');
+    panel.send({ v: 1, type: 'file.stat', paths: ['README.md', 'NOTES.md'] });
+    await waitFor(() => panel.got('file.stat').length === 1, 'the answer');
+    assert.deepEqual(panel.got('file.stat')[0].results.map((m) => [m.path, m.state]).sort(), [['NOTES.md', 'exists'], ['README.md', 'exists']], 'relative to the current folder, else to the job folder');
 
     panel.send({ v: 1, type: 'header.act', action: 'reveal' });
     await waitFor(() => t.fake.state.executed.some(([id]) => id === 'revealFileInOS'), 'the reveal');

@@ -315,6 +315,10 @@ class ChatPanels {
       this.preview.serialize(),
       this.planReview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
+      // The modifier that opens a link follows the editor's multi-cursor setting, at once.
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
+      }),
       this.events,
       this.stream,
       vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),

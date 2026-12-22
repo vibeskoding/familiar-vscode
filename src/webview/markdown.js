@@ -9,7 +9,8 @@ const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
-const { scanPaths, pathOf } = require('../core/path-scan');
+const { scanPaths, codePathOf } = require('../core/path-scan');
+const { fenceInfo } = require('../core/code-language');
 const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
 const { langOf } = require('./renderers/detect-input');
@@ -83,7 +84,8 @@ function createRenderer(t, { parse, files } = {}) {
     if (drawn !== undefined) return drawn;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
     const digest = String(lang || '').trim() === DIGEST_TAG && closed;
-    return codeBox({ text, lang: language, digest, t, escapeHtml });
+    const named = fenceInfo(lang);
+    return codeBox({ text, lang: named.language, file: named.file, files, digest, t, escapeHtml });
   };
   const marked = new Marked({
     gfm: true,
@@ -110,7 +112,7 @@ function createRenderer(t, { parse, files } = {}) {
         return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files);
       },
       codespan: ({ text }) => {
-        const hit = files && !inLink ? pathOf(text) : undefined;
+        const hit = files && !inLink ? codePathOf(text) : undefined;
         return keptWhole(inCell, text, hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`);
       },
       code: codeBlock,

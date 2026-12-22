@@ -23,6 +23,15 @@
     api.setState(state);
   }
 
+  /** What only the page holds (unsent text): the host's `init` and `state` messages replace the saved state, never these. */
+  const PAGE_KEYS = Object.freeze(['cardDrafts', 'sqDraft', 'queueDraft']);
+
+  function replaceState(next) {
+    const kept = PAGE_KEYS.filter((key) => state[key] !== undefined).map((key) => [key, state[key]]);
+    state = { ...next, ...Object.fromEntries(kept) };
+    api.setState(state);
+  }
+
   // The sprite holds the icons the page's markup uses; the others are data in the sprite's `data-spare` attribute and get their symbol the first time a script draws them.
   let spare;
   function ensureIcon(name) {
@@ -168,8 +177,7 @@
   const handlers = {
     init(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
       showTitle(state.title);
       showPane(state.bookmarksOpen === true);
       showDiff(msg.diff);
@@ -183,8 +191,7 @@
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
     },
   };
 

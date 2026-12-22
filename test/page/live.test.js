@@ -299,10 +299,10 @@ test('LV-12 branch and PR status: a branch name, then a pull request, then a cha
   const { page, done } = await open(t);
   try {
     assert.equal(await read(page, "document.getElementById('gt-branch').hidden"), true);
-    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/one', detached: false }, pr: null }, "!document.getElementById('gt-branch').hidden && document.getElementById('gt-branch-text').textContent === 'feat/one'"), 'branch');
+    assertLive(await liveAfter(page, { type: 'header.git', tree: null, branch: { name: 'feat/one', detached: false }, pr: null }, "!document.getElementById('gt-branch').hidden && document.getElementById('gt-branch-text').textContent === 'feat/one'"), 'branch');
     assert.equal(await read(page, "document.getElementById('gt-pr').hidden"), true);
-    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/one', detached: false }, pr: { number: 42, state: 'OPEN', draft: false } }, "!document.getElementById('gt-pr').hidden && document.getElementById('gt-pr-text').textContent.includes('42')"), 'pull request');
-    assertLive(await liveAfter(page, { type: 'header.git', linked: false, branch: { name: 'feat/two', detached: false }, pr: null }, "document.getElementById('gt-branch-text').textContent === 'feat/two' && document.getElementById('gt-pr').hidden"), 'branch change');
+    assertLive(await liveAfter(page, { type: 'header.git', tree: null, branch: { name: 'feat/one', detached: false }, pr: { number: 42, state: 'open' } }, "!document.getElementById('gt-pr').hidden && document.getElementById('gt-pr-text').textContent.includes('42')"), 'pull request');
+    assertLive(await liveAfter(page, { type: 'header.git', tree: null, branch: { name: 'feat/two', detached: false }, pr: null }, "document.getElementById('gt-branch-text').textContent === 'feat/two' && document.getElementById('gt-pr').hidden"), 'branch change');
   } finally {
     await done();
   }

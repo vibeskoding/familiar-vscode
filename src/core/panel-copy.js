@@ -4,11 +4,13 @@
 
 const composerCopy = require('./composer-copy');
 const agentsCopy = require('./agents-copy');
+const digestCopy = require('./digest-copy');
 const sqCopy = require('./sq-copy');
 
 const COPY = Object.freeze({
   ...composerCopy.COPY,
   ...agentsCopy.COPY,
+  ...digestCopy.COPY,
   ...sqCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
@@ -283,7 +285,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

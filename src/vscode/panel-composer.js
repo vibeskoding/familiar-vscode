@@ -127,6 +127,7 @@ class PanelComposer {
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
     this.images = images;
     this.life = life;

@@ -47,6 +47,73 @@ async function withQueue(run) {
 
 const item = (id, extra = {}) => ({ id, text: id, files: [], named: [], ...extra });
 
+test('two windows sharing one saved state write a held item once, whichever pumps first', () => withQueue(async (PanelQueue) => {
+  const shared = { memento: sharedMemento(), claimsDir: tempDir('test-queue-claims-') };
+  await shared.memento.update('familiar.sendQueue', { [sid(1)]: [item('a')] });
+  const one = makeWindow(PanelQueue, shared);
+  const two = makeWindow(PanelQueue, shared);
+  one.queue.onReady(one.entry);
+  two.queue.onReady(two.entry);
+  await Promise.all([one.queue.pump(one.entry), two.queue.pump(two.entry)]);
+  assert.equal(one.sends.length + two.sends.length, 1);
+  await flush();
+  assert.deepEqual(one.ids().concat(two.ids()), []);
+}));
+
+test('a save in one window keeps the items the other added, and an item removed in one window does not come back', () => withQueue(async (PanelQueue) => {
+  const shared = { memento: sharedMemento(), claimsDir: tempDir('test-queue-claims-') };
+  const one = makeWindow(PanelQueue, shared);
+  const two = makeWindow(PanelQueue, shared);
+  one.queue.onReady(one.entry);
+  two.queue.onReady(two.entry);
+  const add = (w, id) => { w.queue.of(w.entry).queue.add(item(id, { manual: true })); w.queue.changed(w.entry); };
+  add(one, 'a');
+  add(two, 'b');
+  add(one, 'c');
+  await flush();
+  assert.deepEqual(one.stored().sort(), ['a', 'b', 'c']);
+
+  // two loads everything afresh, then removes `a`; one's next save must not put it back.
+  const third = makeWindow(PanelQueue, shared);
+  third.queue.onReady(third.entry);
+  await flush();
+  third.queue.remove(third.entry, 'a');
+  add(one, 'd');
+  await flush();
+  assert.deepEqual(one.stored().sort(), ['b', 'c', 'd']);
+  assert.ok(!one.ids().includes('a'), 'the removed item left the other window too');
+}));
+
+test('an item one window wrote and could not confirm stays as that window saved it, when the other saves its stale copy', () => withQueue(async (PanelQueue) => {
+  const shared = { memento: sharedMemento(), claimsDir: tempDir('test-queue-claims-') };
+  await shared.memento.update('familiar.sendQueue', { [sid(1)]: [item('a', { manual: true })] });
+  const one = makeWindow(PanelQueue, shared);
+  const two = makeWindow(PanelQueue, shared);
+  one.queue.onReady(one.entry);
+  two.queue.onReady(two.entry);
+  one.composer.input.send = async () => ({ status: 'failed' });
+  await one.queue.sendNow(one.entry, 'a');
+  two.queue.of(two.entry).queue.add(item('b', { manual: true }));
+  two.queue.changed(two.entry);
+  await flush();
+  const saved = shared.memento.get('familiar.sendQueue')[sid(1)];
+  assert.equal(saved.find((i) => i.id === 'a').unconfirmed, true);
+  assert.deepEqual(two.ids(), ['b']);
+}));
+
+test('a refused send gives the item back to be sent again, by this window or another', () => withQueue(async (PanelQueue) => {
+  const shared = { memento: sharedMemento(), claimsDir: tempDir('test-queue-claims-') };
+  const one = makeWindow(PanelQueue, shared);
+  one.queue.of(one.entry).queue.add(item('a'));
+  const results = [{ status: 'refused', reason: 'waiting' }, { status: 'sent' }];
+  one.composer.input.send = async (id, text, o) => { one.sends.push([text, o.clientId]); return results.shift(); };
+  await one.queue.sendNow(one.entry, 'a');
+  assert.deepEqual(one.ids(), ['a']);
+  await one.queue.sendNow(one.entry, 'a');
+  assert.equal(one.sends.length, 2);
+  assert.deepEqual(one.ids(), []);
+}));
+
 test('a saved item that waited for a compaction comes back not confirmed, and the message behind it goes out', () => withQueue(async (PanelQueue) => {
   const shared = { memento: sharedMemento(), claimsDir: tempDir('test-queue-claims-') };
   await shared.memento.update('familiar.sendQueue', { [sid(1)]: [item('h1', { afterCompaction: true }), item('b')] });

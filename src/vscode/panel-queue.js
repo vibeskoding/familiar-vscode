@@ -6,9 +6,11 @@
 // edited in place, or removed with an undo. Only the window that holds the session for writing sends (a read-only panel never does).
 const logic = require('../core/composer-logic');
 const attachments = require('../core/composer-attachments');
+const path = require('path');
+const { createClaims } = require('../core/auto-compact-claims');
 const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/composer-protocol');
-const { SendQueue } = require('../core/send-queue');
+const { SendQueue, mergeSaved } = require('../core/send-queue');
 const { isWaiting } = require('../core/input-channel');
 const { NOOP } = require('./lifecycle');
 
@@ -42,6 +44,8 @@ class PanelQueue {
     this.timers = timers;
     this.entries = new WeakMap();
     this.live = new Set();
+    /** One claim per item written, shared by every window, so an item two windows hold is written once. */
+    this.claims = createClaims(composer.claimsDir ? path.join(composer.claimsDir, 'queue') : undefined);
     /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
     this.notReady = (entry) => !entry.state.sessionId;
   }
@@ -50,7 +54,7 @@ class PanelQueue {
   of(entry) {
     let held = this.entries.get(entry);
     if (!held) {
-      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0 };
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
       this.entries.set(entry, held);
       this.live.add(entry);
     }
@@ -75,7 +79,11 @@ class PanelQueue {
     if (!held.loaded && sessionId && this.memento) {
       held.loaded = true;
       const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
-      if (Array.isArray(saved)) this.load(entry, new SendQueue(saved).list()).catch(NOOP);
+      if (Array.isArray(saved)) {
+        const list = new SendQueue(saved).list();
+        held.base = new Map(list.map((i) => [i.id, i.sentAt !== undefined || i.unconfirmed === true]));
+        this.load(entry, list).catch(NOOP);
+      }
     }
     this.post(entry);
     this.watch(entry);
@@ -90,11 +98,20 @@ class PanelQueue {
     const sessionId = entry.state.sessionId;
     if (!this.memento || !sessionId) return;
     const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
-    const { queue, outbox } = this.of(entry);
-    const items = [...queue.toJSON(), ...outbox.values()];
+    const held = this.of(entry);
+    const { items, lost, base } = mergeSaved(held.base, Array.isArray(map[sessionId]) ? map[sessionId] : [], [...held.queue.toJSON(), ...held.outbox.values()]);
+    held.base = base;
     if (items.length) map[sessionId] = items;
     else delete map[sessionId];
-    await this.memento.update(QUEUE_KEY, map);
+    const stored = this.memento.update(QUEUE_KEY, map);
+    if (lost.length) {
+      for (const id of lost) {
+        held.queue.remove(id);
+        held.outbox.delete(id);
+      }
+      this.post(entry);
+    }
+    await stored;
   }
 
   changed(entry) {
@@ -225,12 +242,36 @@ class PanelQueue {
   // ---------- sending an item ----------
 
   /** Take `id` out of the queue and write it through the normal send path; an item that was refused goes back where it was. */
-  async dispatch(entry, id) {
+  async dispatch(entry, id, { again = false } = {}) {
+    const held = this.of(entry);
+    if (held.dispatching.has(id) || !held.queue.has(id)) return;
+    held.dispatching.add(id);
+    try {
+      const sessionId = entry.state.sessionId;
+      // The user's own resend of a message that was not confirmed replaces the claim of the first try.
+      if (again) await this.claims.release(sessionId, id);
+      if ((await this.claims.take(sessionId, id)) === 'taken') {
+        // Another window wrote it: it leaves this one, and stays as that window stored it.
+        held.queue.remove(id);
+        held.base.delete(id);
+        this.post(entry);
+        return;
+      }
+      await this.write(entry, id);
+    } finally {
+      held.dispatching.delete(id);
+    }
+  }
+
+  async write(entry, id) {
     const { composer } = this;
     const held = this.of(entry);
     const sessionId = entry.state.sessionId;
     const gone = held.queue.remove(id);
-    if (!gone) return;
+    if (!gone) {
+      await this.claims.release(sessionId, id);
+      return;
+    }
     const { item } = gone;
     this.sending(entry, item);
     this.changed(entry);
@@ -244,6 +285,7 @@ class PanelQueue {
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
       // Nothing was written: the item goes back in its place, and the page draws it as queued again.
+      await this.claims.release(sessionId, item.id);
       composerState.pending.delete(item.id);
       this.forget(entry, item.id);
       held.queue.add(item, gone.index);
@@ -262,8 +304,9 @@ class PanelQueue {
   async sendNow(entry, id) {
     const held = this.of(entry);
     const facts = this.composer.state(entry).facts;
-    if (!held.queue.has(id) || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
-    await this.dispatch(entry, id);
+    const item = held.queue.list().find((i) => i.id === id);
+    if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    await this.dispatch(entry, id, { again: item.unconfirmed === true });
   }
 
   edit(entry, id, text) {

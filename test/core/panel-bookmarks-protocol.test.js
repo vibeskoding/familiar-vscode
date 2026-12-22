@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const protocol = require('../../src/core/panel-protocol');
-const { MAX_TEXT_CHARS, MAX_ROWS, UNDO_MS } = require('../../src/core/panel-bookmarks-protocol');
+const { MAX_TEXT_CHARS, UNDO_MS } = require('../../src/core/panel-bookmarks-protocol');
 
 const parse = (type, payload) => protocol.parseInbound({ v: 1, type, ...payload });
 const row = (extra) => ({ ref: 'b1', first: 'Hello', state: 'ok', title: 'Docs sweep', time: '5m ago', ...extra });
@@ -40,8 +40,7 @@ test('outbound rows: bounded, a bad state or scope is a programming error, unkno
   assert.equal(protocol.message('bookmarks.rows', { scope: 'this', rev: 1, total: 1, rows: [row({ first: '\u{1F600}'.repeat(120) })] }).rows[0].first.length, 240);
   assert.throws(() => protocol.message('bookmarks.rows', { scope: 'this', rev: 1, total: 1, rows: [row({ state: 'weird' })] }));
   assert.throws(() => protocol.message('bookmarks.rows', { scope: 'x', rev: 1, total: 1, rows: [] }));
-  assert.throws(() => protocol.message('bookmarks.rows', { scope: 'all', rev: 1, total: 1, rows: Array.from({ length: MAX_ROWS + 1 }, () => row()) }));
-  assert.equal(protocol.message('bookmarks.rows', { scope: 'all', rev: 1, total: MAX_ROWS, rows: Array.from({ length: MAX_ROWS }, () => row()) }).rows.length, MAX_ROWS);
+  assert.equal(protocol.message('bookmarks.rows', { scope: 'all', rev: 1, total: 1500, rows: Array.from({ length: 1500 }, () => row()) }).rows.length, 1500, 'no cap at the old 500 or 1000');
 });
 
 test('outbound first lines, text, removal and reveal fit their schemas and their bounds', () => {

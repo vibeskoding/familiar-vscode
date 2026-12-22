@@ -5,14 +5,12 @@
 // from the transcript when a list opens (`src/core/bookmark-reader.js`). The page never sends a session id or an entry id: it names a
 // row by its `ref`, and a ref the host does not know is ignored. Nothing here calls the VS Code API directly (the container passes
 // what it needs), so the module is tested without VS Code. Every message that goes to a page is built by `panelProtocol.message`.
-// Complexity: a list is O(n) for n <= 500 bookmarks, its first lines O(bytes of the sessions read, once each).
+// Complexity: a list is O(n) for n bookmarks, its first lines O(bytes of the sessions read, once each).
 const { Refs, buildRows, filled } = require('../core/bookmark-rows');
 const panelProtocol = require('../core/panel-protocol');
 const { MAX_TEXT_CHARS, UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 
-/** Removals one panel can still undo. */
-const MAX_REMOVED = 20;
 const HIGH_SURROGATE_FIRST = 0xd800;
 const HIGH_SURROGATE_LAST = 0xdbff;
 
@@ -127,7 +125,10 @@ class BookmarkPanes {
     bm.seq += 1;
     const token = `u${bm.seq}`;
     bm.removed.set(token, { bookmark: removed, at: this.now() });
-    while (bm.removed.size > MAX_REMOVED) bm.removed.delete(bm.removed.keys().next().value);
+    for (const [old, record] of bm.removed) {
+      if (this.now() - record.at <= this.undoMs) break;
+      bm.removed.delete(old);
+    }
     this.post(entry, panelProtocol.message('bookmarks.removed', { token }));
   }
 
@@ -176,4 +177,4 @@ class BookmarkPanes {
   }
 }
 
-module.exports = { BookmarkPanes, MAX_REMOVED, fit };
+module.exports = { BookmarkPanes, fit };

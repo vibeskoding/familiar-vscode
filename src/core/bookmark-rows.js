@@ -2,7 +2,7 @@
 // The rows of the Bookmarks pane and of the Bookmarks picker (FC-BMK-03, 12, 13, 15; no `vscode` import). A row is built from a stored
 // bookmark `{ session, id, at }` (no text is stored) plus what the transcript says when it is read: the first line of the reply, or that
 // the reply or the whole session is gone. The pane never sees a session id: each row carries a `ref`, a short opaque name the host maps
-// back. Complexity: n <= 500 bookmarks; every function is O(n) or O(length of one reply's first line).
+// back. Complexity: n bookmarks (unlimited); every function is O(n) or O(length of one reply's first line).
 const { copy } = require('./panel-copy');
 const { relativeTime } = require('./panel-history');
 

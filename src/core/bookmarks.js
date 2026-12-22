@@ -1,19 +1,18 @@
 'use strict';
 // Bookmarks of replies (FC-BMK-13, no `vscode` import). A bookmark is three fields: the session id, the entry id (the uuid of the
 // reply's last record) and the time it was saved; no message text is stored. They are kept per machine in Familiar's user-level
-// storage (`store.get(key)` / `store.update(key, value)`, a `vscode.Memento`), at most MAX_BOOKMARKS: saving one more drops the
-// one with the oldest saved time. The stored value is untrusted (an older version, a hand edit): it is validated on every load.
-// Complexity: n <= 500 bookmarks, O(n) per operation.
+// storage (`store.get(key)` / `store.update(key, value)`, a `vscode.Memento`); there is no limit on their number (owner
+// rule, 2026-12-22: no artificial limits) and nothing is dropped to make room. The stored value is untrusted (an older version, a hand edit): it is validated on every load.
+// Complexity: n bookmarks, O(n log n) per save (sort by time), O(n) otherwise.
 const ids = require('./ids');
 
 const STORE_KEY = 'familiar.bookmarks';
-const MAX_BOOKMARKS = 500;
 const ENTRY_ID = /^[0-9A-Za-z-]{1,64}$/;
 
 /** True for an entry id a bookmark may name. */
 const isEntryId = (value) => typeof value === 'string' && ENTRY_ID.test(value);
 
-/** The valid bookmarks of a stored value: unique by session and entry, newest wins on a duplicate, at most MAX_BOOKMARKS. */
+/** The valid bookmarks of a stored value: unique by session and entry, newest wins on a duplicate. */
 function cleanList(raw) {
   if (!Array.isArray(raw)) return [];
   const seen = new Map();
@@ -22,7 +21,7 @@ function cleanList(raw) {
     const key = `${b.session}\0${b.id}`;
     if (!seen.has(key) || seen.get(key).at < b.at) seen.set(key, { session: b.session, id: b.id, at: Math.floor(b.at) });
   }
-  return [...seen.values()].sort((a, b) => a.at - b.at).slice(-MAX_BOOKMARKS);
+  return [...seen.values()].sort((a, b) => a.at - b.at);
 }
 
 class Bookmarks {
@@ -73,7 +72,6 @@ class Bookmarks {
     }
     this.list.push({ session: sessionId, id, at: this.now() });
     this.list.sort((a, b) => a.at - b.at);
-    if (this.list.length > MAX_BOOKMARKS) this.list.splice(0, this.list.length - MAX_BOOKMARKS);
     await this.save();
     return { on: true };
   }
@@ -84,7 +82,6 @@ class Bookmarks {
     if (!clean || this.has(clean.session, clean.id)) return false;
     this.list.push(clean);
     this.list.sort((a, b) => a.at - b.at);
-    if (this.list.length > MAX_BOOKMARKS) this.list.splice(0, this.list.length - MAX_BOOKMARKS);
     await this.save();
     return true;
   }
@@ -101,4 +98,4 @@ class Bookmarks {
   }
 }
 
-module.exports = { Bookmarks, cleanList, isEntryId, STORE_KEY, MAX_BOOKMARKS };
+module.exports = { Bookmarks, cleanList, isEntryId, STORE_KEY };

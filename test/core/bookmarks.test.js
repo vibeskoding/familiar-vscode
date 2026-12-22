@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Bookmarks, cleanList, STORE_KEY, MAX_BOOKMARKS } = require('../../src/core/bookmarks');
+const { Bookmarks, cleanList, STORE_KEY } = require('../../src/core/bookmarks');
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -31,19 +31,16 @@ test('toggle: a bad session or entry id is refused and nothing is stored', async
   }
   assert.equal(s.data.size, 0);
 });
-
-test('BMK-A2: at 500 a new bookmark drops the one with the oldest saved time, at 499 nothing is dropped', async () => {
-  const seed = Array.from({ length: MAX_BOOKMARKS - 1 }, (_, i) => ({ session: A, id: `e${i}`, at: 1000 + i }));
-  const b = new Bookmarks(store(seed), { now: () => 999999 });
-  assert.equal(b.list.length, 499);
+test('BMK-A2 (owner rule, no limit): past the old 500 nothing is dropped, and every bookmark survives a reload', async () => {
+  const seed = Array.from({ length: 2999 }, (_, i) => ({ session: A, id: `e${i}`, at: 1000 + i }));
+  const s = store(seed);
+  const b = new Bookmarks(s, { now: () => 999999 });
+  assert.equal(b.list.length, 2999);
   await b.toggle(A, 'new1');
-  assert.equal(b.list.length, 500);
-  assert.equal(b.has(A, 'e0'), true);
   await b.toggle(B, 'new2');
-  assert.equal(b.list.length, 500);
-  assert.equal(b.has(A, 'e0'), false, 'the oldest is gone');
-  assert.equal(b.has(A, 'e1'), true);
-  assert.equal(b.has(B, 'new2'), true);
+  assert.equal(b.list.length, 3001);
+  assert.equal(b.has(A, 'e0'), true, 'the oldest is kept');
+  assert.equal(new Bookmarks(s).list.length, 3001);
 });
 
 test('BMK-B: Undo puts a removed bookmark back at its original place in the order', async () => {
@@ -59,13 +56,13 @@ test('BMK-B: Undo puts a removed bookmark back at its original place in the orde
   assert.equal(await b.restore({ session: 'bad', id: 'x', at: 1 }), false);
 });
 
-test('cleanList: untrusted stored values are validated, deduplicated (newest time wins) and capped', () => {
+test('cleanList: untrusted stored values are validated, deduplicated (newest time wins) and not capped', () => {
   assert.deepEqual(cleanList('nope'), []);
   assert.deepEqual(cleanList([null, 5, {}, { session: A }, { session: A, id: 'a', at: -1 }, { session: A, id: 'a', at: 'x' }, { session: 'bad', id: 'a', at: 1 }]), []);
   assert.deepEqual(cleanList([{ session: A, id: 'a', at: 5 }, { session: A, id: 'a', at: 9 }, { session: A, id: 'a', at: 7.9 }]), [{ session: A, id: 'a', at: 9 }]);
-  const many = Array.from({ length: MAX_BOOKMARKS + 5 }, (_, i) => ({ session: A, id: `e${i}`, at: i }));
-  assert.equal(cleanList(many).length, MAX_BOOKMARKS);
-  assert.equal(cleanList(many)[0].id, 'e5');
+  const many = Array.from({ length: 1005 }, (_, i) => ({ session: A, id: `e${i}`, at: i }));
+  assert.equal(cleanList(many).length, 1005);
+  assert.equal(cleanList(many)[0].id, 'e0');
 });
 
 test('bookmarks of one session do not mix with another', async () => {

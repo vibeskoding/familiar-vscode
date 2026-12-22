@@ -4,7 +4,8 @@
 // ref is ignored. No inbound schema here holds a nested object (open item O-1 of the E2 decisions). A reply's text goes down as one
 // string of at most MAX_TEXT_CHARS; `cut` says it was longer.
 const MAX_TEXT_CHARS = 300000;
-const MAX_ROWS = 500;
+/** A transport bound only (a message array needs one to validate), far above any real list: bookmarks themselves are not limited (owner rule, 2026-12-22). */
+const MAX_ROWS = 10000000;
 /** How long a removal can be undone, in ms (FC-BMK-14): the page shows the bar this long and the host honours the token this long. */
 const UNDO_MS = 8000;
 /** UTF-16 units of a first line: 120 code points of four units at most. */

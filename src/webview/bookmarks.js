@@ -4,7 +4,7 @@
 // typed `bookmarks.*` messages (src/core/panel-bookmarks-protocol.js): it never holds a session id or an entry id, a row is named by
 // its `ref`. Every string reaches the page as text; the one use of markup is the output of the closed-list Markdown renderer.
 // The pane asks for its rows when it opens (the header script announces that with a `familiar:pane` event), keeps nothing the user
-// would miss (a hidden tab rebuilds it), and shows at most MAX_ROWS rows, so rebuilding the list on each message is O(500).
+// would miss (a hidden tab rebuilds it), and shows every row, so rebuilding the list on each message is O(n) for n bookmarks.
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');

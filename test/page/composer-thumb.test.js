@@ -43,6 +43,8 @@ async function open(width) {
   return page;
 }
 
+/** A thumbnail that is in the chip AND decoded: the element appears before its pixels do, and `chip().ok` reads both (a race seen once in 90 loaded runs, wave 3 QA). */
+const DECODED = "(() => { const i = document.querySelector('.cmp-chip-item img.cmp-thumb'); return Boolean(i && i.complete && i.naturalWidth > 0); })()";
 const fileExpr = (type, name) => `(() => { const b = Uint8Array.from(atob(${JSON.stringify(PNG_8X4)}), (c) => c.charCodeAt(0)); return new File([b], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }); })()`;
 const paste = (page, type = 'image/png') => page.evaluate(`(() => { const dt = new DataTransfer(); dt.items.add(${fileExpr(type, 'shot.png')}); const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); document.getElementById('cmp-text').dispatchEvent(e); return e.defaultPrevented; })()`);
 const drop = (page) => page.evaluate(`(() => { const dt = new DataTransfer(); dt.items.add(${fileExpr('image/png', 'dropped.png')}); const e = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); document.getElementById('cmp-box').dispatchEvent(e); return e.defaultPrevented; })()`);
@@ -53,7 +55,7 @@ for (const width of [320, 400, 600]) {
     const page = await open(width);
     try {
       assert.equal(await paste(page), true);
-      await page.waitFor("document.querySelector('.cmp-chip-item img.cmp-thumb')", { what: 'the thumbnail' });
+      await page.waitFor(DECODED, { what: 'the thumbnail' });
       const c = await chip(page);
       assert.deepEqual([c.label, c.text, c.ok, c.w, c.h, c.chips], ['Image 1', '[Image #1] ', true, 24, 21, 1]);
       assert.equal(page.posted.some((m) => m.type === 'composer.attached'), false, 'the host never answered in this test');
@@ -67,7 +69,7 @@ for (const width of [320, 400, 600]) {
     const page = await open(width);
     try {
       assert.equal(await drop(page), true);
-      await page.waitFor("document.querySelector('.cmp-chip-item img.cmp-thumb')", { what: 'the dropped thumbnail' });
+      await page.waitFor(DECODED, { what: 'the dropped thumbnail' });
       assert.equal((await chip(page)).ok, true);
       assert.equal((await chip(page)).text, '[Image #1] ');
       await page.post({ type: 'composer.attached', id: 'p1', kind: 'image', name: 'Image 9' });

@@ -938,7 +938,7 @@
   gap: var(--familiar-dgs-chip-gap);
   min-width: var(--familiar-dgs-chip-min);
   height: var(--familiar-dgs-chip-height);
-  padding-inline: var(--familiar-dgs-chip-gap);
+  padding-inline: 0 var(--familiar-dgs-chip-gap);
   border-radius: var(--familiar-dgs-button-radius);
   color: var(--familiar-fg);
 }

@@ -110,6 +110,8 @@ test('the chip: hidden at 0 and 0, "N waiting" with a name, quiet "N decided", t
     const waiting = await page.evaluate(`(() => { const c = document.getElementById('cmp-digest'); const r = c.getBoundingClientRect(); return { hidden: c.hidden, text: c.querySelector('.cmp-stat-text').textContent, label: c.getAttribute('aria-label'), kind: c.dataset.kind, popup: c.getAttribute('aria-haspopup'), h: r.height, w: r.width, status: document.getElementById('cmp-status').hidden, dot: getComputedStyle(c.querySelector('.dgs-dot')).display }; })()`);
     assert.deepEqual([waiting.hidden, waiting.text, waiting.label, waiting.kind, waiting.popup, waiting.status, waiting.dot], [false, '2 waiting', '2 decisions waiting. Open the list', 'waiting', 'dialog', false, 'block']);
     assert.ok(waiting.h >= 26 && waiting.w >= 28, `hit area ${waiting.w} x ${waiting.h}`);
+    const edges = await page.evaluate("({ chip: document.querySelector('#cmp-digest .dgs-dot').getBoundingClientRect().left, text: document.getElementById('cmp-text').getBoundingClientRect().left + parseFloat(getComputedStyle(document.getElementById('cmp-text')).paddingLeft) })");
+    assert.ok(Math.abs(edges.chip - edges.text) <= 1, `the chip's left edge is the composer's content edge: ${edges.chip} against ${edges.text}`);
     await shot(page, 'chip-waiting');
     await counts(page, 1, 0);
     assert.equal((await q(page, '#cmp-digest')).label, '1 decision waiting. Open the list');

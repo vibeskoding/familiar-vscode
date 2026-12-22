@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const { linesOf: linesOfText } = require('./diffsnip');
 
 /**
  * Memory safeguard: the longest text (in characters) one side of a diff, a file read from disk, or any step of a rebuild may have.
@@ -143,12 +144,35 @@ function resultsOfRecord(record) {
   return { failed, created };
 }
 
+/**
+ * Lines added and removed by one call, as `{ add, del }` (the header pill counts per call, like the group header of the transcript). A
+ * `Write` adds every line of its content. Each edit of an `Edit` or `MultiEdit` removes the lines of `old_string` and adds those of
+ * `new_string`, after the lines both share at the start and at the end are left out (an edit that repeats its context lines counts only
+ * what changed); `replace_all` counts once. O(length of the call's text).
+ */
+function countsOfCall(op) {
+  if (isWrite(op)) return { add: linesOfText(op.content).length, del: 0 };
+  let add = 0;
+  let del = 0;
+  for (const e of op.edits) {
+    const a = linesOfText(e.o);
+    const b = linesOfText(e.n);
+    let head = 0;
+    while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+    let tail = 0;
+    while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+    del += a.length - head - tail;
+    add += b.length - head - tail;
+  }
+  return { add, del };
+}
+
 const MAYBE_CALL = /"tool_use"/;
 const MAYBE_RESULT = /"tool_result"/;
 
 /**
- * Takes transcript lines one by one and keeps a small record of each call: `{ id, tool, file, off, len }` (`off` and `len` are the byte
- * position of its line). Its text is not kept: `loadOps` reads it again when a diff is asked for. Memory O(calls), not O(file).
+ * Takes transcript lines one by one and keeps a small record of each call: `{ id, tool, file, add, del, off, len }` (`add` and `del` the lines
+ * it adds and removes, see `countsOfCall`; `off` and `len` are the byte position of its line). Its text is not kept: `loadOps` reads it again when a diff is asked for. Memory O(calls), not O(file).
  */
 class Collector {
   constructor(source) {
@@ -169,7 +193,7 @@ class Collector {
       return;
     }
     if (call) {
-      for (const { id, tool, file } of opsOfRecord(record)) this.ops.push({ id, tool, file, off, len });
+      for (const op of opsOfRecord(record)) this.ops.push({ id: op.id, tool: op.tool, file: op.file, ...countsOfCall(op), off, len });
     } else {
       const got = resultsOfRecord(record);
       got.failed.forEach((id) => this.failed.add(id));
@@ -421,19 +445,29 @@ async function diffOfFile(planned, group, { readDisk = () => undefined } = {}) {
   return { file: group.path, ...snippetOf(ops[ops.length - 1]), mode: 'snippet' };
 }
 
-/** `{ path, name, calls, status, id, lastId }` of each file of the plan, in order of first change: `A` when the first call created it, else `M`. O(files). */
+/**
+ * `{ path, name, calls, status, id, lastId, added, removed }` of each file of the plan, in order of first change: `A` when the first call
+ * created it, else `M`; `added` and `removed` are the sums of the counts of its calls. O(calls).
+ */
 function listFiles(planned) {
   return [...planned.files.values()].map((group) => {
     const first = group.ops[0];
     return {
       path: group.path, name: path.basename(group.path), calls: group.ops.length, status: first.tool === 'Write' && first.created ? 'A' : 'M',
       id: first.id, lastId: group.ops[group.ops.length - 1].id,
+      added: group.ops.reduce((n, op) => n + op.add, 0), removed: group.ops.reduce((n, op) => n + op.del, 0),
     };
   });
+}
+
+/** `{ files, added, removed }` of the whole plan: the figures of the header pill, the sum over `listFiles`. Zeros for no call. O(calls). */
+function summary(planned) {
+  const list = listFiles(planned);
+  return { files: list.length, added: list.reduce((n, f) => n + f.added, 0), removed: list.reduce((n, f) => n + f.removed, 0) };
 }
 
 module.exports = {
   MAX_STATE_CHARS, MAX_RECORD_BYTES, TOOLS,
   applyEdit, undoEdit, opsOfRecord, resultsOfRecord, Collector, collect, linesOf, scanTranscript, plan, loadOps, readInside, startOf, between, snippetOf,
-  diffOfCall, diffOfFile, listFiles,
+  diffOfCall, diffOfFile, listFiles, summary, countsOfCall,
 };

@@ -14,6 +14,7 @@ const panelTrust = require('../core/panel-trust');
 const sources = require('../core/sources');
 const { forNotice, sanitizeError } = require('../core/text');
 const notify = require('./notify');
+const { MAX_FILES } = require('./panel-changes');
 
 const SCHEME = 'familiar-diff';
 const DIFF_COMMAND = 'vscode.diff';
@@ -143,6 +144,40 @@ class PanelDiffs {
       return;
     }
     await this.show(diff, diff.mode === 'full' ? 'diff.tab.edit' : 'diff.tab.snippet');
+  }
+
+  /**
+   * The figures of the session's edits for the header pill: `{ files, added, removed }` (diffrebuild.summary), or undefined when the
+   * session has no transcript. Reads only the transcript, never the session's folder, so it needs no trust. O(calls) for a changed file.
+   */
+  async summaryOf(entry) {
+    const planned = await this.planOf(entry);
+    return planned ? diffrebuild.summary(planned) : undefined;
+  }
+
+  /**
+   * The resources for the changes view of the session: `{ resources, total }` with a `[label, left, right]` triple for each edited file
+   * (at most MAX_FILES), both sides rebuilt from the transcript; a file the session created has no left side. Undefined when there is
+   * nothing to show; a failure shows the fixed notice and resolves undefined. O(calls x length) for the files shown.
+   */
+  async changesOf(entry) {
+    try {
+      const planned = await this.planOf(entry);
+      if (!planned || planned.files.size === 0) return undefined;
+      const resources = [];
+      for (const group of planned.files.values()) {
+        if (resources.length >= MAX_FILES) break;
+        const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry) });
+        if (!diff) continue;
+        const [left, right] = [this.store.put(diff.before), this.store.put(diff.after)].map((k) => this.store.uriOf(k, diff.file));
+        const created = group.ops[0].created && group.ops[0].tool === 'Write';
+        resources.push([vscode.Uri.file(diff.file), created ? undefined : left, right]);
+      }
+      return resources.length ? { resources, total: planned.files.size } : undefined;
+    } catch {
+      notify.error(panelCopy.copy('chg.error'));
+      return undefined;
+    }
   }
 
   /** Put both sides in the store and open the editor; a failure to open frees both. */

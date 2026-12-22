@@ -94,10 +94,6 @@ body {
   color: var(--familiar-removed);
 }
 
-.pill.off .figure {
-  color: var(--familiar-muted);
-}
-
 .pill:hover {
   background: var(--familiar-hover);
 }

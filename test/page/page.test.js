@@ -944,8 +944,6 @@ test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-02
     assert.equal(await page.evaluate("getComputedStyle(document.getElementById('pill-removed')).display !== 'none'"), true, 'both figures when both are non-zero');
     await page.post({ type: 'diff', diff: { added: '+12', removed: null, aria: 'a', tip: 't' } });
     assert.equal(await page.evaluate("document.getElementById('pill-removed').hidden"), true, 'no removed figure when none was removed');
-    await page.post({ type: 'diff', diff: { added: '–', removed: null, aria: 'why', tip: 'why', off: true } });
-    assert.equal(await page.evaluate("document.getElementById('pill').textContent"), '–', 'the dash sits in the same pill frame');
   } finally {
     await done();
   }

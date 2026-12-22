@@ -29,7 +29,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** The placement adds nothing until the transcript exists, and it shares the page and the protocol, so it costs the same later.
 
-## D-3. The count for a folder outside the open workspace folders (2026-12-22)
+## D-3. The count for a folder outside the open workspace folders (2026-12-22, superseded by D-18)
 
 **Decision.** A session whose folder, or whose repository's work tree or git directories, is not inside a folder open in the window shows a muted dash with the reason, and no repository is read.
 
@@ -205,7 +205,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Area | Rule |
 |---|---|
 | Tab title | The label of the session. For a folder that is not inside a folder open here (a parent of one, or an unrelated one: `model.relationOf` is not `inside`), the title ends in ` · <folder name>` (`panel-history.js` `tabTitle`), so the tab says which project it belongs to |
-| Diff pill | Unchanged (D-3): a folder outside the open folders shows the muted dash with its reason and no repository is read |
+| Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
 | Refused on open | A session the Claude Code panel holds (see D-16), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
@@ -298,3 +298,9 @@ The cards sit in their own region directly above the composer (with the Needs yo
 | O-E5-3 | Left and right arrows to change where an approval is saved (FC-CRD-03) are not built: the CLI's permission suggestions are not used (E5-4). | product decision |
 | O-E5-4 | What the hook does when the CLI ends it (terminal Esc: SIGTERM and an `Interrupt` event; terminal Enter: no signal, a post-tool event) is observed on CLI 2.1.348, not documented. | E9 contract test |
 | O-E5-5 | The risk hints are word and path heuristics (a guide, FC-CRD-10); a command built from variables or a script is not read. | none |
+
+## D-18. The header pill counts the session's own edits (2026-12-22)
+
+**Decision.** The pill is the sum, over the session's Edit, MultiEdit and Write calls, of the lines each call added and removed, read from the transcript with `core/diffrebuild.js` (`summary`, `listFiles`). It shows when the session has edits and hides when it has none. A click opens the multi-file changes view of those edits (`vscode.changes` over the virtual before and after documents of `panel-diffs.js`). Git is not used: `core/gitdiff.js`, the trust dash (D-3) and the "Files edited" button are removed. Orchestrator decision in auto mode, 2026-12-22, because the reference pill showed a count in a folder that is not a repository; the owner may undo it.
+
+**Why.** The first pill counted a git diff, which a session outside a repository, or in an ignored folder, never has. The count is per call (like the group header of the transcript), so an edit that is later undone still counts; the net before and after of a file can differ from it.

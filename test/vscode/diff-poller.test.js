@@ -2,7 +2,7 @@
 // DiffPoller with mock timers (setTimeout and Date): cadence, freshness, single flight, backoff, hidden panels, abort and disposal.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DiffPoller, linked, POLL_MS, MIN_INTERVAL_MS, FAILURE_DELAY_MS, DEADLINE_MS, SAVE_DEBOUNCE_MS } = require('../../src/vscode/diff-poller');
+const { DiffPoller, linked, POLL_MS, MIN_INTERVAL_MS, FAILURE_DELAY_MS, DEADLINE_MS } = require('../../src/vscode/diff-poller');
 const { Lifecycle } = require('../../src/vscode/lifecycle');
 
 /** Let promise callbacks run (setImmediate is not mocked). */
@@ -123,7 +123,7 @@ test('one read at a time: triggers during a read join it, and a forced one queue
 
 test('a failed read keeps the last figures and waits a minute before the next, and a success goes back to the poll interval', async (t) => {
   let fail = false;
-  const { poller, state, advance } = setup(t, { reader: () => (fail ? Promise.reject(new Error('git timed out')) : Promise.resolve('ok')) });
+  const { poller, state, advance } = setup(t, { reader: () => (fail ? Promise.reject(new Error('read timed out')) : Promise.resolve('ok')) });
   await poller.trigger();
   fail = true;
   await advance(POLL_MS);
@@ -164,13 +164,12 @@ test('disposing aborts the read in progress, applies nothing and leaves no timer
   await flush();
   assert.equal(life.pending.size >= 1, true, 'the deadline timer');
   poller.dispose();
-  assert.equal(state.calls[0].aborted, true, 'the git process behind it is killed');
+  assert.equal(state.calls[0].aborted, true, 'the read behind it is ended');
   await read;
   assert.deepEqual(state.applied, []);
   assert.equal(life.pending.size, 0);
   await poller.trigger({ force: true });
   assert.equal(state.calls.length, 1, 'no read after dispose');
-  poller.touch();
   assert.equal(life.pending.size, 0, 'no timer after dispose');
 });
 
@@ -192,23 +191,6 @@ test('the signal also ends with the extension (Lifecycle.dispose)', async (t) =>
   await flush();
   life.dispose();
   assert.equal(state.calls[0].aborted, true);
-});
-
-test('saves: a burst of saves is one read two seconds after the last, forced; none for a hidden panel or after dispose', async (t) => {
-  const { poller, state, advance } = setup(t);
-  await poller.trigger();
-  await advance(1000);
-  poller.touch();
-  await advance(1000);
-  poller.touch();
-  await advance(SAVE_DEBOUNCE_MS - 1);
-  assert.equal(state.calls.length, 1);
-  await advance(1);
-  assert.equal(state.calls.length, 2, 'one forced read for two saves, two seconds after the last');
-  state.visible = false;
-  poller.touch();
-  await advance(SAVE_DEBOUNCE_MS);
-  assert.equal(state.calls.length, 2, 'hidden: no read');
 });
 
 test('linked: aborts when any signal does, carries the reason, and release detaches the listeners', () => {

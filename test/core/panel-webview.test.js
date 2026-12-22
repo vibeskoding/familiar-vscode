@@ -22,7 +22,7 @@ class Element {
     this.title = '';
     this.listeners = {};
     this.classes = new Set();
-    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)), contains: (name) => this.classes.has(name) };
+    this.classList = { toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)) };
   }
 
   setAttribute(name, value) {
@@ -138,33 +138,21 @@ test('a title or tooltip with markup is shown as text and never as markup', () =
   for (const element of Object.values(t.el)) assert.equal('innerHTML' in element, false, `${element.id} has no innerHTML written`);
 });
 
-test('the pill: hidden without a diff, only the added figure when nothing was removed, muted when it is the not-counted dash', () => {
+test('the pill: hidden without a diff, only the added figure when nothing was removed, both figures otherwise', () => {
   const t = load();
   t.host(INIT({ diff: { added: '+4', removed: null, aria: 'a', tip: 't' } }));
   assert.deepEqual([t.el.pill.hidden, t.el['pill-removed'].hidden, t.el['pill-removed'].textContent], [false, true, '']);
-  t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
-  assert.equal(t.el.pill.classes.has('off'), true);
-  assert.equal(t.el.pill.attributes['aria-label'], 'why');
-  assert.equal(t.el.pill.attributes['aria-disabled'], 'true', 'the dash is announced as unavailable');
   t.host({ v: V, type: 'diff', diff: { added: '+1', removed: '\u22122', aria: 'a', tip: 't' } });
-  assert.equal(t.el.pill.classes.has('off'), false);
-  assert.equal(t.el.pill.attributes['aria-disabled'], 'false');
+  assert.deepEqual([t.el['pill-added'].textContent, t.el['pill-removed'].textContent, t.el['pill-removed'].hidden], ['+1', '\u22122', false]);
   t.host({ v: V, type: 'diff', diff: null });
   assert.equal(t.el.pill.hidden, true);
 });
 
-test('clicks: the pill opens the changes view; the not-counted dash opens nothing; there is no separate edited-files button', () => {
+test('clicks: the pill opens the changes view, and there is no separate edited-files button', () => {
   const t = load();
   t.clear();
   t.el.pill.emit('click');
   assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }]);
-  t.clear();
-  t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
-  t.el.pill.emit('click');
-  assert.deepEqual(t.page.posted, [], 'a click on the dash does nothing');
-  t.host({ v: V, type: 'diff', diff: { added: '+1', removed: null, aria: 'a', tip: 't' } });
-  t.el.pill.emit('click');
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }], 'a figure opens it again');
   assert.equal(SOURCE.includes('edited-files'), false);
   assert.equal(SOURCE.includes('changes.files'), false);
 });

@@ -40,12 +40,12 @@
     },
     {
       "path": "cases/stateOf.json",
-      "sha256": "5c71b54bbedb552ab16e1bc466d224b4d9ce66afb5e9cc45f2ff266614afc754"
+      "sha256": "423751441db429c5d7c23460ea986b2f5a85e7141b6c85ff9086903d13e62d33"
     },
     {
       "path": "fixtures/agents/rows-8.json",
       "sha256": "1acf0a53b605652b9e04f8ca63ec16e29dcd59b1dcbdf369158754b6cae3b525"
     }
   ],
-  "corpusSha256": "7170c02b827dff856a467952ba74359cf9f5bd9a8fe3f1db90fe28d62536b42a"
+  "corpusSha256": "56c8bf73439788f18576eb9e2ef2562bb58bf142215a2044385ecc84ed5ad7b1"
 }

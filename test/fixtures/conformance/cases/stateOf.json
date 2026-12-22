@@ -383,7 +383,7 @@
     },
     {
       "id": "wrong-type-pid-string-is-no-process",
-      "description": "pid counts only as a non-zero integer: a string is no process",
+      "description": "pid counts only as a positive safe integer: a string is no process",
       "input": [
         {
           "kind": "background",
@@ -1271,6 +1271,94 @@
       ],
       "expect": {
         "ok": "stopped"
+      }
+    },
+    {
+      "id": "pid-negative-is-no-process",
+      "description": "pid -1 is no process: an unknown state without one is stopped",
+      "input": [
+        {
+          "kind": "background",
+          "id": "abc12345",
+          "sessionId": "abc12345-u",
+          "cwd": "/w/repo",
+          "startedAt": 1796119200000,
+          "pid": -1
+        }
+      ],
+      "expect": {
+        "ok": "stopped"
+      }
+    },
+    {
+      "id": "pid-two-to-the-53-is-no-process",
+      "description": "pid 2^53 (9007199254740992) is not a safe integer",
+      "input": [
+        {
+          "kind": "background",
+          "id": "abc12345",
+          "sessionId": "abc12345-u",
+          "cwd": "/w/repo",
+          "startedAt": 1796119200000,
+          "pid": 9007199254740992
+        }
+      ],
+      "expect": {
+        "ok": "stopped"
+      }
+    },
+    {
+      "id": "pid-max-safe-integer-is-a-process",
+      "description": "pid 2^53 - 1 is the largest process id",
+      "input": [
+        {
+          "kind": "background",
+          "id": "abc12345",
+          "sessionId": "abc12345-u",
+          "cwd": "/w/repo",
+          "startedAt": 1796119200000,
+          "pid": 9007199254740991
+        }
+      ],
+      "expect": {
+        "ok": "working"
+      }
+    },
+    {
+      "id": "pid-one-is-a-process",
+      "description": "pid 1 is the smallest process id",
+      "input": [
+        {
+          "kind": "background",
+          "id": "abc12345",
+          "sessionId": "abc12345-u",
+          "cwd": "/w/repo",
+          "startedAt": 1796119200000,
+          "pid": 1
+        }
+      ],
+      "expect": {
+        "ok": "working"
+      }
+    },
+    {
+      "id": "continued-job-with-negative-pid-is-rewound",
+      "description": "a negative pid is no process, so the continued job record is superseded",
+      "input": [
+        {
+          "kind": "background",
+          "id": "abc12345",
+          "sessionId": "abc12345-u",
+          "cwd": "/w/repo",
+          "startedAt": 1796119200000,
+          "state": "stopped",
+          "rewoundTo": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "continued": true,
+          "pid": -1
+        }
+      ],
+      "expect": {
+        "ok": "rewound"
       }
     }
   ]

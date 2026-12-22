@@ -21,7 +21,7 @@ const ERROR_CODES = [
 
 // What the pinned corpus holds, recounted from its files by the tests. Update all three together with the README of the
 // corpus folder when a new corpus is adopted.
-const PINNED = { corpusSha256: '7170c02b827dff856a467952ba74359cf9f5bd9a8fe3f1db90fe28d62536b42a', suites: 10, cases: 287 };
+const PINNED = { corpusSha256: '56c8bf73439788f18576eb9e2ef2562bb58bf142215a2044385ecc84ed5ad7b1', suites: 10, cases: 292 };
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 

@@ -190,9 +190,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       body.reply ? h('div', { class: 'msg-foot code-text', text: body.reply }) : undefined);
   }
 
-  /** The status line under a message card: whether the recipient still works or is done, with a small document glyph (inert: the recipient's transcript is not reachable from here). */
+  /** The status line under a message card: whether the recipient still works or is done, with a small document glyph, `message-log` (inert: the recipient's transcript is not reachable from here). */
   function messageStatus(row) {
-    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), icon('go-to-file', 'msg-glyph'));
+    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), icon('message-log', 'msg-glyph'));
   }
 
   /**

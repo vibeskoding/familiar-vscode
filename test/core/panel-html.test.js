@@ -158,12 +158,12 @@ test('both header buttons whose backend is a later epic start disabled, with the
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
   for (const name of Object.keys(icons.ICONS)) {
     const markup = icons.svg(name);
-    assert.match(markup, /fill="currentColor"/);
+    assert.match(markup, /(fill|stroke)="currentColor"/, 'drawn in currentColor, filled or (our own message-log) stroked');
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 25, 'five header icons and nineteen of the transcript, with the solid bookmark and rewind');
-  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid']) assert.ok(icons.ICONS[name], name);
+  assert.equal(Object.keys(icons.ICONS).length, 26, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind and our own message-log');
+  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 

@@ -5,7 +5,7 @@
   --familiar-ansi-red: var(--vscode-terminal-ansiRed, var(--familiar-fg));
   --familiar-ansi-green: var(--vscode-terminal-ansiGreen, var(--familiar-fg));
   --familiar-ansi-yellow: var(--vscode-terminal-ansiYellow, var(--familiar-fg));
-  --familiar-ansi-blue: var(--vscode-terminal-ansiBlue, var(--familiar-fg));
+  --familiar-ansi-blue: color-mix(in srgb, var(--vscode-terminal-ansiBlue, var(--familiar-fg)) 70%, var(--familiar-fg));
   --familiar-ansi-magenta: var(--vscode-terminal-ansiMagenta, var(--familiar-fg));
   --familiar-ansi-cyan: var(--vscode-terminal-ansiCyan, var(--familiar-fg));
   --familiar-ansi-white: color-mix(in srgb, var(--vscode-terminal-ansiWhite, var(--familiar-fg)) 50%, var(--familiar-fg));

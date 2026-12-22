@@ -8,7 +8,7 @@ const INLINE_DOLLAR = /^\$(?!\s)((?:\\[^\n]|[^$\\\n`])+?)(?<!\s)\$(?![A-Za-z0-9_
 const INLINE_DOUBLE = /^\$\$((?:\\[\s\S]|[^$\\])+?)\$\$/;
 const INLINE_PAREN = /^\\\(((?:\\(?![()])[^\n]|[^\\\n`])+?)\\\)/;
 const BLOCK = /^ {0,3}(?:\$\$((?:\\[\s\S]|[^$\\])+?)\$\$|\\\[((?:\\(?![[\]])[\s\S]|[^\\])+?)\\\])[ \t]*(?:\n+|$)/;
-const BLOCK_OPEN = /\n {0,3}(?:\$\$|\\\[)/g;
+const BLOCK_OPEN = /\n {0,3}(?:\$\$|\\\[)/;
 const BLANK_LINE = /\n[ \t]*\n/;
 /** What `\(` and `\[` must hold to be math: they are also how Markdown writes a literal bracket (`\[1\]`). */
 const TEX_SIGN = /[\\^_=<>{}]|[A-Za-z0-9] ?[+*/-] ?[A-Za-z0-9]/;
@@ -53,27 +53,28 @@ function bodyOf(raw) {
   return { tex: text, display: false };
 }
 
-/** Where marked must cut its plain text so the inline tokenizer gets a turn: the first `$` or `\(` that could open math. O(length). */
+/**
+ * Where marked must cut its plain text so the inline tokenizer gets a turn: the first `$` or `\(` that could open math. marked asks
+ * again after every token, so the search is `indexOf`, not a walk in script. O(length).
+ */
 function inlineStart(src) {
-  for (let i = 0; i < src.length; i += 1) {
-    const c = src[i];
-    if (c === '\\') {
-      if (src[i + 1] === '(') return i;
-      i += 1;
-    } else if (c === '$' && !(i && GLUED.test(src[i - 1]))) {
-      return i;
-    }
-  }
-  return undefined;
+  let dollar = src.indexOf('$');
+  while (dollar > 0 && GLUED.test(src[dollar - 1])) dollar = src.indexOf('$', dollar + 1);
+  let paren = src.indexOf('\\(');
+  while (paren > 0 && src[paren - 1] === '\\') paren = src.indexOf('\\(', paren + 1);
+  if (dollar < 0 || paren < 0) return dollar >= 0 ? dollar : paren >= 0 ? paren : undefined;
+  return Math.min(dollar, paren);
 }
 
-/** Where a paragraph ends because a whole display block follows. */
+/**
+ * Where a paragraph ends because a whole display block follows. Only the first line that opens one is tried: marked asks once a
+ * paragraph, and trying every one would be quadratic over many unfinished blocks.
+ */
 function blockStart(src) {
-  BLOCK_OPEN.lastIndex = 0;
-  for (let found = BLOCK_OPEN.exec(src); found; found = BLOCK_OPEN.exec(src)) {
-    if (matchBlock(src.slice(found.index + 1))) return found.index;
-  }
-  return undefined;
+  // `indexOf` first: most replies hold no math, and it is far faster than the pattern over the rest of a long one.
+  if (src.indexOf('$$') < 0 && src.indexOf('\\[') < 0) return undefined;
+  const found = BLOCK_OPEN.exec(src);
+  return found && matchBlock(src.slice(found.index + 1)) ? found.index : undefined;
 }
 
 const holder = (tag, raw, block, escapeHtml) => `<${tag} class="math${block ? ' math-block' : ''}"><code class="math-tex">${escapeHtml(raw.trim())}</code></${tag}>`;

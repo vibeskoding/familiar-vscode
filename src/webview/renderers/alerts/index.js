@@ -1,6 +1,6 @@
 'use strict';
 // WP7: GitHub alerts, a block quote whose first line is `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`. Markdown only:
-// a renderer override that leaves every other quote to marked (returns false). O(length of the quote).
+// a renderer override that leaves every quote without the marker to marked (returns false). O(length of the quote).
 const { svg } = require('../../../core/panel-icons');
 
 const ICONS = { note: 'info', tip: 'lightbulb', important: 'quote', warning: 'warning', caution: 'error' };
@@ -16,13 +16,15 @@ function alertsMarkdown({ t, escapeHtml }) {
         const found = MARKER.exec(token.raw);
         if (!found) return false;
         const type = found[1].toLowerCase();
+        // The children are parsed once: returning false after this would make marked parse them again, 2^depth times for nested quotes.
         const inner = this.parser.parse(token.tokens);
+        const quote = `<blockquote>\n${inner}</blockquote>\n`;
         const drawn = DRAWN.exec(inner);
-        if (!drawn) return false;
+        if (!drawn) return quote;
         const rest = inner.slice(drawn[0].length);
         const body = drawn[0].endsWith('</p>\n') ? rest : `<p>${rest}`;
         // A marker with nothing after it stays a quote, as on GitHub.
-        if (!body.trim()) return false;
+        if (!body.trim()) return quote;
         return `<div class="alert alert-${type}" role="note"><p class="alert-title">${svg(ICONS[type])}<span>${escapeHtml(t(`render.alerts.${type}`))}</span></p>\n${body}</div>\n`;
       },
     },

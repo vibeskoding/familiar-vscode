@@ -188,6 +188,7 @@
 .cmp-cmds {
   width: var(--familiar-cmp-icon-btn);
   padding: 0;
+  color: var(--familiar-fg); /* the reference draws both glyphs in the text colour, not the icon colour (colour sample 14, dE 15 otherwise) */
 }
 
 .cmp-cmds {
@@ -264,7 +265,7 @@
 }
 
 .cmp-model-effort {
-  color: var(--familiar-muted);
+  color: var(--familiar-cmp-placeholder); /* sample 14: the reference effort is #989899, within dE 1 of the placeholder colour; the muted role is dE 4 off */
 }
 
 .cmp-clock {

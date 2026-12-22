@@ -157,6 +157,31 @@ the feature was merged). All 22 tests and the reload check pass on the integrati
 
 One test opens a session in the Familiar chat panel (`familiar.openPanel`) in the real VS Code build and reads the page through its frame (`lib/webview.js`: DevTools lists the webview's frame, and an execution context reaches the inner frame the content is drawn in). It asserts that the header and its buttons are there, the first prompt and the reply are drawn, no raw copy key shows, no "could not load" notice appears and one panel tab is open. It exists because only a real webview host gives the extension a real `cspSource` (a list such as `'self' https://*.vscode-cdn.net`): the unit tests built the page with sources of their own and passed while every tab in VS Code showed "This session could not load". Run it alone with `FAMILIAR_E2E_ONLY=panel-loads` (about 1 s of test, 45 s with the window start). The fixture transcripts are CLI-shaped (a uuid and a parent for every record); a record without them can only be drawn as an unknown item.
 
+### The chat panel suites (epics E2 to E8, `panel-*.e2e.js` and `open-flow.e2e.js`)
+
+Expected results come from the contract (`docs/chat-panel/contract/feature-contracts.md` 0.4) and `docs/chat-panel-decisions.md`, never from what the panel draws. A suite is tagged with the epics it needs (`lib/features.js`): it is skipped, with the reason, until its probe finds the epic in the build; `FAMILIAR_E2E_FEATURES=all` runs every tagged suite, so a missing epic fails instead of skipping (use it for the final run). The tags `e5` (approval cards), `e7b` (bookmarks) and `polish` skip today.
+
+| File | Covers | Needs |
+|---|---|---|
+| `open-flow.e2e.js` | Open goes to a Familiar tab of this window for any folder (this project, nested, parent, unrelated), tagged with the folder when it is outside; no question, no other window, no terminal; the needs-input notice buttons; `otherFolderOpen` no longer routes Open (D-15) | e2, e8 |
+| `panel-guard.e2e.js` | Fork guard: a session held by the Claude Code panel, by an unidentified process or by a terminal of this window is not opened a second time (D-5) | e2, e8 |
+| `panel-idle.e2e.js` | An idle session (`blocked`, `idle`, no `waitingFor`) accepts a send; `waitingFor` or `status: waiting` refuses and keeps the draft; no length limit (130,000 characters); `/exit` closes the tab and the session keeps running | e2, e3, e4, e8 |
+| `panel-send.e2e.js` | One bracketed paste plus CR per message; Stop is one Esc; Queue; a waiting session is never written to; `!` shell mode (enter, leave, send, transcript row); the mode picker asks the host before every press and locks | e2, e3, e4 |
+| `panel-sessions.e2e.js` | History (list, filter, keys, reuse of a tab), New session (`claude --bg`, no prompt), a tab follows `/clear` and `/cd` | e2, e3, e7 |
+| `panel-diffs.e2e.js`, `panel-changes.e2e.js` | Show in editor opens a diff; the diff pill counts the folder's git changes and opens the changes tab | e6 / e2 |
+| `panel-flags.e2e.js` | `familiar.attachInTerminal.enabled` and `familiar.officialPanel.enabled` default to off; commands, row menu and New Session follow them | e8 |
+| `panel-lifecycle.e2e.js` | Closing a tab stops, removes and restarts nothing; the conversation is the same in a new tab | e2, e3, e4 |
+| `panel-cards.e2e.js`, `panel-bookmarks.e2e.js`, `panel-polish.e2e.js` | E5 cards, E7b bookmarks, polish: skipped until they land | e5 / e7b / polish |
+
+Harness notes learned on the way (all test-side):
+
+- The panel takes a session's folder from the listing Familiar holds, not from the `familiar.openPanel` argument: change the fake job's `cwd` (`session.setAgent`), refresh, and let two listings pass (`session.settle()`) before opening.
+- A webview in a tab that is not visible does not answer DevTools (`Runtime.evaluate timed out`, `DevTools connection closed`): after a command opens another editor in the group, open the panel again and connect again (`PanelPage.open`).
+- Synthetic key events have no default action: `PanelPage.press` sends a trusted key through `Input.dispatchKeyEvent` (a Backspace really deletes); `PanelPage.key` sends only the `keydown`.
+- VS Code adds its own `(N files)` to the label of a multi-file diff tab.
+- The panel's context ring runs `claude -p /context` (read-only, `--no-session-persistence`): side-effect checks use `session.actionCallsSinceReset()`, which leaves it out.
+- `FAMILIAR_E2E_ONLY` takes a comma list (`panel-sessions,panel-smoke`); the whole suite now takes longer than the old 5 minute watchdog, so set `FAMILIAR_E2E_SUITE_WATCHDOG_MS=1000000` for a full run.
+
 ## Runner choice
 
 Need: start a pinned VS Code with Familiar loaded and run our tests in its extension host, on Node 22 (the version CI uses),

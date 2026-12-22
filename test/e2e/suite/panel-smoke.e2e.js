@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { describe, it, before, after } = require('node:test');
+const { describe, it, before, beforeEach, after } = require('node:test');
 const vscode = require('vscode');
 const { BACKGROUND } = require('../fixtures/data');
 const session = require('../lib/session');
@@ -91,6 +91,8 @@ function snapshot() {
 describe('Familiar chat panel renders its header, transcript and composer', () => {
   let panel;
   before(() => session.open());
+  // Start from the same fake machine whatever ran before: tabs of an earlier file would hide this panel's page.
+  beforeEach(() => session.reset());
   after(() => {
     if (panel) panel.close();
     session.close();

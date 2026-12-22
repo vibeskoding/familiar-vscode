@@ -702,3 +702,28 @@ test('rewind: a normal idle session (blocked, idle, nothing awaited) counts as i
   assert.deepEqual(log.writes, [ESC, ESC]);
   channel.dispose();
 });
+
+test('rewind: two calls in the same tick write exactly one pair of Esc; the second is busy', async () => {
+  const { channel, log } = setup();
+  const [a, b] = await Promise.all([channel.rewind(SID), channel.rewind(SID)]);
+  assert.deepEqual([a, b].sort(), ['busy', 'shown']);
+  assert.deepEqual(log.writes, [ESC, ESC]);
+  assert.equal(await channel.rewind(SID), 'shown', 'the guard is released afterwards');
+  channel.dispose();
+});
+
+test('rewind: a turn that starts between the two Esc is not stopped by the second', async () => {
+  const { channel, log, world } = setup();
+  const original = channel.deps.agentRow;
+  let reads = 0;
+  channel.deps.agentRow = async (...args) => {
+    reads += 1;
+    if (log.writes.length === 1) world.row.state = 'working';
+    return original(...args);
+  };
+  assert.equal(await channel.rewind(SID), 'busy');
+  assert.deepEqual(log.writes, [ESC]);
+  assert.equal(log.shown, 0);
+  assert.ok(reads >= 2);
+  channel.dispose();
+});

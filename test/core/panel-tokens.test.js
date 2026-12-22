@@ -58,7 +58,10 @@ test('the stylesheet has no literal colour, no literal length for the measured v
   assert.deepEqual(tokens.literalColours(css), []);
   const used = new Set([...css.matchAll(/var\((--[a-z-]+)/g)].map((m) => m[1]));
   const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));
-  for (const name of used) assert.ok(known.has(name), `${name} is not a token`);
+  // A few properties are set by the page script at run time (a measured value), so they are not tokens.
+  const web = path.join(__dirname, '..', '..', 'src', 'webview');
+  const runtime = new Set(fs.readdirSync(web).filter((f) => f.endsWith('.js')).flatMap((f) => [...fs.readFileSync(path.join(web, f), 'utf8').matchAll(/setProperty\('(--[a-z-]+)'/g)].map((m) => m[1])));
+  for (const name of used) assert.ok(known.has(name) || runtime.has(name), `${name} is not a token`);
   assert.ok(!/var\(--vscode-/.test(css), 'colours reach the stylesheet only through tokens');
   for (const [name, value] of Object.entries(tokens.SIZES)) {
     if (/px$/.test(value) && px(name) > 5) assert.ok(!new RegExp(`:\\s*${value}\\b`).test(css), `${name} (${value}) is written out in the stylesheet`);

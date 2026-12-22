@@ -41,6 +41,7 @@ module.exports = {
   'input-frames': require('./input-frames'),
   'input-probe': require('./input-probe'),
   lock: require('./lock'),
+  'task-notes': require('./task-notes'),
   model: require('./model'),
   'panel-copy': require('./panel-copy'),
   'panel-bookmarks-protocol': require('./panel-bookmarks-protocol'),

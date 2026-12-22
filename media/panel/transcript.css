@@ -478,7 +478,7 @@
   height: var(--familiar-tx-chip-height);
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-code-bg);
+  background: var(--familiar-chip-bg);
   color: var(--familiar-code-text);
   line-height: var(--familiar-tx-chip-height);
   vertical-align: baseline;

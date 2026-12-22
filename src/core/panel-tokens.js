@@ -93,7 +93,7 @@ const SIZES = Object.freeze({
   'tx-cell-pad-y': '4.5px',
   'tx-cell-pad-x': '11px',
   'tx-chip-pad-x': '4px',
-  'tx-chip-radius': '3px',
+  'tx-chip-radius': '4px',
   // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-chip-height': '17px',
@@ -243,6 +243,7 @@ const COLOURS = Object.freeze({
   'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
   'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
   'hl-comment': 'var(--vscode-descriptionForeground)',
+  'chip-bg': 'var(--vscode-textCodeBlock-background)',
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
@@ -270,6 +271,7 @@ const FIXED = Object.freeze({
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
     'table-fill': '#1C1D1E',
+    'chip-bg': '#28292A', // SR-07: inline code fill; textCodeBlock-background (the fallback) is dE 1.3 away
     'table-border': '#323334',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

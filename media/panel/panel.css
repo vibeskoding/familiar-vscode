@@ -349,6 +349,27 @@ body {
   display: none;
 }
 
+.history-more {
+  flex: none;
+  margin: var(--familiar-history-pad) var(--familiar-history-gap) var(--familiar-history-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-link);
+  font: inherit;
+  font-size: var(--familiar-header-pill-size);
+  text-align: start;
+  cursor: pointer;
+}
+
+.history-more[hidden] {
+  display: none;
+}
+
+.history-more:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 @media (forced-colors: active) {
   .icon-button:hover,
   .pill:hover,

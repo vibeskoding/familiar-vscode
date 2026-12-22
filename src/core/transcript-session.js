@@ -29,8 +29,9 @@ const LARGE_PAGE_BYTES = 64 * 1024;
 const MAX_PARSED_PROMPT_BYTES = 32 * 1024 * 1024;
 /** The longest prompt record `imageOf` reads whole: the host-to-page message ceiling for a picture (a quarter of a Gi of base64 characters). */
 const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
-/** Bytes per read when a whole large record is read for Open. */
-const LARGE_READ_BYTES = 8 * 1024 * 1024;
+/** Bytes per read when the file is scanned for the line a record starts on. */
+const LOCATE_CHUNK_BYTES = 1024 * 1024;
+const NEWLINE = 0x0a;
 /** Records read after a page of a group, to find the results of its last calls. */
 const RESULT_LOOKAHEAD = 60;
 
@@ -90,9 +91,10 @@ async function resolveTranscript(sessionId, { configDir, hint } = {}) {
 }
 
 class TranscriptSession {
-  /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it). */
-  constructor({ file, cwd } = {}) {
+  /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it); `alloc(n)` makes the read buffers of large records (a test seam that counts them). */
+  constructor({ file, cwd, alloc = Buffer.alloc } = {}) {
     this.file = file;
+    this.alloc = alloc;
     this.cwd = cwd;
     this.index = new TranscriptIndex();
     this.queue = Promise.resolve();
@@ -365,22 +367,35 @@ class TranscriptSession {
     });
   }
 
-  /** The raw text of the first record of entry `i`, for the large-item Open action: read whole from the file, in chunks so the host is not held. */
-  rawOf(i) {
+  /**
+   * Where the first record of entry `i` lies in the session file, for the large-item Open action: `{ file, line }` (`line` counts from 1), or
+   * undefined when the entry does not exist, the file is gone or is not a regular file. The record is never read into memory: the file is
+   * scanned in LOCATE_CHUNK_BYTES chunks only to count the line breaks before it, and the editor opens the file itself. A file that
+   * was cut short while it is scanned gives the line it ends on. O(file bytes before the record) time, O(LOCATE_CHUNK_BYTES) memory.
+   */
+  locationOf(i) {
     return this.locked(async () => {
       const ix = this.index;
       if (i < 0 || i >= ix.size) return undefined;
-      const r = ix.recordsOf(i)[0];
-      const handle = await openRegular(this.file);
+      const stop = ix.off[ix.recordsOf(i)[0]];
+      let handle;
       try {
-        const parts = [];
-        for (let at = 0; at < ix.len[r]; at += LARGE_READ_BYTES) {
-          const buf = Buffer.alloc(Math.min(LARGE_READ_BYTES, ix.len[r] - at));
-          const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r] + at);
+        handle = await openRegular(this.file);
+      } catch {
+        return undefined;
+      }
+      try {
+        const buf = this.alloc(Math.min(LOCATE_CHUNK_BYTES, Math.max(stop, 1)));
+        let line = 1;
+        for (let at = 0; at < stop;) {
+          const { bytesRead } = await handle.read(buf, 0, Math.min(buf.length, stop - at), at);
           if (!bytesRead) break;
-          parts.push(buf.subarray(0, bytesRead));
+          for (let found = buf.indexOf(NEWLINE); found >= 0 && found < bytesRead; found = buf.indexOf(NEWLINE, found + 1)) line += 1;
+          at += bytesRead;
         }
-        return Buffer.concat(parts).toString('utf8');
+        return { file: this.file, line };
+      } catch {
+        return undefined;
       } finally {
         await handle.close().catch(() => undefined);
       }
@@ -389,8 +404,9 @@ class TranscriptSession {
 
   /**
    * One page of the large record `rec` of entry `i`, from byte `from` of the record: `{ text, total, next }` (`next` undefined at the end), or
-   * undefined when `rec` is not a large record of that entry. A page is at most LARGE_PAGE_BYTES and ends on a character boundary, so the
-   * pages join to the whole record text. O(page).
+   * undefined when `rec` is not a large record of that entry or the file is gone. A page is at most LARGE_PAGE_BYTES and ends on a character
+   * boundary, so the pages join to the whole record text. A record that was cut short while it is read gives what exists and ends. Peak
+   * memory is one page whatever the size of the record: O(LARGE_PAGE_BYTES) space, O(page) time.
    */
   largePage(i, rec, from) {
     return this.locked(async () => {
@@ -398,13 +414,20 @@ class TranscriptSession {
       if (i < 0 || i >= ix.size || !ix.recordsOf(i).includes(rec) || ix.big[rec] !== 1) return undefined;
       const total = ix.len[rec];
       const start = Math.max(0, Math.min(from, total));
-      const handle = await openRegular(this.file);
+      let handle;
       try {
-        const buf = Buffer.alloc(Math.min(LARGE_PAGE_BYTES, total - start));
+        handle = await openRegular(this.file);
+      } catch {
+        return undefined;
+      }
+      try {
+        const buf = this.alloc(Math.min(LARGE_PAGE_BYTES, total - start));
         const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[rec] + start);
         const used = start + bytesRead >= total ? bytesRead : wholeChars(buf, bytesRead);
         const next = start + used < total && used > 0 ? start + used : undefined;
         return { text: buf.toString('utf8', 0, used), total, next };
+      } catch {
+        return undefined;
       } finally {
         await handle.close().catch(() => undefined);
       }

@@ -86,12 +86,13 @@ function iconButton({ id, icon, label, extra = '' }) {
 
 /** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
 function historyPopover(t) {
-  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', 'show-more': 'hist.showMore', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
   const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
   return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
-      <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200"></div>
+      <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false"></div>
       <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
       <p class="history-status" id="history-status" role="status"></p>
+      <button type="button" class="history-more" id="history-more" hidden>${escapeHtml(t('hist.showMore'))}</button>
     </div>`;
 }
 

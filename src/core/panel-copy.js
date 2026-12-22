@@ -57,6 +57,7 @@ const COPY = Object.freeze({
   'hist.count': '{n} sessions',
   'hist.count.one': '1 session',
   'hist.more': 'Showing the newest {n}. Type to narrow the list',
+  'hist.showMore': 'Show more', // ours: FC-CGP-06
   'hist.time.now': 'now',
   'hist.time.min': '{n}m',
   'hist.time.hour': '{n}h',
@@ -275,7 +276,7 @@ const WORKING_VERBS = Object.freeze([
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
-  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
+  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more', 'hist.showMore',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',

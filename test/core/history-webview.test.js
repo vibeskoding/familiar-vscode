@@ -84,17 +84,17 @@ class Element extends Node {
 }
 
 const TEMPLATES = {
-  count: '{n} sessions', countOne: '1 session', noMatch: 'Nothing matches "{query}"', more: 'Showing the newest {n}', loading: 'Loading', empty: 'No past sessions yet', error: 'Could not list',
+  count: '{n} sessions', countOne: '1 session', noMatch: 'Nothing matches "{query}"', more: 'Showing the newest {n}', showMore: 'Show more', loading: 'Loading', empty: 'No past sessions yet', error: 'Could not list',
 };
 
 function load() {
   const posted = [];
   const el = {
     history: new Element('history'), 'history-pop': new Element('history-pop', TEMPLATES), 'history-search': new Element('history-search'),
-    'history-list': new Element('history-list'), 'history-status': new Element('history-status'),
+    'history-list': new Element('history-list'), 'history-status': new Element('history-status'), 'history-more': new Element('history-more'),
   };
   el['history-pop'].hidden = true;
-  el['history-pop'].append(el['history-search'], el['history-list'], el['history-status']);
+  el['history-pop'].append(el['history-search'], el['history-list'], el['history-status'], el['history-more']);
   const windowListeners = [];
   const documentListeners = [];
   const timers = [];
@@ -253,6 +253,30 @@ test('the status line says loading, empty, nothing matched, the count with a not
   t.answer([], { state: 'error', total: 0 });
   assert.equal(t.el['history-status'].textContent, 'Could not list');
   assert.equal(t.el['history-list'].hidden, true, 'no rows, no list');
+});
+
+test('Show more: shown when the host holds more rows than it sent; each press asks for a page more of the same query and keeps the highlighted row; typing starts again', () => {
+  const t = load();
+  t.el.history.emit('click');
+  const page = (from, n) => Array.from({ length: n }, (unused, i) => row(from + i, `S${from + i}`));
+  t.answer(page(0, 100), { total: 250 });
+  assert.equal(t.el['history-more'].hidden, false);
+  t.key('ArrowDown');
+  t.key('ArrowDown');
+  t.posted.length = 0;
+  t.el['history-more'].emit('click');
+  assert.deepEqual(t.posted, [{ type: 'history.query', query: '', rows: 200 }]);
+  t.answer(page(0, 200), { total: 250 });
+  assert.equal(t.options().length, 200);
+  assert.deepEqual(t.selected(), ['2'], 'the highlighted row stays');
+  t.el['history-more'].emit('click');
+  assert.equal(t.posted.at(-1).rows, 300, 'there is no upper bound on how far the list goes');
+  t.answer(page(0, 250), { total: 250 });
+  assert.equal(t.el['history-more'].hidden, true, 'everything is shown');
+  t.el['history-search'].value = 'x';
+  t.el['history-search'].emit('input');
+  t.flush();
+  assert.deepEqual(t.posted.at(-1), { type: 'history.query', query: 'x' }, 'a new query starts at the first page');
 });
 
 test('Enter with no rows chooses nothing; a click outside closes without taking the focus; focus leaving the popover closes it', () => {

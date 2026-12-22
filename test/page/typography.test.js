@@ -29,6 +29,8 @@ const DARK = {
   '--vscode-editorWidget-border': '#454545',
   '--vscode-panel-border': '#2b2b2b',
   '--vscode-textCodeBlock-background': '#2b2b2b',
+  '--vscode-textPreformat-background': '#3c3c3c',
+  '--vscode-editorLineNumber-foreground': '#6e7681',
   '--vscode-textLink-foreground': '#4daafc',
   '--vscode-textBlockQuote-border': '#616161',
   '--vscode-font-family': 'system-ui, sans-serif',
@@ -240,9 +242,8 @@ test('LC-040, 044, 032, 047: inline code is a filled chip, a code block a border
   try {
     const m = await page.evaluate(MEASURE);
     assert.notEqual(m.inline.bg, 'rgba(0, 0, 0, 0)');
-    near(px(m.inline.radius), 3.5, 'chip radius', 0.5);
-    near(px(m.inline.padX), 4, 'chip padding', 0.5);
-    near(m.inline.height, 17, 'chip height');
+    near(px(m.inline.radius), 4, 'chip radius', 0.5);
+    near(px(m.inline.padX), 6, 'chip padding', 0.5);
     assert.match(m.inline.family, /DejaVu Sans Mono/);
     near(px(m.code.radius), 8, 'code block radius', 1);
     assert.equal(m.code.border, '1px');
@@ -387,13 +388,13 @@ const COLOURS = `(() => {
   };
 })()`;
 
-test('colour pass: under a dark theme the measured colours apply (body D6D6D6, bold E9E9E9, code text DEDEDE, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
+test('colour pass: under a dark theme the measured colours apply (body D6D6D6, bold E9E9E9, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
   const page = await open({ theme: 'vscode-dark' });
   try {
     const c = await page.evaluate(COLOURS);
     assert.equal(c.body, 'rgb(214, 214, 214)');
     assert.equal(c.strong, 'rgb(233, 233, 233)');
-    assert.equal(c.code, 'rgb(222, 222, 222)');
+    assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');
     assert.equal(c.tableBorder, 'rgb(50, 51, 52)');

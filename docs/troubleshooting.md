@@ -23,7 +23,9 @@ The panel only resumes sessions of the folder open in its window, and cannot ope
 - Or use **Attach to Terminal**.
 - For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
-## "already runs" when I open a chat
+## "already runs" when I open a chat in the chat panel or a terminal
+
+Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Attach to Terminal**.
 
 `"<name>" already runs (pid N) in a terminal or in a window Familiar cannot identify, so it is not opened a second time`: the chat has a live process that is not in this window's chat panel and not in a window Familiar recognises. A second process on the same conversation would fork it, so Familiar starts nothing.
 

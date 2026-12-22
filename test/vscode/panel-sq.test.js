@@ -77,15 +77,26 @@ test('a bare /btw opens the popup on what is there without asking; the Side ques
   }
 });
 
-test('refused: empty after trimming, 2,001 characters and a second question while one is answered start no process; 2,000 characters do', async () => {
+test('sq.open (the selection toolbar) opens the popup on what is there and asks nothing', async () => {
+  const { t, panel, calls } = await open(async () => ok('A'));
+  try {
+    panel.send({ v: 1, type: 'sq.open' });
+    await waitFor(() => panel.got('sq.state').length === 1, 'the popup');
+    assert.deepEqual([last(panel).open, last(panel).items], [true, []]);
+    assert.equal(calls.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('refused: empty after trimming and a second question while one is answered start no process; 3,000 characters do', async () => {
   let finish;
   const { t, panel, calls } = await open(() => new Promise((resolve) => { finish = () => resolve(ok('done')); }));
   try {
     panel.send({ v: 1, type: 'sq.ask', text: '   ' });
-    panel.send({ v: 1, type: 'sq.ask', text: 'a'.repeat(2001) });
     await flush();
     assert.equal(calls.length, 0);
-    panel.send({ v: 1, type: 'sq.ask', text: 'a'.repeat(2000) });
+    panel.send({ v: 1, type: 'sq.ask', text: 'a'.repeat(3000) });
     await waitFor(() => calls.length === 1, 'the first question');
     panel.send({ v: 1, type: 'sq.ask', text: 'second' });
     await flush();
@@ -136,15 +147,15 @@ test('a CLI that reports an error or prints nothing readable is an error row, no
   }
 });
 
-test('the 21st question drops the oldest: 20 are kept', async () => {
+test('25 questions asked: all 25 are kept', async () => {
   const { t, panel } = await open(async () => ok('A'));
   try {
-    for (let n = 1; n <= 21; n += 1) {
+    for (let n = 1; n <= 25; n += 1) {
       panel.send({ v: 1, type: 'sq.ask', text: `q${n}` });
       await waitFor(() => last(panel) && last(panel).items.at(-1) && last(panel).items.at(-1).q === `q${n}` && !last(panel).pending, `q${n}`);
     }
-    assert.equal(last(panel).items.length, sideQuestion.MAX_EXCHANGES);
-    assert.equal(last(panel).items[0].q, 'q2');
+    assert.equal(last(panel).items.length, 25);
+    assert.equal(last(panel).items[0].q, 'q1');
   } finally {
     t.cleanup();
   }
@@ -222,16 +233,17 @@ test('Copy writes the raw Markdown of the answer to the clipboard; an unknown id
   }
 });
 
-test('extra keys of a question are dropped by the protocol (the host owns the session and folder); an oversized one is refused', async () => {
+test('extra keys of a question are dropped by the protocol (the host owns the session and folder); a very long one is asked whole', async () => {
   const { t, panel, calls } = await open(async () => ok('A'));
   try {
     panel.send({ v: 1, type: 'sq.ask', text: 'fine', sessionId: sid(9), cwd: '/etc' });
     await waitFor(() => calls.length === 1, 'asked');
     assert.equal(calls[0].options.cwd, DOCS);
     assert.equal(calls[0].args[calls[0].args.indexOf('--resume') + 1], sid(1));
+    await waitFor(() => !last(panel).pending, 'answered');
     panel.send({ v: 1, type: 'sq.ask', text: 'x'.repeat(100000) });
-    await flush();
-    assert.equal(calls.length, 1);
+    await waitFor(() => calls.length === 2, 'the long question is asked');
+    assert.ok(calls[1].args.at(-1).endsWith('x'.repeat(100000)));
   } finally {
     t.cleanup();
   }

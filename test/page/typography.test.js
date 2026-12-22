@@ -106,7 +106,7 @@ async function open({ theme = 'vscode-light' } = {}) {
   const t = new Transcript();
   t.user('ok');
   t.text('Short answer.');
-  t.user('A long request that wraps over more than two lines so that the bubble is clamped and shows its chevron. '.repeat(4));
+  t.user('A long request that wraps over more than two lines so that the bubble is clamped and shows its chevron. '.repeat(16));
   t.text(REPLY);
   t.user('y');
   const file = path.join(tempDir('test-type-'), 's.jsonl');
@@ -150,13 +150,13 @@ const MEASURE = `(() => {
     h: ['h1', 'h2', 'h3'].map((n) => parseFloat(cs(q(n, md), 'fontSize'))),
     hWeight: cs(q('h1', md), 'fontWeight'),
     hGap: box(q('h2', md)).top - box(q('h1', md)).bottom,
-    bubbles: bubbles.map((b) => ({ ...box(b), radius: cs(b, 'borderTopLeftRadius'), bg: cs(b, 'backgroundColor'), chev: Boolean(q('.bubble-chev', b)), padX: cs(b, 'paddingLeft'), padY: cs(b, 'paddingTop') })),
+    bubbles: bubbles.map((b) => ({ ...box(b), radius: cs(b, 'borderTopLeftRadius'), bg: cs(b, 'backgroundColor'), chev: Boolean(q('.bubble-chev:not([hidden])', b)), padX: cs(b, 'paddingLeft'), padY: cs(b, 'paddingTop') })),
     table: { radius: cs(table, 'borderTopLeftRadius'), border: cs(table, 'borderTopWidth'), thWeight: cs(th, 'fontWeight'), thPad: [cs(th, 'paddingTop'), cs(th, 'paddingBottom')], headBox: box(th), tdPad: [cs(td, 'paddingTop'), cs(td, 'paddingBottom'), cs(td, 'paddingLeft')], rowH: box(td.parentElement).height, headH: box(th).height, wide: box(table).width, col: box(item).width },
     inline: { bg: cs(inline, 'backgroundColor'), radius: cs(inline, 'borderTopLeftRadius'), padX: cs(inline, 'paddingLeft'), height: box(inline).height, family: cs(inline, 'fontFamily') },
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },
     quote: { bar: cs(quote, 'borderLeftWidth'), pad: cs(quote, 'paddingLeft'), barColor: cs(quote, 'borderLeftColor'), color: cs(quote, 'color') },
     code: { radius: cs(fig, 'borderTopLeftRadius'), border: cs(fig, 'borderTopWidth'), bg: cs(fig, 'backgroundColor'), line: cs(q('code', fig), 'lineHeight'), padX: cs(q('.code-body', fig), 'paddingLeft') },
-    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, actionsPos: cs(q('.table-actions', md), 'position') },
+    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, copyPos: cs(q('.table-copy', md), 'position') },
     list: { style: cs(ul, 'listStyleType'), indent: cs(ul, 'paddingLeft'), gap: box(li[1]).top - box(li[0]).bottom, nested: cs(q('ul ul', md), 'listStyleType'), pos: cs(ul, 'listStylePosition') },
   };
 })()`;
@@ -164,11 +164,11 @@ const MEASURE = `(() => {
 const near = (actual, expected, message, tolerance = TOLERANCE) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} against ${expected} (+/- ${tolerance})`);
 const px = (value) => parseFloat(value);
 
-test('LC-002, 003, 031: the column is capped at 775 and centred; paragraphs are 9 apart and 14 before a bold lead-in line', { skip }, async () => {
+test('LC-002, 003, 031, 275: the column is capped at 767 and centred; paragraphs are 9 apart and 14 before a bold lead-in line', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
-    near(m.item.width, 775, 'column width');
+    near(m.item.width, 767, 'column width');
     near((m.item.left + m.item.right) / 2, m.viewport / 2, 'column centre');
     near(m.item.left, m.viewport - m.item.right, 'left and right margins');
     near(m.gapP1P2, 9, 'paragraph gap');
@@ -220,18 +220,18 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
   }
 });
 
-test('LC-268: a table has a rounded 1 px border, a bold 27.2 px header row, 3.4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
+test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
-    near(px(table.radius), 8, 'radius', 1);
+    near(px(table.radius), 7, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
-    near(table.headBox.height, 27.2, 'header row');
-    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 3.4, 'vertical padding', 0.2);
+    near(table.headBox.height, 28, 'header row', 1);
+    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 4, 'vertical padding', 0.2);
     near(px(table.tdPad[2]), 10.6, 'horizontal padding', 0.2);
-    near(table.rowH, 29, 'one-line row height with its divider', 1);
-    near(table.wide, table.col, 'full column width');
+    near(table.rowH, 30, 'one-line row height with its divider', 1);
+    assert.ok(table.wide <= table.col + 1, 'a table is never wider than the column');
   } finally {
     await page.close();
   }
@@ -319,7 +319,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   try {
     const m = await page.evaluate(MEASURE);
     near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
-    assert.equal(m.afterTable.actionsPos, 'absolute', 'the action line takes no room');
+    assert.equal(m.afterTable.copyPos, 'absolute', 'the copy button takes no room');
     await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
     await page.frames();
     const end = await page.evaluate(`(() => {
@@ -389,12 +389,12 @@ const COLOURS = `(() => {
   };
 })()`;
 
-test('colour pass: under a dark theme the measured colours apply (body D6D6D6, bold E9E9E9, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
+test('colour pass: under a dark theme the measured colours apply (body BFBFBF, bold D6D6D6, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
   const page = await open({ theme: 'vscode-dark' });
   try {
     const c = await page.evaluate(COLOURS);
-    assert.equal(c.body, 'rgb(214, 214, 214)');
-    assert.equal(c.strong, 'rgb(233, 233, 233)');
+    assert.equal(c.body, 'rgb(191, 191, 191)');
+    assert.equal(c.strong, 'rgb(214, 214, 214)');
     assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');

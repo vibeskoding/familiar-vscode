@@ -66,6 +66,10 @@ function transcript() {
   t.result(b.id, lines(41));
   const blocked = t.tool('Bash', { command: `rm -rf build && ${LONG_COMMAND}`, description: `Clean the build folder first. ${LONG_COMMAND} && ${LONG_COMMAND}` });
   t.result(blocked.id, `PreToolUse:Bash hook error: ${'Commands that delete files need a ticket id in the message. '.repeat(120)}`, { isError: true });
+  const quick = t.tool('Bash', { command: 'ls', description: 'List files' });
+  t.result(quick.id, 'a\nb\nc');
+  const agent = t.tool('Agent', { description: 'Check hooks', prompt: 'Check it', subagent_type: 'general-purpose' });
+  t.result(agent.id, 'Done.');
   const r = t.tool('Read', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js' });
   t.result(r.id, '1\tx\n2\ty\n');
   const e = t.tool('Edit', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js', old_string: 'a', new_string: 'b\nc' });
@@ -147,10 +151,10 @@ for (const width of WIDTHS) {
       assert.ok(m.docScrollW <= m.viewport, `the page does not scroll sideways: ${m.docScrollW} against ${m.viewport}`);
       for (const host of [...m.lines, ...m.heads]) {
         const label = `${host.cls} ${host.row || ''} ${host.kind || ''} ${host.text || ''}`.trim();
-        const inline = host.kids.filter((k) => k.cls !== 'dot');
+        const inline = host.kids.filter((k) => k.cls !== 'dot' && k.box.width > 0);
         const centre = (k) => (k.box.top + k.box.bottom) / 2;
         for (const kid of inline) assert.ok(Math.abs(centre(kid) - centre(inline[0])) <= 6, `${label}: "${kid.cls}" is on a second line (centre ${centre(kid)} against ${centre(inline[0])})`);
-        for (const kid of host.kids) {
+        for (const kid of host.kids.filter((k) => k.box.width > 0)) {
           // The chevron button is centred on a point 4 from the row end (LC-142), so its box reaches past the row; its 12 px glyph must not.
           const end = /icon-button/.test(kid.cls) ? (kid.box.left + kid.box.right) / 2 + CHEVRON / 2 - GLYPH_OVERHANG : kid.box.right;
           assert.ok(end <= host.box.right + SLACK, `${label}: "${kid.cls}" ends at ${end}, past the row end ${host.box.right}`);
@@ -223,3 +227,33 @@ test('design review: the rows at 320, 400 and 600 px are written to FAMILIAR_SHO
     }
   }
 });
+
+/** For every row with a chevron: the right edge of its last visible text and the left edge of the chevron glyph. */
+const CHEVRONS = `(() => [...document.querySelectorAll('.row-line')].filter((l) => l.querySelector('.chev') && !l.querySelector('.chev.ghost')).map((l) => {
+  const chev = l.querySelector('.chev');
+  const glyph = chev.querySelector('svg').getBoundingClientRect();
+  const texts = [...l.children].filter((c) => c !== chev && !c.matches('.dot, .icon-button') && c.getBoundingClientRect().width > 0);
+  const last = texts[texts.length - 1].getBoundingClientRect();
+  const full = l.getBoundingClientRect();
+  return { kind: l.parentElement.dataset.kind, last: last.right, glyph: glyph.left + (glyph.width - 12) / 2, glyphRight: glyph.left + (glyph.width + 12) / 2, rowRight: full.right, rowLeft: full.left, cut: [...l.children].some((c) => c.scrollWidth > c.clientWidth + 1 || c.matches('.link-button')), meta: Boolean(l.querySelector('.meta:not(:empty)')), text: l.textContent.trim().slice(0, 30) };
+}))()`;
+
+for (const width of WIDTHS) {
+  test(`tool rows at ${width} px: the chevron follows the last text, 10 px after the text (6 after the meta) of a short row and at the row end after a full one`, { skip }, async () => {
+    const page = await open(width);
+    try {
+      const rows = await page.evaluate(CHEVRONS);
+      const short = rows.filter((r) => !r.cut);
+      const full = rows.filter((r) => r.cut);
+      assert.ok(short.length >= 2, `short rows are drawn (${rows.length} rows)`);
+      assert.ok(full.length >= 1, 'a row that fills the width is drawn');
+      for (const r of short) assert.ok(Math.abs(r.glyph - r.last - (r.meta ? 6 : 10)) <= 2, `${r.kind} "${r.text}": the chevron starts ${r.glyph - r.last} after the text, not ${r.meta ? 6 : 10}`);
+      for (const r of full) {
+        assert.ok(r.glyph - r.last >= 3 && r.glyph - r.last <= 16, `${r.kind} "${r.text}": the chevron starts ${r.glyph - r.last} after the last text`);
+        assert.ok(r.glyphRight <= r.rowRight + 2.5, `${r.kind}: the chevron ends past the row end`);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}

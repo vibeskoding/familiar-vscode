@@ -19,21 +19,23 @@ const NEEDS_SIGNATURE = Object.freeze(['approve', 'answer']);
 class AnswerGateway {
   /**
    * `channel` is the InputChannel; `enabled()` is the setting `familiar.cards.keyAnswers`; `needs(sessionId)` resolves the job file's `needs`
-   * line or undefined; `signature(sessionId, call)` resolves the matched dialog signature or undefined (route D; none exists until B5, so
+   * line or undefined; `cliVersion()` the installed CLI's version (the job file's lines were observed on one range; an unknown version identifies nothing); `signature(sessionId, call)` resolves the matched dialog signature or undefined (route D; none exists until B5, so
    * label-verified digits are never written without it). Every dependency may reject: a failed read refuses the answer.
    */
-  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined }) {
+  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, cliVersion = () => undefined }) {
     this.channel = channel;
     this.enabled = enabled;
     this.needs = needs;
     this.signature = signature;
+    this.cliVersion = cliVersion;
     this.ledger = new Map();
   }
 
   /**
    * The pre-flight (plan 3.4, steps 2 to 5): resolves `{ ok: true, jobId }` or `{ ok: false, reason }`. `pre` is the precondition of a planned
    * answer. Reasons: `unreadable`, `noLive`, `notWaiting` (the row says nothing waits: a stray key would become a draft), `kind` (it waits for
-   * something else), `call` (no single unresolved call, or not the one the card shows), `needs`, `signature`.
+   * something else), `call` (no single unresolved call, or not the one the card shows), `identity` (the key grants and the job file does not confirm which request is open),
+   * `signature`. On success `identified` says whether the open request was confirmed (the card offers Allow only then).
    */
   async preflight(sessionId, pre, { maxAgeMs }) {
     let row;
@@ -49,29 +51,31 @@ class AnswerGateway {
     if (!hint.agrees(situation, pre.kind) || raw.waitingFor !== pre.waitingFor || raw.status !== 'waiting') return { ok: false, reason: 'kind' };
     const call = pendingCall(await this.channel.records(sessionId));
     if (!sameCall(call, pre)) return { ok: false, reason: 'call' };
+    // Which request is open, from the CLI's own job file. A line that is missing, unreadable or of another shape means "not identified": Esc may still go, nothing that grants may.
     let needsLine;
     try {
       needsLine = await this.needs(sessionId);
     } catch {
-      return { ok: false, reason: 'unreadable' };
+      needsLine = undefined;
     }
-    if (!hint.needsAgrees(needsLine, call)) return { ok: false, reason: 'needs' };
+    let signature;
     if (pre.signed) {
-      let signature;
       try {
         signature = await this.signature(sessionId, call);
       } catch {
         return { ok: false, reason: 'unreadable' };
       }
-      if (digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
     }
-    return { ok: true, jobId: row.jobId };
+    const identified = hint.needsConfirms(needsLine, call, this.cliVersion()) || hint.signatureConfirms(signature, call);
+    if (pre.identified && !identified) return { ok: false, reason: 'identity' };
+    if (pre.signed && digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
+    return { ok: true, jobId: row.jobId, identified };
   }
 
   /** The read-only check that enables a card's buttons: the same pre-flight with no key. Writes nothing, attaches nothing. */
   check(sessionId, card) {
     if (!card || !Object.prototype.hasOwnProperty.call(KINDS, card.kind) || !card.callId || !card.fingerprint) return Promise.resolve({ ok: false, reason: 'call' });
-    const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, signed: false };
+    const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, identified: false, signed: false };
     return this.preflight(sessionId, pre, { maxAgeMs: CHECK_AGE_MS });
   }
 
@@ -94,15 +98,15 @@ class AnswerGateway {
 
   /**
    * Answer card `card` with `choice` (`{ choice, label? }`, built by the host from its own stored card; `label` is the stored label of the picked
-   * option, never page text). One key per card: a second click while one is in flight is `busy`, a click on an answered card is `used`, and a card
-   * that ended `unconfirmed` may be tried again only with `retry`, which runs the whole pre-flight again and sends only if the same prompt still
-   * waits. Resolves the channel's `{ status, reason? }` (`answered`, `unconfirmed`, `refused`, `noLive`, `failed`).
+   * option, never page text). ONE key per card id, for good (plan R-3, security review F-3): a second click while one is in flight is `busy`, and a click on a card that was
+   * answered or ended `unconfirmed` is `used`. Another key for the same prompt needs a new card, which the host draws only after a new pre-flight
+   * confirmed that the prompt is still open, and which the user clicks again. Resolves the channel's `{ status, reason? }` (`answered`, `unconfirmed`, `refused`, `noLive`, `failed`).
    */
-  async answer(sessionId, card, choice, { retry = false } = {}) {
+  async answer(sessionId, card, choice) {
     if (!this.enabled()) return { status: 'refused', reason: 'off' };
     const state = this.ledger.get(card.id);
     if (state === 'inflight') return { status: 'refused', reason: 'busy' };
-    if (state === 'answered' || (state === 'unconfirmed' && !retry)) return { status: 'refused', reason: 'used' };
+    if (state === 'answered' || state === 'unconfirmed') return { status: 'refused', reason: 'used' };
     let signature;
     if (NEEDS_SIGNATURE.includes(choice.choice)) {
       try {

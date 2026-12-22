@@ -264,7 +264,7 @@ function outcomeText(card) {
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
-  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy('card.src.waiting') });
+  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
   // R4: a prompt that waits in a session Familiar cannot answer. No keys, no button: the card only says where it waits.
   if (card.source === 'terminal') Object.assign(out, { source: 'terminal', keys: [], srcLine: copy('card.terminal.waiting') });
   if (card.large) {
@@ -313,11 +313,11 @@ const MOVES = Object.freeze({
   sending: ['pending', 'notSent', 'unconfirmed'],
   notSent: ['sending'],
   pending: ['checking'],
-  checking: ['pending', 'unconfirmed'],
+  checking: ['pending', 'unconfirmed', 'sending'],
   unconfirmed: ['sending', 'checking'],
   answered: ['pending', 'sending', 'notSent', 'unconfirmed'],
   elsewhere: ['pending', 'sending', 'notSent'],
-  expired: ['pending', 'sending', 'notSent'],
+  expired: ['pending', 'sending', 'notSent', 'unconfirmed'],
   // A card of the key route (source 'waiting') whose prompt is no longer open: `stale` (gone, nobody's answer seen) or `gone` (its call has a result).
   stale: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
   gone: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],

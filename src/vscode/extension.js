@@ -51,8 +51,6 @@ const GROUPING_MIGRATED_KEY = 'familiar.groupingMigrated';
 // The views with Expand All and Collapse All commands; every node of every view starts collapsed (views.js: DEFAULT_EXPANDED).
 const EXPAND_VIEWS = ['projects', 'background', 'search'];
 const PROJECTS_POLL_SECONDS = 30;
-/** The History popover scans at most this many newest transcripts of all folders (it shows at most 100 at a time). */
-const HISTORY_MAX_FILES = 5000;
 // Same ceiling as core's search index (HARD_MAX_BYTES), so the setting never promises more than the index keeps.
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
@@ -110,9 +108,10 @@ function activate(context) {
    * `claude <verb> <job id>`; the id goes straight into argv, so anything but a hex job id is refused before any spawn. The
    * command names its job by id, so one whose folder is gone (renamed or deleted) runs from the home folder.
    */
-  const runJob = (verb, id, cwd) => (ids.isJobId(id)
-    ? runClaude([verb, id], jobCwd(cwd))
-    : Promise.reject(new Error('the background session has no valid id')));
+  const runJob = async (verb, id, cwd) => {
+    if (!ids.isJobId(id)) throw new Error('the background session has no valid id');
+    return runClaude([verb, id], await jobCwd(cwd));
+  };
   // `claude --version` from the home folder (never a workspace, so it also runs in Restricted Mode); it does not feed `health`. Reload Window or deactivation kills it (`life.signal`).
   const probe = new CliProbe({
     life,
@@ -175,17 +174,17 @@ function activate(context) {
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
   const panelInput = new PanelInput({
-    life, claudePath, agents, folders,
+    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
   });
   // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
-  const historySource = new projects.ProjectsSource({ configDir: host.configDir(), maxFiles: HISTORY_MAX_FILES });
+  const historySource = new projects.ProjectsSource({ configDir: host.configDir() });
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
     start: (cwd, isCancelled, args) => panelNewchat.startSession({
-      cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
+      cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
   };
   const panels = new ChatPanels({

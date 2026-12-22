@@ -6,7 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+- Selecting text in the chat panel shows a small toolbar next to the end of the selection with Copy, Quote and Side question, reachable with Tab. Copy confirms in place; Side question opens the popup with the selected text as the quoted context (asking with no typed question asks the text itself). Selecting no longer copies by itself.
+- Mermaid diagrams in the chat panel are drawn in a clean rounded box with Show source, Expand and Copy; Expand opens the diagram in a separate editor tab with zoom, fit, 100%, pan, Copy source and Show source. The limits on the number and size of diagrams are gone.
+
 ### Fixed
+- Selected text in the chat panel no longer blinks or loses its selection while the transcript updates: a row that holds the selection is patched in place, rows are no longer all re-inserted when one is added, the working line is not redrawn on every update, and the browser's own scroll anchoring no longer fights the list's.
 - Pictures in the chat panel: a sent message shows its pictures as thumbnails (an image-only message no longer shows an empty "…" bubble with a chevron), and a pasted, dropped or picked picture shows a thumbnail in its chip at once, without waiting for the extension. The composer puts an `[Image #N]` token in the text at the caret, linked to the chip; deleting the token hides the chip, and a sent message shows the picture in place of its token. The page asks for the bytes only when it draws a picture, and keeps only a small thumbnail.
 - Pasted and dropped files are no longer deleted when their message is sent, when the tab closes or when the extension starts: they stay for as long as their session exists, and files of sessions that are gone are removed after 30 days.
 
@@ -40,6 +45,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - The chat panel no longer shrinks the layout of a session in your terminal or on another device. It attaches to a session only while it sends (a burst of messages shares one attach), and on Linux and macOS with a wide terminal, so it is never the smallest client; on Windows the attach is 80 columns wide for the length of a send.
+- Send and Stop in the chat panel no longer wait on the CLI: the box is ready to type and send within 100 ms even when the session listing hangs, Stop writes Esc at once while a turn runs (Linux and macOS), and the approval-card folders and the session-folder checks no longer use blocking disk calls, so a slow disk or an unreachable folder cannot freeze Visual Studio Code.
 - A message from the chat panel now reaches the CLI about 0.6 s sooner: the attach waits 400 ms for the CLI to draw its first frame instead of 1 s (measured: a paste written earlier than about 85 ms is lost, 100 ms and more were never lost in 20 trials each); a paste that is lost anyway is caught and written again, and is never shown as Sent. Send now and Take back act at once and no longer wait behind a send, and the typing path no longer takes a process snapshot or a synchronous folder check.
 - Sending from the chat panel no longer waits on a slow or stuck CLI: the message shows as Sending at once and becomes Not sent, with Retry, when a step does not answer in time (a listing 3 s, opening the terminal 5 s, the whole send 20 s); Stop never waits behind a send; a send needs one listing of the sessions instead of two; and the program lookup of the CLI no longer scans PATH on every call, so an unreachable folder on PATH cannot freeze Visual Studio Code.
 - A conversation that Claude Code continued in a new session after compacting it no longer shows twice under the same name: the old session is grey with the word "continued" in Projects, and its stopped background job is hidden from Background.

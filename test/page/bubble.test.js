@@ -122,7 +122,7 @@ test('a message that waits to be sent (Queued or Sending) is grey', { skip }, as
 
 test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 from the edge, time 12 px #989899', { skip }, async () => {
   const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
-  t.user('A long message that has to wrap onto several lines so the bubble clamps it. '.repeat(6));
+  t.user('A long message that has to wrap onto several lines so the bubble clamps it. '.repeat(24));
   t.text('ok');
   const { page, done } = await open(t, { theme: 'vscode-dark' });
   try {
@@ -308,7 +308,7 @@ function ownerRecord() {
 }
 
 for (const width of [320, 400, 600]) {
-  test(`at ${width} px a message with blank lines, a paste wrapper, four tokens and four @path lines is a short collapsed bubble: no raw paths, four inline thumbnails, a chevron that expands`, { skip }, async () => {
+  test(`at ${width} px a message with blank lines, a paste wrapper, four tokens and four @path lines is one clean short bubble: no raw paths, four inline thumbnails, whole (not collapsed)`, { skip }, async () => {
     const { page, done } = await open(ownerRecord(), { width, theme: 'vscode-dark' });
     try {
       await page.waitFor("document.querySelectorAll('.bubble-text .chip .thumb img').length === 4", { what: 'four inline thumbnails' });
@@ -316,21 +316,63 @@ for (const width of [320, 400, 600]) {
       assert.ok(!body.includes('@/home') && !body.includes('pasted_content') && !body.includes('.png'), 'no raw path and no wrapper line');
       assert.equal(await q(page, "document.querySelectorAll('.bubble .chips').length"), 0, 'every picture sits at its token');
       assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'Image 1 Image 2 Image 3 Image 4 ini ui/ux dari claude extension terkait sticky user chat dan tabel', 'one clean line, no blank line before it');
-      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('clampable')"), true);
-      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('expanded')"), false, 'a long bubble starts collapsed');
-      assert.equal(await q(page, "document.querySelector('.bubble-chev').getAttribute('aria-expanded')"), 'false');
+      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('clampable')"), false, 'a few lines are shown whole');
+      assert.equal(await q(page, "document.querySelectorAll('.bubble-chev:not([hidden])').length"), 0);
       const line = await q(page, "parseFloat(getComputedStyle(document.querySelector('.bubble-text')).lineHeight)");
-      const collapsed = await box(page, '.bubble');
-      assert.ok(collapsed.h < 2 * (line + 12) + 40, `collapsed bubble is ${collapsed.h} px: two text lines, not a column of blanks and paths`);
-      await q(page, "document.querySelector('.bubble-chev').click(), true");
-      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('expanded')"), true);
-      assert.equal(await q(page, "document.querySelector('.bubble-chev').getAttribute('aria-expanded')"), 'true');
-      assert.ok(!(await q(page, "document.querySelector('.tx-item.user').textContent")).includes('@/home'), 'expanded, the references are still replaced by the pictures');
+      assert.ok((await box(page, '.bubble')).h < 8 * (line + 12), 'a few lines tall, not a column of blanks and paths');
     } finally {
       await done();
     }
   });
 }
+
+/** A message of `n` lines of 20 characters each, one per paragraph line, so the rendered line count does not depend on the width. */
+const lines = (n) => Array.from({ length: n }, (_, i) => `line number ${String(i + 1).padStart(2, '0')}`).join('\n');
+
+for (const [count, collapsed] of [[1, false], [4, false], [5, false], [8, false], [9, true], [30, true]]) {
+  test(`Q-24: a message that renders to ${count} lines is ${collapsed ? 'collapsed to two lines with a chevron that expands it' : 'shown whole, with no chevron'}`, { skip }, async () => {
+    const t = new Transcript();
+    t.user(lines(count));
+    t.text('ok');
+    const { page, done } = await open(t, { width: 600, theme: 'vscode-dark' });
+    try {
+      const line = await q(page, "parseFloat(getComputedStyle(document.querySelector('.bubble-text')).lineHeight)");
+      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('clampable')"), collapsed);
+      assert.equal(await q(page, "document.querySelectorAll('.bubble-chev:not([hidden])').length"), collapsed ? 1 : 0);
+      const height = (await box(page, '.bubble-text')).h;
+      if (collapsed) {
+        assert.ok(height <= 2 * line + 1, `collapsed text is ${height} px for lines of ${line}`);
+        assert.equal(await q(page, "document.querySelector('.bubble-chev').getAttribute('aria-expanded')"), 'false');
+        await q(page, "document.querySelector('.bubble-chev').click(), true");
+        assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('expanded')"), true);
+        assert.ok((await box(page, '.bubble-text')).h >= count * line - 1, 'expanded shows every line');
+      } else if (count > 1) {
+        // (a one-line message is one flat element: the bubble is its text, padding included)
+        assert.ok(Math.abs(height - count * line) <= 1, `whole text is ${height} px for ${count} lines of ${line}`);
+      }
+    } finally {
+      await done();
+    }
+  });
+}
+
+test('Q-24: the count follows the width: the same long paragraph is whole when it is wide and collapsed when it is narrow, and the page re-evaluates on a resize', { skip }, async () => {
+  const t = new Transcript();
+  t.user('Words that wrap according to the width of the column and nothing else. '.repeat(8));
+  t.text('ok');
+  const { page, done } = await open(t, { width: 900, theme: 'vscode-dark' });
+  try {
+    assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('clampable')"), false, 'wide: about 6 lines');
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 500, deviceScaleFactor: 1, mobile: false });
+    await page.waitFor("document.querySelector('.bubble').classList.contains('clampable')", { what: 'the collapse after the width shrank' });
+    assert.equal(await q(page, "document.querySelectorAll('.bubble-chev:not([hidden])').length"), 1);
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 500, deviceScaleFactor: 1, mobile: false });
+    await page.waitFor("!document.querySelector('.bubble').classList.contains('clampable')", { what: 'whole again when wide' });
+  } finally {
+    await done();
+  }
+});
+
 test('a file mention in a sent message is a chip (link colour on a tinted fill, radius 4, 4 each side); an e-mail, a trailing full stop and the image token are not', { skip }, async () => {
   const t = new Transcript();
   t.user('see @/w/repo/src/a.js and @"/w/my docs/b c.txt". mail me@x.test, then [Image #1] done.');
@@ -340,7 +382,8 @@ test('a file mention in a sent message is a chip (link colour on a tinted fill, 
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.bubble .mention')].map((m) => m.textContent)"), ['@/w/repo/src/a.js', '@"/w/my docs/b c.txt"']);
     const look = await q(page, "(() => { const s = getComputedStyle(document.querySelector('.mention')); const r = document.querySelector('.mention').getClientRects()[0]; return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, pad: s.paddingLeft, border: s.borderTopWidth, h: r.height }; })()");
     assert.deepEqual([look.color, look.bg, look.radius, look.pad, look.border], ['rgb(115, 202, 243)', 'rgb(39, 52, 58)', '4px', '4px', '0px']);
-    assert.ok(look.h >= 14 && look.h <= 18, `chip height ${look.h} (reference 16.7; it follows the font's content area)`);
+    const bare = await q(page, "(() => { const m = document.querySelector('.mention'); m.style.paddingBlock = '0'; const h = m.getClientRects()[0].height; m.style.paddingBlock = ''; return h; })()");
+    assert.ok(Math.abs(look.h - bare - 2.6) < 0.1, `chip ${look.h} high = content area ${bare} + 1.3 above and below (the reference's 16.7 on its 14 high content area)`);
     assert.equal(await q(page, "document.querySelector('.bubble').textContent.includes('me@x.test')"), true);
     assert.equal(await q(page, "[...document.querySelectorAll('.mention')].some((m) => m.textContent.includes('me@') || m.textContent.endsWith('.'))"), false);
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).backgroundColor"), 'rgb(35, 36, 37)', 'bubble fill #232425 in a dark theme');

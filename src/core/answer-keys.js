@@ -50,12 +50,14 @@ const labelAt = (signature, n, label) => digitFor(signature, label) === n;
  * with `choice` one of the card choices and `label` (host built, never page text) the label of the option the user picked for a question or of
  * the plan option the card promised; `signature` is the matched dialog signature `{ options: [{ n, label }] }` read at this moment, or undefined.
  * Returns `{ frame, precondition }` or undefined when no key may be written (AR-9: unknown means no key, and Esc and allowOnce are the only keys without a signature).
- * `precondition` is plain data: `{ kind, waitingFor, callId, fingerprint, digit?, label?, signed }`; `signed` means the gateway must have a signature that shows `label` at `digit`.
+ * `precondition` is plain data: `{ kind, waitingFor, callId, fingerprint, identified, digit?, label?, signed }`; `identified` means the gateway must have confirmed from the live session
+ * which request is open (waiting-hint.js `needsConfirms`) before the key goes out: every key that grants anything needs it, Esc never does; `signed` means the gateway must have a
+ * signature that shows `label` at `digit`.
  */
 function planAnswer(card, choice, signature) {
   if (!card || !choice || !Object.prototype.hasOwnProperty.call(KINDS, card.kind)) return undefined;
   if (typeof card.callId !== 'string' || !card.callId || typeof card.fingerprint !== 'string' || !card.fingerprint) return undefined;
-  const base = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, signed: false };
+  const base = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, identified: false, signed: false };
   const done = (frame, extra = {}) => ({ frame, precondition: { ...base, ...extra } });
   const pick = choice.choice;
 
@@ -64,20 +66,20 @@ function planAnswer(card, choice, signature) {
     if (pick !== 'once') return undefined;
     // With a signature the first option must really be "Yes": a dialog whose option 1 grants more must not be answered with 1.
     if (signature && !labelAt(signature, 1, ALLOW_LABEL)) return undefined;
-    return done(ANSWER_KEYS.allowOnce, signature ? { digit: 1, label: ALLOW_LABEL, signed: true } : {});
+    return done(ANSWER_KEYS.allowOnce, { identified: true, ...(signature ? { digit: 1, label: ALLOW_LABEL, signed: true } : {}) });
   }
 
   if (card.kind === 'plan') {
     if (pick === 'revise') return done(ANSWER_KEYS.deny);
     if (pick !== 'approve') return undefined;
     const digit = digitFor(signature, choice.label);
-    return digit === undefined ? undefined : done(ANSWER_KEYS.digits[digit], { digit, label: choice.label, signed: true });
+    return digit === undefined ? undefined : done(ANSWER_KEYS.digits[digit], { identified: true, digit, label: choice.label, signed: true });
   }
 
   if (pick === 'skip') return done(ANSWER_KEYS.deny);
   if (pick !== 'answer') return undefined;
   const digit = digitFor(signature, choice.label);
-  return digit === undefined ? undefined : done(ANSWER_KEYS.digits[digit], { digit, label: choice.label, signed: true });
+  return digit === undefined ? undefined : done(ANSWER_KEYS.digits[digit], { identified: true, digit, label: choice.label, signed: true });
 }
 
 module.exports = { ANSWER_KEYS, KINDS, ALLOW_LABEL, isAnswerFrame, digitFor, planAnswer };

@@ -27,8 +27,12 @@ test('waitingFor of each kind', () => {
 test('permission: Allow once is "1" with no signature, Deny is Esc', () => {
   const once = planAnswer(card('permission'), { choice: 'once' });
   assert.equal(once.frame, '1');
-  assert.deepEqual(once.precondition, { kind: 'permission', waitingFor: 'permission prompt', callId: 'toolu_01', fingerprint: 'f'.repeat(64), signed: false });
-  assert.equal(planAnswer(card('permission'), { choice: 'no' }).frame, '\u001b');
+  assert.deepEqual(once.precondition, { kind: 'permission', waitingFor: 'permission prompt', callId: 'toolu_01', fingerprint: 'f'.repeat(64), identified: true, signed: false });
+  const deny = planAnswer(card('permission'), { choice: 'no' });
+  assert.equal(deny.frame, '\u001b');
+  assert.equal(deny.precondition.identified, false, 'Esc never needs the identity of the request');
+  assert.equal(planAnswer(card('plan'), { choice: 'revise' }).precondition.identified, false);
+  assert.equal(planAnswer(card('question'), { choice: 'skip' }).precondition.identified, false);
 });
 
 test('permission: with a signature option 1 must be exactly "Yes"', () => {
@@ -56,6 +60,7 @@ test('plan: Keep planning is Esc; Approve needs a signature that shows the promi
   const layout = sig('Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change');
   const manual = planAnswer(card('plan'), { choice: 'approve', label: 'Yes, manually approve edits' }, layout);
   assert.equal(manual.frame, '2');
+  assert.equal(manual.precondition.identified, true, 'a digit needs the identity of the request');
   assert.deepEqual([manual.precondition.digit, manual.precondition.label, manual.precondition.signed], [2, 'Yes, manually approve edits', true]);
   // plan-reordered: the same promise lands on another digit, never on a remembered one
   assert.equal(planAnswer(card('plan'), { choice: 'approve', label: 'Yes, manually approve edits' }, sig('Yes, manually approve edits', 'Yes, and use auto mode')).frame, '1');

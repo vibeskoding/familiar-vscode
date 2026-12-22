@@ -309,6 +309,10 @@ test('a card read from the session: buttons off while it checks, one button per 
     await page.frames();
     assert.match(await page.evaluate("document.querySelector('.crd-done .crd-outcome').textContent"), /Answered elsewhere/);
     assert.ok(!/in the terminal/i.test(await page.evaluate('document.body.innerText')));
+    await page.post({ type: 'card.upsert', card: read('pending', { id: ID(9), keys: ['no'], srcLine: 'Familiar cannot confirm which request is open, so it offers only Deny here' }) });
+    await page.frames();
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-card[data-id=\"' + arguments[0] + '\"] .crd-actions .crd-btn')].map((b) => b.getAttribute('data-key'))".replace('arguments[0]', JSON.stringify(ID(9)))), ['no'], 'an unverified card offers Deny only');
+    assert.match(await page.evaluate("document.querySelector('.crd-card[data-id=\"' + " + JSON.stringify(ID(9)) + " + '\"] .crd-hint:last-of-type').textContent"), /cannot confirm which request is open/);
     await shot(page, 'waiting');
   } finally { await page.close(); }
 });

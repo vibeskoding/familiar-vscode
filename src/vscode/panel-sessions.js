@@ -50,9 +50,9 @@ class PanelSessions {
   }
 
   /** The page's search field changed: the same list filtered by the words (title, folder and what the index holds of the conversation). */
-  async queryHistory(entry, query) {
+  async queryHistory(entry, query, rows) {
     if (!entry.history) return;
-    await this.answer(entry, query);
+    await this.answer(entry, query, rows);
   }
 
   /** The page closed the popover (or the tab was hidden): forget the list; a later row number means nothing. */
@@ -83,7 +83,7 @@ class PanelSessions {
   }
 
   /** Answer the page with the list for `query`; an older answer that arrives after a newer keystroke is dropped. */
-  async answer(entry, query) {
+  async answer(entry, query, rows) {
     const history = entry.history;
     const seq = history.seq + 1;
     history.seq = seq;
@@ -93,9 +93,9 @@ class PanelSessions {
       history.all = history.all || await this.historyList();
       const matching = await panelHistory.filterEntries(history.all, query, { messagesOf: (e) => this.indexed(e), isCancelled: stale });
       if (!matching || stale()) return;
-      const { shown, rows } = panelHistory.pageOf(matching);
-      history.shown = shown;
-      this.send(entry, { query, state: 'ready', total: matching.length, rows });
+      const page = panelHistory.pageOf(matching, rows);
+      history.shown = page.shown;
+      this.send(entry, { query, state: 'ready', total: matching.length, rows: page.rows });
     } catch {
       if (!stale()) this.send(entry, { query, state: 'error', total: 0, rows: [] });
     }
@@ -208,6 +208,7 @@ class PanelSessions {
     entry.panel.title = entry.state.title;
     this.panels.updateLive(entry, rows);
     this.panels.sendInit(entry);
+    this.panels.transcripts.follow(entry).catch(() => this.panels.transcripts.fail(entry));
     entry.poller.trigger().catch(NOOP);
     this.panels.events.fire(panelProtocol.event(panelProtocol.EVENTS.sessionFollowed, { from, to: change.sessionId, jobId: change.jobId }));
   }

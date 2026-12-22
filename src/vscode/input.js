@@ -40,7 +40,7 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal` and `platform` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -53,6 +53,8 @@ class PanelInput {
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
     this.channel = new InputChannel({
       openTerminal: openTerminal || ((target) => this.open(target)),
+      // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
+      keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
       agentRow: (sessionId) => this.agentRow(sessionId),
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
@@ -64,6 +66,7 @@ class PanelInput {
       channel: this.channel,
       enabled: () => this.keyAnswers(),
       needs: (sessionId) => this.needs(sessionId),
+      cliVersion,
     });
     this.answers = { gateway: this.gateway, records: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), enabled: () => this.keyAnswers() };
   }

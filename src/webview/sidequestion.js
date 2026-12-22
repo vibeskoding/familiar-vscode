@@ -4,14 +4,13 @@
 // the typed `sq.*` messages (src/core/sq-protocol.js): the host owns the exchanges, the session and the process that answers; this file
 // draws the one `sq.state` message it is sent and sends back a question or a button press. Every string reaches the page as text; the one
 // use of markup is the output of the closed-list Markdown renderer (raw HTML in an answer is shown as text, no image is loaded).
-// A hidden tab rebuilds the page: the popup is then closed and the host holds every exchange. Drawing is O(exchanges), at most 20.
+// A hidden tab rebuilds the page: the popup is then closed and the host holds every exchange. The host keeps every exchange; the popup draws the newest, 5 earlier ones, and 5 more each time "older questions" is pressed, so drawing is O(shown).
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
 const { safeUrl } = require('../core/panel-links');
-const { MAX_EXCHANGES, MAX_QUESTION_CHARS } = require('../core/side-question');
 
-/** Earlier exchanges shown dimmed above the current one (FC-SQ-03). */
+/** Earlier exchanges shown dimmed above the current one, and how many more each press of the older-questions button adds (FC-SQ-03, FC-CGP-06). */
 const EARLIER_SHOWN = 5;
 const EXAMPLE_KEYS = Object.freeze(['sq.ex1', 'sq.ex2', 'sq.ex3']);
 const COPIED_MS = 1500;
@@ -19,19 +18,14 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), [tabindex="0"]
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** True when `text` trimmed has more than MAX_QUESTION_CHARS Unicode characters. O(min(length, limit)). */
-function tooLong(text) {
-  let count = 0;
-  for (const unused of text.trim()) {
-    count += 1;
-    if (count > MAX_QUESTION_CHARS) return true;
-  }
-  return false;
+/** `text` as Markdown quote lines. O(length). */
+function quoteLines(text) {
+  return text.split('\n').map((line) => `> ${line}`).join('\n');
 }
 
 /** The exchange list of an `sq.state` message cleaned, or undefined when the message does not fit. */
 function cleanState(msg) {
-  if (!Array.isArray(msg.items) || msg.items.length > MAX_EXCHANGES || typeof msg.open !== 'boolean') return undefined;
+  if (!Array.isArray(msg.items) || typeof msg.open !== 'boolean') return undefined;
   const items = [];
   for (const x of msg.items) {
     if (!isObject(x) || !Number.isInteger(x.id) || typeof x.q !== 'string') return undefined;
@@ -57,10 +51,11 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     return text === key ? '' : text;
   };
 
-  const ui = { open: false, items: [], pending: null, reason: null, undo: false, expanded: null, lastKey: '', opener: null, copied: null, copiedTimer: undefined };
+  const ui = { open: false, items: [], pending: null, reason: null, undo: false, expanded: null, earlierShown: EARLIER_SHOWN, lastKey: '', context: '', opener: null, copied: null, copiedTimer: undefined };
 
   const title = h('h2', { class: 'sq-title', id: 'sq-title' });
   const clear = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'clear' });
+  if (panel.ensureIcon) panel.ensureIcon('trash');
   markup(clear, use('trash'));
   const close = h('button', { type: 'button', class: 'sq-icon', 'data-act': 'close' });
   markup(close, svg('close'));
@@ -70,17 +65,18 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   const undoText = h('span', { class: 'sq-undo-text' });
   const undoButton = h('button', { type: 'button', class: 'sq-link', 'data-act': 'undo' });
   const undoBar = h('div', { class: 'sq-undo', role: 'status', hidden: true }, undoText, undoButton);
-  const limit = h('p', { class: 'sq-limit', role: 'status', hidden: true });
+  const contextText = h('p', { class: 'sq-context-text' });
+  const contextBox = h('div', { class: 'sq-context', hidden: true }, contextText);
   const field = h('input', { type: 'text', class: 'sq-input', autocomplete: 'off', spellcheck: 'false' });
   const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
-  const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, limit, fieldRow);
+  const frame = h('div', { class: 'sq-frame', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sq-title', tabindex: '-1' }, head, body, reason, undoBar, contextBox, fieldRow);
   root.append(frame);
   // The announcement lives beside the popup, not in it: an answer that arrives after the popup was closed is still announced.
   root.after(live);
 
-  const earlierCount = () => Math.max(0, ui.items.length - (ui.pending ? 0 : 1) - EARLIER_SHOWN);
+  const earlierCount = () => Math.max(0, ui.items.length - (ui.pending ? 0 : 1) - ui.earlierShown);
 
   function announce(kind) {
     live.textContent = '';
@@ -95,14 +91,18 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     button.title = label;
   }
 
+  /** What is asked: the quoted selection and then the typed question; with no question the selection itself is the question. */
+  function composed() {
+    const typed = field.value.trim();
+    if (!ui.context) return typed;
+    return typed ? `${quoteLines(ui.context)}\n\n${typed}` : ui.context;
+  }
+
   function askState() {
-    const text = field.value;
-    const long = tooLong(text);
+    const text = composed();
     const blank = !text.trim();
-    limit.hidden = !long;
-    limit.textContent = long ? t('sq.tooLong') : '';
     const label = ui.pending ? t('sq.wait') : t('sq.ask');
-    setEnabled(ask, !ui.pending && !ui.reason && !blank && !long, label);
+    setEnabled(ask, !ui.pending && !ui.reason && !blank, label);
     ask.textContent = t('sq.ask');
   }
 
@@ -159,9 +159,9 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   function drawExchanges() {
     const all = ui.pending ? [...ui.items, { ...ui.pending, a: null, err: null, pending: true }] : ui.items;
     const current = all[all.length - 1];
-    const earlier = all.slice(0, -1).slice(-EARLIER_SHOWN);
+    const earlier = all.slice(0, -1).slice(-ui.earlierShown);
     const older = earlierCount();
-    if (older > 0) body.append(h('p', { class: 'sq-older', text: t('sq.older', { n: older }) }));
+    if (older > 0) body.append(h('button', { type: 'button', class: 'sq-older sq-link', 'data-act': 'older', text: t('sq.older', { n: older }) }));
     if (earlier.length) body.append(h('div', { class: 'sq-earlier-list' }, earlier.map(earlierNode)));
     body.append(currentNode(current));
   }
@@ -208,6 +208,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     const wasOpen = ui.open;
     const asked = ui.pending;
     Object.assign(ui, next);
+    if (!ui.items.length) ui.earlierShown = EARLIER_SHOWN;
     if (asked && !ui.pending && ui.items.some((x) => x.id === asked.id && x.err === null) && field.value.trim() === asked.q) field.value = '';
     if (ui.expanded !== null && !ui.items.some((x) => x.id === ui.expanded)) ui.expanded = null;
     render();
@@ -218,6 +219,8 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   function closePopup() {
     if (!ui.open) return;
     ui.open = false;
+    ui.context = '';
+    renderContext();
     root.hidden = true;
     post('sq.close');
     show(true);
@@ -225,7 +228,27 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
 
   function submit() {
     if (ask.getAttribute('aria-disabled') === 'true') return;
-    post('sq.ask', { text: field.value.trim() });
+    post('sq.ask', { text: composed() });
+    ui.context = '';
+    renderContext();
+  }
+
+  function renderContext() {
+    contextBox.hidden = !ui.context;
+    contextText.textContent = ui.context;
+    askState();
+  }
+
+  /** Open the popup on the selected text as quoted context (the selection toolbar): the reader types a question about it, or asks at once. */
+  function openWith(text) {
+    ui.context = String(text).trim();
+    const wasOpen = ui.open;
+    ui.open = true;
+    render();
+    renderContext();
+    show(wasOpen);
+    if (!field.disabled) field.focus();
+    post('sq.open');
   }
 
   function flashCopied(id) {
@@ -243,6 +266,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     copy: (target) => { post('sq.copy', { id: Number(target.dataset.id) }); flashCopied(Number(target.dataset.id)); },
     retry: (target) => { if (target.getAttribute('aria-disabled') !== 'true') post('sq.retry', { id: Number(target.dataset.id) }); },
     example: (target) => { field.value = target.textContent; askState(); field.focus(); },
+    older: () => { ui.earlierShown += EARLIER_SHOWN; render(); },
     earlier: (target) => { const id = Number(target.dataset.id); ui.expanded = ui.expanded === id ? null : id; render(); },
     'code-copy': (target) => post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent }),
     'table-copy': (target) => post('transcript.clip', { text: target.closest('.table').dataset.md }),
@@ -315,7 +339,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
 
   render();
   root.hidden = true;
-  return { apply, state: ui, field, frame };
+  return { apply, openWith, state: ui, field, frame };
 }
 
-module.exports = { mountSideQuestion, cleanState, tooLong, EARLIER_SHOWN };
+module.exports = { mountSideQuestion, cleanState, EARLIER_SHOWN };

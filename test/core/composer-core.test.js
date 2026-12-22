@@ -40,7 +40,8 @@ test('inbound: a message of any realistic size and any number of attachments pas
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(20 * 1024 * 1024) }).ok, true, 'a 15 MiB image passes');
   assert.equal(inbound('composer.mention', { seq: -1, query: 'a' }).ok, false);
-  assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(201) }).ok, false);
+  assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(5000) }).ok, true, 'a long query is not refused');
+  assert.equal(inbound('composer.command', { id: 'btw', text: 'a'.repeat(5000) }).ok, true, 'a long command argument is not refused');
   assert.equal(inbound('composer.command', { id: 'compact' }).ok, true);
 });
 
@@ -155,7 +156,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
-    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
+    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
     tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
@@ -214,6 +215,16 @@ test('sessionPayload: after a Shift+Tab the mode is unknown until a prompt writt
   assert.deepEqual([after.mode, after.modePending], ['acceptEdits', false]);
 });
 
+test('sessionPayload: waiting is true only for a live job that names what it waits for or reports status waiting; an idle blocked job and a saved session are not waiting', () => {
+  const base = { id: 'aa000001', kind: 'background', pid: 5, state: 'blocked', sessionId: SID, cwd: '/w' };
+  const waiting = (row) => sessionInfo.sessionPayload({ row, records: [], nowMs: T0, extensionVersion: '' }).waiting;
+  assert.equal(waiting({ ...base, waitingFor: 'permission prompt' }), true);
+  assert.equal(waiting({ ...base, status: 'waiting' }), true);
+  assert.equal(waiting({ ...base, status: 'idle' }), false, 'the normal idle session waits for its next message, not for an answer');
+  assert.equal(waiting({ ...base, waitingFor: '' }), false);
+  assert.equal(waiting(undefined), false);
+});
+
 test('context limit: a session over 200,000 tokens is a large-window session; the ring never reads above 100 percent of a limit the data contradicts', () => {
   assert.equal(sessionInfo.contextLimit('claude-opus', 450000), 1000000);
   assert.equal(sessionInfo.contextLimit('claude-opus', 200000), 200000);
@@ -241,6 +252,11 @@ test('mentionPath: relative with slashes inside the session folder, absolute out
   const outside = path.resolve('work-other', 'b.js');
   assert.equal(mentions.mentionPath(cwd, outside), outside);
   assert.equal(mentions.mentionPath(undefined, outside), outside);
+});
+
+test('foldersOf: a workspace of 30,000 folders is indexed whole, no folder is dropped', () => {
+  const files = Array.from({ length: 30000 }, (unused, i) => `d${i}/f.js`);
+  assert.equal(mentions.foldersOf(files).length, 30000);
 });
 
 test('search: name prefix first, then name contains, then path contains; shorter first; folders marked; a limit', () => {

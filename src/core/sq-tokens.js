@@ -50,6 +50,8 @@ const SIZES = Object.freeze({
   'sq-scrollbar-radius': '3px',
   // Above the pinned prompt bar and the Bookmarks pane (FC-CGP-05), below the composer's own menus.
   'sq-layer': '5',
+  // Our own: the quoted selection above the field, at most three lines.
+  'sq-context-lines': '3',
 });
 
 const COLOURS = Object.freeze({

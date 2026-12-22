@@ -14,7 +14,6 @@ const panelTrust = require('../core/panel-trust');
 const sources = require('../core/sources');
 const { forNotice, sanitizeError } = require('../core/text');
 const notify = require('./notify');
-const { MAX_FILES } = require('./panel-changes');
 
 const SCHEME = 'familiar-diff';
 const DIFF_COMMAND = 'vscode.diff';
@@ -157,7 +156,7 @@ class PanelDiffs {
 
   /**
    * The resources for the changes view of the session: `{ resources, total }` with a `[label, left, right]` triple for each edited file
-   * (at most MAX_FILES), both sides rebuilt from the transcript; a file the session created has no left side. Undefined when there is
+   * (every edited file), both sides rebuilt from the transcript; a file the session created has no left side. Undefined when there is
    * nothing to show; a failure shows the fixed notice and resolves undefined. O(calls x length) for the files shown.
    */
   async changesOf(entry) {
@@ -166,7 +165,6 @@ class PanelDiffs {
       if (!planned || planned.files.size === 0) return undefined;
       const resources = [];
       for (const group of planned.files.values()) {
-        if (resources.length >= MAX_FILES) break;
         const diff = await diffrebuild.diffOfFile(planned, group, { readDisk: this.diskFor(entry) });
         if (!diff) continue;
         const [left, right] = [this.store.put(diff.before), this.store.put(diff.after)].map((k) => this.store.uriOf(k, diff.file));

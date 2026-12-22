@@ -22,7 +22,6 @@ const READ_CONCURRENCY = 8;
 // Rows are made in chunks: a refresh with every entry cached has nothing to wait for, so 10,000 rows in one go held the event loop for
 // 74 to 133 ms (docs/performance.md); a chunk of 250 takes about 3 ms.
 const ROW_CHUNK = 250;
-const MAX_FILES_PER_LIST = 50000;
 const MAX_LINE_CHARS = 200;
 const SETTLE_MS = 2000;
 const TRANSCRIPT_EXT = '.jsonl';
@@ -177,14 +176,14 @@ function isTranscriptName(name) {
 /**
  * Saved conversations of the open folders and their subfolders. Cached per file by (mtime, size) and per project
  * folder by its mtime; the caches hold only what the last listing saw. Concurrent calls with the same roots share one run.
- * Cost bounds: at most `maxFiles` (50,000) transcripts per listing, newest first, across all project folders; at most 8
+ * Cost bounds: every transcript is listed (`maxFiles` is a test seam, Infinity otherwise); at most 8
  * file scans at a time across all folders (each reads up to 64 KiB of head plus 256 KiB of tail, or 4 MiB when the
  * tail holds no turn: peak transient memory about 8 x 12 MiB); a cache entry holds one prompt line and two titles of at most 200
  * characters, so the cache stays under about 25 MB.
  */
 class ProjectsSource {
   /** `platform` decides case folding: Windows and macOS file systems ignore case, so project folders and recorded cwds compare that way. */
-  constructor({ configDir = host.configDir(), platform = process.platform, maxFiles = MAX_FILES_PER_LIST } = {}) {
+  constructor({ configDir = host.configDir(), platform = process.platform, maxFiles = Infinity } = {}) {
     this.configDir = configDir;
     this.fold = platform === 'win32' || platform === 'darwin';
     this.pathModule = this.fold ? ids.insensitive(path) : path;

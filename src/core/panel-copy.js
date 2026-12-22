@@ -57,13 +57,13 @@ const COPY = Object.freeze({
   'hist.count': '{n} sessions',
   'hist.count.one': '1 session',
   'hist.more': 'Showing the newest {n}. Type to narrow the list',
+  'hist.showMore': 'Show more', // ours: FC-CGP-06
   'hist.time.now': 'now',
   'hist.time.min': '{n}m',
   'hist.time.hour': '{n}h',
   'hist.time.day': '{n}d',
   'chg.tab': 'Changes in {session} · {n} files',
   'chg.tab.one': 'Changes in {session} · 1 file',
-  'chg.capped': 'Showing the first {n} changed files; the count above includes the rest',
   'chg.error': 'The changes could not be opened',
   'chg.empty': 'No changes in this folder yet',
   'diff.tab.edit': '{file} \u00b7 this edit',
@@ -102,6 +102,8 @@ const COPY = Object.freeze({
   'trn.copy': 'Copy',
   'trn.quote': 'Quote',
   'trn.copied': 'Copied',
+  'trn.sel.aria': 'Selection actions',
+  'trn.sel.side': 'Side question',
   'trn.bookmark': 'Bookmark this reply',
   'trn.bookmark.off': 'Remove bookmark',
   'trn.scrollEnd': 'Jump to latest',
@@ -141,6 +143,7 @@ const COPY = Object.freeze({
   'trn.notice.hide': 'Hide details',
   'trn.large': 'Large item ({size})',
   'trn.large.open': 'Open',
+  'trn.large.more': 'Show more ({size} left)',
   'fmt.size.kib': '{n} KiB',
   'fmt.size.mib': '{n} MiB',
   'fmt.k': '{n}k',
@@ -153,14 +156,36 @@ const COPY = Object.freeze({
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
   'code.copy': 'Copy code',
-  'code.mermaid.source': 'Source',
-  'code.mermaid.preview': 'Preview',
+  'code.mermaid.showSource': 'Show source',
+  'code.mermaid.showDiagram': 'Show diagram',
+  'code.mermaid.expand': 'Open the diagram in a separate panel',
+  'code.mermaid.copy': 'Copy diagram source',
   'code.mermaid.drawing': 'Drawing diagram…',
   'code.mermaid.error': 'Diagram error: {message}',
-  'code.mermaid.large': 'Large diagram ({n} nodes). The preview may be slow.',
-  'code.mermaid.show': 'Show preview',
-  'code.mermaid.many': 'Preview not drawn automatically.',
-  'code.mermaid.dense': 'Dense diagram ({n} connections). The preview may be slow.',
+  // The separate diagram panel (an editor tab): its title, its controls and its one error line.
+  'dgv.title': 'Diagram',
+  'dgv.type.flowchart': 'Flowchart',
+  'dgv.type.sequence': 'Sequence diagram',
+  'dgv.type.class': 'Class diagram',
+  'dgv.type.state': 'State diagram',
+  'dgv.type.er': 'ER diagram',
+  'dgv.type.gantt': 'Gantt chart',
+  'dgv.type.pie': 'Pie chart',
+  'dgv.type.journey': 'User journey',
+  'dgv.type.git': 'Git graph',
+  'dgv.type.mindmap': 'Mind map',
+  'dgv.type.timeline': 'Timeline',
+  'dgv.zoomIn': 'Zoom in',
+  'dgv.zoomOut': 'Zoom out',
+  'dgv.fit': 'Fit',
+  'dgv.actual': '100%',
+  'dgv.level': '{n}%',
+  'dgv.showSource': 'Show source',
+  'dgv.showDiagram': 'Show diagram',
+  'dgv.copy': 'Copy source',
+  'dgv.copied': 'Copied',
+  'dgv.stage': 'Diagram. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%.',
+  'dgv.error': 'The diagram could not be shown.',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -229,7 +254,6 @@ const COPY = Object.freeze({
   'shell.stderr': 'Errors',
   'shell.running': 'Running…',
   'work.verb': '{verb}…',
-  'work.stopHint': 'to stop',
   'work.compacting': 'Compacting conversation',
   'work.phase.think': 'thinking',
   'work.phase.run': 'running a command',
@@ -252,7 +276,7 @@ const WORKING_VERBS = Object.freeze([
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
-  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
+  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more', 'hist.showMore',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
@@ -284,4 +308,9 @@ function transcriptCopy() {
   return { strings, verbs: [...WORKING_VERBS] };
 }
 
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy };
+/** The strings of the separate diagram panel, by key (every `dgv.` key except the type names, which only the host reads). */
+function viewerCopy() {
+  return Object.fromEntries(Object.entries(COPY).filter(([key]) => key.startsWith('dgv.') && !key.startsWith('dgv.type.')));
+}
+
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, viewerCopy };

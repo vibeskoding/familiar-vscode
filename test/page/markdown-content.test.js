@@ -271,3 +271,75 @@ test('tables: border, fill and header weight come from the tokens, in dark and l
     }
   }
 });
+
+test('tables: a table is as wide as its content needs and never wider than the column', { skip }, async () => {
+  const page = await open(900, 'vscode-light', '| a | b |\n|---|---|\n| 1 | two words |\n');
+  try {
+    const m = await page.evaluate(`(() => { const t = [...document.querySelectorAll('.md')].pop().querySelector('.table table'); return { table: t.getBoundingClientRect().width, col: t.closest('.table').getBoundingClientRect().width }; })()`);
+    assert.ok(m.table < m.col / 2, `a small table shrinks to its content (${m.table} of ${m.col})`);
+  } finally {
+    await page.close();
+  }
+});
+
+const IDS = [
+  '| Id | Pertanyaan | Rekomendasi |',
+  '|---|---|---|',
+  '| Q-D1 | Klik langsung kirim, atau isi draf dulu? | Setting `familiar.digest.answerMode`, bawaan kirim langsung |',
+  '| Q-D2 | Undo satu klik atau dua langkah? | Dua langkah di `fix/no-limits` v1.7.3 |',
+  '| a-very-long-hyphenated-token-that-is-more-than-24-chars | Panjang | Tidak |',
+  '',
+  'Dengan rekomendasi di atas, Q-D1 sampai Q-D6 bisa dikerjakan tanpa menunggu jawaban. Saya belum membuat apa pun.',
+].join('\n');
+
+test('tables: a short hyphenated id stays on one line, a long one may break, and the text is unchanged', { skip }, async () => {
+  for (const width of [900, 400, 320]) {
+    const page = await open(width, 'vscode-light', IDS);
+    try {
+      const m = await page.evaluate(`(() => {
+        const md = [...document.querySelectorAll('.md')].pop();
+        const cells = [...md.querySelectorAll('tbody tr')].map((r) => r.cells[0]);
+        return {
+          texts: cells.map((c) => c.textContent),
+          lines: cells.slice(0, 2).map((c) => [...c.querySelectorAll('.nb')].map((n) => n.getClientRects().length)),
+          longSpans: cells[2].querySelectorAll('.nb').length,
+          md: md.querySelector('.table').dataset.md.split('\\n')[2],
+          idWidth: cells[0].getBoundingClientRect().width,
+        };
+      })()`);
+      assert.deepEqual(m.texts.slice(0, 2), ['Q-D1', 'Q-D2'], 'the characters are the source characters');
+      assert.deepEqual(m.lines, [[1], [1]], `Q-D1 and Q-D2 are one line each at ${width}`);
+      assert.equal(m.longSpans, 0, 'a word of more than 24 characters is left breakable');
+      assert.ok(m.md.startsWith('| Q-D1 |'), 'Copy as Markdown keeps the source');
+      assert.ok(m.idWidth >= 40, `the id column is at least as wide as the id (${m.idWidth}) at ${width}`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('tables: the copy button sits inside the box, never touches the next paragraph, and is reachable by keyboard', { skip }, async () => {
+  for (const width of [900, 600, 320]) {
+    const page = await open(width, 'vscode-light', IDS);
+    try {
+      const m = await page.evaluate(`(() => {
+        const md = [...document.querySelectorAll('.md')].pop();
+        const box = md.querySelector('.table').getBoundingClientRect();
+        const btn = md.querySelector('.table-copy');
+        btn.focus();
+        const b = btn.getBoundingClientRect();
+        const next = md.querySelector('.table + p').getBoundingClientRect();
+        return { focused: document.activeElement === btn, tab: btn.tabIndex, opacity: getComputedStyle(btn).opacity, name: btn.getAttribute('aria-label'),
+          inside: b.left >= box.left && b.right <= box.right && b.top >= box.top && b.bottom <= box.bottom, overlapsNext: b.bottom > next.top && b.top < next.bottom && b.right > next.left && b.left < next.right };
+      })()`);
+      assert.equal(m.focused, true, 'focusable');
+      assert.ok(m.tab >= 0);
+      assert.equal(m.opacity, '1', 'visible on focus');
+      assert.ok(m.name);
+      assert.equal(m.inside, true, `inside the table box at ${width}`);
+      assert.equal(m.overlapsNext, false, `does not cover the paragraph below at ${width}`);
+    } finally {
+      await page.close();
+    }
+  }
+});

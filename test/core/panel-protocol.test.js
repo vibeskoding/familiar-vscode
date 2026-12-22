@@ -89,7 +89,8 @@ test('copy: fills placeholders, keeps an unfilled one, refuses an unknown key; t
 });
 
 test('copy: no trademark word and no spark shape in a string', () => {
-  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value, /claude|anthropic|\u2728|sparkle/i, key);
+  // `CLAUDE.md` is the name of a file the agent reads (the catalogue's hint of the Instruction files row), a plain-text reference.
+  for (const [key, value] of Object.entries(copy.COPY)) assert.doesNotMatch(value.replace(/CLAUDE\.md/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
 });
 
 // ---------- schemas ----------
@@ -211,6 +212,7 @@ test('transcript inbound messages: indexes are bounded, text limits hold at the 
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX }).ok, true, 'a row of a very long group is reachable');
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX + 1 }).ok, false);
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'cmd' }).msg.part, 'cmd');
+  for (const part of ['out', 'cmd', 'msg', 'hook', 'desc']) assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part }).msg.part, part);
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'other' }).ok, false);
   assert.equal(parse('transcript.clip', { text: 'x'.repeat(300001) }).ok, true, 'a long table or code block can be copied whole');
   assert.deepEqual(parse('transcript.rows', { epoch: 1, item: 3, from: 200, to: 400, extra: 1 }).msg, { v: 1, type: 'transcript.rows', epoch: 1, item: 3, from: 200, to: 400 });
@@ -251,4 +253,48 @@ test('state version 2: the scroll position is cleaned, bad values become null, a
   const migrated = protocol.parseState({ v: 1, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: true });
   assert.deepEqual(migrated, { v: 2, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: true, scroll: null });
   assert.equal(protocol.STATE_VERSION, 2);
+});
+
+test('check: an array spec takes a plain array of at most max items that each fit', () => {
+  const spec = { array: { int: [0, 9] }, max: 3 };
+  assert.equal(protocol.check(spec, []), true);
+  assert.equal(protocol.check(spec, [0, 9, 5]), true);
+  assert.equal(protocol.check(spec, [0, 1, 2, 3]), false, 'max + 1');
+  assert.equal(protocol.check(spec, [10]), false, 'an item that does not fit');
+  for (const bad of [undefined, null, 'x', {}, { length: 1, 0: 1 }, 5]) assert.equal(protocol.check(spec, bad), false, String(bad));
+});
+
+test('history: the page asks with words and a row number only, and the host answers with at most 100 rows', () => {
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: 'docs', extra: 1 }).msg, { v: 1, type: 'history.query', query: 'docs' });
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: '' }).ok, true);
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.query', query: 'x'.repeat(201) }).reason, 'payload');
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.query' }).reason, 'payload');
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.choose', n: 99 }).ok, true);
+  for (const n of [-1, 100, 1.5, '1', null, undefined, NaN]) assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n }).ok, false, String(n));
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n: 0, sessionId: SID }).msg.sessionId, undefined, 'the page never names a session');
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.close' }).ok, true);
+  const rows = (n) => Array.from({ length: n }, (_, i) => ({ n: i, label: `s${i}`, time: '5m', folder: 'docs' }));
+  const answer = (extra) => protocol.message('history', { query: '', state: 'ready', total: 100, rows: rows(100), ...extra });
+  assert.equal(answer().rows.length, 100);
+  assert.throws(() => answer({ rows: rows(101) }), /does not fit/);
+  assert.throws(() => answer({ state: 'done' }), /does not fit/);
+  assert.throws(() => answer({ rows: [{ n: 0, label: 'x'.repeat(201), time: '', folder: '' }] }), /does not fit/);
+  assert.throws(() => answer({ rows: [{ n: 100, label: 'x', time: '', folder: '' }] }), /does not fit/);
+  assert.deepEqual(protocol.message('history', { query: 'q', state: 'loading', total: 0, rows: [] }).rows, []);
+});
+
+test('the state message carries the whole state for the page to save', () => {
+  assert.deepEqual(protocol.message('state', { state: state({ jobId: 'aa000001' }) }), { state: state({ jobId: 'aa000001' }), v: 1, type: 'state' });
+  assert.throws(() => protocol.message('state', { state: 'x' }), /does not fit/);
+});
+
+test('parseState: a job id is kept for a session, refused for a draft or when it is not a job id', () => {
+  assert.equal(protocol.parseState(state({ jobId: 'aa000001' })).jobId, 'aa000001');
+  assert.equal(protocol.parseState(state()).jobId, undefined, 'optional: an older tab has none');
+  for (const jobId of ['', 'xyz', 'aa', 'a'.repeat(65), 5, null, '../x', 'aa000001 --x']) assert.equal(protocol.parseState(state({ jobId })), undefined, String(jobId));
+  assert.equal(protocol.parseState({ v: 1, draftId: 'n1', title: 'New session', jobId: 'aa000001', bookmarksOpen: false }), undefined);
+});
+
+test('events: the new typed events keep their type', () => {
+  for (const type of ['chat.started', 'session.followed', 'session.moved']) assert.ok(Object.values(protocol.EVENTS).includes(type), type);
 });

@@ -1,10 +1,11 @@
 'use strict';
-// The icons of the chat panel (no `vscode` import, no Node module: the page bundles this file too): the path data of codicons, 16 by 16, drawn in `currentColor`.
+// The icons of the chat panel (no `vscode` import, no Node module: the page bundles this file too): the path data of codicons, 16 by 16 unless an entry names another `box`, drawn in `currentColor`.
 // Source: https://github.com/microsoft/vscode-codicons (src/icons/*.svg, read 2026-12-22), Creative Commons Attribution 4.0
 // International, (c) Microsoft Corporation; the attribution is in NOTICE.md. The five header names exist in the codicon set of the lowest
 // supported Visual Studio Code (1.94.0, src/vs/base/common/codiconsLibrary.ts, read 2026-12-22); the transcript names (E3) were
 // copied from the repository's src/icons the same day and, being inline paths, do not depend on the codicon font of any version. No spark, star or asterisk shape.
 // Why inline paths and not the codicon font: a few glyphs weigh 2 KB per five against a 70 KB font file plus a copy step, and the page
+// `files` is the 24 by 24 drawing of codicons 0.0.36 (exists at 1.94.0: codiconsLibrary.ts, `files`, read 2026-12-22).
 // needs no font-src.
 
 const ICONS = Object.freeze({
@@ -32,14 +33,16 @@ const ICONS = Object.freeze({
   lightbulb: { d: 'M8 1C5.419 1 2.75 2.964 2.75 6.25C2.75 8.167 3.637 9.184 4.224 9.856C4.408 10.067 4.598 10.285 4.628 10.398L5.568 13.889C5.744 14.543 6.34 14.999 7.017 14.999H8.984C9.662 14.999 10.257 14.542 10.432 13.889L11.372 10.397C11.402 10.285 11.593 10.067 11.776 9.856C12.363 9.183 13.25 8.167 13.25 6.25C13.25 3.355 10.895 1 8 1ZM9.467 13.63C9.408 13.848 9.209 14 8.984 14H7.017C6.791 14 6.593 13.848 6.534 13.63L6.095 12H9.906L9.467 13.63ZM11.022 9.199C10.741 9.522 10.497 9.802 10.407 10.137L10.175 10.999H5.826L5.594 10.138C5.503 9.801 5.26 9.522 4.977 9.199C4.43 8.572 3.75 7.792 3.75 6.25C3.75 3.59 5.911 2 8 2C10.344 2 12.25 3.907 12.25 6.25C12.25 7.792 11.569 8.572 11.022 9.199Z' },
   'go-to-file': { evenodd: true, d: 'M8.58594 1.00098C8.98394 1.00098 9.36646 1.15943 9.64746 1.44043L12.5605 4.35352C12.8415 4.63552 13.001 5.01704 13.001 5.41504V13.001C13.001 14.106 12.106 15.001 11.001 15.001H5.00098C3.89599 15.001 3.00098 14.106 3.00098 13.001V6.00098H4.00098V13.001C4.00098 13.553 4.44899 14.001 5.00098 14.001H11.001C11.553 14.001 12.001 13.553 12.001 13.001V6.00098H9.50098C8.67299 6.00096 8.00098 5.32897 8.00098 4.50098V2.00098C7.99198 1.97699 7.98265 1.9527 7.97266 1.92871C7.89674 1.74704 7.78717 1.5812 7.64746 1.44238L7.20605 1.00098H8.58594ZM9 4.5C9 4.776 9.224 5 9.5 5H11.793L9 2.20703V4.5Z' },
   warning: { d: 'M14.831 11.965L9.206 1.714C8.965 1.274 8.503 1 8 1C7.497 1 7.035 1.274 6.794 1.714L1.169 11.965C1.059 12.167 1 12.395 1 12.625C1 13.383 1.617 14 2.375 14H13.625C14.383 14 15 13.383 15 12.625C15 12.395 14.941 12.167 14.831 11.965ZM13.625 13H2.375C2.168 13 2 12.832 2 12.625C2 12.561 2.016 12.5 2.046 12.445L7.671 2.195C7.736 2.075 7.863 2 8 2C8.137 2 8.264 2.075 8.329 2.195L13.954 12.445C13.984 12.501 14 12.561 14 12.625C14 12.832 13.832 13 13.625 13ZM8.75 11.25C8.75 11.664 8.414 12 8 12C7.586 12 7.25 11.664 7.25 11.25C7.25 10.836 7.586 10.5 8 10.5C8.414 10.5 8.75 10.836 8.75 11.25ZM7.5 9V5.5C7.5 5.224 7.724 5 8 5C8.276 5 8.5 5.224 8.5 5.5V9C8.5 9.276 8.276 9.5 8 9.5C7.724 9.5 7.5 9.276 7.5 9Z' },
+  files: { box: 24, d: 'M17.5 0h-9L7 1.5V6H2.5L1 7.5v15.07L2.5 24h12.07L16 22.57V18h4.7l1.3-1.43V4.5L17.5 0zm0 2.12l2.38 2.38H17.5V2.12zm-3 20.38h-12v-15H7v9.07L8.5 18h6v4.5zm6-6h-12v-15H16V6h4.5v10.5z' },
 });
 
 /** Inline `<svg>` markup of icon `name` (decorative: hidden from assistive technology; the button carries the name). */
 function svg(name) {
   const icon = ICONS[name];
   if (!icon) throw new Error(`unknown icon ${name}`);
+  const box = icon.box || 16;
   const rule = icon.evenodd ? ' fill-rule="evenodd" clip-rule="evenodd"' : '';
-  return `<svg class="icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path${rule} d="${icon.d}"/></svg>`;
+  return `<svg class="icon" width="16" height="16" viewBox="0 0 ${box} ${box}" fill="currentColor" aria-hidden="true" focusable="false"><path${rule} d="${icon.d}"/></svg>`;
 }
 
 module.exports = { ICONS, svg };

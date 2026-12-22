@@ -265,7 +265,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
       const item = list.itemAt(msg.item);
-      const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part === 'cmd' ? ':cmd' : ''}`;
+      const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
     },

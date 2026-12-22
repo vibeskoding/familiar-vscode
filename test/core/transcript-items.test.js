@@ -76,7 +76,7 @@ test('tools: rows by kind with file, range, counts, body and state (read, edit w
   assert.equal(rows[4].lines, 3);
   assert.equal(rows[5].desc, 'https://example.test/x');
   assert.deepEqual([rows[6].desc, rows[6].tally], ['explore: Find it', { tokens: 221700, tools: 4, ms: 10000 }]);
-  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look' }, true]);
+  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look', textCut: false }, true]);
 });
 
 test('a call without a result is pending; a long command and output are cut and the full output is a request', async () => {
@@ -111,7 +111,7 @@ test('a blocked command shows the hook text and starts open; a failed one does n
   t.result(c.id, 'exit 1', { isError: true });
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
-  assert.deepEqual([rows[0].state, rows[0].hook, rows[0].open], ['blocked', { event: 'PreToolUse:Bash', text: 'Not allowed' }, true]);
+  assert.deepEqual([rows[0].state, rows[0].hook, rows[0].open], ['blocked', { event: 'PreToolUse:Bash', text: 'Not allowed', cut: false }, true]);
   assert.deepEqual([rows[1].state, rows[1].open], ['failed', false]);
 });
 
@@ -447,4 +447,42 @@ test('Open on a record over the memory limit still shows text, and says where th
   assert.ok(raw.startsWith('{'), 'text of the record, not an error');
   assert.match(raw, new RegExp(`The whole record starts at byte \\d+ of ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   assert.ok(raw.length < MAX_RAW_BYTES + 500);
+});
+
+// ---------- the three fields that were cut for good ----------
+
+test('the body of a message to another agent, the text of a hook and a tool description are cut in the window and whole on request', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const m = t.tool('SendMessage', { to: 'reviewer', summary: 'S'.repeat(500), message: `${'m'.repeat(FIELD)}MSG-END` });
+  t.result(m.id, 'queued');
+  const b = t.tool('Bash', { command: 'git push -f' });
+  t.result(b.id, `PreToolUse:Bash hook blocking error from command: "x": ${'h'.repeat(FIELD)}HOOK-END`, { isError: true });
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.equal(rows[0].body.textCut, true);
+  assert.equal(rows[0].descCut, true);
+  assert.equal(rows[0].desc.length, 300);
+  assert.equal(rows[1].hook.cut, true);
+  const msg = await s.resultOf(1, 0, 'msg');
+  assert.ok(msg.endsWith('MSG-END') && msg.length === FIELD + 7);
+  const desc = await s.resultOf(1, 0, 'desc');
+  assert.equal(desc.length, 500);
+  const hook = await s.resultOf(1, 1, 'hook');
+  assert.ok(hook.endsWith('HOOK-END') && hook.length === FIELD + 8);
+});
+
+test('a field that fits is not offered whole; a part the row does not have answers with nothing', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const m = t.tool('SendMessage', { to: 'a', summary: 'short', message: 'short' });
+  t.result(m.id, 'ok');
+  const r = t.tool('Read', { file_path: '/w/repo/a.js' });
+  t.result(r.id, 'x');
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual([rows[0].body.textCut, rows[0].descCut, rows[1].descCut], [false, undefined, undefined]);
+  assert.equal(await s.resultOf(1, 1, 'hook'), undefined, 'no hook on a read');
+  assert.equal(await s.resultOf(1, 1, 'msg'), '');
+  assert.equal(await s.resultOf(1, 0, 'out') === undefined, false, 'the plain result still answers');
 });

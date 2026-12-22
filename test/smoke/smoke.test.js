@@ -139,7 +139,10 @@ test('every src/core module and src/core/index.js load without reaching the vsco
   const { requested, leaked } = JSON.parse(out);
   assert.ok(CORE_MODULES.includes('index.js') && CORE_MODULES.length >= 11, `core modules found: ${CORE_MODULES.join(', ')}`);
   assert.equal(requested.filter((r) => r === 'vscode' || r.startsWith('vscode/')).length, 0, 'a core module required vscode');
-  assert.deepEqual(leaked, [], 'core modules must load nothing outside src/core (no src/vscode, no node_modules)');
+  // One file is shared with the page, which loads it as a plain script (decision D-5): it has no require, so it reaches nothing.
+  const shared = path.join(REPO, 'media', 'panel', 'composer-logic.js');
+  assert.doesNotMatch(fs.readFileSync(shared, 'utf8'), /\brequire\(/, 'the file shared with the page is pure');
+  assert.deepEqual(leaked.filter((f) => path.resolve(f) !== shared), [], 'core modules must load nothing outside src/core (no src/vscode, no node_modules)');
   const own = (r) => r.startsWith('.') || (path.isAbsolute(r) && (r === CORE_DIR || r.startsWith(CORE_DIR + path.sep)));
   const nonBuiltin = requested.filter((r) => !own(r) && !Module.builtinModules.includes(r.replace(/^node:/, '')));
   assert.deepEqual(nonBuiltin, [], 'core modules use only Node built-ins and each other');

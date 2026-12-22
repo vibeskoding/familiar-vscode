@@ -7,6 +7,7 @@
 const ids = require('./ids');
 const text = require('./text');
 const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
+const composer = require('./composer-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -87,6 +88,14 @@ const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
 const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
 
+/** The popover of History: what the host sends per row, and how many rows one answer holds at most (the list is the newest ones). */
+const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
+const HISTORY_MAX_ROWS = 100;
+const HISTORY_MAX_N = 1000000;
+const HISTORY_ROW = Object.freeze({
+  n: { int: [0, HISTORY_MAX_ROWS - 1] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
+});
+
 // ---- E3 ----
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
@@ -96,6 +105,8 @@ const MAX_URL_CHARS = 2048;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
 const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
+/** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
+const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
@@ -104,15 +115,19 @@ const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think'
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
+  ...composer.INBOUND,
   ready: {},
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
+  'history.query': { query: { string: MAX_TITLE_CHARS } },
+  'history.choose': { n: { int: [0, HISTORY_MAX_ROWS - 1] } },
+  'history.close': {},
   'addDir.pick': {},
   'chat.new': {},
   // ---- E3 ----
   'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
-  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: ['out', 'cmd'] } } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
   'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
@@ -121,15 +136,21 @@ const INBOUND = Object.freeze({
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
+  'transcript.openDiff': { id: { string: 80 } },
+  'changes.files': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
 });
 
 /** Host to webview. */
 const OUTBOUND = Object.freeze({
+  ...composer.OUTBOUND,
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   title: { title: { string: MAX_TITLE_CHARS } },
+  // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
+  state: { state: 'object' },
   controls: CONTROLS,
   // ---- E3 ----
   'transcript.init': {
@@ -142,18 +163,24 @@ const OUTBOUND = Object.freeze({
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
   },
-  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: ['out', 'cmd'] } }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
   'transcript.reveal': { ...ITEM },
+  history: {
+    query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
+    rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
+  },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
-const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested' });
+const EVENTS = Object.freeze({
+  addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', newChatStarted: 'chat.started', sessionFollowed: 'session.followed', sessionMoved: 'session.moved', ...composer.EVENTS,
+});
 
 const refused = (reason) => ({ ok: false, reason });
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -206,8 +233,9 @@ function migrate(raw, migrations = MIGRATIONS) {
 }
 
 /**
- * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, title, cwd?, bookmarksOpen, scroll }`. A panel is either a session
- * (`sessionId`) or an empty new chat (`draftId`). An older version is migrated first. Returns the cleaned state, or undefined when it
+ * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, jobId?, title, cwd?, bookmarksOpen, scroll }`. A panel is either a session
+ * (`sessionId`) or an empty new chat (`draftId`). `jobId` (optional, so the version stays 1) is the background job behind the session:
+ * a `/clear` gives the job a new session id and the tab follows the job. An older version is migrated first. Returns the cleaned state, or undefined when it
  * cannot be trusted (a newer version, a missing step, no identity, a bad id or path); the caller then closes the restored tab. O(fields).
  */
 function parseState(raw, { migrations } = {}) {
@@ -219,12 +247,16 @@ function parseState(raw, { migrations } = {}) {
   if (hasSession && !ids.isSessionId(current.sessionId)) return undefined;
   if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
   if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
+  if (current.jobId !== undefined && !(hasSession && ids.isJobId(current.jobId))) return undefined;
   if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
   const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New session' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
   if (hasSession) state.sessionId = current.sessionId;
   else state.draftId = current.draftId;
   if (current.cwd !== undefined) state.cwd = current.cwd;
   state.scroll = cleanScroll(current.scroll);
+  const draft = composer.parseDraft(current.composer);
+  if (draft) state.composer = draft;
+  if (current.jobId !== undefined) state.jobId = current.jobId;
   return state;
 }
 
@@ -241,6 +273,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_MAX_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

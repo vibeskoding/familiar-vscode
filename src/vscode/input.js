@@ -1,0 +1,148 @@
+'use strict';
+// The input channel of the Familiar chat panel on Visual Studio Code (epic E4): the thin adapter that gives the core `InputChannel` its
+// terminal, its transcript reads and its view of `claude agents --json`. All rules live in src/core/input-channel.js. The terminal is
+// created with `hideFromUser: true` and runs `claude attach <job id>` through the same spawn plan as every other terminal of Familiar
+// (no shell, a Windows shim resolved or refused); it is shown only for a terminal step (DV-3) and disposed when the session is idle.
+const vscode = require('vscode');
+const { host, ids, model, sources } = require('../core');
+const { CommandRegistry, check } = require('../core/input-commands');
+const { InputChannel } = require('../core/input-channel');
+const probes = require('../core/input-probe');
+const panelTrust = require('../core/panel-trust');
+const { isTrusted, requireTrust } = require('./cli');
+
+const TERMINAL_NAME = 'Familiar input';
+const TAIL_BYTES = 262144;
+/** `claude agents --json` is read fresh for a dialog or a stop, but not more often than this for the footer. */
+const FOOTER_MAX_AGE_MS = 1500;
+/** A confirm poll reads the transcript every 100 ms; the folder behind it changes only after `/cd`, so a listing this old is enough. */
+const PROBE_MAX_AGE_MS = 5000;
+
+/** A VS Code terminal as the channel's `{ write, show, hide, dispose, isClosed }`. */
+function wrap(terminal, closed) {
+  return {
+    write: (bytes) => terminal.sendText(bytes, false),
+    show: () => terminal.show(false),
+    hide: () => terminal.hide(),
+    dispose: () => terminal.dispose(),
+    isClosed: () => closed.has(terminal) || terminal.exitStatus !== undefined,
+  };
+}
+
+class PanelInput {
+  /**
+   * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner` and `openTerminal` are test seams.
+   */
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal }) {
+    this.life = life;
+    this.claudePath = claudePath;
+    this.agents = agents;
+    this.configDir = configDir;
+    this.folders = folders;
+    this.available = true;
+    this.registry = new CommandRegistry(claudePath, { runner });
+    this.closed = new WeakSet();
+    this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
+    this.channel = new InputChannel({
+      openTerminal: openTerminal || ((target) => this.open(target)),
+      probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
+      agentRow: (sessionId) => this.agentRow(sessionId),
+      checkText: async (sessionId, text) => this.checkText(sessionId, text),
+      onDelivery,
+      onStep,
+    });
+  }
+
+  /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */
+  async open({ jobId, cwd }) {
+    if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
+    const launch = await host.spawnPlan(this.claudePath(), ['attach', jobId]);
+    const terminal = vscode.window.createTerminal({
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && host.isDirectorySync(cwd) ? cwd : undefined, hideFromUser: true, isTransient: true,
+    });
+    return wrap(terminal, this.closed);
+  }
+
+  /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
+  async agentRow(sessionId, { maxAgeMs = 0 } = {}) {
+    const rows = await this.agents.list({ maxAgeMs });
+    const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));
+    const row = mine.find((r) => r.pid) || mine.find((r) => model.isRunningJob(r));
+    if (!row) return undefined;
+    return { jobId: row.id, cwd: row.cwd, state: model.stateOf({ ...row, inPanel: false, inOtherWindow: false }), waitingFor: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, row };
+  }
+
+  /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
+  async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
+    const row = await this.agentRow(sessionId, { maxAgeMs });
+    const file = sources.transcriptOf(sessionId, (row && row.cwd) || cwd, this.configDir);
+    if (!file) return [];
+    try {
+      return probes.parseTail(await host.readTail(file, TAIL_BYTES));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The commands of the session's folder, read without a model turn; undefined when they cannot be read. The probe runs the CLI in that folder
+   * (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same rule as the diff count
+   * (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
+   */
+  async commands(sessionId) {
+    const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS });
+    if (!row) return undefined;
+    const trust = panelTrust.folderTrust(row.cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
+    if (!isTrusted() || trust !== panelTrust.TRUSTED) return undefined;
+    return this.registry.commands(row.cwd).catch(() => undefined);
+  }
+
+  /** What a typed text is (see `check`): no command is refused, so no list is needed here. */
+  async checkText(sessionId, text) {
+    return check(text);
+  }
+
+  async send(sessionId, text, options) {
+    const result = await this.channel.send(sessionId, text, options);
+    // These commands change the list of commands: read it again next time.
+    if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
+    return result;
+  }
+
+  stop(sessionId) {
+    return this.channel.stop(sessionId);
+  }
+
+  retry(clientId) {
+    return this.channel.retry(clientId);
+  }
+
+  pressMode(sessionId) {
+    return this.channel.pressMode(sessionId);
+  }
+
+  addDir(sessionId, folder) {
+    return this.channel.addDir(sessionId, folder);
+  }
+
+  reveal(sessionId) {
+    return this.channel.reveal(sessionId);
+  }
+
+  poll() {
+    return this.channel.poll();
+  }
+
+  get tracking() {
+    return this.channel.tracking;
+  }
+
+  /** Dispose every terminal and timer. The background sessions keep running. */
+  dispose() {
+    this.channel.dispose();
+    this.subscription.dispose();
+  }
+}
+
+module.exports = { PanelInput, wrap, TERMINAL_NAME };

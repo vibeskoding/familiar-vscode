@@ -392,11 +392,14 @@ function withHiddenJobs(all, kept) {
   return kept.map((s) => (s.sessionId && hidden.has(s.sessionId) ? { ...s, hiddenJobs: hidden.get(s.sessionId) } : s));
 }
 
-/** argv for a new `claude --bg`; `--` keeps a prompt that starts with `-` from being read as a flag. */
+/**
+ * argv for a new `claude --bg`; `--` keeps a prompt that starts with `-` from being read as a flag. Without a prompt the session
+ * starts idle and waits for its first message (checked on CLI 2.1.348: `backgrounded · <id> · <name> (idle — send a prompt to start)`).
+ */
 function newSessionArgs(prompt, name) {
   const args = ['--bg'];
   if (cleanName(name)) args.push('--name', flagSafeName(name));
-  args.push('--', prompt);
+  if (prompt) args.push('--', prompt);
   return args;
 }
 

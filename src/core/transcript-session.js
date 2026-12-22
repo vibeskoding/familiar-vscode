@@ -288,7 +288,9 @@ class TranscriptSession {
       if (entry.kind === E.USER || entry.kind === E.ASSISTANT) return items.fullText(entry.kind, await this.docsOf(i));
       if (entry.kind !== E.TOOLS) return undefined;
       const docs = await this.blockDocs(i, row);
-      return part === 'cmd' ? items.fullCommand(docs) : items.fullResult(docs, 0, { cwd: this.cwd });
+      if (part === 'cmd') return items.fullCommand(docs);
+      if (part === 'msg' || part === 'hook' || part === 'desc') return items.fullPart(docs, part);
+      return items.fullResult(docs, 0, { cwd: this.cwd });
     });
   }
 

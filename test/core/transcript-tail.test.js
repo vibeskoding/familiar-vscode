@@ -109,6 +109,7 @@ test('when the file moves, the lookup by session id finds it and the list restar
   fs.renameSync(file, moved);
   await until(() => session.file === moved && session.size === 1);
   assert.equal(session.epoch, epoch + 1);
+  await until(() => seen.length >= 2);
   assert.ok(seen.length >= 2, 'the new file was read after the move');
   assert.equal(made[0].closed, true, 'the watcher of the old place is closed');
   assert.equal(made[made.length - 1].file, moved);

@@ -22,14 +22,34 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; there is one script, from a file', () => {
+test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
   const page = html();
-  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
+  const scripts = all.filter((s) => !/type="application\/json"/.test(s));
   assert.equal(scripts.length, 1);
-  assert.match(scripts[0], new RegExp(`nonce="${NONCE}"`));
   assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
+});
+
+test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
+  const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
+  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(scripts.length, 3, 'the copy, the page script and history.js');
+  assert.match(scripts[2], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[2], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
+  assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
+  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
+  assert.match(page, /id="history-list" role="listbox" aria-label="Past sessions"/);
+  assert.match(page, /id="history-status" role="status"/);
+  assert.match(page, /id="history"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"/);
+  for (const text of ['data-no-match="Nothing matches &quot;{query}&quot;"', 'data-count="{n} sessions"', 'data-more="Showing the newest {n}. Type to narrow the list"']) assert.ok(page.includes(text), text);
+  assert.equal(html().includes('history.js'), false, 'without an address there is no history script');
+  assert.equal(ids(page).length, new Set(ids(page)).size);
+  assert.throws(() => html({ historyUri: 'a" onload="x' }), /not allowed/);
+  assert.throws(() => html({ historyUri: 5 }), /not allowed/);
 });
 
 test('no inline event handler, no style attribute, no javascript: address, no iframe or object', () => {
@@ -57,13 +77,14 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 5);
+  assert.equal(buttons.length, 6);
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
-  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 6);
+  const header = page.split('<footer')[0];
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 7);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -141,8 +162,10 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 23, 'five header icons and eighteen of the transcript');
+  assert.equal(Object.keys(icons.ICONS).length, 24, 'six header icons and eighteen of the transcript');
   for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
+  assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
+  assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 
 test('the webview scripts read the version from the page, build no markup from messages and use no eval; every message type has a sender or a handler', () => {
@@ -150,7 +173,9 @@ test('the webview scripts read the version from the page, build no markup from m
   const header = read('media', 'panel', 'panel.js');
   const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
   const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
-  const page = files.map((f) => read('src', 'webview', f)).join('\n');
+  const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
+  const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);

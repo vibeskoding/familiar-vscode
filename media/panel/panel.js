@@ -1,5 +1,5 @@
 'use strict';
-// Familiar chat panel, webview side: header and Bookmarks pane. Talks to the extension host only through the typed, versioned
+// Familiar chat panel, webview side: header and Bookmarks pane (the History popover is history.js). Talks to the extension host only through the typed, versioned
 // messages of src/core/panel-protocol.js; the version comes from the page (`data-protocol`). It never builds markup from a
 // message: every string reaches the page as text (textContent, title, aria-label), and a message of the wrong shape is ignored.
 (function panel() {
@@ -8,7 +8,7 @@
   const byId = (id) => document.getElementById(id);
   const el = {
     panel: byId('panel'), title: byId('title'), pill: byId('pill'), added: byId('pill-added'), removed: byId('pill-removed'),
-    bookmark: byId('bookmark'), history: byId('history'), addDir: byId('add-dir'), newChat: byId('new-chat'),
+    editedFiles: byId('edited-files'), bookmark: byId('bookmark'), addDir: byId('add-dir'), newChat: byId('new-chat'),
     pane: byId('pane'), paneClose: byId('pane-close'),
   };
   // What the host put there at init (and VS Code hands back after a reload); the host validates it again.
@@ -89,6 +89,12 @@
       if (typeof msg.title === 'string') showTitle(msg.title);
     },
     controls: (msg) => showControls(msg),
+    // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
+    state(msg) {
+      if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
+      state = msg.state;
+      api.setState(state);
+    },
   };
 
   window.addEventListener('message', (event) => {
@@ -99,8 +105,8 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
+  el.editedFiles.addEventListener('click', () => post('changes.files'));
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
-  el.history.addEventListener('click', () => post('history.open'));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');
   });

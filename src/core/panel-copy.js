@@ -2,7 +2,10 @@
 // The strings of the Familiar chat panel, keyed as in the contract's copy catalogue 0.2 (no `vscode` import). Only the keys that
 // the shipped panel uses are here; a later epic adds its own. Every string reaches the user through `copy` or `webviewCopy`.
 
+const composerCopy = require('./composer-copy');
+
 const COPY = Object.freeze({
+  ...composerCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
   'hdr.diff.m': '{n}M',
@@ -13,6 +16,7 @@ const COPY = Object.freeze({
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
+  'hdr.files': 'Files edited in this session',
   'hdr.new': 'New session',
   'hdr.new.soon': 'New session is coming soon',
   'hdr.addDir.soon': 'Adding a folder is coming soon',
@@ -43,8 +47,15 @@ const COPY = Object.freeze({
   'bm.undo.aria': 'Bookmark removed',
   'bm.pick.title': 'Bookmarks',
   'bm.pick.placeholder': 'Search bookmarks',
+  'hist.aria': 'Past sessions',
   'hist.search': 'Search past sessions',
   'hist.empty': 'No past sessions yet',
+  'hist.noMatch': 'Nothing matches "{query}"',
+  'hist.loading': 'Loading sessions…',
+  'hist.error': 'The sessions could not be listed',
+  'hist.count': '{n} sessions',
+  'hist.count.one': '1 session',
+  'hist.more': 'Showing the newest {n}. Type to narrow the list',
   'hist.time.now': 'now',
   'hist.time.min': '{n}m',
   'hist.time.hour': '{n}h',
@@ -55,9 +66,24 @@ const COPY = Object.freeze({
   'chg.error': 'The changes could not be opened',
   'chg.empty': 'No changes in this folder yet',
   'chg.notRepo': 'This folder is not a git repository, so there is nothing to compare',
+  'diff.tab.edit': '{file} \u00b7 this edit',
+  'diff.tab.file': '{file} \u00b7 all edits in this session',
+  'diff.tab.snippet': '{file} \u00b7 edit text only',
+  'diff.none': 'No edits to show',
+  'diff.error': 'Could not build this diff: {reason}',
+  'diff.files.title': 'Files edited in this session \u00b7 {n}',
+  'diff.files.none': 'No files edited in this session yet',
   'plc.tab.new': 'New session',
   'plc.limit': 'Too many sessions are open here. Close one to open another',
   'err.load': 'This session could not load',
+  'new.pick.title': 'Choose the folder for the new session',
+  'new.pick.current': 'This session\'s folder',
+  'new.pick.open': 'Open in this window',
+  'new.pick.browse': 'Choose another folder…',
+  'new.browse.button': 'Start session here',
+  'new.err.folder': 'That folder is not available, so no session was started',
+  'new.err.cli': 'The session could not start: {reason}',
+  'new.err.unlisted': 'The session started but is not listed yet. Find it under Background',
   'err.action': 'The panel could not do that',
   'err.render': 'This item could not be drawn',
   // ---- E3 ----
@@ -152,6 +178,7 @@ const COPY = Object.freeze({
   'tool.full': 'Show the full output',
   'tool.showMore': 'Show {n} more',
   'tool.fullCommand': 'Show the full command',
+  'tool.fullText': 'Show the full text',
   'trn.showFull': 'Show the full message',
   'shell.label': 'You ran a command',
   'shell.stdout': 'Output',
@@ -177,8 +204,10 @@ const WORKING_VERBS = Object.freeze([
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
-  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
-  'bm.title', 'bm.close',
+  ...Object.keys(composerCopy.COPY),
+  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.files', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
+  'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
+  'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
 ]);

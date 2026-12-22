@@ -332,7 +332,7 @@
       if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
       return item;
     });
-    out.push(h('p', { cls: 'crd-hint', text: t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
+    out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
     node.addEventListener('keydown', (event) => {
       const deny = keys.find((key) => key !== 'once');
       if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);

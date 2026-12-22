@@ -33,7 +33,8 @@ class AnswerGateway {
   /**
    * The pre-flight (plan 3.4, steps 2 to 5): resolves `{ ok: true, jobId }` or `{ ok: false, reason }`. `pre` is the precondition of a planned
    * answer. Reasons: `unreadable`, `noLive`, `notWaiting` (the row says nothing waits: a stray key would become a draft), `kind` (it waits for
-   * something else), `call` (no single unresolved call, or not the one the card shows), `needs`, `signature`.
+   * something else), `call` (no single unresolved call, or not the one the card shows), `identity` (the key grants and the job file does not confirm which request is open),
+   * `signature`. On success `identified` says whether the open request was confirmed (the card offers Allow only then).
    */
   async preflight(sessionId, pre, { maxAgeMs }) {
     let row;
@@ -49,29 +50,31 @@ class AnswerGateway {
     if (!hint.agrees(situation, pre.kind) || raw.waitingFor !== pre.waitingFor || raw.status !== 'waiting') return { ok: false, reason: 'kind' };
     const call = pendingCall(await this.channel.records(sessionId));
     if (!sameCall(call, pre)) return { ok: false, reason: 'call' };
+    // Which request is open, from the CLI's own job file. A line that is missing, unreadable or of another shape means "not identified": Esc may still go, nothing that grants may.
     let needsLine;
     try {
       needsLine = await this.needs(sessionId);
     } catch {
-      return { ok: false, reason: 'unreadable' };
+      needsLine = undefined;
     }
-    if (!hint.needsAgrees(needsLine, call)) return { ok: false, reason: 'needs' };
+    let signature;
     if (pre.signed) {
-      let signature;
       try {
         signature = await this.signature(sessionId, call);
       } catch {
         return { ok: false, reason: 'unreadable' };
       }
-      if (digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
     }
-    return { ok: true, jobId: row.jobId };
+    const identified = hint.needsConfirms(needsLine, call) || hint.signatureConfirms(signature, call);
+    if (pre.identified && !identified) return { ok: false, reason: 'identity' };
+    if (pre.signed && digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
+    return { ok: true, jobId: row.jobId, identified };
   }
 
   /** The read-only check that enables a card's buttons: the same pre-flight with no key. Writes nothing, attaches nothing. */
   check(sessionId, card) {
     if (!card || !Object.prototype.hasOwnProperty.call(KINDS, card.kind) || !card.callId || !card.fingerprint) return Promise.resolve({ ok: false, reason: 'call' });
-    const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, signed: false };
+    const pre = { kind: card.kind, waitingFor: KINDS[card.kind], callId: card.callId, fingerprint: card.fingerprint, identified: false, signed: false };
     return this.preflight(sessionId, pre, { maxAgeMs: CHECK_AGE_MS });
   }
 

@@ -110,8 +110,8 @@ const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000
 const PARTS = Object.freeze(['out', 'err', 'cmd', 'msg', 'hook', 'desc', 'plan']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
-/** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
-const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'missing', 'error']);
+/** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
+const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'missing', 'error']);
 /** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
@@ -143,6 +143,10 @@ const INBOUND = Object.freeze({
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
+  'session.tour': {},
+  'session.goSessions': {},
+  'session.takeover': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...card.INBOUND,

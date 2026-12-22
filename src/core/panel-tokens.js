@@ -328,8 +328,9 @@ const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
 const motionTokens = require('./motion-tokens');
+const sessionTokens = require('./session-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

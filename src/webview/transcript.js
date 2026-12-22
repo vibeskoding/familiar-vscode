@@ -18,6 +18,7 @@ const { safeUrl } = require('../core/panel-links');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
+const { createSessionStates } = require('./session-states');
 /** Records of a long group asked for in one page (about 100 calls). */
 const ROWS_PAGE_RECORDS = 200;
 
@@ -131,15 +132,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // ---------- status, pinned prompt, working line ----------
 
-  function showStatus(status, count) {
-    el.status.replaceChildren();
-    el.status.hidden = status === 'ready' && count > 0;
-    if (status === 'empty') el.status.append(h('div', { class: 'status-title', text: t('st.empty.title') }), h('div', { class: 'status-body', text: t('st.empty.body') }));
-    else if (status === 'loading') el.status.append(h('div', { class: 'status-body', text: t('st.loading') }));
-    else if (status === 'missing') el.status.append(h('div', { class: 'status-body', text: t('st.missing') }));
-    else if (status === 'error') el.status.append(h('div', { class: 'status-body', text: t('st.error') }));
-    else if (count === 0) el.status.hidden = true;
-  }
+  // The welcome, the starting and loading lines and the deleted state; the read-only line above the composer (src/webview/session-states.js).
+  const sessionStates = createSessionStates({
+    status: el.status, region: byId('composer-region'), box: byId('cmp-box'), t, post,
+    focusComposer: () => {
+      const box = byId('cmp-text');
+      if (box && (document.activeElement === document.body || !document.activeElement)) box.focus();
+    },
+  });
+  const showStatus = (status, count) => sessionStates.show(status, count);
+  // A composer.session that arrives before the copy (transcript.init) waits for it: a raw key must never reach the page.
+  let earlySession;
 
   function showPinned(item) {
     if (!item) {
@@ -297,6 +300,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.live = msg.live === true;
       ui.lastIndex = msg.n - 1;
       showStatus(msg.status, msg.n);
+      if (earlySession) sessionStates.session(earlySession);
+      earlySession = undefined;
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
       renderWorking();
       todoDock.set(msg.todos);
@@ -339,6 +344,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       fetched.next = msg.next;
       ui.more.set(msg.item, fetched);
       list.refresh(msg.item);
+    },
+    'composer.session'(msg) {
+      if (copy === FALLBACK_COPY) earlySession = msg;
+      else sessionStates.session(msg);
     },
     'transcript.status'(msg) {
       if (msg.epoch === epoch) showStatus(msg.status, list.n);

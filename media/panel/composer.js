@@ -217,6 +217,7 @@
     el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
+    el.more.dataset.dot = String(session.drift && (el.more.dataset.moved || '').split(' ').includes('commands'));
   }
 
   /** A text that starts with ! runs as a shell command (the CLI's shell mode): the box says so, in monospace, and says when it runs. */
@@ -256,6 +257,7 @@
     for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
     el.more.hidden = moved.length === 0;
     el.more.dataset.moved = moved.join(' ');
+    el.more.dataset.dot = String(session.drift && moved.includes('commands'));
   }
 
   function renderAll() {
@@ -432,7 +434,7 @@
   }
 
   function showDrift() {
-    const body = h('p', { cls: 'cmp-note-row', text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
+    const body = h('p', { cls: 'cmp-note-row', attrs: { 'data-drift': '' }, text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
     const open = h('button', { cls: 'cmp-pop-button', text: t('menu.drift.terminal'), attrs: { type: 'button' } });
     open.addEventListener('click', () => {
       post('composer.terminal');

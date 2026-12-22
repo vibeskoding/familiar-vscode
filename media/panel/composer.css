@@ -282,14 +282,31 @@
   margin-left: calc(-1 * var(--familiar-cmp-footer-gap));
 }
 
-.cmp-cmds[data-dot="true"]::after {
+/* Version drift (LC-193): a dot 6 across at the upper right of the commands button, or of the More options button when the commands button has moved into it, 2 inset. */
+.cmp-cmds,
+#cmp-more {
+  position: relative;
+}
+
+.cmp-cmds[data-dot="true"]::after,
+#cmp-more[data-dot="true"]::after {
   content: "";
   position: absolute;
-  width: var(--familiar-cmp-dot);
-  height: var(--familiar-cmp-dot);
-  margin: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-footer-gap);
+  top: var(--familiar-ses-drift-inset);
+  right: var(--familiar-ses-drift-inset);
+  width: var(--familiar-ses-drift-dot);
+  height: var(--familiar-ses-drift-dot);
   border-radius: 50%;
-  background: var(--familiar-cmp-info);
+  background: var(--familiar-ses-info);
+}
+
+/* The Support row's glyph is the info colour; its opened text is indented to the label (28) and Open terminal is a 24 high button below it. */
+#cmp-opt-drift .icon {
+  color: var(--familiar-ses-info);
+}
+
+.cmp-note-row[data-drift] {
+  padding-inline-start: var(--familiar-ses-drift-indent);
 }
 
 /* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */

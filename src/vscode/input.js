@@ -9,6 +9,7 @@ const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const probes = require('../core/input-probe');
 const panelTrust = require('../core/panel-trust');
+const sessionState = require('../core/session-state');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
@@ -71,6 +72,12 @@ class PanelInput {
     const row = mine.find((r) => r.pid) || mine.find((r) => model.isRunningJob(r));
     if (!row) return undefined;
     return { jobId: row.id, cwd: row.cwd, state: model.stateOf({ ...row, inPanel: false, inOtherWindow: false }), waitingFor: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, row };
+  }
+
+  /** Who holds the session outside Familiar (`session-state.holderOf`): a name for the read-only line, or null. A listing that fails says nobody. */
+  async holder(sessionId, { maxAgeMs = 0 } = {}) {
+    const rows = await this.agents.list({ maxAgeMs }).catch(() => []);
+    return sessionState.holderOf(rows, sessionId);
   }
 
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */

@@ -124,7 +124,7 @@ class Transcripts {
       },
       onMissing: () => {
         tx.missing = true;
-        if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
+        if (tx.inited && !entry.live) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
       },
       onError: () => this.fail(entry),
     });
@@ -135,7 +135,8 @@ class Transcripts {
   /** The page is ready: read the file, then give it the transcript (a window around its saved position, or the last screen). */
   async onReady(entry) {
     if (!entry.state.sessionId) {
-      this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'empty')));
+      // A draft (a New session tab) waits for its job to be listed: it says so until the session attaches (FC-HDR-11, st.loading.starting).
+      this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, entry.state.draftId ? 'starting' : 'empty')));
       return;
     }
     const tx = this.runtime(entry);
@@ -165,7 +166,8 @@ class Transcripts {
     tx.working = this.workingOf(entry, tx);
     tx.live = Boolean(entry.live);
     tx.todos = await session.todoList();
-    const status = body.n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
+    // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
+    const status = body.n > 0 ? 'ready' : tx.missing && !entry.live ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
     }));

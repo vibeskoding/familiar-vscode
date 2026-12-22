@@ -59,9 +59,9 @@ function modeOffer(modes, current) {
 
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
- * `nowMs` the time; `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
+ * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt, ringAt = RING_AT_DEFAULT }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
@@ -73,8 +73,8 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   return {
     live,
     working: live && state === 'working',
-    readOnly: false,
-    holder: null,
+    readOnly: Boolean(holder) && !takeover,
+    holder: holder ? String(holder).slice(0, MAX_CHARS / 2) : null,
     mode,
     modes: modesOf(mode || info.mode),
     modePending: pending,

@@ -30,6 +30,7 @@ const { PanelComposer, sweepAttachments } = require('./panel-composer');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
+const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -133,6 +134,7 @@ class ChatPanels {
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
     this.composer = new PanelComposer({

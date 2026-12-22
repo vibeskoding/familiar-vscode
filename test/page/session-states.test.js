@@ -1,0 +1,198 @@
+'use strict';
+// The session-level states in a real browser: the welcome of a new session, the starting and loading lines, the deleted-session state with
+// and without a transcript, the read-only line and its live switch, and the version-drift dot. The page is the real built script; the host is
+// played by the test with the real protocol messages. Set FAMILIAR_SHOTS_DIR to also write dark-theme screenshots.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const browser = require('./browser');
+const panelCopy = require('../../src/core/panel-copy');
+const protocol = require('../../src/core/panel-protocol');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const SESSION = (extra = {}) => protocol.message('composer.session', {
+  live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
+  model: 'opus-4', effort: 'high', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+});
+
+/** A page with the composer, `posted` collecting what it sends to the host, and a transcript of `status` with `n` rows. */
+async function open(status, n = 0, width = 900) {
+  const posted = [];
+  const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
+  page.onMessage = (m) => posted.push(m.type);
+  await browser.load(page);
+  await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
+  await init(page, status, n);
+  return { page, posted };
+}
+
+async function init(page, status, n) {
+  await page.post(protocol.message('transcript.init', { epoch: 1, status, n, est: Array(n).fill(40), from: 0, items: [], copy: panelCopy.transcriptCopy(), bookmarks: [], scroll: null, working: null }));
+}
+
+const text = (page, selector) => page.evaluate(`(document.querySelector(${JSON.stringify(selector)}) || {}).textContent || ''`);
+const shown = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return Boolean(e) && !e.hidden && getComputedStyle(e).display !== 'none'; })()`);
+
+async function shoot(page, name) {
+  const dir = process.env.FAMILIAR_SHOTS_DIR;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(dir, name), Buffer.from(data, 'base64'));
+}
+
+test('welcome: heading, line and tour link in the column, the composer focused, no brand mark; the link asks the host for the tour', { skip }, async () => {
+  const { page, posted } = await open('empty');
+  try {
+    assert.equal(await text(page, '#tx-status .status-title'), 'No messages yet');
+    assert.equal(await text(page, '#tx-status .status-body'), 'Ask about your code, or type / for commands');
+    assert.equal(await text(page, '#tx-status .ses-link'), 'Take a quick tour');
+    assert.equal(await page.evaluate('document.activeElement && document.activeElement.id'), 'cmp-text');
+    assert.equal(await page.evaluate('document.querySelectorAll("#tx-status svg.ses-art").length'), 1);
+    const centre = await page.evaluate('(() => { const r = document.getElementById("tx-status").getBoundingClientRect(); const s = document.getElementById("tx-scroller").getBoundingClientRect(); return Math.abs((r.left + r.width / 2) - (s.left + s.width / 2)); })()');
+    assert.ok(centre < 1, 'centred in the column');
+    await page.evaluate('document.querySelector("#tx-status .ses-link").click(), true');
+    await wait(50);
+    assert.ok(posted.includes('session.tour'));
+    await shoot(page, 'welcome-900.png');
+  } finally {
+    await page.close();
+  }
+});
+
+test('starting: the line shows at once with the turning glyph; a ready session with rows hides it', { skip }, async () => {
+  const { page } = await open('starting');
+  try {
+    assert.equal(await text(page, '#tx-status .ses-line'), 'Starting the session…');
+    assert.equal(await page.evaluate('document.querySelectorAll("#tx-status .ses-line svg.ses-spinner").length'), 1);
+    await init(page, 'ready', 1);
+    assert.equal(await shown(page, '#tx-status'), false);
+  } finally {
+    await page.close();
+  }
+});
+
+test('loading a resumed session: blank for about a second, then the status line', { skip }, async () => {
+  const { page } = await open('loading');
+  try {
+    assert.equal(await text(page, '#tx-status'), '', 'blank at first');
+    await wait(1300);
+    assert.equal(await text(page, '#tx-status .ses-line'), 'Loading this session…');
+    await shoot(page, 'loading-900.png');
+  } finally {
+    await page.close();
+  }
+});
+
+test('deleted session without a transcript: centred glyph, sentence and Go to sessions; with a transcript: the composer slot holds them', { skip }, async () => {
+  const bare = await open('missing', 0);
+  try {
+    assert.equal(await text(bare.page, '#tx-status .ses-sentence'), 'This session no longer exists');
+    assert.equal(await shown(bare.page, '#ses-slot'), false);
+    await bare.page.evaluate('document.querySelector("#tx-status .ses-button").click(), true');
+    await wait(50);
+    assert.ok(bare.posted.includes('session.goSessions'));
+  } finally {
+    await bare.page.close();
+  }
+  const kept = await open('missing', 1);
+  try {
+    assert.equal(await shown(kept.page, '#tx-status'), false);
+    assert.equal(await shown(kept.page, '#ses-slot'), true);
+    assert.equal(await shown(kept.page, '#cmp-box'), false, 'the composer is replaced');
+    assert.equal(await text(kept.page, '#ses-slot .ses-slot-text'), 'This session no longer exists');
+    const box = await kept.page.evaluate('(() => { const r = document.getElementById("ses-slot").getBoundingClientRect(); const b = document.querySelector("#ses-slot .ses-button").getBoundingClientRect(); return { h: r.height, b: b.height }; })()');
+    assert.deepEqual([box.h, box.b], [56, 24]);
+    await kept.page.evaluate('document.querySelector("#ses-slot .ses-button").click(), true');
+    await wait(50);
+    assert.ok(kept.posted.includes('session.goSessions'));
+    await shoot(kept.page, 'deleted-900.png');
+  } finally {
+    await kept.page.close();
+  }
+});
+
+test('read-only: the line names the holder, Continue here brings the box back and asks the host; no live line follows a takeover', { skip }, async () => {
+  const { page, posted } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ readOnly: true, holder: 'Claude Code' }));
+    await page.waitFor('document.getElementById("ses-slot") && !document.getElementById("ses-slot").hidden', { what: 'the read-only line' });
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Open in Claude Code. You can read it here.');
+    assert.equal(await shown(page, '#cmp-box'), false);
+    await shoot(page, 'readonly-900.png');
+    await page.evaluate('document.querySelector("#ses-slot .ses-button").click(), true');
+    await wait(50);
+    assert.ok(posted.includes('session.takeover'));
+    await page.post(SESSION({ readOnly: false, holder: 'Claude Code' }));
+    assert.equal(await shown(page, '#ses-slot'), false);
+    assert.equal(await shown(page, '#cmp-box'), true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('read-only: an unknown holder reads "another program" with the wait sentence; when the holder lets go the live line shows 4 seconds, then the box', { skip }, async () => {
+  const { page } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ readOnly: true, holder: null }));
+    await page.waitFor('!document.getElementById("ses-slot").hidden', { what: 'the line' });
+    assert.match(await text(page, '#ses-slot .ses-slot-text'), /^Open in another program\. You can read it here\.If nothing else has it open/);
+    await page.post(SESSION({ readOnly: false, holder: null }));
+    assert.equal(await text(page, '#ses-slot .ses-slot-text'), 'Now running in the background. You can continue here.');
+    assert.equal(await shown(page, '#cmp-box'), false);
+    await wait(4300);
+    assert.equal(await shown(page, '#ses-slot'), false);
+    assert.equal(await shown(page, '#cmp-box'), true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('version drift: a 6 px info-colour dot 2 px from the upper right of the commands button', { skip }, async () => {
+  const { page } = await open('ready', 1);
+  try {
+    await page.post(SESSION({ drift: true }));
+    await page.waitFor('document.getElementById("cmp-cmds").dataset.dot === "true"', { what: 'the dot' });
+    const dot = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+      const s = getComputedStyle(document.getElementById('cmp-cmds'), '::after');
+      return { w: s.width, h: s.height, top: s.top, right: s.right, position: s.position, radius: s.borderRadius, bg: s.backgroundColor };
+    })())`));
+    assert.deepEqual([dot.w, dot.h, dot.top, dot.right, dot.position], ['6px', '6px', '2px', '2px', 'absolute']);
+    await page.post(SESSION({ drift: false }));
+    assert.equal(await page.evaluate('document.getElementById("cmp-cmds").dataset.dot'), 'false');
+    await shoot(page, 'drift-900.png');
+  } finally {
+    await page.close();
+  }
+});
+
+test('narrow panel: at 320 px the read-only line wraps and nothing scrolls sideways', { skip }, async () => {
+  const { page } = await open('ready', 1, 320);
+  try {
+    await page.post(SESSION({ readOnly: true, holder: null }));
+    await page.waitFor('!document.getElementById("ses-slot").hidden', { what: 'the line' });
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth'), 0);
+    await shoot(page, 'readonly-320.png');
+  } finally {
+    await page.close();
+  }
+});

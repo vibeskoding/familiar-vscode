@@ -13,6 +13,7 @@ const panelCopy = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const sentImage = require('../core/sent-image');
 const { safeUrl } = require('../core/panel-links');
+const { editorLanguage } = require('../core/code-language');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
 const { KEPT } = require('../core/reply-match');
@@ -56,7 +57,7 @@ class Transcripts {
     this.onText = onText;
     this.settle = settle;
     this.open = {
-      file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, code: openCodeDocument, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
   }
@@ -86,7 +87,8 @@ class Transcripts {
       .on('transcript.bookmark', guarded((entry, msg) => this.onBookmark(entry, msg)))
       .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
-      .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)));
+      .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)))
+      .on('code.open', (_entry, msg) => this.open.code(msg.text, editorLanguage(msg.language || '')).catch(() => notify.warn(panelCopy.copy('code.openFailed'))));
     new PanelMedia(this).register(router);
   }
 
@@ -390,24 +392,30 @@ class Transcripts {
   sendPaths(entry) {
     if (entry.disposed || !entry.ready) return;
     const { cwd, home } = this.placeOf(entry);
-    this.post(entry, panelProtocol.message('file.paths', { ...(cwd ? { cwd } : {}), ...(home ? { home } : {}) }));
+    const multiCursor = vscode.workspace.getConfiguration('editor').get('multiCursorModifier') === 'ctrlCmd' ? 'ctrlCmd' : 'alt';
+    this.post(entry, panelProtocol.message('file.paths', { ...(cwd ? { cwd } : {}), ...(home ? { home } : {}), multiCursor }));
   }
 
   notice(entry, kind, written) {
     if (!entry.disposed) this.post(entry, panelProtocol.message('file.notice', { kind, path: written }));
   }
 
-  /** A page asks whether a path exists (hover, focus): the cached answer of a metadata lookup, never the file. */
+  /** The page asks which of its paths exist: cached metadata lookups (a few at a time), never a file's content, answered in one message. */
   async onPathStat(entry, msg) {
     const place = this.placeOf(entry);
+    const results = await Promise.all(msg.paths.map((written) => this.statOf(entry, place, written)));
+    if (entry.disposed) return;
+    this.post(entry, panelProtocol.message('file.stat', { results }));
+  }
+
+  async statOf(entry, place, written) {
     let found = { state: 'missing' };
-    for (const target of this.targetsOf(msg.path, place, entry)) {
+    for (const target of this.targetsOf(written, place, entry)) {
       if (!target.abs) continue;
       found = await this.stats.get(target.abs, target.abs, this.trustedOf(entry, place));
       if (found.state !== 'missing') break;
     }
-    if (entry.disposed) return;
-    this.post(entry, panelProtocol.message('file.stat', { path: msg.path, state: found.state, ...(found.real ? { real: found.real } : {}) }));
+    return { path: written, state: found.state, ...(found.real ? { real: found.real } : {}) };
   }
 
   /** A click on a path: `file.open` carries the path as written. A file opens in the editor beside the chat, a folder is revealed, a path that is not there says so. */
@@ -569,6 +577,17 @@ class Transcripts {
 function editorColumn() {
   const shown = (vscode.window.visibleTextEditors || []).find((e) => e.viewColumn);
   return shown ? shown.viewColumn : vscode.ViewColumn.Beside;
+}
+
+/** The text of a code block as an untitled document in the given language: nothing is run or written. A language the editor does not know opens as plain text. */
+async function openCodeDocument(content, language) {
+  let document;
+  try {
+    document = await vscode.workspace.openTextDocument({ content, ...(language ? { language } : {}) });
+  } catch {
+    document = await vscode.workspace.openTextDocument({ content });
+  }
+  await vscode.window.showTextDocument(document, { preview: false, viewColumn: editorColumn() });
 }
 
 /** A file at `line` and `col` (counted from 1) through `vscode.open`, which streams a large file and asks the user about a binary one. */

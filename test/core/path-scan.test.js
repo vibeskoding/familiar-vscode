@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { scanPaths, pathOf, displayPath, absoluteOf } = require('../../src/core/path-scan');
+const { scanPaths, pathOf, codePathOf, displayPath, absoluteOf } = require('../../src/core/path-scan');
 
 const found = (text) => scanPaths(text).map((h) => text.slice(h.start, h.end));
 
@@ -114,4 +114,25 @@ test('security: words of many closing brackets are scanned in linear time and a 
   scanPaths(text);
   assert.ok(performance.now() - started < 500, `${Math.round(performance.now() - started)} ms`);
   assert.equal(scanPaths('see src/[id] here')[0].path, 'src/[id]');
+});
+
+test('codePathOf: inline code takes any one word with a slash (the host decides whether it exists); no URL, network form, prose or bare word', () => {
+  for (const yes of ['src/vscode', 'docs/chat-panel', 'tools/release', 'a\\b', 'src/core/model.js:12', 'README.md', 'node_modules/@types/node']) assert.ok(codePathOf(yes), yes);
+  assert.equal(codePathOf('src/core/model.js:12').line, 12);
+  for (const no of ['https://example.com/a', 'git@host:a/b.git', '//host/share', '\\\\host\\share', 'npm run build', 'src', '/', '//', './', 'a/b\u202e', 'localhost:3000/x', '']) {
+    const hit = codePathOf(no);
+    assert.equal(hit, undefined, JSON.stringify(no));
+  }
+  const started = Date.now();
+  codePathOf(`${'a/'.repeat(10000)}x`);
+  codePathOf('/'.repeat(30000));
+  assert.ok(Date.now() - started < 500);
+});
+
+test('a glob is plain text, in prose and in inline code; the path next to it is still found', () => {
+  for (const glob of ['out/a_*_v1.16.*', 'src/*', 'src/**/*.js', 'logs/app?.log', '~/Downloads/x_*/']) {
+    assert.equal(codePathOf(glob), undefined, glob);
+    assert.deepEqual(scanPaths(`see ${glob} now`), [], glob);
+  }
+  assert.deepEqual(scanPaths('see *src/a.js* and src/b.js').map((hit) => hit.path), ['src/a.js', 'src/b.js']);
 });

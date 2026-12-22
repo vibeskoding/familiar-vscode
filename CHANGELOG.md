@@ -63,6 +63,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 
 ### Changed
+- Chat panel inline code flows with the sentence: a long path wraps where it must and the text goes on after it, instead of standing as a block of its own. Its box is now a faint tint with no border.
+- Chat panel code highlighting has no size limit (it stopped at 2,000 characters): a long block shows as plain text first and is coloured in pieces while on screen, without blocking the page.
+- Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
+- Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
 - Chat panel Agents window: a modal in the middle of the panel, at most 560 wide and 70 % of its height, the list scrolling under a fixed header.
 - Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
 - Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.
@@ -75,6 +79,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the Open terminal button of a card did nothing; it now opens the session's terminal.
 
 ### Added
+- Chat panel code blocks have a header with the language or file name and Copy, Wrap lines and Open in editor (an untitled document; nothing is run or written). A block over 20 lines shows "Show more", and its header stays in view while it scrolls. Paths and web addresses inside a block are links.
 - Report Issue (the chat panel's session menu, the sidebar title menu, the command **Familiar: Report Issue** and a **Report** button next to errors): opens a prefilled GitHub issue with a fixed layout that you read and submit with your own account; nothing is sent by Familiar. Familiar keeps a short local list of the problems it saw (cause and effect only), redacts credentials and personal data from every text, and can save screenshots you black out yourself for you to drag into the issue. New setting `familiar.reportIssue.enabled` (on by default; off records nothing, deletes the list and hides everything about reporting).
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.

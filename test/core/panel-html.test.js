@@ -163,7 +163,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 37, 'our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  assert.equal(Object.keys(icons.ICONS).length, 38, 'the wrap glyph of a code block, our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
   for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });

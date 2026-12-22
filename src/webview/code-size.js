@@ -3,15 +3,12 @@
 // Code takes the editor's own font (OD-21), so a fixed number cannot hold: DejaVu Sans Mono, Liberation Mono and Nimbus Mono have different x-heights at one
 // size. The page measures the ink height of the letter x in the body font and in the code font on a canvas. Inline code gets an x-height of 0.92 of the body's:
 // an equal x-height still reads larger, because a monospace face is wider and has taller ascenders. The inline size is in em, so it follows the text it sits
-// in (headings, popovers, small notes). Code blocks, diff rows and shell rows are px: the contract's ratio to the size of equal x-height. O(1) per measurement.
+// in (headings, popovers, small notes). Code blocks, diff rows and shell rows follow the same rule (owner, 2026-12-22), in px of the body size. O(1) per measurement.
 
-/** Code blocks, diff rows and shell rows against inline code: 12.25 / 13, the contract's pair of sizes. */
-const BLOCK_RATIO = 12.25 / 13;
 /** The x-height of inline code against the body text's. */
 const INLINE_X_SHARE = 0.92;
-/** The range of a code size against the text size, for a font with a very large or very small x-height: inline code stops at INLINE_X_SHARE, block code at 1. */
+/** The least code size against the text size, for a font with a very large x-height; the most is INLINE_X_SHARE. */
 const MIN_SHARE = 0.7;
-const MAX_SHARE = 1;
 const STEP = 0.25;
 const EM_STEP = 0.005;
 const PROBE_SIZE = 200;
@@ -34,16 +31,14 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 /**
  * The size of inline code in em of its surrounding text, and of block code in CSS px for a body of `bodySize` px in `bodyFamily`, or undefined when a font
- * cannot be measured. Inline code has INLINE_X_SHARE of the body's x-height; block code is BLOCK_RATIO of the size of equal x-height. O(1).
+ * cannot be measured. Both give INLINE_X_SHARE of the body's x-height and never exceed INLINE_X_SHARE of the text size. O(1).
  */
 function codeSizesFor({ bodyFamily, bodySize, codeFamily, canvas }) {
   const body = xHeightEm(bodyFamily, canvas);
   const code = xHeightEm(codeFamily, canvas);
   if (!body || !code || !(bodySize > 0)) return undefined;
-  const equal = body / code;
-  const inline = roundToStep(clamp(INLINE_X_SHARE * equal, MIN_SHARE, INLINE_X_SHARE), EM_STEP);
-  const block = roundToStep(roundToStep(clamp(equal, MIN_SHARE, MAX_SHARE) * bodySize, STEP) * BLOCK_RATIO, STEP);
-  return { inline, block };
+  const inline = roundToStep(clamp((INLINE_X_SHARE * body) / code, MIN_SHARE, INLINE_X_SHARE), EM_STEP);
+  return { inline, block: roundToStep(inline * bodySize, STEP) };
 }
 
-module.exports = { codeSizesFor, xHeightEm, BLOCK_RATIO, INLINE_X_SHARE, MIN_SHARE, MAX_SHARE };
+module.exports = { codeSizesFor, xHeightEm, INLINE_X_SHARE, MIN_SHARE };

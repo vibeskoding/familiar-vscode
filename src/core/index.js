@@ -16,6 +16,7 @@ module.exports = {
   'composer-tokens': require('./composer-tokens'),
   continuation: require('./continuation'),
   diagnostics: require('./diagnostics'),
+  diffrebuild: require('./diffrebuild'),
   diffsnip: require('./diffsnip'),
   diffstat: require('./diffstat'),
   gitdiff: require('./gitdiff'),

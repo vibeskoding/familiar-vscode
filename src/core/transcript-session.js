@@ -279,7 +279,11 @@ class TranscriptSession {
     const recs = this.readable(i);
     const list = this.docList(recs, docs);
     const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
-    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, tasks: ix.taskNotes, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
+    const item = items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, tasks: ix.taskNotes, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
+    // A message right after a reply with an action row: the page counts that row's room toward the turn gap. Said here because the page may
+    // draw the message before it has the reply.
+    if (item.k === 'user' && ix.entries[i - 1] && ix.entries[i - 1].last) item.afterActions = true;
+    return item;
   }
 
   /** `{ rec, doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */

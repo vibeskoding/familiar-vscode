@@ -561,7 +561,7 @@ The owner asked that colour, font, position, size, interaction, animation and ic
 
 | Id | Item | Options | Recommendation |
 |---|---|---|---|
-| Q-27 | Honouring the user's own VS Code editor font in code areas (LC-345); the default is the reference's stacks (LC-341, LC-343) | A reference stacks only; B reference stacks by default plus a setting that makes code areas follow the editor font variable; C code areas follow the editor font by default | B, because the default stays 1:1 with the reference and the owner's font choice stays available |
+| Q-27 | Honouring the user's own VS Code editor font in code areas (LC-345); the default is the reference's stacks (LC-341, LC-343) | A reference stacks only; B reference stacks by default plus a setting that makes code areas follow the editor font variable; C code areas follow the editor font by default | B, because the default stays 1:1 with the reference and the owner's font choice stays available. **Resolved 2026-12-22 (orchestrator, under the owner's rule): option A. The fixed stacks apply to code areas; the editor font is not applied by default; no setting is invented** |
 | Q-25 | Bar fill | A opaque (the reference look, nothing shows through); B translucent with a blur (new look); C opaque header, translucent composer area | A, because it keeps the reference look and the text under a bar is never read. **Settled 2026-12-22 by the builder's design (ui-layout): opaque bars plus 16 px gradient fade strips, no blur (LC-310); the owner can undo** |
 | Q-26 | Bookmarks pane | A stays docked at the right under the header; B floats over the full-height transcript too | A, because the pane's measured frame (LC-120 to LC-126) then stays valid |
 

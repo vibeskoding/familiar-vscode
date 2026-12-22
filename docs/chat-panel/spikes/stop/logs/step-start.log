@@ -1,0 +1,9 @@
+$ claude --bg --model haiku --name famspike-stop-1 --allowed-tools Bash -- Use the Bash tool twice, each call with run_in_background true: first command 'sleep 280', second command 'sleep 281'. After both have started, reply with the single word started and do nothing else.
+backgrounded · 7859ef66 · famspike-stop-1
+  claude agents             list sessions
+  claude attach 7859ef66    open in this terminal
+  claude logs 7859ef66      show recent output
+  claude stop 7859ef66      stop this session
+[stderr] Starting background service…
+[exit 0]
+recorded 7859ef66

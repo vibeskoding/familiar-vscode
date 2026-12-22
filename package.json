@@ -1210,10 +1210,10 @@
         },
         "familiar.contextRing.threshold": {
           "type": "number",
-          "default": 50,
+          "default": 0,
           "minimum": 0,
           "maximum": 100,
-          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. The default, 0, always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",

@@ -177,7 +177,7 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.cards.keyAnswers` | `true` (development line) | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. With sub-agents, a key is offered only while exactly one call of the whole session has no result; otherwise the card shows what is open, has no button and offers Open terminal. A release needs the owner's written approval to keep this on |
 | `familiar.cards.terminalSessions` | `true` (development line) | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
-| `familiar.contextRing.threshold` | `50` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
+| `familiar.contextRing.threshold` | `0` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |
 
 ## Privacy and data

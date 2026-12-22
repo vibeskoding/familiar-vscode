@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 59 commands and 23 settings in total.
 
+### Changed
+- Chat panel: the context ring is now a pie, a purple ring with a translucent wedge for the share of the context in use (orange from 80 %, red from 95 %, as before).
+- The context ring shows at every level of use: `familiar.contextRing.threshold` now defaults to `0` (was `50`). A value you set yourself is kept.
+
 ### Security
 - On Windows, a path in the text such as `~///host/share`, a share written as `\??\UNC\host\share`, or a folder the session moved to on a network share, could make the extension look at that share without a click, sending the user's credentials to its host. Every path is now checked again after it is resolved, and a network path is touched only when it lies inside one of your own folders on that share. The same holds for a repository's `.git` or `gitdir:`, for a symbolic link or junction, for `additionalDirectories` in a project's settings, and for a project's `.claude` folder or settings files that link to a share.
 - A file or folder whose path reads as a second `@` mention (whitespace followed by `@`, for example a crafted folder name in a cloned repository) is no longer attached, named or offered in the `@` menu, so a message cannot pull in another file of yours.

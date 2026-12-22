@@ -455,31 +455,33 @@
   padding: 0;
 }
 
-/* Context ring: a circle, filled clockwise by the share of the context in use. */
+/* Context pie: a purple ring around a translucent wedge, clockwise from 12 o'clock, that is the share of the context in use. The wedge is a circle of
+   half the inner radius whose stroke is as wide as that radius (r 3.5, width 7, under the ring's inner edge), measured in percent (pathLength 100). */
 .cmp-ring-svg {
   transform: rotate(-90deg);
 }
 
 .cmp-ring-track,
 .cmp-ring-fill {
-  stroke-width: 2;
+  stroke: var(--familiar-cmp-pie);
 }
 
 .cmp-ring-track {
-  stroke: var(--familiar-divider);
+  stroke-width: 2;
 }
 
 .cmp-ring-fill {
-  stroke: var(--familiar-cmp-activity);
-  stroke-dasharray: 47.12;
-  stroke-dashoffset: 47.12;
+  stroke-width: 7;
+  stroke-opacity: 0.4;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
 }
 
-.cmp-ring[data-tone="warning"] .cmp-ring-fill {
+.cmp-ring[data-tone="warning"] :is(.cmp-ring-track, .cmp-ring-fill) {
   stroke: var(--familiar-cmp-warning);
 }
 
-.cmp-ring[data-tone="danger"] .cmp-ring-fill {
+.cmp-ring[data-tone="danger"] :is(.cmp-ring-track, .cmp-ring-fill) {
   stroke: var(--familiar-cmp-error);
 }
 

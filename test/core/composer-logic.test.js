@@ -60,8 +60,12 @@ test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unkno
   assert.equal(logic.percentUsed(199999, 200000), 99);
   assert.equal(logic.percentUsed(300000, 200000), 100);
   for (const bad of [[undefined, 10], [10, 0], [-1, 10], [NaN, 10], [10, Infinity]]) assert.equal(logic.percentUsed(...bad), undefined);
-  assert.equal(logic.ringVisible(49), false);
-  assert.equal(logic.ringVisible(50), true);
+  assert.equal(logic.ringVisible(0), true);
+  assert.equal(logic.ringVisible(1), true);
+  assert.equal(logic.ringVisible(29, 30), false);
+  assert.equal(logic.ringVisible(30, 30), true);
+  // The drawn wedge: exact at 0 and 100, never so close to either that it reads as them.
+  assert.deepEqual([0, 1, 3, 4, 5, 50, 95, 96, 97, 99, 100].map(logic.pieShare), [0, 4, 4, 4, 5, 50, 95, 96, 96, 96, 100]);
   assert.equal(logic.ringVisible(undefined), false);
   assert.equal(logic.ringVisible(30, 25), true);
 });

@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "function": "cleanName",
+  "description": "A session or group name on one line: whitespace collapsed, control and bidi characters removed, trimmed, at most 200 UTF-16 code units without cutting a surrogate pair.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"cleanName: one clean line of at most 200 characters\"",
+    "familiar-vscode (MIT) at 7e25a67 src/core/text.js cleanDisplay"
+  ],
+  "cases": [
+    {
+      "id": "newline-only",
+      "input": [
+        "\n"
+      ],
+      "expect": {
+        "ok": ""
+      }
+    },
+    {
+      "id": "escape-and-bidi-override",
+      "input": [
+        "a\u001b[31m\r\nb‮c"
+      ],
+      "expect": {
+        "ok": "a[31m bc"
+      }
+    },
+    {
+      "id": "limit-exact",
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "id": "limit-plus-one",
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "id": "cut-lands-on-space",
+      "description": "the cut at 200 code units ends on a space, which is trimmed again: 199 `x`, a space, then `y`",
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx y"
+      ],
+      "expect": {
+        "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "id": "limit-minus-one",
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "id": "emoji-fills-limit",
+      "description": "150 emoji are 300 code units; the cut at 200 keeps 100 whole emoji",
+      "input": [
+        "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      ],
+      "expect": {
+        "ok": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      }
+    },
+    {
+      "id": "surrogate-pair-split-at-limit",
+      "description": "the cut at 200 would split the pair: the lone high surrogate is dropped",
+      "input": [
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀"
+      ],
+      "expect": {
+        "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    },
+    {
+      "id": "null",
+      "input": [
+        null
+      ],
+      "expect": {
+        "ok": ""
+      }
+    },
+    {
+      "id": "empty",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": ""
+      }
+    },
+    {
+      "id": "bell-between-words",
+      "input": [
+        "日本語 \u0007 テスト"
+      ],
+      "expect": {
+        "ok": "日本語 テスト"
+      }
+    },
+    {
+      "id": "tab-and-spaces-collapse",
+      "input": [
+        "a\t\t b   c"
+      ],
+      "expect": {
+        "ok": "a b c"
+      }
+    },
+    {
+      "id": "trim",
+      "input": [
+        "  \tname \n"
+      ],
+      "expect": {
+        "ok": "name"
+      }
+    },
+    {
+      "id": "no-break-space-is-whitespace",
+      "description": "JS \\s includes U+00A0; a regex with ASCII-only \\s keeps it",
+      "input": [
+        "a b"
+      ],
+      "expect": {
+        "ok": "a b"
+      }
+    },
+    {
+      "id": "ideographic-space-is-whitespace",
+      "input": [
+        "a　b"
+      ],
+      "expect": {
+        "ok": "a b"
+      }
+    },
+    {
+      "id": "line-separator-is-whitespace",
+      "input": [
+        "a b"
+      ],
+      "expect": {
+        "ok": "a b"
+      }
+    },
+    {
+      "id": "bom-is-whitespace",
+      "description": "U+FEFF is both whitespace and invisible: whitespace runs first, so a space remains",
+      "input": [
+        "a﻿b"
+      ],
+      "expect": {
+        "ok": "a b"
+      }
+    },
+    {
+      "id": "zero-width-space-removed",
+      "input": [
+        "a​b"
+      ],
+      "expect": {
+        "ok": "ab"
+      }
+    },
+    {
+      "id": "soft-hyphen-removed",
+      "input": [
+        "a­b"
+      ],
+      "expect": {
+        "ok": "ab"
+      }
+    },
+    {
+      "id": "c1-control-removed",
+      "description": "both C1 controls are removed; U+0085 is not whitespace to JS \\s",
+      "input": [
+        "abc"
+      ],
+      "expect": {
+        "ok": "abc"
+      }
+    },
+    {
+      "id": "del-removed",
+      "input": [
+        "ab"
+      ],
+      "expect": {
+        "ok": "ab"
+      }
+    },
+    {
+      "id": "bidi-isolate-removed",
+      "input": [
+        "a⁦b⁩c"
+      ],
+      "expect": {
+        "ok": "abc"
+      }
+    },
+    {
+      "id": "tag-characters-removed",
+      "input": [
+        "a󠁁b"
+      ],
+      "expect": {
+        "ok": "ab"
+      }
+    },
+    {
+      "id": "zwj-emoji-kept",
+      "description": "U+200C and U+200D stay: emoji sequences and Persian and Indic words need them",
+      "input": [
+        "👨‍👩‍👧"
+      ],
+      "expect": {
+        "ok": "👨‍👩‍👧"
+      }
+    },
+    {
+      "id": "zwnj-kept",
+      "input": [
+        "می‌خواهم"
+      ],
+      "expect": {
+        "ok": "می‌خواهم"
+      }
+    },
+    {
+      "id": "rtl-text-kept",
+      "input": [
+        "مرحبا بالعالم"
+      ],
+      "expect": {
+        "ok": "مرحبا بالعالم"
+      }
+    },
+    {
+      "id": "slash-and-colon-kept",
+      "input": [
+        "acme/billing: api"
+      ],
+      "expect": {
+        "ok": "acme/billing: api"
+      }
+    }
+  ]
+}

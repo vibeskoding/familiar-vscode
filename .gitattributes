@@ -1,0 +1,2 @@
+# The pinned conformance corpus is hashed as raw bytes: never convert its newlines (Windows CI checkouts included).
+test/fixtures/conformance/** -text

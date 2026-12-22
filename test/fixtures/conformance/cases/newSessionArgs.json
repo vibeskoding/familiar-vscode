@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "function": "newSessionArgs",
+  "description": "argv (after `claude`) that starts a background session: `--bg [--name <n>] -- <prompt>`. Text never becomes a flag.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"argv builders never let text become a flag\""
+  ],
+  "cases": [
+    {
+      "id": "name-and-flag-like-prompt",
+      "description": "the name is trimmed; a prompt that looks like a flag goes after `--`",
+      "input": [
+        "-x",
+        " n "
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name",
+          "n",
+          "--",
+          "-x"
+        ]
+      }
+    },
+    {
+      "id": "no-name",
+      "input": [
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "--dangerously-skip-permissions"
+        ]
+      }
+    },
+    {
+      "id": "empty-prompt-keeps-separator",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          ""
+        ]
+      }
+    },
+    {
+      "id": "blank-name-is-omitted",
+      "input": [
+        "p",
+        "   "
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "null-name-is-omitted",
+      "input": [
+        "p",
+        null
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-is-cleaned",
+      "input": [
+        "p",
+        "a\nb‮c"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name",
+          "a bc",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "prompt-verbatim-multiline",
+      "description": "the prompt is passed through unchanged",
+      "input": [
+        "line1\nline2  x"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--",
+          "line1\nline2  x"
+        ]
+      }
+    },
+    {
+      "id": "name-dash-rejected",
+      "input": [
+        "p",
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "error": "name-starts-with-dash"
+      }
+    },
+    {
+      "id": "name-dash-after-trim-rejected",
+      "input": [
+        "p",
+        "  -p"
+      ],
+      "expect": {
+        "error": "name-starts-with-dash"
+      }
+    },
+    {
+      "id": "name-with-inner-dash-ok",
+      "input": [
+        "p",
+        "a-b"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name",
+          "a-b",
+          "--",
+          "p"
+        ]
+      }
+    }
+  ]
+}

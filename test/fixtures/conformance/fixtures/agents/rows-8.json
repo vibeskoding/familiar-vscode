@@ -1,0 +1,81 @@
+[
+  {
+    "cwd": "/w/repo",
+    "id": "aa000001",
+    "kind": "background",
+    "name": "fixture done job",
+    "sessionId": "00000000-0000-4000-8000-000000000001",
+    "startedAt": 1796119200000,
+    "state": "done"
+  },
+  {
+    "cwd": "/w/repo",
+    "id": "aa000002",
+    "kind": "background",
+    "name": "fixture stopped job",
+    "sessionId": "00000000-0000-4000-8000-000000000002",
+    "startedAt": 1796119260000,
+    "state": "stopped"
+  },
+  {
+    "cwd": "/w/repo",
+    "id": "aa000003",
+    "kind": "background",
+    "name": "fixture blocked job",
+    "sessionId": "00000000-0000-4000-8000-000000000003",
+    "startedAt": 1796119320000,
+    "state": "blocked",
+    "status": "idle",
+    "pid": 4243
+  },
+  {
+    "cwd": "/w/repo",
+    "id": "aa000004",
+    "kind": "background",
+    "name": "fixture working job",
+    "sessionId": "00000000-0000-4000-8000-000000000004",
+    "startedAt": 1796119200000,
+    "state": "working",
+    "status": "busy",
+    "pid": 4244
+  },
+  {
+    "cwd": "/w/repo",
+    "id": "aa000005",
+    "kind": "background",
+    "name": "fixture isolated job",
+    "sessionId": "00000000-0000-4000-8000-000000000005",
+    "startedAt": 1796119440000,
+    "state": "done"
+  },
+  {
+    "cwd": "/w/repo",
+    "id": "aa000006",
+    "kind": "background",
+    "name": "fixture dialog job",
+    "sessionId": "00000000-0000-4000-8000-000000000006",
+    "startedAt": 1796119500000,
+    "state": "blocked",
+    "status": "idle",
+    "pid": 4246,
+    "waitingFor": "dialog"
+  },
+  {
+    "cwd": "/w/repo",
+    "kind": "interactive",
+    "name": "fixture panel chat",
+    "pid": 4247,
+    "sessionId": "00000000-0000-4000-8000-000000000007",
+    "startedAt": 1796119800000,
+    "status": "busy"
+  },
+  {
+    "cwd": "/w/repo",
+    "kind": "interactive",
+    "name": "fixture newPanel chat",
+    "pid": 4248,
+    "sessionId": "00000000-0000-4000-8000-000000000008",
+    "startedAt": 1796119800000,
+    "status": "busy"
+  }
+]

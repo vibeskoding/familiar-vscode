@@ -1,0 +1,375 @@
+{
+  "schema": 1,
+  "function": "parseAgents",
+  "description": "Parses the stdout of `claude agents --json`: a JSON array, keeping only the object entries.",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"parseAgents\"",
+    "familiar-vscode (MIT) at 7e25a67 test/fixtures/claude-2.1.348/agents.json (invented values)"
+  ],
+  "cases": [
+    {
+      "id": "empty-array",
+      "input": [
+        "[]"
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "object-is-not-array",
+      "input": [
+        "{}"
+      ],
+      "expect": {
+        "error": "not-array"
+      }
+    },
+    {
+      "id": "null-is-not-array",
+      "input": [
+        "null"
+      ],
+      "expect": {
+        "error": "not-array"
+      }
+    },
+    {
+      "id": "string-is-not-array",
+      "input": [
+        "\"x\""
+      ],
+      "expect": {
+        "error": "not-array"
+      }
+    },
+    {
+      "id": "invalid-json",
+      "input": [
+        "not json"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "empty-string",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "truncated-json",
+      "input": [
+        "[{\"id\":\"a\""
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "drops-non-objects",
+      "input": [
+        "[null,1,\"x\",true,{\"a\":1}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "keeps-unknown-fields",
+      "input": [
+        "[{\"id\":\"abc12345\",\"future\":{\"k\":[1,2]}}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "id": "abc12345",
+            "future": {
+              "k": [
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "unicode-name",
+      "input": [
+        "[{\"name\":\"日本語 😀\"}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "name": "日本語 😀"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fixture-eight-rows",
+      "description": "rows of CLI 2.1.348 with invented values: background done, stopped, blocked, working, dialog and interactive",
+      "input": [
+        {
+          "$file": "fixtures/agents/rows-8.json"
+        }
+      ],
+      "expect": {
+        "ok": {
+          "$json": "fixtures/agents/rows-8.json"
+        }
+      }
+    },
+    {
+      "id": "drops-array-entries",
+      "description": "an array is not an object entry, though typeof [] is object in JavaScript",
+      "input": [
+        "[{\"a\":1},[{\"b\":2}],[]]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "leading-zero-is-invalid",
+      "input": [
+        "[{\"pid\":01}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "hex-number-is-invalid",
+      "input": [
+        "[{\"pid\":0x10}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "truncated-literal-is-invalid",
+      "input": [
+        "[null,tru]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "raw-tab-in-string-is-invalid",
+      "description": "a raw U+0009 inside a string",
+      "input": [
+        "[{\"name\":\"a\tb\"}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "raw-control-in-string-is-invalid",
+      "description": "a raw U+0001 inside a string",
+      "input": [
+        "[{\"name\":\"a\u0001b\"}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "bare-word-value-is-invalid",
+      "input": [
+        "[{\"state\":working}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "bare-word-top-level-is-invalid",
+      "input": [
+        "abc"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "nan-is-invalid",
+      "input": [
+        "[NaN]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "trailing-comma-is-invalid",
+      "input": [
+        "[{\"a\":1},]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "trailing-garbage-is-invalid",
+      "input": [
+        "[] x"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "single-quotes-are-invalid",
+      "input": [
+        "['a']"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "comment-is-invalid",
+      "input": [
+        "[] // c"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "byte-order-mark-is-invalid",
+      "description": "U+FEFF before the array is not JSON whitespace",
+      "input": [
+        "﻿[]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "bad-escape-is-invalid",
+      "input": [
+        "[{\"a\":\"\\x41\"}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "short-unicode-escape-is-invalid",
+      "input": [
+        "[{\"a\":\"\\u00\"}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "number-forms-are-valid",
+      "input": [
+        "[{\"a\":0,\"b\":-1,\"c\":1.5e+3,\"d\":1E-2}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": 0,
+            "b": -1,
+            "c": 1500,
+            "d": 0.01
+          }
+        ]
+      }
+    },
+    {
+      "id": "escapes-are-decoded",
+      "input": [
+        "[{\"a\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\\ud83d\\ude00\"}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": "\"\\/\b\f\n\r\té😀"
+          }
+        ]
+      }
+    },
+    {
+      "id": "whitespace-around-values-is-allowed",
+      "description": "space, tab, CR and LF only",
+      "input": [
+        " \t\r\n[ \n{\"a\":1}\t,\r{\"b\":2} ]\n "
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": 1
+          },
+          {
+            "b": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "nesting-at-the-limit-is-valid",
+      "description": "256 nested arrays: a nested array is not an entry, so the result is empty",
+      "input": [
+        "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+      ],
+      "expect": {
+        "ok": []
+      }
+    },
+    {
+      "id": "nesting-beyond-the-limit-is-invalid-json",
+      "description": "257 nested arrays: deeper than 256 is not JSON in either runner",
+      "input": [
+        "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "nesting-hidden-by-duplicate-key-is-invalid-json",
+      "description": "depth is counted on the text: 257 levels (1 + 1 + 255) hidden behind a duplicate key still count",
+      "input": [
+        "[{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"a\":1}]"
+      ],
+      "expect": {
+        "error": "invalid-json"
+      }
+    },
+    {
+      "id": "nesting-hidden-by-duplicate-key-at-the-limit-is-valid",
+      "description": "256 levels (1 + 1 + 254): the later duplicate wins, so the entry is {\"a\":1}",
+      "input": [
+        "[{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]],\"a\":1}]"
+      ],
+      "expect": {
+        "ok": [
+          {
+            "a": 1
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -511,7 +511,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const index = Number(target.closest('[data-row]').dataset.row);
     const found = ui.trace.rows.find((r) => r.ri === index);
     const key = `${ui.trace.index}:${index}`;
-    openRows.set(key, !(openRows.has(key) ? openRows.get(key) : found && found.open === true));
+    openRows.set(key, !(openRows.has(key) ? openRows.get(key) : found && found.open === true && document.body.dataset.focus !== 'true'));
     paintTrace();
   }
 

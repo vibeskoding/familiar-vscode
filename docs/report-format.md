@@ -185,6 +185,7 @@ feature `composer`, severity `error`, cause `A message box action`, effect the n
 | `composer.attach` | Added an attachment |
 | `composer.terminal` | Asked for the terminal step |
 | `composer.focusView` | Switched Focus view |
+| `composer.focusSaved` | Restored Focus view |
 | `chat.new` | Started a new chat |
 | `history.open` | Opened History |
 | `history.choose` | Chose a session in History |

@@ -210,6 +210,7 @@ class PanelComposer {
       .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
+      .on('composer.focusSaved', () => this.adoptFocusView())
       .on('session.takeover', (e) => this.takeover(e))
       .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId));
     this.queue.register(router);
@@ -220,6 +221,11 @@ class PanelComposer {
   async setFocusView(on) {
     for (const entry of this.panels.entries.values()) this.postFocusView(entry, on);
     await this.memento?.update(FOCUS_VIEW_KEY, on);
+  }
+
+  /** A tab that had Focus view on before the switch was stored makes it the setting of all tabs; a stored choice wins. */
+  async adoptFocusView() {
+    if (this.memento && this.memento.get(FOCUS_VIEW_KEY) === undefined) await this.setFocusView(true);
   }
 
   postFocusView(entry, on) {

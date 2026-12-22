@@ -1965,5 +1965,7 @@
 
   restoreDraft((api.getState() || {}).composer);
   applyFocus();
+  // Focus view saved by this page from before it was one setting of all tabs: the host takes it over when it has none.
+  if (focusView) post('composer.focusSaved');
   renderAll();
 }());

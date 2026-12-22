@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
+const { Terminal } = require('@xterm/headless');
 const { dialogReader } = require('../../src/core/dialog-reader');
 const { lookAtScreen } = require('../../src/core/screen-snapshot');
 
@@ -52,7 +53,7 @@ const launch = { file: 'x', args: [], env: {}, cols: 40, rows: 5 };
 
 test('lookAtScreen resolves the first match and closes the attach', async () => {
   const { child, spawn } = fakeSpawn();
-  const found = lookAtScreen({ launch, spawn, match: (rows) => (rows[0].text === 'ready' ? 'yes' : undefined) });
+  const found = lookAtScreen({ launch, Terminal, spawn, match: (rows) => (rows[0].text === 'ready' ? 'yes' : undefined) });
   child.stdout.emit('data', Buffer.from('ready'));
   assert.equal(await found, 'yes');
   assert.equal(child.stdin.ended, true);
@@ -60,11 +61,11 @@ test('lookAtScreen resolves the first match and closes the attach', async () => 
 
 test('lookAtScreen gives undefined after the wait, when the attach ends, and when the spawn throws', async () => {
   const silent = fakeSpawn();
-  assert.equal(await lookAtScreen({ launch, spawn: silent.spawn, match: () => 'yes', waitMs: 20 }), undefined);
+  assert.equal(await lookAtScreen({ launch, Terminal, spawn: silent.spawn, match: () => 'yes', waitMs: 20 }), undefined);
   assert.equal(silent.child.stdin.ended, true);
   const gone = fakeSpawn();
-  const found = lookAtScreen({ launch, spawn: gone.spawn, match: () => 'yes' });
+  const found = lookAtScreen({ launch, Terminal, spawn: gone.spawn, match: () => 'yes' });
   gone.child.emit('exit', 1);
   assert.equal(await found, undefined);
-  assert.equal(await lookAtScreen({ launch, spawn: () => { throw new Error('no'); }, match: () => 'yes' }), undefined);
+  assert.equal(await lookAtScreen({ launch, Terminal, spawn: () => { throw new Error('no'); }, match: () => 'yes' }), undefined);
 });

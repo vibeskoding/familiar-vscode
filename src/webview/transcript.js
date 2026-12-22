@@ -36,6 +36,9 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
+const SENT_HOLD_MS = 10000;
+const COMMAND_HOLD_MS = 1500;
 /** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
 const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
@@ -76,7 +79,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -133,7 +136,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     colourer = createColourer({ assets, nonce });
     diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
-    agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
+    agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
@@ -300,7 +303,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function setOwnCompactions(uuids) {
     if (uuids.length === ui.ownCompactions.size && uuids.every((u) => ui.ownCompactions.has(u))) return;
     ui.ownCompactions = new Set(uuids);
-    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => list.refresh(Number(node.dataset.i)));
+    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => redraw(Number(node.dataset.i)));
   }
 
   function renderCompacting() {
@@ -367,12 +370,42 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
-  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  /** The pending bubbles in the order they were sent: the oldest first, after the reply being written and ahead of the working line. */
   function placePending(bubble) {
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble) || tail.querySelector('.tx-live');
     if (last) last.after(bubble);
     else tail.prepend(bubble);
   }
+
+  /** Draw item `index` again for a change the host made: the reader did nothing, so a view at the end stays there. */
+  function redraw(index) {
+    list.refresh(index, undefined, { host: true });
+  }
+
+  /**
+   * The reply being written, as plain text above the held messages and the working line. It is drawn from the session's screen until the
+   * transcript holds it; an empty text removes it. A growing text is appended, so a selection in it stays.
+   */
+  function setPreview(text) {
+    let node = tail.querySelector('.tx-live');
+    if (!text) {
+      if (!node) return;
+      node.remove();
+    } else {
+      if (!node) {
+        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') }, document.createTextNode(''));
+        tail.prepend(node);
+      }
+      const written = node.firstChild;
+      if (text.startsWith(written.data)) written.appendData(text.slice(written.data.length));
+      else written.data = text;
+    }
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
+  /** The pending removal of each bubble that is Sent and waits for its transcript message. */
+  const sentTimers = new Map();
 
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
@@ -417,8 +450,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
-    if (state === 'sent' || state === 'gone') {
+    if (state === 'gone') {
       removeDelivery(clientId);
+      return;
+    }
+    // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
+    if (state === 'sent') {
+      if (!bubble) return;
+      bubble.dataset.state = state;
+      paintLine(bubble, clientId, state);
+      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
       return;
     }
     const created = !bubble;
@@ -445,11 +486,21 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
   }
 
+  /** The items just given hold these waiting messages: they are drawn now and the bubbles go in the same task, so no frame shows both or neither. */
+  function settleDeliveries(ids) {
+    if (!Array.isArray(ids) || !ids.some((id) => ui.delivery.has(id))) return;
+    list.syncNow();
+    for (const id of ids) removeDelivery(id);
+    if (list.stick) list.scrollToEnd();
+  }
+
   /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
   function removeDelivery(clientId) {
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    clearTimeout(sentTimers.get(clientId));
+    sentTimers.delete(clientId);
     pendingPics.delete(clientId);
     pendingText.delete(clientId);
   }
@@ -531,7 +582,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
     for (const state of [ui, beforeFocus]) {
       if (!state) continue;
-      for (const name of ['openGroups', 'closedGroups']) refill(state[name], [...state[name]].map(moved));
+      for (const name of ['openGroups', 'closedGroups', 'unfolded']) if (state[name]) refill(state[name], [...state[name]].map(moved));
       refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
     }
   }
@@ -587,8 +638,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
-      if (history === undefined) ui.pics.clear();
-      else shiftItemState(history);
+      if (history === undefined) {
+        ui.pics.clear();
+        ui.unfolded.clear();
+      } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
       ui.limit.clear();
@@ -602,6 +655,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       let scroll = isObject(msg.scroll) ? msg.scroll : null;
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
+      settleDeliveries(msg.settled);
+      setPreview(msg.preview || '');
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -621,18 +676,27 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
+      // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
+      if (typeof msg.preview === 'string') {
+        list.syncNow();
+        setPreview(msg.preview);
+      }
+      settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
     },
+    'transcript.preview'(msg) {
+      if (typeof msg.text === 'string') setPreview(msg.text);
+    },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
       const item = list.itemAt(msg.item);
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -665,7 +729,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       state.next = msg.next;
       state.total = msg.total;
       state.waiting = false;
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -674,7 +738,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       fetched.rows.push(...msg.rows);
       fetched.next = msg.next;
       ui.more.set(msg.item, fetched);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'composer.session'(msg) {
       if (copy === FALLBACK_COPY) earlySession = msg;
@@ -684,9 +748,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
-      ui.working = isObject(msg.working) ? msg.working : null;
-      ui.live = msg.live === true;
-      list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      const working = isObject(msg.working) ? msg.working : null;
+      const live = msg.live === true;
+      // A new token count or start time changes the working line only: a group drawn again would fold what the reader unfolded.
+      const changed = live !== ui.live || Boolean(working) !== Boolean(ui.working) || Boolean(working && working.phase !== ui.working.phase);
+      ui.working = working;
+      ui.live = live;
+      if (changed) list.rows.querySelectorAll('.tx-item.group').forEach((node) => redraw(Number(node.dataset.i)));
       list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
@@ -882,6 +950,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.askLarge(itemOf(target), rec, state.next);
     },
     'more-out': (target) => {
+      ui.unfolded.add(target.dataset.fold);
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();

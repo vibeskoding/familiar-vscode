@@ -5,6 +5,7 @@
 // (a Windows shim resolved or refused) and, on POSIX, behind a `sh` that widens its pty so the panel never shrinks another client's layout
 // (core/attach-plan.js). It lives only for the duration of a send; it is shown only for a terminal step (DV-3).
 const vscode = require('vscode');
+const { Terminal } = require('@xterm/headless');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
@@ -77,7 +78,7 @@ class PanelInput {
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The dialog on the screen, read right before a key (condition B5): without it no key is written.
-    const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, platform });
+    const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,
@@ -182,6 +183,10 @@ class PanelInput {
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;
+  }
+
+  drawn(sessionId, items) {
+    return this.channel.drawn(sessionId, items);
   }
 
   adopt(sessionId, clientId, text, sentAt) {

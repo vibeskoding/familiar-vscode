@@ -17,6 +17,10 @@ const TOOL_CALL = /^(?:[A-Z]\w*|[a-z][\w-]*-[\w-]+)(?: \w+)?\(/;
 const TOOL_SUMMARY = /^(?:Running|Ran|Reading|Read|Searching|Searched|Listing|Listed|Writing|Wrote|Updating|Updated|Editing|Edited|Calling|Called|Fetching|Fetched)\b.*(?:…|\b(?:shell commands?|files?|patterns?|director(?:y|ies)|tools?)\b)/;
 /** The status row when its spinner glyph is between frames (`Thinking… (3s · …`). */
 const STATUS = /…\s*\(\d+(?:m \d+)?s\b/;
+/** A warning of the CLI, drawn above the input box in the indent of a reply. */
+const WARNING = /^\s*⚠/;
+/** The CLI draws its notices below a stretch of empty rows; rendered Markdown never has this many in a row. */
+const MAX_BLANK_ROWS = 2;
 const DIALOG = /Do you want to |Esc to cancel|Enter to select|❯ \d\. /;
 /** Rows of the same block that are not words of the reply: a list item, a quote, a fence, a table. A wrapped line is not joined onto them. */
 const NO_JOIN = /^\s*(?:[-*+] |\d{1,3}[.)] |[│┌├└╭╰|>])/;
@@ -69,14 +73,16 @@ function inputBoxTop(rows, width) {
 
 /** True where the reply block ends: the status row, a right-aligned notice, the CLI's secondary text. */
 function endsBlock(row, width) {
-  if (row.indent < 2 || row.indent > width / 3 || STATUS.test(row.text)) return true;
+  if (row.indent < 2 || row.indent > width / 3 || STATUS.test(row.text) || WARNING.test(row.text)) return true;
   return row.tone === 'grey' && !row.text.trimStart().startsWith('⎿');
 }
 
 /** The rows of a reply block from `start` (its text already in `block`) up to where it ends. */
 function collect(rows, start, end, width, block) {
-  for (let i = start; i < end; i += 1) {
+  let blank = 0;
+  for (let i = start; i < end && blank <= MAX_BLANK_ROWS; i += 1) {
     const row = rows[i];
+    blank = row.text ? 0 : blank + 1;
     if (!row.text) block.push('');
     else if (endsBlock(row, width)) break;
     else if (row.text.trimStart().startsWith('⎿')) {

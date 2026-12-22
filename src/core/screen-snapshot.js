@@ -10,8 +10,8 @@ const LOOK_MS = 2000;
 const FRAME_MS = 80;
 
 class ScreenLook extends AttachScreen {
-  constructor({ launch, cwd, spawn, match, done }) {
-    super({ launch, cwd, spawn, renderMs: FRAME_MS, onReply: () => {}, onEnd: () => done(undefined) });
+  constructor({ launch, Terminal, cwd, spawn, match, done }) {
+    super({ launch, Terminal, cwd, spawn, renderMs: FRAME_MS, onReply: () => {}, onEnd: () => done(undefined) });
     this.match = match;
     this.done = done;
   }
@@ -32,9 +32,9 @@ class ScreenLook extends AttachScreen {
 
 /**
  * Attach with `launch` (stream-launch.js) and resolve the first value `match(rows, cols)` returns that is not undefined, or undefined when
- * none came within `waitMs`. Never rejects.
+ * none came within `waitMs`. `Terminal` is that of @xterm/headless (src/core loads no package). Never rejects.
  */
-function lookAtScreen({ launch, cwd, match, spawn, waitMs = LOOK_MS }) {
+function lookAtScreen({ launch, Terminal, cwd, match, spawn, waitMs = LOOK_MS }) {
   return new Promise((resolve) => {
     let look;
     let timer;
@@ -47,7 +47,7 @@ function lookAtScreen({ launch, cwd, match, spawn, waitMs = LOOK_MS }) {
       resolve(value);
     };
     try {
-      look = new ScreenLook({ launch, cwd, spawn, match, done });
+      look = new ScreenLook({ launch, Terminal, cwd, spawn, match, done });
       timer = setTimeout(() => done(undefined), waitMs);
       look.start();
     } catch {

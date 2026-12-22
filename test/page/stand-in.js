@@ -8,7 +8,8 @@ const { TranscriptSession } = require('../../src/core/transcript-session');
 const { PanelChat } = require('../../src/vscode/panel-chat');
 
 class StandIn {
-  constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [] }) {
+  constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [], settle }) {
+    this.settle = settle;
     this.session = new TranscriptSession({ file, cwd });
     this.cwd = cwd;
     this.home = home;
@@ -96,7 +97,7 @@ class StandIn {
     const body = await session.initPayload(this.scroll);
     this.seq = 0;
     await this.page.post(protocol.message('transcript.init', {
-      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
+      ...body, ...this.settled(body.items), status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
     }));
   }
 
@@ -109,9 +110,15 @@ class StandIn {
       return result;
     }
     this.seq += 1;
-    await this.page.post(protocol.message('transcript.append', await this.session.appendPayload(result.from, this.seq)));
+    const body = await this.session.appendPayload(result.from, this.seq);
+    await this.page.post(protocol.message('transcript.append', { ...body, ...this.settled(body.items) }));
     this.chat.onText(this.chatEntry, result);
     return result;
+  }
+
+  /** `settled` of a transcript message, when the test gives the host's matcher. */
+  settled(items) {
+    return this.settle ? { settled: this.settle(items) } : {};
   }
 
   async idle() {

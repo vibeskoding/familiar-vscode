@@ -512,7 +512,7 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
   }
 });
 
-test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
+test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent clears the line and keeps the bubble until the transcript replaces it', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);
   try {
@@ -528,6 +528,8 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
     await click(page, '.pending [data-act="retry"]');
     assert.deepEqual(await page.evaluate('window.__retries'), ['c1']);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.deepEqual([await text(page, '.pending .delivery'), await count(page, '.pending')], [[''], 1]);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c1'), true");
     assert.equal(await count(page, '.pending'), 0);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {

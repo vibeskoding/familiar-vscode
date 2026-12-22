@@ -9,6 +9,7 @@
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { Terminal } = require('@xterm/headless');
 const { attachLaunch } = require('../../src/core/attach-plan');
 const { dialogReader } = require('../../src/core/dialog-reader');
 const { OpenCalls } = require('../../src/core/open-calls');
@@ -137,13 +138,14 @@ async function runCase(kind, context) {
     if (!row) return 'the session never waited';
     attach = typingAttach(bin, row.id, cwd, env);
     await sleep(ATTACH_MS);
-    const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env });
+    const reader = dialogReader({ row: async () => ({ jobId: row.id, cwd: row.cwd, row }), claudePath: () => bin, cliVersion: () => version, versions: [version], env, Terminal });
     const open = new OpenCalls({ locate: async (sessionId) => transcriptOf(sessionId) });
+    let seen;
     const call = await until(async () => {
-      const { calls, complete } = await open.list(row.sessionId);
-      return complete && calls.length === 1 ? calls[0] : undefined;
+      seen = await open.list(row.sessionId);
+      return seen.complete && seen.calls.length === 1 ? seen.calls[0] : undefined;
     }, 15, POLL_MS);
-    if (!call) return 'not exactly one unresolved call in the transcripts';
+    if (!call) return `not exactly one unresolved call in the transcripts (complete ${seen.complete}, ${row.waitingFor}: ${seen.calls.map((c) => c.name).join() || 'none'})`;
     const signature = await reader.read(row.sessionId, call);
     if (!signature) return 'the dialog did not match';
     if (await reader.read(row.sessionId, other(call))) return 'another request matched the same dialog';

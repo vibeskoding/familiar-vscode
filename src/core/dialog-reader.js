@@ -2,6 +2,7 @@
 // The dialog signature of a session, read at this moment (no `vscode` import; condition B5): a read-only attach at the size the session's
 // terminal has now (so it changes nothing), matched against dialog-signatures.js. Undefined, and therefore no key, on an unknown CLI version,
 // where the screen cannot be read (Windows, no `script` program, no size) and for any screen that does not show the call's own dialog.
+const os = require('os');
 const hostPlan = require('./host');
 const { streamLaunch } = require('./stream-launch');
 const { sessionSize } = require('./session-size');
@@ -12,9 +13,9 @@ const READABLE = Object.freeze(['linux', 'darwin']);
 
 /**
  * `row(sessionId)` resolves `{ jobId, cwd, row: { pid } }` of the live background job; `claudePath()` the program; `cliVersion()` its
- * version. The other parameters are test seams.
+ * version; `Terminal` the emulator of @xterm/headless. The other parameters are test seams.
  */
-function dialogReader({ row, claudePath, cliVersion, platform = process.platform, env = process.env, versions = SIGNED_VERSIONS, spawnPlan = hostPlan.spawnPlan, size = sessionSize, launchOf = streamLaunch, look = lookAtScreen }) {
+function dialogReader({ row, claudePath, cliVersion, Terminal, platform = process.platform, env = process.env, versions = SIGNED_VERSIONS, spawnPlan = hostPlan.spawnPlan, size = sessionSize, launchOf = streamLaunch, look = lookAtScreen }) {
   const supported = () => READABLE.includes(platform) && versions.includes(cliVersion());
   return {
     supported,
@@ -27,7 +28,8 @@ function dialogReader({ row, claudePath, cliVersion, platform = process.platform
       const launch = launchOf(await spawnPlan(claudePath(), ['attach', live.jobId]), dimensions, { platform, env });
       if (!launch) return undefined;
       const options = { cwd: live.row.cwd || live.cwd };
-      return look({ launch, cwd: undefined, match: (rows, cols) => matchDialog(rows, cols, call, options) });
+      // From the home folder: attaching needs no project folder, so none of its settings are read.
+      return look({ launch, Terminal, cwd: os.homedir(), match: (rows, cols) => matchDialog(rows, cols, call, options) });
     },
   };
 }

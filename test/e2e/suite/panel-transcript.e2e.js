@@ -11,8 +11,6 @@ const { PanelPage, tabLabels, cwdOf } = require('../lib/panel');
 const { LOGIN, seed, basicConversation } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
-const { knownBug } = require('../lib/expect-fail');
-const knownB7 = knownBug({ bug: 'E9-B7', owner: 'panel-e3', added: '2026-12-22', expires: '2027-01-05' });
 
 const MINUS = '\u2212';
 const LIVE_APPEND_BOUND_MS = 5000;
@@ -149,7 +147,7 @@ describe('Chat panel: transcript (E3)', needs('e2', 'e3'), () => {
     });
   });
 
-  knownB7(it)('draws code text smaller than body text on every surface: x-height 0.85 to 0.90, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
+  it('draws code text smaller than body text on every surface: x-height 0.85 to 0.90, line pitch at most 0.80, diff rows 15 to 17 px (FC-CODE-01, CODE-A, CODE-B)', async () => {
     seed(LOGIN, (t) => {
       const cwd = cwdOf(LOGIN);
       t.user('Show me the fix');

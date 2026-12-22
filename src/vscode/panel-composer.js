@@ -246,14 +246,13 @@ class PanelComposer {
     if (payload.live) this.loadCommands(entry).catch(NOOP);
   }
 
-  /** How many agents and background tasks run, and (with a status row) the list of the agents and the git facts posted when they changed. */
+  /** How many agents and background tasks run, and (with a status row) the git facts posted when they changed. */
   async agentFacts(entry) {
     if (!this.status) return { agents: await this.agentsCount(entry).catch(() => 0), tasks: 0 };
-    const read = await this.status.read(entry);
-    await this.status.pushAgents(entry, read);
+    const counts = await this.status.read(entry);
     this.status.pushGit(entry).catch(NOOP);
     this.status.watch(entry).catch(NOOP);
-    return read;
+    return counts;
   }
 
   /** The menu rows with the footer's facts; posted only when it changed. */

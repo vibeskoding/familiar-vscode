@@ -16,6 +16,8 @@ const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
+/** A session folder that does not answer a `stat` in this time (a dead share) is treated as gone: the terminal starts in the default folder. */
+const FOLDER_CHECK_MS = 500;
 /** `claude agents --json` is read fresh for a dialog or a stop, but not more often than this for the footer. */
 const FOOTER_MAX_AGE_MS = 1500;
 /** A confirm poll reads the transcript every 100 ms; the folder behind it changes only after `/cd`, so a listing this old is enough. */
@@ -63,14 +65,15 @@ class PanelInput {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
     const launch = attachLaunch(await host.spawnPlan(this.claudePath(), ['attach', jobId]), { platform: this.platform });
     const terminal = vscode.window.createTerminal({
-      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && host.isDirectorySync(cwd) ? cwd : undefined, hideFromUser: true, isTransient: true,
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined, hideFromUser: true, isTransient: true,
     });
     return wrap(terminal, this.closed);
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
   async agentRow(sessionId, { maxAgeMs = 0 } = {}) {
-    const rows = await this.agents.list({ maxAgeMs });
+    // Typing needs no process marks: the light listing skips the process snapshot (a PowerShell query on Windows).
+    const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs }) : this.agents.list({ maxAgeMs }));
     const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));
     const row = mine.find((r) => r.pid) || mine.find((r) => model.isRunningJob(r));
     if (!row) return undefined;

@@ -652,6 +652,46 @@ test('non-blocking: one send costs one listing spawn when the first read may be 
   channel.dispose();
 });
 
+test('non-blocking: send now and take back act at once on a Queued message while an earlier send is stuck in its confirmation', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working' });
+  assert.equal((await channel.send(SID, 'queued', { clientId: 'q1' })).status, 'queued');
+  assert.equal(await channel.reveal(SID), 'shown');
+  world.accept = () => false;
+  const original = channel.sleep;
+  const POLL = 100;
+  channel.sleep = (ms) => (ms === POLL ? NEVER() : original(ms));
+  const hung = channel.send(SID, 'stuck', { clientId: 'q2' });
+  for (let i = 0; i < 40 && !log.writes.includes(paste('stuck')); i += 1) await tick();
+  assert.ok(log.writes.includes(paste('stuck')), 'the stuck send has written and waits for its confirmation');
+  const writesBefore = log.writes.length;
+  assert.equal((await channel.sendNow(SID)).status, 'sent', 'not behind the stuck send');
+  assert.deepEqual(log.writes.slice(writesBefore), [frames.KEYS.sendNow]);
+  const back = await channel.takeBack(SID);
+  assert.ok(['taken', 'nothing'].includes(back.status), back.status);
+  await fire(timers, SEND_MAX_MS);
+  assert.equal((await hung).status, 'failed');
+  channel.dispose();
+});
+
+test('non-blocking: a send now posted right behind its message goes out behind it, once; a stuck message never writes it', async () => {
+  const { channel, log } = setup({ state: 'working' });
+  const sending = channel.send(SID, 'later', { clientId: 'q1' });
+  assert.deepEqual(await channel.sendNow(SID), { status: 'pending' });
+  assert.deepEqual(await sending, { status: 'queued' });
+  assert.deepEqual(log.writes, [paste('later'), frames.KEYS.sendNow], 'the chord follows the paste, in the same attach');
+  assert.equal(log.opened.length, 1);
+  assert.equal((await channel.sendNow(SID)).status, 'sent', 'a later press is a plain send now on the Queued entry');
+  assert.deepEqual(await setup().channel.sendNow(SID), { status: 'nothing' });
+  channel.dispose();
+  const idle = setup({ state: 'done' });
+  const plain = idle.channel.send(SID, 'plain', { clientId: 'p1' });
+  assert.deepEqual(await idle.channel.sendNow(SID), { status: 'pending' });
+  assert.equal((await plain).status, 'sent');
+  assert.deepEqual(idle.log.writes, [paste('plain')], 'a message that went out normally leaves nothing to flush');
+  assert.equal(idle.channel.flushAfter.size, 0);
+  idle.channel.dispose();
+});
+
 test('a terminal that was closed is replaced, not written to', async () => {
   const { channel, log, terminal } = setup();
   await channel.send(SID, 'one');

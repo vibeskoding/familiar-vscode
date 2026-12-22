@@ -436,3 +436,35 @@ test('panelStateUnknown: only a row flagged true counts; no rows or no list is k
   assert.equal(model.panelStateUnknown([{}, { panelUnknown: false }, { panelUnknown: 'yes' }]), false);
   assert.equal(model.panelStateUnknown([{}, { panelUnknown: true }]), true);
 });
+
+test('AgentsSource.listLight (audit B6): the CLI listing alone, no process snapshot and no other-window read; one run for concurrent calls; a young listing is reused', async () => {
+  const { runner, calls } = fakeRunner([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state: 'blocked', status: 'idle' }]);
+  const table = tableOf([]);
+  let windows = 0;
+  let now = 1000;
+  const src = new sources.AgentsSource(() => 'claude', { table, runner, windows: () => { windows += 1; return []; }, clock: () => now });
+  const [a, b] = await Promise.all([src.listLight(), src.listLight()]);
+  assert.equal(calls.length, 1, 'concurrent calls share one run');
+  assert.deepEqual([a.length, b.length, a[0].id], [1, 1, 'aa000001']);
+  assert.deepEqual(table.calls, [], 'no process snapshot');
+  assert.equal(windows, 0);
+  assert.deepEqual(calls[0].args, ['agents', '--json', '--all']);
+  now += 1500;
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 1, 'younger than maxAgeMs: reused');
+  now += 600;
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 2, 'older: a new run');
+  await src.list();
+  await src.listLight({ maxAgeMs: 2000 });
+  assert.equal(calls.length, 3, 'a full listing that is young enough serves the light read');
+});
+
+test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and leaves nothing cached', async () => {
+  let fail = true;
+  const runner = async () => { if (fail) throw new Error('cli down'); return '[]'; };
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf([]), runner });
+  await assert.rejects(src.listLight({ maxAgeMs: 5000 }));
+  fail = false;
+  assert.deepEqual(await src.listLight({ maxAgeMs: 5000 }), []);
+});

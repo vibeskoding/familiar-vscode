@@ -553,6 +553,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
       if (row.kind === 'main') paintDetailBody();
       paintHead();
     }
+    revealSection();
     if (ui.rows.some(isRunning)) startTick();
     else stopTick();
   }
@@ -584,7 +585,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   }
 
   const handlers = {
-    'agents.show': () => openDialog(),
+    'agents.show': (msg) => openDialog(msg.section),
     'agents.rows': onRows,
     'agents.detail'(msg) {
       if (msg.ref !== ui.ref) return;
@@ -606,6 +607,13 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   // ---------- opening and closing ----------
 
+  /** Scroll to the Background tasks heading when one was asked for and it is drawn; asked once (a layout read and a scroll, never in the update path). */
+  function revealSection() {
+    if (ui.section !== 'tasks' || !dom || ui.view !== 'list' || dom.heading.hidden) return;
+    ui.section = undefined;
+    dom.heading.scrollIntoView({ block: 'start' });
+  }
+
   /** The panel's own regions go inert while the dialog is open: no focus, no click and no assistive-technology reach outside it. */
   const setInert = (on) => {
     for (const child of root.children) if (child !== dom.layer) child.inert = on;
@@ -619,8 +627,13 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     }
   }
 
-  function openDialog() {
-    if (ui.open) return;
+  /** `section`: 'tasks' scrolls the list to the Background tasks section (now when the dialog is open, else once its rows are in). */
+  function openDialog(section) {
+    ui.section = section;
+    if (ui.open) {
+      revealSection();
+      return;
+    }
     if (!dom) build();
     ui.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : undefined;
     ui.open = true;

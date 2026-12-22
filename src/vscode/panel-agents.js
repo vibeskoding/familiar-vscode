@@ -88,7 +88,7 @@ class PanelAgents {
       this.subscription = this.panels.onEmit((event) => {
         if (!event || event.type !== composerProtocol.EVENTS.menuAction || event.row !== 'agents') return;
         const entry = this.panels.entries.get(event.sessionId);
-        if (entry && !entry.disposed) this.panels.post(entry, panelProtocol.message('agents.show', {}));
+        if (entry && !entry.disposed) this.panels.post(entry, panelProtocol.message('agents.show', event.text === 'tasks' ? { section: 'tasks' } : {}));
       });
     }
     return this;

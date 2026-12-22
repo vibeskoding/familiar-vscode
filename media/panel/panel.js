@@ -30,7 +30,9 @@
     button.title = text;
   }
 
-  function showPane(open) {
+  /** `slide` is true only when the user just opened the pane (motion.css), so a pane restored on load does not move. */
+  function showPane(open, slide = false) {
+    el.pane.classList.toggle('mo-slide', open && slide);
     el.panel.dataset.pane = open ? 'open' : 'closed';
     el.pane.hidden = !open;
     el.bookmark.setAttribute('aria-pressed', String(open));
@@ -40,7 +42,7 @@
   }
 
   function togglePane(open) {
-    showPane(open);
+    showPane(open, true);
     remember({ bookmarksOpen: open });
     post('bookmarks.toggle', { open });
   }

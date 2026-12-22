@@ -147,8 +147,6 @@ const SIZES = Object.freeze({
   'tx-action-gap': '3px',
   // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
   'tx-action-end-extra': '3.5px',
-  // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
-  'tx-fade': '150ms ease-out',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
   // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
@@ -194,8 +192,6 @@ const SIZES = Object.freeze({
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
-  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
-  'history-fade': '120ms',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
@@ -331,8 +327,9 @@ const FIXED = Object.freeze({
 const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
+const motionTokens = require('./motion-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 
@@ -347,7 +344,7 @@ function toFixedCss() {
 /** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours. O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `:root {\n${lines.join('\n')}\n}\n${toFixedCss()}`;
+  return `:root {\n${lines.join('\n')}\n}\n${motionTokens.reducedMotionCss()}${toFixedCss()}`;
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */

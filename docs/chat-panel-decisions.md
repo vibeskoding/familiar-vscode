@@ -304,3 +304,20 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Decision.** The pill is the sum, over the session's Edit, MultiEdit and Write calls, of the lines each call added and removed, read from the transcript with `core/diffrebuild.js` (`summary`, `listFiles`). It shows when the session has edits and hides when it has none. A click opens the multi-file changes view of those edits (`vscode.changes` over the virtual before and after documents of `panel-diffs.js`). Git is not used: `core/gitdiff.js`, the trust dash (D-3) and the "Files edited" button are removed. Orchestrator decision in auto mode, 2026-12-22, because the reference pill showed a count in a folder that is not a repository; the owner may undo it.
 
 **Why.** The first pill counted a git diff, which a session outside a repository, or in an ignored folder, never has. The count is per call (like the group header of the transcript), so an edit that is later undone still counts; the net before and after of a file can differ from it.
+
+## D-19. One motion layer, with tokens and reduced motion (2026-12-22)
+
+**Decision.** Every animation and transition of the panel is in `media/panel/motion.css`, loaded last, and uses only the `--familiar-mo-*` tokens of `src/core/motion-tokens.js`. All values are UNMEASURED conventional ones (100 to 200 ms, ease-out for what appears, ease-in-out for loops) until panel-spec-diff2 measures the reference; each is one line to change. Under `prefers-reduced-motion: reduce` the durations are `0s` and the loops are `animation: none`; the working dots stay as still dots, there is no spinner.
+
+| Motion | Mechanism |
+|---|---|
+| Hover fades (action row, rewind, table actions, diff button), card fold chevron | transition on opacity or `rotate` |
+| Working dots, agents chip pair, flash on a jumped-to message | looping or one-shot animation |
+| Popover, History list, jump-to-latest | enter animation when shown |
+| Bookmarks pane | enter slide, only when the user opens it (class `mo-slide` set by `panel.js`), so a restored pane does not move |
+| New transcript row | `mo-enter` set by the list for an item beyond the old end; a streaming item never replays it |
+| Tool group and tool body open, their chevrons | the list draws an item again on a toggle, so `refresh(index, fx)` leaves a hint and `src/webview/motion.js` marks the new chevron (turns from the old angle) and the new body (drops in) |
+
+**Not animated, on purpose.** Height (the list's heights are measured and kept in a Fenwick tree; a height animation would make every frame a measurement); anything that leaves (a closed popover, pane or body is `hidden` or removed at once, so focus and screen readers are not held behind an exit). Only opacity, `translate` and `rotate` move.
+
+**Decided by** the `ui-motion` agent; the owner may undo.

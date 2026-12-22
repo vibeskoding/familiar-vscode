@@ -129,6 +129,8 @@ const SIZES = Object.freeze({
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
+  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
+  'history-fade': '120ms',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });

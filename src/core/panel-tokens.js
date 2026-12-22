@@ -97,6 +97,9 @@ const SIZES = Object.freeze({
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
   'tx-chip-radius': '4px',
+  // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
+  'tx-mention-radius': '4px',
+  'tx-mention-pad-x': '4px',
   // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3px',
@@ -241,6 +244,10 @@ const COLOURS = Object.freeze({
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
+  // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
+  'bubble-bg': 'var(--vscode-editorWidget-background)',
+  'mention-bg': 'var(--vscode-textPreformat-background)',
+  'mention-text': 'var(--vscode-textLink-foreground)',
   'widget-border': 'var(--vscode-editorWidget-border)',
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
@@ -295,6 +302,9 @@ const PANE_OVERLAY_BELOW_PX = 640;
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
     text: '#D6D6D6',
+    'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
+    'mention-bg': '#27343A', // LC-272, LC-286
+    'mention-text': '#73CAF3', // LC-286 (fixed)
     'text-strong': '#E9E9E9',
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away

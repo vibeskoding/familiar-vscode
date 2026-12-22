@@ -296,3 +296,48 @@ test('a prompt record over the render cap that holds a picture is still a bubble
     await done();
   }
 });
+
+test('a file mention in a sent message is a chip (link colour on a tinted fill, radius 4, 4 each side); an e-mail, a trailing full stop and the image token are not', { skip }, async () => {
+  const t = new Transcript();
+  t.user('see @/w/repo/src/a.js and @"/w/my docs/b c.txt". mail me@x.test, then [Image #1] done.');
+  t.text('ok');
+  const { page, done } = await open(t, { width: 500, theme: 'vscode-dark' });
+  try {
+    assert.deepEqual(await q(page, "[...document.querySelectorAll('.bubble .mention')].map((m) => m.textContent)"), ['@/w/repo/src/a.js', '@"/w/my docs/b c.txt"']);
+    const look = await q(page, "(() => { const s = getComputedStyle(document.querySelector('.mention')); const r = document.querySelector('.mention').getClientRects()[0]; return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, pad: s.paddingLeft, border: s.borderTopWidth, h: r.height }; })()");
+    assert.deepEqual([look.color, look.bg, look.radius, look.pad, look.border], ['rgb(115, 202, 243)', 'rgb(39, 52, 58)', '4px', '4px', '0px']);
+    assert.ok(look.h >= 14 && look.h <= 18, `chip height ${look.h} (reference 16.7; it follows the font's content area)`);
+    assert.equal(await q(page, "document.querySelector('.bubble').textContent.includes('me@x.test')"), true);
+    assert.equal(await q(page, "[...document.querySelectorAll('.mention')].some((m) => m.textContent.includes('me@') || m.textContent.endsWith('.'))"), false);
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).backgroundColor"), 'rgb(35, 36, 37)', 'bubble fill #232425 in a dark theme');
+  } finally {
+    await done();
+  }
+});
+
+test('blank lines at the start of a pasted message are not drawn: the first line sits one padding plus half a line under the top', { skip }, async () => {
+  const t = new Transcript();
+  t.user('\n\n\nfirst line of the paste\nsecond line');
+  t.text('ok');
+  const { page, done } = await open(t, { width: 500, theme: 'vscode-dark' });
+  try {
+    assert.equal(await q(page, "document.querySelector('.bubble-text').textContent.startsWith('first line')"), true);
+    const m = await q(page, "(() => { const b = document.querySelector('.bubble').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(document.querySelector('.bubble-text').firstChild); const l = r.getClientRects()[0]; return (l.top + l.bottom) / 2 - b.top; })()");
+    assert.ok(Math.abs(m - 17.5) <= 1, `first line centre ${m} below the top (target 17.7)`);
+  } finally {
+    await done();
+  }
+});
+
+test('our paste wrapper lines are not drawn, only the two tag lines with the id attribute; other tag-like text stays', { skip }, async () => {
+  const t = new Transcript();
+  t.user('\n\n\n<pasted_content id="ac2e">\nthe pasted line\nsee <pasted_content id="zz"> inline and <b>bold</b>\n</pasted_content id="ac2e">\n@/home/u/attachments/paste-1.png\n');
+  t.text('ok');
+  const { page, done } = await open(t, { width: 500, theme: 'vscode-dark' });
+  try {
+    const shown = await q(page, "document.querySelector('.bubble-text').textContent");
+    assert.equal(shown, 'the pasted line\nsee <pasted_content id="zz"> inline and <b>bold</b>', 'the attachment path line is the picture mention the page already folds into its chip');
+  } finally {
+    await done();
+  }
+});

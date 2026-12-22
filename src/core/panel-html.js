@@ -193,4 +193,4 @@ function transcriptMarkup(transcript, copy) {
 `;
 }
 
-module.exports = { buildHtml, escapeHtml, policy, transcriptMarkup };
+module.exports = { buildHtml, escapeHtml, jsonForPage, policy, transcriptMarkup, sourceTokens, NONCE_PATTERN };

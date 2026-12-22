@@ -105,7 +105,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   function build() {
     colourer = createColourer({ assets, nonce });
-    diagrams = createDiagrams({ assets, nonce, t });
+    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
     agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({

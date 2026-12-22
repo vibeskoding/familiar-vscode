@@ -36,6 +36,7 @@ const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
+const { DiagramViewer } = require('./panel-diagram');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -138,6 +139,8 @@ class ChatPanels {
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // ---- E3 ----
     this.transcripts.attach(this.router);
+    // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
+    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -618,6 +621,7 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
+    this.diagrams.dispose();
     this.composer.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);

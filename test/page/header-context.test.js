@@ -112,7 +112,12 @@ for (const width of [320, 360, 400, 600]) {
       near(history.cx - bookmark.cx, 30, 0.1, 'bookmark to history');
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session');
       near(inner.right - newChat.cx, 6, 0.6, 'last glyph centre inside the column edge');
-      near(bookmark.cx - pill.right, 18, 0.6, 'pill to bookmark');
+      // With the approvals shield between the pill and the bookmark (fix/approvals-button-safe) the pill's 18 goes to the shield and the shield keeps the 30 pitch.
+      const approvals = await rect(page, '#approvals');
+      if (approvals && !approvals.hidden) {
+        near(approvals.cx - pill.right, 18, 0.6, 'pill to approvals');
+        near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark');
+      } else near(bookmark.cx - pill.right, 18, 0.6, 'pill to bookmark');
       assert.ok(title.right <= (ctx.hidden ? add.left : ctx.left) + 0.5, 'the title ends before what follows it');
       assert.ok(title.width > 0, 'the title keeps some width');
       const overflow = await page.evaluate("(() => { const t = document.getElementById('title'); const w = document.documentElement.clientWidth; return { cut: t.scrollWidth > t.clientWidth, page: document.documentElement.scrollWidth > w, inside: [...document.querySelectorAll('.header button, .header .ctx')].filter((n) => getComputedStyle(n).display !== 'none' && !n.hidden).every((n) => n.getBoundingClientRect().right <= w) }; })()");

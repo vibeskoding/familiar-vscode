@@ -688,3 +688,10 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **Undo.** Revert `fix/queue-actions`.
 
+## D-inline-code-size. Inline code is fitted smaller than the body text (2026-12-22, owner, `fix/inline-code-size`)
+
+**Decision.** Inline code gets an x-height of 0.92 of the body text's, at most 0.92em, measured at run time against the editor's font (`src/webview/code-size.js`). The size is in em, so headings, popovers and notes follow. The chip has a line of 1, no vertical padding, 2 px at the sides and a 1 px border: it stays within the text box of its line. The rule applies to `code.inline` in every surface and to the file name of a card title. Block, diff and shell code are unchanged. This replaces the "inline code in running text 13 px" part of the Code size row.
+
+**Why.** An equal x-height still read as larger: a monospace face is wider and has taller ascenders, and the chip box was taller than the text box. The decisions popover and cards did not match the old `.md` selector and drew code at 100 % of their text.
+
+**Undo.** Revert `fix/inline-code-size`.

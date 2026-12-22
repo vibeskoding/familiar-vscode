@@ -891,9 +891,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     codeFit.key = key;
     const sizes = codeSizesFor({ bodyFamily: body.fontFamily, bodySize: Number.parseFloat(body.fontSize), codeFamily: mono, canvas: codeFit.canvas });
     const root = document.documentElement.style;
-    for (const [name, size] of [['--familiar-tx-inline-code-size', sizes && sizes.inline], ['--familiar-tx-code-size', sizes && sizes.block]]) {
+    for (const [name, size] of [['--familiar-tx-inline-code-size', sizes && `${sizes.inline}em`], ['--familiar-tx-code-size', sizes && `${sizes.block}px`]]) {
       if (!size) root.removeProperty(name);
-      else if (root.getPropertyValue(name) !== `${size}px`) root.setProperty(name, `${size}px`);
+      else if (root.getPropertyValue(name) !== size) root.setProperty(name, size);
     }
   }
 

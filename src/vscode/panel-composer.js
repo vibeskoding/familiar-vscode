@@ -61,7 +61,7 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], clock = Date.now, memento, life }) {
+  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
     this.life = life;
@@ -70,6 +70,7 @@ class PanelComposer {
     this.extensionVersion = extensionVersion;
     this.storageDir = storageDir;
     this.folders = folders;
+    this.ringAt = ringAt;
     this.clock = clock;
     this.handled = new Set();
     this.indexes = new Map();
@@ -177,7 +178,7 @@ class PanelComposer {
       await this.setPress(sessionId, undefined);
       pressAt = undefined;
     }
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt, ringAt: this.ringAt() });
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;

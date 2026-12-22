@@ -62,7 +62,7 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },

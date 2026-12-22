@@ -44,11 +44,13 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  /* Body text follows the host's chat font settings; the editor chrome font is the fallback (LC-030). */
-  font-family: var(--vscode-chat-font-family, var(--familiar-font-family));
-  font-size: var(--vscode-chat-font-size, var(--familiar-font-size));
+  /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
+     minimum, not verified); the editor font is then the fallback. */
+  font-family: var(--familiar-chat-font-family);
+  font-size: var(--familiar-chat-font-size);
   line-height: var(--familiar-tx-body-line);
-  scrollbar-gutter: stable;
+  /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
+  scrollbar-gutter: stable both-edges;
 }
 
 .tx-scroller:focus-visible {
@@ -112,7 +114,7 @@
   position: relative;
   box-sizing: border-box;
   width: fit-content;
-  max-width: 100%;
+  max-width: var(--familiar-tx-bubble-max);
   margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
@@ -201,6 +203,10 @@
   margin-block: var(--familiar-tx-para-gap) 0;
 }
 
+.md strong {
+  font-weight: 600;
+}
+
 .md p.lead-in:not(:first-child) {
   margin-block-start: var(--familiar-tx-leadin-gap);
 }
@@ -213,21 +219,21 @@
 .md h6 {
   margin-block: var(--familiar-tx-leadin-gap) 0;
   font-size: inherit;
-  font-weight: 700;
-  line-height: 1.4;
+  font-weight: 600;
+  line-height: var(--familiar-tx-heading-line);
 }
 
 /* Heading scale in em of the body size: it follows the chat font size and never drops below the body. */
 .md h1 {
-  font-size: 1.4em;
+  font-size: var(--familiar-tx-heading-xl);
 }
 
 .md h2 {
-  font-size: 1.25em;
+  font-size: var(--familiar-tx-heading-lg);
 }
 
 .md h3 {
-  font-size: 1.1em;
+  font-size: var(--familiar-tx-heading-md);
 }
 
 .md ul,
@@ -278,7 +284,7 @@
 
 .md .link {
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: var(--familiar-tx-underline-offset);
 }
 
 .link:hover,
@@ -311,14 +317,13 @@
 
 /* The chip is 17 high inside the 21 line whatever the monospace font (LC-040). */
 .md code.inline {
-  --md-chip-height: 17px;
   display: inline-block;
   box-sizing: border-box;
-  height: var(--md-chip-height);
+  height: var(--familiar-tx-chip-height);
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-code-bg);
-  line-height: var(--md-chip-height);
+  line-height: var(--familiar-tx-chip-height);
   vertical-align: baseline;
 }
 
@@ -455,8 +460,9 @@ figure.diagram {
 }
 
 .table thead th {
+  padding-block: var(--familiar-tx-th-pad-y);
   border-top: 0;
-  font-weight: 700;
+  font-weight: 600;
   vertical-align: bottom;
 }
 

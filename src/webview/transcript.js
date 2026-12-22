@@ -487,7 +487,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const mono = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
     const canvas = document.createElement('canvas');
     const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
-    if (size) document.documentElement.style.setProperty('--familiar-tx-code-size', `${size}px`);
+    const root = document.documentElement.style;
+    // Written only when it changes: the root style attribute is watched below, and an equal write must not wake the watcher again.
+    if (size && root.getPropertyValue('--familiar-tx-code-size') !== `${size}px`) root.setProperty('--familiar-tx-code-size', `${size}px`);
   }
 
   build();
@@ -498,9 +500,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     diagrams.themeChanged();
   });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // A change of the editor or chat font settings arrives as new variables on the root element: measure the code size again.
+  const fontWatcher = new MutationObserver(calibrate);
+  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     themeWatcher.disconnect();
+    fontWatcher.disconnect();
     list.dispose();
     colourer.clear();
   });

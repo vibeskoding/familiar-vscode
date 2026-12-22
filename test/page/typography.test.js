@@ -19,7 +19,7 @@ let chrome;
 let server;
 const TOLERANCE = 2;
 const WIDTH = 900;
-const SHOTS = path.resolve(browser.REPO, '.cache', '20261222_polish');
+const SHOTS = process.env.FAMILIAR_SHOT_DIR ? path.resolve(process.env.FAMILIAR_SHOT_DIR) : undefined;
 
 const DARK = {
   '--vscode-foreground': '#cccccc',
@@ -34,6 +34,23 @@ const DARK = {
   '--vscode-font-family': 'system-ui, sans-serif',
   '--vscode-font-size': '13px',
   '--vscode-editor-font-family': '"DejaVu Sans Mono", monospace',
+  '--vscode-icon-foreground': '#cccccc',
+  '--vscode-toolbar-hoverBackground': '#5a5d5e50',
+  '--vscode-toolbar-activeBackground': '#63666750',
+  '--vscode-focusBorder': '#0078d4',
+  '--vscode-gitDecoration-addedResourceForeground': '#81b88b',
+  '--vscode-gitDecoration-deletedResourceForeground': '#c74e39',
+  '--vscode-input-background': '#313131',
+  '--vscode-input-foreground': '#cccccc',
+  '--vscode-input-border': '#3c3c3c',
+  '--vscode-input-placeholderForeground': '#989898',
+  '--vscode-button-background': '#0078d4',
+  '--vscode-errorForeground': '#f85149',
+  '--vscode-inputValidation-errorBorder': '#be1100',
+  '--vscode-editorWarning-foreground': '#cca700',
+  '--vscode-progressBar-background': '#0e70c0',
+  '--vscode-charts-green': '#89d185',
+  '--vscode-list-hoverBackground': '#2a2d2e',
 };
 
 test.before(async () => {
@@ -87,13 +104,14 @@ async function open() {
   t.text('Short answer.');
   t.user('A long request that wraps over more than two lines so that the bubble is clamped and shows its chevron. '.repeat(4));
   t.text(REPLY);
+  t.user('y');
   const file = path.join(tempDir('test-type-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
   const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
   const page = await browser.openPage(chrome, server, { width: WIDTH, height: 1500 });
   page.onMessage = stand.attach(page);
   await browser.load(page);
-  await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 3", { what: 'the items' });
+  await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 4", { what: 'the items' });
   await page.evaluate(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(DARK)})) document.documentElement.style.setProperty(k, v); return true; })()`);
   await page.frames();
   return page;
@@ -118,7 +136,7 @@ const MEASURE = `(() => {
   const li = [...ul.querySelectorAll(':scope > li')];
   const item = md.closest('.tx-item');
   return {
-    viewport: document.getElementById('tx-scroller').clientWidth,
+    viewport: window.innerWidth,
     item: box(item),
     md: { family: cs(md, 'fontFamily'), size: cs(md, 'fontSize'), line: cs(md, 'lineHeight') },
     gapP1P2: box(ps[1]).top - box(ps[0]).bottom,
@@ -129,7 +147,7 @@ const MEASURE = `(() => {
     hWeight: cs(q('h1', md), 'fontWeight'),
     hGap: box(q('h2', md)).top - box(q('h1', md)).bottom,
     bubbles: bubbles.map((b) => ({ ...box(b), radius: cs(b, 'borderTopLeftRadius'), bg: cs(b, 'backgroundColor'), chev: Boolean(q('.bubble-chev', b)), padX: cs(b, 'paddingLeft'), padY: cs(b, 'paddingTop') })),
-    table: { radius: cs(table, 'borderTopLeftRadius'), border: cs(table, 'borderTopWidth'), thWeight: cs(th, 'fontWeight'), thPad: [cs(th, 'paddingTop'), cs(th, 'paddingBottom')], tdPad: [cs(td, 'paddingTop'), cs(td, 'paddingBottom'), cs(td, 'paddingLeft')], rowH: box(td.parentElement).height, headH: box(th).height, wide: box(table).width, col: box(item).width },
+    table: { radius: cs(table, 'borderTopLeftRadius'), border: cs(table, 'borderTopWidth'), thWeight: cs(th, 'fontWeight'), thPad: [cs(th, 'paddingTop'), cs(th, 'paddingBottom')], headBox: box(th), tdPad: [cs(td, 'paddingTop'), cs(td, 'paddingBottom'), cs(td, 'paddingLeft')], rowH: box(td.parentElement).height, headH: box(th).height, wide: box(table).width, col: box(item).width },
     inline: { bg: cs(inline, 'backgroundColor'), radius: cs(inline, 'borderTopLeftRadius'), padX: cs(inline, 'paddingLeft'), height: box(inline).height, family: cs(inline, 'fontFamily') },
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },
     quote: { bar: cs(quote, 'borderLeftWidth'), pad: cs(quote, 'paddingLeft'), barColor: cs(quote, 'borderLeftColor'), color: cs(quote, 'color') },
@@ -147,6 +165,7 @@ test('LC-002, 003, 031: the column is capped at 775 and centred; paragraphs are 
     const m = await page.evaluate(MEASURE);
     near(m.item.width, 775, 'column width');
     near((m.item.left + m.item.right) / 2, m.viewport / 2, 'column centre');
+    near(m.item.left, m.viewport - m.item.right, 'left and right margins');
     near(m.gapP1P2, 9, 'paragraph gap');
     near(m.gapLeadIn, 14, 'gap before the bold lead-in');
     near(m.gapAfterLeadIn, 9, 'gap after the bold lead-in');
@@ -176,7 +195,7 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
-    const [short, long] = m.bubbles;
+    const [short, long, letter] = m.bubbles;
     near(short.right, m.item.right, 'right edge on the column edge');
     assert.ok(short.width < 100, `a short answer hugs its text: ${short.width}`);
     near(short.height, 35, 'one-line height');
@@ -187,6 +206,10 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
     assert.equal(long.chev, true);
     near(long.right, m.item.right, 'right edge of the long bubble');
     near(long.height, 57, 'clamped height (LC-045)');
+    assert.ok(long.width >= 646 && long.width <= 663, `the cap is about 85 % of the column (648 to 661 measured): ${long.width}`);
+    near(letter.width, 33, 'one-letter answer width (LC-046; the glyph width of the letter varies)', 3);
+    near(letter.height, 36, 'one-letter answer height (LC-046)');
+    near(letter.right, m.item.right, 'right edge of the one-letter answer');
   } finally {
     await page.close();
   }
@@ -199,7 +222,8 @@ test('LC-039: a table has a rounded 1 px border, a bold header row and 4 to 5 px
     near(px(table.radius), 9, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
-    for (const pad of [...table.thPad, ...table.tdPad.slice(0, 2)]) assert.ok(px(pad) >= 4 && px(pad) <= 5, `vertical padding ${pad}`);
+    near(table.headBox.height + 1, 28, 'header row with its divider');
+    for (const pad of table.tdPad.slice(0, 2)) assert.ok(px(pad) >= 4 && px(pad) <= 5, `vertical padding ${pad}`);
     near(px(table.tdPad[2]), 11, 'horizontal padding', 1);
     near(table.rowH, 30, 'one-line row height', 2);
     near(table.wide, table.col, 'full column width');
@@ -249,7 +273,24 @@ test('headings step down in size from the first to the third and stay above the 
   }
 });
 
-test('screenshots: the dark transcript at 900 px', { skip }, async () => {
+
+/** Font family, size, weight, line height and colour of each text role, for the design review. */
+const DUMP = `(() => {
+  const md = [...document.querySelectorAll('.md')].pop();
+  const roles = { 'body p': 'p', h1: 'h1', h2: 'h2', h3: 'h3', 'inline code': 'p code.inline', 'code block': 'figure.code code', 'table th': 'th', 'table td': 'tbody td', blockquote: 'blockquote', link: 'a.link', 'list item': 'li' };
+  const out = {};
+  for (const [name, selector] of Object.entries(roles)) {
+    const s = getComputedStyle(md.querySelector(selector));
+    out[name] = { fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight, color: s.color, background: s.backgroundColor };
+  }
+  const time = document.querySelector('.msg-time');
+  if (time) { const s = getComputedStyle(time); out.time = { fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, lineHeight: s.lineHeight, color: s.color }; }
+  const bubble = getComputedStyle(document.querySelector('.tx-item.user .bubble'));
+  out.bubble = { fontFamily: bubble.fontFamily, fontSize: bubble.fontSize, color: bubble.color, background: bubble.backgroundColor };
+  return out;
+})()`;
+
+test('design review: the dark transcript at 900 px and the computed text styles are written to FAMILIAR_SHOT_DIR', { skip: skip || (SHOTS ? false : 'set FAMILIAR_SHOT_DIR to write the screenshots and the style dump') }, async () => {
   const page = await open();
   try {
     fs.mkdirSync(SHOTS, { recursive: true });
@@ -261,6 +302,9 @@ test('screenshots: the dark transcript at 900 px', { skip }, async () => {
     await page.frames();
     const end = await page.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(SHOTS, 'type-transcript-900-end.png'), Buffer.from(end.data, 'base64'));
+    const dump = await page.evaluate(DUMP);
+    assert.ok(Object.keys(dump).length >= 12);
+    fs.writeFileSync(path.join(SHOTS, 'type-computed.json'), `${JSON.stringify(dump, null, 2)}\n`);
   } finally {
     await page.close();
   }

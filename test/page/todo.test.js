@@ -86,6 +86,24 @@ test('the dock sits under the list and above the bottom edge, and the jump butto
   }
 });
 
+test('the dock content starts at the composer content edge: the composer region width, centred, plus its 12 inset', { skip }, async () => {
+  for (const width of [900, 400]) {
+    const { page, done } = await open(session([LIST]), { width });
+    try {
+      const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const root = getComputedStyle(document.documentElement);
+        const px = (name) => parseFloat(root.getPropertyValue(name));
+        const column = document.getElementById('transcript').getBoundingClientRect();
+        const region = Math.min(px('--familiar-column-max'), column.width - 2 * px('--familiar-column-margin'));
+        return { expected: column.left + (column.width - region) / 2 + px('--familiar-cmp-pad-x'), glyph: document.querySelector('.todo-head .glyph').getBoundingClientRect().left };
+      })())`));
+      assert.ok(Math.abs(m.glyph - m.expected) <= 1, `at ${width}: dock glyph left ${m.glyph} against the composer content edge ${m.expected}`);
+    } finally {
+      await done();
+    }
+  }
+});
+
 test('collapse and expand: the header says the current task when closed', { skip }, async () => {
   const { page, done } = await open(session([LIST]));
   try {

@@ -2,7 +2,7 @@
 // The colours added for the diagram types that keep fixed colours of their own.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { extendOptions } = require('../../src/webview/renderers/mermaid/theme');
+const { extendOptions, recolourAnchors } = require('../../src/webview/renderers/mermaid/theme');
 const { libraryOptions } = require('../../src/webview/diagram-theme');
 const { readerFor } = require('./diagram-kinds');
 
@@ -30,4 +30,11 @@ test('tokens that resolve to nothing are left out, and a value that could leave 
   assert.equal(none.themeCSS, 'a {} ');
   const hostile = extendOptions(base, () => 'red; } * { display: none');
   assert.equal(hostile.themeCSS, 'a {} ');
+});
+
+test('a black Wardley anchor takes the text colour; other black marks and an unreadable token stay', () => {
+  const svg = '<text class="wardley-node-label" fill="#000">A</text><path fill="#000"/>';
+  assert.equal(recolourAnchors(svg, () => '#bfbfbf'), '<text class="wardley-node-label" fill="#bfbfbf">A</text><path fill="#000"/>');
+  assert.equal(recolourAnchors(svg, () => ''), svg);
+  assert.equal(recolourAnchors(svg, () => '" onload="x'), svg);
 });

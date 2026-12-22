@@ -1,7 +1,7 @@
 'use strict';
 // Drawing one Mermaid source to an SVG data URL.
 const { libraryOptions, tokenReader } = require('../../diagram-theme');
-const { extendOptions } = require('./theme');
+const { extendOptions, recolourAnchors } = require('./theme');
 const { fitSelfMessages } = require('./bounds');
 
 /** Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. */
@@ -54,7 +54,7 @@ function createDrawer({ load, body = document.body }) {
     await mermaid.parse(source);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, source);
-    const url = svgUrl(fitSelfMessages(svg));
+    const url = svgUrl(recolourAnchors(fitSelfMessages(svg), read));
     cache.set(key, url);
     return url;
   };

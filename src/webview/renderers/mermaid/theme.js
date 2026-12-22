@@ -37,15 +37,21 @@ function themeVariables(get) {
   };
 }
 
-/** What no variable reaches: the anchor names of a Wardley map and the relations of a C4 diagram are written in a fixed dark colour, and a journey writes its box labels in the text colour on a series fill. */
+/** What no variable reaches: the relations of a C4 diagram are written in a fixed dark colour, and a journey writes its box labels in the text colour on a series fill. */
 function themeCss(get) {
   const safe = (name) => (CSS_COLOUR.test(get(name)) ? get(name) : '');
   const [text, line, light] = [safe('dg-text'), safe('dg-line'), safe('dg-text-light')];
   const rules = [];
-  if (text) rules.push(`.wardley-node-label[fill="#000"] { fill: ${text}; }`, `text[fill="#444444"] { fill: ${text}; }`);
-  if (light) rules.push(`switch div { color: ${light}; }`);
+  if (text) rules.push(`text[fill="#444444"] { fill: ${text}; }`);
+  if (light) rules.push(`switch div, switch div.label { color: ${light}; }`);
   if (line) rules.push(`line[stroke="#444444"], path[stroke="#444444"] { stroke: ${line}; }`);
   return rules.join(' ');
+}
+
+/** The anchor names of a Wardley map are black and its drawing takes no style text: the colour is set in the SVG text itself. O(length). */
+function recolourAnchors(svg, read) {
+  const text = (read('dg-text') || '').trim();
+  return CSS_COLOUR.test(text) ? svg.replace(/(class="wardley-node-label" fill=")#000"/g, `$1${text}"`) : svg;
 }
 
 /** `options` (diagram-theme.js `libraryOptions`) with the colours above; `read(name)` is the token reader. O(tokens). */
@@ -58,4 +64,4 @@ function extendOptions(options, read) {
   };
 }
 
-module.exports = { extendOptions };
+module.exports = { extendOptions, recolourAnchors };

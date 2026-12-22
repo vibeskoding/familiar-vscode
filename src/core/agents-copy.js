@@ -20,12 +20,14 @@ const COPY = Object.freeze({
   'agt.main': 'Main agent', // ours
   'agt.main.working': 'Working', // ours
   'agt.main.idle': 'Idle', // ours
+  'agt.main.input': 'Needs input', // ours
   'agt.state.running': 'Running', // ours
   'agt.state.done': 'Finished', // ours (the reference's word)
   'agt.state.failed': 'Failed', // ours
   'agt.state.stopped': 'Stopped', // ours
   'agt.state.unknown': 'No result', // ours: no result and no sign of life
   'agt.row.aria': '{label}, {state}', // ours
+  'agt.exit': 'exit code {n}', // ours
   'agt.last': 'Last: {text}', // ours
   'agt.terminal': 'Stop it in the terminal', // ours
   'agt.prompt.none': 'The prompt is not available', // ours
@@ -36,13 +38,18 @@ const COPY = Object.freeze({
   'agt.back': 'Back', // ours
   'agt.count': '{n} agents', // ours
   'agt.count.one': '1 agent', // ours
-  'agt.count.running': '{n} agents, {m} running', // ours
-  'agt.count.one.running': '1 agent, {m} running', // ours
-  'agt.bg.count': '{n} background tasks', // ours
-  'agt.bg.count.one': '1 background task', // ours
+  'agt.run': '{n} agents running', // ours
+  'agt.run.one': '1 agent running', // ours
+  'agt.run.none': 'No agents running', // ours
+  'agt.bg.count': '{n} background tasks running', // ours
+  'agt.bg.count.one': '1 background task running', // ours
+  'agt.bg.none': 'No background tasks running', // ours
+  'agt.done': '{n} finished', // ours
+  'agt.done.agents.aria': 'Finished agents', // ours
+  'agt.done.tasks.aria': 'Finished background tasks', // ours
   'agt.tokens': '{n} tokens', // ours
   'agt.tokens.ctx': '{n} tokens in context', // ours
-  'agt.kind.shell': 'shell', // ours
+  'agt.kind.shell': 'Shell command', // ours
   'agt.mode.background': 'background', // ours
   'agt.report.raw': 'Show as written', // ours (the label after the switch is not observed)
   'agt.report.rendered': 'Show formatted', // ours

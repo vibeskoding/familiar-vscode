@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const { mayReach } = require('./file-target');
 const { linesOf: linesOfText } = require('./diffsnip');
 
 /**
@@ -367,6 +368,8 @@ async function loadOps(planned, group) {
  * is read whole), or not inside `roots` after realpath, so a link cannot lead out of them.
  */
 async function readInside(file, roots, { maxBytes = MAX_STATE_CHARS } = {}) {
+  // A file a tool call names can be a network share: nothing may touch it unless a folder of the session is on that share.
+  if (!mayReach(file, roots)) return undefined;
   try {
     const real = await fs.promises.realpath(file);
     const realRoots = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => undefined)));

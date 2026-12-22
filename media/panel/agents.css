@@ -178,7 +178,6 @@
 .agt-back:focus-visible,
 .agt-toggle:focus-visible,
 .agt-btn:focus-visible,
-.agt-link:focus-visible,
 .agt-row:focus-visible,
 .agt-box:focus-visible,
 .agent-sub:focus-visible {
@@ -253,7 +252,7 @@
 }
 
 .agt-row {
-  align-items: flex-start;
+  align-items: center;
   font-size: var(--familiar-agt-text-size);
   font-weight: normal;
   display: flex;
@@ -262,7 +261,7 @@
   width: calc(100% - var(--familiar-agt-band-start) - var(--agt-end) - var(--agt-depth) * var(--familiar-agt-tree-step));
   min-height: var(--familiar-agt-row-height);
   margin-inline: calc(var(--familiar-agt-band-start) + var(--agt-depth) * var(--familiar-agt-tree-step)) var(--agt-end);
-  padding-block: calc((var(--familiar-agt-row-height) - 2 * var(--familiar-agt-line)) / 2);
+  padding-block: calc((var(--familiar-agt-row-height) - var(--familiar-agt-line)) / 2);
   padding-inline: var(--familiar-agt-mark-pad) var(--familiar-agt-chevron-pad);
   border: 0;
   border-radius: var(--familiar-agt-band-radius);
@@ -288,37 +287,86 @@
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
+/* One line: the name ends in an ellipsis, the figures never wrap. */
 .agt-main {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  gap: var(--familiar-agt-text-gap);
   line-height: var(--familiar-agt-line);
+  white-space: nowrap;
 }
 
-.agt-line,
+.agt-name,
 .agt-sub {
+  min-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The session's name is never cut for the sake of what stands beside it. */
+.agt-item[data-kind="main"] .agt-name {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+/* The main row's model and context give way first: they are in its tooltip and its detail. */
+.agt-sub {
+  flex: 0 100 auto;
+}
+
+.agt-kind {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--familiar-agt-muted-ink);
+}
+
+.agt-kind svg {
+  width: var(--familiar-agt-kind-icon);
+  height: var(--familiar-agt-kind-icon);
+}
+
+.agt-meta .agt-kind {
+  margin-inline-end: var(--familiar-agt-gap-small);
+  vertical-align: middle;
 }
 
 .agt-fig {
   flex: none;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: baseline;
+  gap: var(--familiar-agt-text-gap);
   margin-inline-end: calc(var(--familiar-agt-fig-gap) - var(--familiar-agt-text-gap));
   line-height: var(--familiar-agt-line);
   white-space: nowrap;
 }
 
+.agt-fig > :empty {
+  display: none;
+}
+
+@container (max-width: 567px) {
+  .agt-tokens {
+    display: none;
+  }
+}
+
 .agt-chev {
   flex: none;
-  align-self: center;
   display: grid;
   place-items: center;
   width: var(--familiar-agt-chevron);
+  color: var(--familiar-agt-muted-ink);
+}
+
+/* The count of the finished rows of a group, and what opens them. */
+.agt-done-toggle {
+  display: flex;
+  min-height: var(--familiar-agt-row-height);
+  margin: 0;
+  margin-inline-start: var(--familiar-agt-section-inset-start);
   color: var(--familiar-agt-muted-ink);
 }
 
@@ -327,7 +375,7 @@
   gap: calc(var(--familiar-agt-main-text-left) - var(--familiar-agt-main-mark-left) - var(--familiar-agt-dots-width));
 }
 
-.agt-item[data-kind="main"] .agt-line {
+.agt-item[data-kind="main"] .agt-name {
   font-size: var(--familiar-agt-main-size);
   font-weight: var(--familiar-agt-title-weight);
   color: var(--familiar-agt-title-ink);
@@ -410,11 +458,7 @@
   width: var(--familiar-agt-dot);
   height: var(--familiar-agt-dot);
   border-radius: 50%;
-  background: var(--familiar-activity);
-}
-
-.agt-row .agt-mark {
-  margin-block-start: calc((var(--familiar-agt-line) - var(--familiar-agt-mark)) / 2);
+  background: var(--familiar-agt-running);
 }
 
 .agt-mark[data-state="running"],
@@ -428,15 +472,21 @@
   display: block;
 }
 
-.agt-mark[data-state="failed"] {
-  background: var(--familiar-error);
+.agt-mark[data-state="failed"],
+.agt-mark[data-state="stopped"] {
+  background: var(--familiar-agt-killed);
 }
 
-.agt-mark[data-state="stopped"],
-.agt-mark[data-state="unknown"],
+.agt-mark[data-state="input"] {
+  background: var(--familiar-agt-input);
+}
+
 .agt-mark[data-state="idle"] {
-  background: transparent;
-  border: var(--familiar-divider-width) solid var(--familiar-agt-muted-ink);
+  background: var(--familiar-agt-idle);
+}
+
+.agt-mark[data-state="unknown"] {
+  background: var(--familiar-agt-archived);
 }
 
 .agt-item[data-kind="agent"] .agt-row[data-state="stopped"] .agt-name,
@@ -451,21 +501,17 @@
   width: var(--familiar-agt-dots-width);
 }
 
+/* A still main mark is a round dot in the room of the three, so its name does not move. */
+.agt-item[data-kind="main"] .agt-mark:not([data-state="working"]) {
+  width: var(--familiar-agt-mark);
+  margin-inline: calc((var(--familiar-agt-dots-width) - var(--familiar-agt-mark)) / 2);
+}
+
 /* ----- detail ----- */
 
 .agt-link {
-  display: block;
-  margin: 0 0 var(--familiar-agt-gap-small);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--familiar-agt-muted-ink);
-  font: inherit;
-  font-size: var(--familiar-agt-link-size);
-  text-decoration: underline;
-  text-decoration-color: var(--familiar-agt-underline);
-  text-underline-offset: var(--familiar-agt-gap-small);
-  cursor: pointer;
+  display: flex;
+  margin-block-end: var(--familiar-agt-gap-small);
 }
 
 .agt-report {
@@ -717,11 +763,15 @@
 }
 
 .sub-mark[data-state="running"] {
-  background: var(--familiar-activity);
+  background: var(--familiar-agt-running);
+}
+
+.sub-mark[data-state="done"] {
+  background: var(--familiar-agt-done);
 }
 
 .sub-mark[data-state="failed"] {
-  background: var(--familiar-error);
+  background: var(--familiar-agt-killed);
 }
 
 .sub-kind {
@@ -859,7 +909,6 @@
 
 .dgs-pop[data-keys] .dgs-item:focus-visible,
 .dgs-btn:focus-visible,
-.dgs-act:focus-visible,
 .dgs-summary:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: var(--familiar-focus-width);
@@ -909,21 +958,6 @@
   }
 }
 
-.dgs-act {
-  min-height: var(--familiar-target-min);
-  padding: 0 var(--familiar-dgs-act-pad);
-  border: 0;
-  border-radius: var(--familiar-dgs-button-radius);
-  background: transparent;
-  color: var(--familiar-link);
-  font: inherit;
-  cursor: pointer;
-}
-
-.dgs-act:hover {
-  text-decoration: underline;
-}
-
 /* The text: inline Markdown (bold, code chips, links) clamped to 3 lines, Show more at the end of the clamp. */
 .dgs-bodytext {
   position: relative;
@@ -967,19 +1001,9 @@
   line-clamp: var(--familiar-dgs-line-clamp);
 }
 
+/* Show more sits under the clamped text, never over it. */
 .dgs-more {
-  min-block-size: 0;
-  margin: 0;
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.dgs-more-end {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-end: 0;
-  padding-inline-start: 2.5em;
-  background: linear-gradient(to right, transparent, var(--familiar-widget-bg) 45%);
+  margin-block-start: var(--familiar-dgs-row-gap);
 }
 
 .dgs-line,

@@ -66,7 +66,8 @@ class PanelInput {
       // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
       keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
-      agentRow: (sessionId) => this.agentRow(sessionId),
+      // `fresh` marks the read that guards a write; it must reach the listing.
+      agentRow: (sessionId, options) => this.agentRow(sessionId, { fresh: Boolean(options && options.fresh) }),
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,
@@ -107,9 +108,9 @@ class PanelInput {
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
-  async agentRow(sessionId, { maxAgeMs = 0 } = {}) {
+  async agentRow(sessionId, { maxAgeMs = 0, fresh = false } = {}) {
     // Typing needs no process marks: the light listing skips the process snapshot (a PowerShell query on Windows).
-    const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs }) : this.agents.list({ maxAgeMs }));
+    const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs, fresh }) : this.agents.list({ maxAgeMs }));
     const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));
     const row = mine.find((r) => r.pid) || mine.find((r) => model.isRunningJob(r));
     if (!row) return undefined;

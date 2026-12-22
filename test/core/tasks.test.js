@@ -12,6 +12,7 @@ test.after(h.cleanup);
 
 const SID = '0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48';
 const FOUR_MIB = 4 * 1024 * 1024;
+const MIB = 1024 * 1024;
 
 const shellLaunch = (id) => ({
   type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'running' }] },
@@ -32,20 +33,6 @@ function transcript(lines, name = `${SID}.jsonl`) {
   const file = path.join(h.tempDir('test-tasks-'), name);
   h.writeJsonl(file, lines);
   return file;
-}
-
-/** The `fs` stand-in that records every read, for checking that only the tail is read. */
-function recordingFs() {
-  const reads = [];
-  const api = {
-    promises: {
-      open: async (file, flags) => {
-        const fh = await fs.promises.open(file, flags);
-        return { stat: () => fh.stat(), close: () => fh.close(), read: async (buf, off, len, pos) => { reads.push([pos, len]); return fh.read(buf, off, len, pos); } };
-      },
-    },
-  };
-  return { api, reads };
 }
 
 test('no background work: a plain conversation and a launch that finished both give 0', async () => {
@@ -83,7 +70,7 @@ test('a notification for another id, or a launch that is not async, is not count
   assert.equal(await tasks.pendingBackgroundWork(transcript([sync, plain, bad, agentLaunch('a1')])), undefined, 'a launch whose id cannot be read is unknown, not skipped');
 });
 
-test('unknown is undefined, never 0: missing file, folder, empty file, text that is not a transcript, JSON without a record type', async () => {
+test('unknown is undefined, never 0: missing file, folder, empty file, text that is not a transcript, JSON without a record type', async (t) => {
   const dir = h.tempDir('test-tasks-');
   assert.equal(await tasks.pendingBackgroundWork(path.join(dir, 'missing.jsonl')), undefined);
   assert.equal(await tasks.pendingBackgroundWork(dir), undefined);
@@ -92,8 +79,9 @@ test('unknown is undefined, never 0: missing file, folder, empty file, text that
   assert.equal(await tasks.pendingBackgroundWork(empty), undefined);
   assert.equal(await tasks.pendingBackgroundWork(transcript(['this is not a transcript', 'neither is this'], 'text.jsonl')), undefined);
   assert.equal(await tasks.pendingBackgroundWork(transcript([{ hello: 'world' }, [1, 2, 3]], 'other.jsonl')), undefined);
-  const denied = { promises: { open: async () => { throw Object.assign(new Error('no'), { code: 'EACCES' }); } } };
-  assert.equal(await tasks.pendingBackgroundWork(path.join(dir, 'x.jsonl'), denied), undefined);
+  const readable = transcript([agentLaunch('a1')]);
+  t.mock.method(fs.promises, 'open', async () => { throw Object.assign(new Error('no'), { code: 'EACCES' }); });
+  assert.equal(await tasks.pendingBackgroundWork(readable), undefined, 'a file that may not be opened');
 });
 
 test('a half-written last line and a missing final newline do not change the count', async () => {
@@ -167,34 +155,30 @@ test('a background call whose result is an error, still missing, or another call
   assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('go'), blob, chat('idle')])), 0, 'a copy of an API request (real transcripts hold them) is not a conversation record');
 });
 
-test('only the tail is read: a launch before it is not seen, one inside it is, and no byte before the tail is read', async () => {
+test('a launch far back in a long transcript is still counted, and a later read takes only what was added', async () => {
   const filler = chat('x'.repeat(20000));
-  const early = [agentLaunch('early-unfinished')];
   const fill = Array.from({ length: Math.ceil((FOUR_MIB + 300000) / 20100) }, () => filler);
-  const file = transcript([...early, ...fill, agentLaunch('late-unfinished'), shellLaunch('late-done'), delivered('late-done', 'completed')]);
-  const size = fs.statSync(file).size;
-  assert.ok(size > FOUR_MIB + 300000, `the file is ${size} bytes`);
-  const rec = recordingFs();
-  assert.equal(await tasks.pendingBackgroundWork(file, rec.api), 1);
-  const start = size - FOUR_MIB;
-  assert.ok(rec.reads.length > 0);
-  assert.ok(rec.reads.every(([pos]) => pos >= start), 'every read starts inside the tail');
-  assert.equal(rec.reads.reduce((n, [, len]) => n + len, 0) <= FOUR_MIB, true);
-  assert.ok(rec.reads.every(([, len]) => len <= 64 * 1024), 'reads are chunked, never the whole tail at once');
+  const file = transcript([shellLaunch('early-long-running'), ...fill, agentLaunch('late-unfinished'), shellLaunch('late-done'), delivered('late-done', 'completed')]);
+  assert.ok(fs.statSync(file).size > FOUR_MIB + 300000);
+  assert.equal(await tasks.pendingBackgroundWork(file), 2);
+  fs.appendFileSync(file, `${JSON.stringify(queued('early-long-running', 'completed'))}\n`);
+  assert.equal(await tasks.pendingBackgroundWork(file), 1);
 });
 
-test('a launch line cut by the start of the tail is dropped, one line later counts', async () => {
-  const file = transcript([agentLaunch('a-cut'), agentLaunch('a-whole')]);
-  const lineLength = JSON.stringify(agentLaunch('a-cut')).length + 1;
-  assert.equal(await tasks.pendingBackgroundWork(file, fs, { tailBytes: lineLength + 10 }), 1);
-  assert.equal(await tasks.pendingBackgroundWork(file, fs, { tailBytes: 10 }), undefined, 'a tail without a whole record is unknown');
+test('a rewritten or shrunk transcript is read again from the start', async () => {
+  const file = transcript([agentLaunch('a1'), agentLaunch('a2')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 2);
+  h.writeJsonl(file, [agentLaunch('b1')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'shorter');
+  h.writeJsonl(file, [chat('a different start'), chat('y'.repeat(2000))]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0, 'longer, with another start');
 });
 
-test('an over-long line keeps its first 256 KiB: a notification inside is still found, a launch is not', async () => {
-  const big = { type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `${notificationText('a1', 'completed')}\n${'y'.repeat(tasks.MAX_LINE_BYTES + 1000)}` } };
+test('a long line is read whole: a launch and a notification of several MiB are both seen', async () => {
+  const bigLaunch = { ...agentLaunch('a2'), toolUseResult: { ...agentLaunch('a2').toolUseResult, prompt: 'z'.repeat(2 * MIB) } };
+  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('hi'), bigLaunch, agentLaunch('a3')])), 2);
+  const big = { type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: `${notificationText('a1', 'completed')}\n${'y'.repeat(2 * MIB)}` } };
   assert.equal(await tasks.pendingBackgroundWork(transcript([agentLaunch('a1'), big])), 0);
-  const bigLaunch = { ...agentLaunch('a2'), toolUseResult: { ...agentLaunch('a2').toolUseResult, prompt: 'z'.repeat(tasks.MAX_LINE_BYTES + 1000) } };
-  assert.equal(await tasks.pendingBackgroundWork(transcript([h.user('hi'), bigLaunch, agentLaunch('a3')])), 1);
 });
 
 test('the transcript location follows the project folder encoding, for POSIX and Windows paths', () => {
@@ -364,7 +348,7 @@ test('canStopSafely: only the job a /cd just created, working but idle, is stopp
 
 const START = Date.UTC(2026, 11, 19, 12, 5, 46, 476);
 const stamped = (record, ms) => ({ ...record, timestamp: new Date(ms).toISOString() });
-const since = (file, startedAt) => tasks.pendingBackgroundWork(file, fs, { since: startedAt });
+const since = (file, startedAt) => tasks.pendingBackgroundWork(file, { since: startedAt });
 
 test('B1: only launches of the current process count; before, at and after the start, with the 2 s tolerance', async () => {
   const at = (offset, id) => stamped(agentLaunch(id), START + offset);
@@ -432,4 +416,77 @@ test('the guard counts a task whose notification carries a long report as finish
   const file = transcript([shellLaunch('b1'), agentLaunch('a2'), agentLaunch('a3'), agentLaunch('a4'), longDelivered('a2', 'completed'), batchDelivered(['a3', 'a4'], 'failed')]);
   assert.equal(await tasks.pendingBackgroundWork(file), 1, 'only the shell is still pending');
   assert.equal(await tasks.pendingBackgroundWork(transcript([agentLaunch('a1'), longDelivered('a1', 'running')])), 1, 'a non-terminal status still does not finish it');
+});
+
+// ---------- TaskStop, Monitor and the commands of sub-agents ----------
+
+const use = (id, name, input = {}) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const reply = (id, toolUseResult, extra = {}) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x', ...extra }] }, toolUseResult });
+const stopOf = (taskId, extra) => [use(`toolu_stop_${taskId}`, 'TaskStop', { task_id: taskId }), reply(`toolu_stop_${taskId}`, { message: 'Successfully stopped task', task_id: taskId, task_type: 'local_bash', command: 'x' }, extra)];
+const sideLaunch = (taskId, at) => [
+  { ...use(`toolu_${taskId}`, 'Bash', { command: 'sleep 9', run_in_background: true }), isSidechain: true, ...(at ? { timestamp: at } : {}) },
+  { ...reply(`toolu_${taskId}`, { backgroundTaskId: taskId }), isSidechain: true, ...(at ? { timestamp: at } : {}) },
+];
+const sideFile = (file, agentId) => path.join(path.dirname(file), SID, 'subagents', `agent-${agentId}.jsonl`);
+function sideWrite(file, agentId, lines) {
+  fs.mkdirSync(path.dirname(sideFile(file, agentId)), { recursive: true });
+  h.writeJsonl(sideFile(file, agentId), lines);
+}
+const idleRow = { sessionId: SID, id: 'job1', status: 'idle', state: 'done', pid: 1 };
+
+test('a shell only a sub-agent started keeps the session: stopping it would kill that shell, also when the agent has finished', async () => {
+  const file = transcript([agentLaunch('agentDone'), delivered('agentDone', 'completed')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0, 'without sub-agent files nothing runs');
+  sideWrite(file, 'agentDone', sideLaunch('bsub1'));
+  const pending = await tasks.pendingBackgroundWork(file);
+  assert.equal(pending, 1);
+  assert.deepEqual(tasks.canStopSafely(idleRow, pending), { ok: false, reason: '1 background task still running', pendingCount: 1 });
+  // It ends: the next read takes only the added lines, and the session may stop.
+  fs.appendFileSync(sideFile(file, 'agentDone'), `${JSON.stringify(queued('bsub1', 'completed'))}\n`);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0);
+});
+
+test('a task stopped with TaskStop, which writes no notification, no longer keeps the session', async () => {
+  const main = transcript([shellLaunch('bmain'), ...stopOf('bmain')]);
+  assert.equal(await tasks.pendingBackgroundWork(main), 0);
+  assert.equal(tasks.canStopSafely(idleRow, 0).ok, true);
+  const refused = transcript([shellLaunch('bmain'), ...stopOf('bmain', { is_error: true })]);
+  assert.equal(await tasks.pendingBackgroundWork(refused), 1, 'a refused TaskStop ends nothing');
+  const bySide = transcript([h.user('go')]);
+  sideWrite(bySide, 'a1', [...sideLaunch('bsub'), ...stopOf('bsub').map((r) => ({ ...r, isSidechain: true }))]);
+  assert.equal(await tasks.pendingBackgroundWork(bySide), 0, 'stopped by the agent that started it');
+  const byMain = transcript([...stopOf('bsub2'), ...stopOf('agentAsync'), agentLaunch('agentAsync')]);
+  sideWrite(byMain, 'a2', sideLaunch('bsub2'));
+  assert.equal(await tasks.pendingBackgroundWork(byMain), 0, 'stopped from the main conversation, an agent too');
+});
+
+test('the commands of a stopped or failed sub-agent died with it; a Monitor counts like a shell', async () => {
+  const file = transcript([agentLaunch('agentK'), delivered('agentK', 'killed'), agentLaunch('agentF'), delivered('agentF', 'failed'), use('toolu_mon', 'Monitor', { command: 'tail -f x' }), reply('toolu_mon', { taskId: 'bmon' })]);
+  sideWrite(file, 'agentK', sideLaunch('bk'));
+  sideWrite(file, 'agentF', sideLaunch('bf'));
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'the Monitor only');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([use('toolu_mon', 'Monitor', {}), reply('toolu_mon', { taskId: 'bmon' }), queued('bmon', 'completed')])), 0);
+});
+
+test('sub-agent work of an earlier process is history, and a sub-agent launch that cannot be read makes the count unknown', async () => {
+  const file = transcript([h.user('go')]);
+  sideWrite(file, 'a1', sideLaunch('bold', '2026-12-21T00:00:00.000Z'));
+  assert.equal(await tasks.pendingBackgroundWork(file, { since: Date.parse('2026-12-22T00:00:00.000Z') }), 0, 'launched before the process started');
+  assert.equal(await tasks.pendingBackgroundWork(file, { since: Date.now() + 60000 }), 0, 'a file not written since the start is not read');
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'an unknown start counts it');
+  sideWrite(file, 'a2', [{ ...use('toolu_x', 'Bash', { command: 'x', run_in_background: true }) }, reply('toolu_x', { stdout: '' })]);
+  assert.equal(await tasks.pendingBackgroundWork(file), undefined);
+});
+
+test('a sub-agent file that cannot be read leaves the count unknown, never 0', async () => {
+  const file = transcript([h.user('go')]);
+  fs.mkdirSync(sideFile(file, 'folder'), { recursive: true });
+  assert.equal(await tasks.pendingBackgroundWork(file), undefined);
+});
+
+test('a sub-agent stopped long ago, its record far back, does not keep the session', async () => {
+  const filler = Array.from({ length: 200 }, (_, i) => chat(`line ${i} ${'x'.repeat(100)}`));
+  const file = transcript([agentLaunch('agentOld'), delivered('agentOld', 'killed'), ...filler]);
+  sideWrite(file, 'agentOld', sideLaunch('bold'));
+  assert.equal(await tasks.pendingBackgroundWork(file), 0);
 });

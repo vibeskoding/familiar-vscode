@@ -73,7 +73,7 @@ async function press(page, name, { shift = false } = {}) {
 
 const BUTTON = `(() => {
   const b = document.getElementById('approvals'); const s = getComputedStyle(b); const ok = b.querySelector('.appr-ok'); const off = b.querySelector('.appr-off'); const dot = b.querySelector('.appr-dot'); const d = getComputedStyle(dot);
-  return { state: b.dataset.state, label: b.getAttribute('aria-label'), title: b.title, visibility: s.visibility, okShown: getComputedStyle(ok).display !== 'none', offShown: getComputedStyle(off).display !== 'none',
+  return { state: b.dataset.state, label: b.getAttribute('aria-label'), title: b.title, display: s.display, visibility: s.visibility, okShown: getComputedStyle(ok).display !== 'none', offShown: getComputedStyle(off).display !== 'none',
     dotShown: d.display !== 'none', dotWidth: parseFloat(d.width), dotColour: d.backgroundColor, expanded: b.getAttribute('aria-expanded'), haspopup: b.getAttribute('aria-haspopup'), hidden: ok.getAttribute('aria-hidden') === 'true' && off.getAttribute('aria-hidden') === 'true' };
 })()`;
 const POPOVER = `(() => { const p = document.getElementById('approvals-pop'); if (!p) return null; return { hidden: p.hidden, role: p.getAttribute('role'), name: p.getAttribute('aria-label'), lines: [...p.querySelectorAll('.appr-line')].map((n) => n.textContent), buttons: [...p.querySelectorAll('button')].map((n) => n.textContent), focus: document.activeElement.id || document.activeElement.className }; })()`;
@@ -83,10 +83,10 @@ test('the button stays unseen until the host names its state, then shows it; not
   try {
     const before = await page.evaluate(BUTTON);
     assert.equal(before.state, 'unknown');
-    assert.equal(before.visibility, 'hidden', 'no claim before the host says');
+    assert.equal(before.display, 'none', 'no claim and no reserved slot before the host says');
     assert.equal(await page.evaluate("document.getElementById('approvals-pop')"), null, 'the popover is built on the first press');
     await page.post({ type: 'card.approvals', ...STATES.watching });
-    assert.equal((await page.evaluate(BUTTON)).visibility, 'visible');
+    assert.notEqual((await page.evaluate(BUTTON)).display, 'none');
     assert.equal(await page.evaluate("document.getElementById('approvals-pop')"), null, 'still not built');
   } finally {
     await page.close();

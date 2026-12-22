@@ -11,11 +11,9 @@ const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
 const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
-const { knownBug } = require('../lib/expect-fail');
 const { waitFor, waitPast } = require('../lib/wait');
 
 // Found by wave 3 QA on 6a469b7 (2026-12-22): the typed draft is cleared when Enter is pressed while the session waits (FC-SND-09 says it stays).
-const draftLostWhileWaiting = knownBug({ bug: 'QA-W3-DRAFT-WAIT', owner: 'composer (unassigned)', added: '2026-12-22', expires: '2027-01-05' });
 
 const ESC = '\u001b';
 const CR = '\r';
@@ -165,7 +163,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
-    draftLostWhileWaiting(it)('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
+    it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
       try {
         wait();
         await openSession(LOGIN, { working: true });

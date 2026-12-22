@@ -281,12 +281,14 @@ for (const width of [320, 360, 400, 600]) {
       const m = await page.evaluate(`(() => {
         const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width }; };
         const title = document.getElementById('title');
-        return { ids: ['add-dir', 'pill', 'approvals', 'bookmark', 'history', 'new-chat'].map((id) => [id, r('#' + id)]), title: r('#title'), truncated: title.scrollWidth > title.clientWidth, inner: r('.header-inner'), doc: document.documentElement.scrollWidth, view: window.innerWidth };
+        return { ids: ['pill', 'add-dir', 'approvals', 'bookmark', 'history', 'new-chat'].map((id) => [id, r('#' + id)]), title: r('#title'), truncated: title.scrollWidth > title.clientWidth, inner: r('.header-inner'), doc: document.documentElement.scrollWidth, view: window.innerWidth };
       })()`);
       assert.ok(m.doc <= m.view, `the page is ${m.doc} wide in a ${m.view} wide viewport`);
+      // The diff pill drops at 400 px and below (display none): it has no box then.
+      m.ids = m.ids.filter(([, box]) => box.width > 0);
       for (const [id, box] of m.ids) assert.ok(box.left >= m.inner.left - 0.5 && box.right <= m.inner.right + 8.5, `${id} ${JSON.stringify(box)} inside the header ${JSON.stringify(m.inner)}`);
       const lefts = m.ids.map(([, box]) => box.left);
-      assert.deepEqual([...lefts].sort((a, b) => a - b), lefts, 'add folder, pill, approvals, bookmark, history, new chat from left to right');
+      assert.deepEqual([...lefts].sort((a, b) => a - b), lefts, 'pill, add folder, approvals, bookmark, history, new chat from left to right');
       assert.ok(m.title.right <= m.ids[0][1].left + 0.5, 'the title ends before the first button');
       assert.equal(m.ids.every(([id, box]) => id === 'pill' || Math.abs(box.width - 28) < 0.1), true, 'every button keeps 28');
       await page.evaluate("document.getElementById('approvals').click(), true");

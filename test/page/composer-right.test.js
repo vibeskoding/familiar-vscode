@@ -157,6 +157,41 @@ test('FC-CMP-07: the ring follows the threshold the host sends (default half) an
   }
 });
 
+test('cache lifetime: the clock is a button that keeps its look and opens the popover by click and by Enter; the choices post only 5m or 1h; Esc closes', { skip }, async () => {
+  const page = await open(900);
+  try {
+    await page.post(SESSION({ clock: { visible: true, state: 'warm', minutes: 42, ttl: '1h' }, ttlSupported: true, ttlSetting: null, ttlLocked: false }));
+    await page.frames();
+    const look = await q(page, "(() => { const c = document.getElementById('cmp-clock'); const s = getComputedStyle(c); const r = c.getBoundingClientRect(); return { tag: c.tagName, bg: s.backgroundColor, border: s.borderTopWidth, h: Math.round(r.height), glyph: c.querySelector('use').getAttribute('href'), text: document.getElementById('cmp-clock-text').textContent, popup: c.getAttribute('aria-haspopup') }; })()");
+    assert.deepEqual(look, { tag: 'BUTTON', bg: 'rgba(0, 0, 0, 0)', border: '0px', h: look.h, glyph: '#ci-clock', text: '42m', popup: 'true' });
+    assert.ok(look.h <= 24, `the clock is no taller than a footer button (${look.h})`);
+    await q(page, "document.getElementById('cmp-clock').click(), true");
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-pop'), true);
+    const text = await q(page, "document.getElementById('cmp-pop').innerText");
+    assert.match(text, /Now: 1 hour/);
+    assert.match(text, /5 minutes/);
+    assert.match(text, /1 hour/);
+    assert.match(text, /Applies from the next request/);
+    const box = await q(page, "(() => { const p = document.getElementById('cmp-pop').getBoundingClientRect(); const f = document.getElementById('cmp-footer').getBoundingClientRect(); return { above: p.bottom <= f.top + 1, inside: p.left >= 0 && p.right <= innerWidth }; })()");
+    assert.deepEqual(box, { above: true, inside: true });
+    await q(page, "document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-pop'), false);
+    await q(page, "document.getElementById('cmp-clock').focus(), true");
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-pop'), true, 'Enter on the focused clock opens it');
+    await page.post(SESSION({ clock: { visible: true, state: 'warm', minutes: 42, ttl: '1h' }, ttlSupported: false }));
+    await page.frames();
+    assert.equal(await q(page, "document.querySelectorAll('#cmp-pop [role=option]').length"), 0, 'a CLI that cannot choose shows no choices');
+    assert.match(await q(page, "document.getElementById('cmp-pop').innerText"), /needs 2\.1\.242 or later/);
+  } finally {
+    await page.close();
+  }
+});
+
 test('working: the clock stays and Stop replaces Send as a filled square, solid coral with a dark square (LC-261)', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION({ working: true, clock: { visible: true, state: 'warm', minutes: 4 } }));

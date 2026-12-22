@@ -217,15 +217,15 @@ for (const width of [320, 400, 600]) {
 }
 
 for (const width of [320, 400, 900]) {
-  test(`N-63: an inline code chip is 17 px high on one line (13 a line plus 2 padding and 2 border) in a 21 px line, at ${width} px`, { skip }, async () => {
+  test(`N-63, chip size: a chip line is 0.9 of its font size, so a one-line chip is 0.9 x size + 4 high (padding and border), under 1.25 x the body size, in a 21 px line, at ${width} px`, { skip }, async () => {
     const page = await open(width, 'dark');
     try {
-      const rects = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
+      const rects = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, size: parseFloat(getComputedStyle(c).fontSize), body: parseFloat(getComputedStyle(c.parentElement).fontSize), line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
       assert.ok(rects.length >= 3, `chips found: ${rects.length}`);
       for (const r of rects) {
-        const lines = Math.round((r.h - 4) / 13);
-        assert.ok(lines >= 1 && Math.abs(r.h - (lines * 13 + 4)) <= 0.5, `a chip of ${r.text.length} characters is ${r.h} px high: not 13 per line plus 4`);
-        if (lines === 1) assert.ok(Math.abs(r.h - 17) <= 0.5, `a one-line chip is ${r.h} px high`);
+        const lines = Math.round((r.h - 4) / (0.9 * r.size));
+        assert.ok(lines >= 1 && Math.abs(r.h - (lines * 0.9 * r.size + 4)) <= 0.5, `a chip of ${r.text.length} characters is ${r.h} px high: not 0.9 x ${r.size} a line plus 4`);
+        if (lines === 1) assert.ok(r.h <= 1.25 * r.body, `a one-line chip is ${r.h} px high, over 1.25 x ${r.body}`);
         assert.equal(r.line, 21);
       }
     } finally {

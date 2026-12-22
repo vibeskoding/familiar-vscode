@@ -23,6 +23,7 @@ const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
+const { codeSizesFor } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
@@ -814,16 +815,44 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
-  // ---------- theme, lifecycle ----------
+  // ---------- code size, theme, lifecycle ----------
+
+  const codeFit = { key: '', canvas: document.createElement('canvas') };
+  /**
+   * Fit the code sizes to the body text by x-height (code-size.js). The key of the fonts is compared first, so a theme change or an unrelated style write costs
+   * two string reads, and a measurement happens once per font change. The sizes are written only when they change: the root style attribute is watched.
+   */
+  function fitCodeSize() {
+    const body = getComputedStyle(el.scroller);
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--familiar-font-mono').trim();
+    const key = `${body.fontFamily}|${body.fontSize}|${mono}`;
+    if (key === codeFit.key || !mono) return;
+    codeFit.key = key;
+    const sizes = codeSizesFor({ bodyFamily: body.fontFamily, bodySize: Number.parseFloat(body.fontSize), codeFamily: mono, canvas: codeFit.canvas });
+    const root = document.documentElement.style;
+    for (const [name, size] of [['--familiar-tx-inline-code-size', sizes && sizes.inline], ['--familiar-tx-code-size', sizes && sizes.block]]) {
+      if (!size) root.removeProperty(name);
+      else if (root.getPropertyValue(name) !== `${size}px`) root.setProperty(name, `${size}px`);
+    }
+  }
 
   build();
-  const themeWatcher = new MutationObserver(() => diagrams.themeChanged());
+  fitCodeSize();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
+  const themeWatcher = new MutationObserver(() => {
+    fitCodeSize();
+    diagrams.themeChanged();
+  });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // A change of the editor font settings arrives as new variables on the root element: fit again.
+  const fontWatcher = new MutationObserver(fitCodeSize);
+  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
     filesAbort.abort();
     themeWatcher.disconnect();
+    fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
     colourer.clear();
@@ -852,14 +881,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
   }
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
-  const digest = mountDigest({ panel, t });
+  const digest = mountDigest({ panel, t, renderMarkdown });
   if (digest) {
     // The inline cards: the host's rows (`digest.state`) and whether the digest is on (`digest.counts`). They send keys and indexes only.
     const cardText = (key, vars) => {
       const text = t(key, vars);
       return text === key ? '' : text;
     };
-    digestCards = createDigestCards({ post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
+    digestCards = createDigestCards({ renderMarkdown, post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
     const cardHandlers = { 'digest.state': (msg) => digestCards.onState(msg.rows), 'digest.counts': (msg) => digestCards.onCounts(msg) };
     window.addEventListener('message', (event) => {
       const msg = event.data;

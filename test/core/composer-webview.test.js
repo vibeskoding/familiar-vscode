@@ -1539,3 +1539,71 @@ test('a bubble the page drew for a message the host held after all is taken away
   t.host({ v: V, type: 'input.pending', items: [{ clientId, state: 'sending', text: 'raced' }] });
   assert.deepEqual(t.transcriptCalls.map((c) => [c[0] === clientId, c[1], c[2]]).at(-1), [true, 'sending', 'raced']);
 });
+
+test('the cache lifetime popover (clock): the lifetime now, the two choices with their cost, the scope; a choice posts only "5m" or "1h"; Enter works; Esc closes', () => {
+  const t = load();
+  const clock = (ttl, minutes = 42, state = 'warm') => ({ visible: true, state, minutes, ttl });
+  t.host(SESSION({ clock: clock('1h') }));
+  t.el('clock').emit('click');
+  const text = t.el('pop').textContent;
+  assert.equal(t.el('pop').hidden, false);
+  assert.match(text, /Prompt cache lifetime/);
+  assert.match(text, /Now: 1 hour/);
+  assert.match(text, /Cache writes cost 1\.25 times the input price/);
+  assert.match(text, /Cache writes cost 2 times the input price; reads cost the same/);
+  assert.match(text, /Applies from the next request, to every session on this computer/);
+  assert.match(text, /Not chosen yet: 1 hour on a subscription within plan usage, otherwise 5 minutes/, 'no setting yet says what the default is');
+  const rows = () => t.el('pop').querySelectorAll('[role="option"]');
+  assert.deepEqual(rows().map((r) => r.children[1].textContent), ['5 minutes', '1 hour']);
+  rows()[0].emit('click');
+  assert.equal(t.posted('composer.cacheTtl')[0].ttl, '5m');
+  assert.equal(t.el('pop').hidden, true, 'a choice closes the popover');
+  // With a setting: the chosen row is marked, no default line; Down then Enter chooses the next row.
+  t.host(SESSION({ ttlSetting: '5m', clock: clock('5m', 3, 'cooling') }));
+  t.el('clock').emit('click');
+  assert.doesNotMatch(t.el('pop').textContent, /Not chosen yet/);
+  assert.match(t.el('pop').textContent, /Now: 5 minutes/);
+  assert.equal(rows()[0].dataset.current, 'true');
+  assert.equal(rows()[1].dataset.current, undefined);
+  const popKey = (k) => t.el('pop').emit('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
+  popKey('ArrowDown');
+  popKey('Enter');
+  assert.equal(t.posted('composer.cacheTtl')[1].ttl, '1h');
+  t.el('clock').emit('click');
+  popKey('Escape');
+  assert.equal(t.el('pop').hidden, true);
+  // A click on the open clock closes it.
+  t.el('clock').emit('click');
+  t.el('clock').emit('click');
+  assert.equal(t.el('pop').hidden, true);
+  assert.equal(t.posted('composer.cacheTtl').length, 2, 'closing posts nothing');
+});
+
+test('the cache lifetime popover is read-only, with an honest line and no choices, when the CLI cannot choose it or an environment variable pins it; unknown lifetime is said', () => {
+  const t = load();
+  t.host(SESSION({ ttlSupported: false, clock: { visible: true, state: 'warm', minutes: 4, ttl: '5m' } }));
+  t.el('clock').emit('click');
+  assert.match(t.el('pop').textContent, /Now: 5 minutes/);
+  assert.match(t.el('pop').textContent, /cannot choose the lifetime \(it needs 2\.1\.242 or later\)/);
+  assert.equal(t.el('pop').querySelectorAll('[role="option"]').length, 0);
+  assert.equal(t.posted('composer.cacheTtl').length, 0);
+  t.el('clock').emit('click');
+  t.host(SESSION({ ttlLocked: true, clock: { visible: true, state: 'warm', minutes: 4, ttl: '5m' } }));
+  t.el('clock').emit('click');
+  assert.match(t.el('pop').textContent, /An environment variable sets the lifetime/);
+  assert.equal(t.el('pop').querySelectorAll('[role="option"]').length, 0);
+  t.el('clock').emit('click');
+  t.host(SESSION({ clock: { visible: true, state: 'warm', minutes: 5, ttl: null } }));
+  t.el('clock').emit('click');
+  assert.match(t.el('pop').textContent, /Shown after the next reply/);
+});
+
+test('the cache lifetime popover follows the footer: a new lifetime from the next request redraws it while it is open', () => {
+  const t = load();
+  t.host(SESSION({ ttlSetting: '1h', clock: { visible: true, state: 'warm', minutes: 60, ttl: '1h' } }));
+  t.el('clock').emit('click');
+  assert.match(t.el('pop').textContent, /Now: 1 hour/);
+  t.host(SESSION({ ttlSetting: '5m', clock: { visible: true, state: 'warm', minutes: 5, ttl: '5m' } }));
+  assert.match(t.el('pop').textContent, /Now: 5 minutes/);
+  assert.equal(t.el('pop').querySelectorAll('[role="option"]')[0].dataset.current, 'true');
+});

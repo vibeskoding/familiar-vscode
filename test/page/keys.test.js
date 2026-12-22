@@ -157,3 +157,20 @@ test('the host asks the page to toggle History and the page answers by opening a
     await page.close();
   }
 });
+
+test('in a popover Space runs the highlighted row when focus is on a row, but types a space in the filter field', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-mode').click(), true");
+    await press(page, '#cmp-pop', { key: 'ArrowDown' });
+    await press(page, '#cmp-pop', { key: ' ' });
+    assert.deepEqual(page.sent.map((m) => [m.type, m.mode]), [['composer.mode', 'plan']]);
+    assert.equal(await popOpen(page), false);
+    page.sent.length = 0;
+    await press(page, '#cmp-text', { key: 'k', ctrlKey: true });
+    assert.equal(await press(page, '.cmp-filter', { key: ' ' }), false, 'the filter keeps its space');
+    assert.deepEqual(types(page), []);
+  } finally {
+    await page.close();
+  }
+});

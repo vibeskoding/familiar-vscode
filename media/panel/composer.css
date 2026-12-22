@@ -477,6 +477,7 @@
   padding: 0;
   padding-inline: var(--familiar-cmp-row-inset);
   overflow-y: auto;
+  scroll-padding-block: var(--familiar-cmp-edge-fade);
   scrollbar-gutter: stable;
   list-style: none;
   display: grid;

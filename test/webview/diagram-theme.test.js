@@ -6,7 +6,7 @@ const { COLOURS, SIZES } = require('../../src/core/diagram-tokens');
 const tokens = require('../../src/core/panel-tokens');
 
 const reader = (values) => (name) => values[name] || '';
-const DARK = { 'dg-bg': '#1C1D1E', 'dg-node-fill': '#2A2B2C', 'dg-node-border': '#7E7E7F', 'dg-text': '#BFBFBF', 'dg-line': '#7E7E7F', 'dg-actor-line': '#7E7E7F', 'dg-signal': '#BFBFBF', 'dg-note-fill': '#2A2B2C', 'dg-note-border': '#7E7E7F', 'dg-font-size': '14px', 'chat-font-family': '"Segoe UI", sans-serif' };
+const DARK = { 'dg-bg': '#1C1D1E', 'dg-node-fill': '#2A2B2C', 'dg-node-border': '#7E7E7F', 'dg-text': '#BFBFBF', 'dg-line': '#7E7E7F', 'dg-actor-line': '#7E7E7F', 'dg-signal': '#BFBFBF', 'dg-note-fill': '#2A2B2C', 'dg-note-border': '#7E7E7F', 'dg-font-size': '14px', 'font-sans': '"Segoe UI", sans-serif' };
 
 test('themeVariables: every mapped variable is filled from its token; the reference mapping of the measured table holds', () => {
   const v = themeVariables(reader(DARK), true);
@@ -40,9 +40,9 @@ test('every token the theme reads exists, with a theme-variable fallback; the da
 });
 
 test('fontFamily: a clean list passes; anything with a brace, a semicolon, a url or nothing falls back to sans-serif', () => {
-  assert.equal(fontFamily(reader({ 'chat-font-family': "-apple-system, 'Segoe UI', sans-serif" })), "-apple-system, 'Segoe UI', sans-serif");
-  assert.equal(fontFamily(reader({ 'chat-font-family': 'x; background: url(https://evil.test/f)' })), 'sans-serif');
-  assert.equal(fontFamily(reader({ 'chat-font-family': 'a}b' })), 'sans-serif');
+  assert.equal(fontFamily(reader({ 'font-sans': "-apple-system, 'Segoe UI', sans-serif" })), "-apple-system, 'Segoe UI', sans-serif");
+  assert.equal(fontFamily(reader({ 'font-sans': 'x; background: url(https://evil.test/f)' })), 'sans-serif');
+  assert.equal(fontFamily(reader({ 'font-sans': 'a}b' })), 'sans-serif');
   assert.equal(fontFamily(reader({})), 'sans-serif');
 });
 

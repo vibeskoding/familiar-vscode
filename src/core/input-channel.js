@@ -8,7 +8,8 @@
 //   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
 //     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
-//   7 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
+//   7 the only write into a session that waits is `answer` (decision D-9a): one key of the closed table of answer-keys.js, after two pre-flights;
+//   8 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
 //     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
 // Attach lifetime (owner rule 2026-12-22: Familiar never changes another client's layout): a shared session lays out at the smallest size
 // among its attached clients, so the terminal exists only while an operation of the session is in flight (a send, a stop, a mode press)
@@ -24,6 +25,7 @@ const frames = require('./input-frames');
 const logic = require('./composer-logic');
 const ids = require('./ids');
 const probes = require('./input-probe');
+const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES } = require('./input-delivery');
 
 /**
@@ -60,6 +62,10 @@ const STEP_POLL_MS = 500;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
+/** After an answer key is written: how long to wait for the call's result or for the row to leave the prompt. Past it the answer is `unconfirmed` and nothing is written again. */
+const ANSWER_CONFIRM_MS = 3000;
+/** The whole answer: row 3 s, open 5 s, settle 0.4 s, row and transcript 3 s each, confirm 3 s, with room to spare. */
+const ANSWER_MAX_MS = 18000;
 const TRACK_POLL_MS = 1000;
 
 const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
@@ -110,6 +116,7 @@ class InputChannel {
     this.known = new Map();
     this.inflight = new Map();
     this.flushAfter = new Set();
+    this.answering = new Set();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
 
@@ -602,6 +609,46 @@ class InputChannel {
     }
   }
 
+  // ---------- answering a prompt (D-9a) ----------
+
+  /**
+   * The ONE write into a session that waits for an answer (decision D-9a). `planned` is `{ frame, precondition }` from `planAnswer`: the frame must
+   * be an entry of the closed table of answer-keys.js. `preflight({ maxAgeMs })` re-reads the session and resolves `{ ok, reason?, jobId? }`;
+   * it runs before anything is attached and again right before the byte is written, inside the session's chain, and the key goes out only when
+   * both say ok and the second one read the very job the terminal is attached to. `confirm()` resolves true once the prompt is gone; it is polled
+   * for ANSWER_CONFIRM_MS. One key per call, never repeated here: a key that is not confirmed ends `unconfirmed` and the caller must run a new
+   * pre-flight (a new call) to send another. One answer per session at a time. Resolves `{ status }`: `answered`, `unconfirmed` (written, not
+   * confirmed), `refused` with a `reason` (nothing written), `noLive` or `failed` (nothing written).
+   */
+  async answer(sessionId, planned, { preflight, confirm } = {}) {
+    if (!planned || !planned.precondition || !isAnswerFrame(planned.frame) || typeof preflight !== 'function' || typeof confirm !== 'function') return refused('frame');
+    if (this.answering.has(sessionId)) return refused('busy');
+    this.answering.add(sessionId);
+    const wrote = { done: false };
+    try {
+      const result = await this.using(sessionId, () => this.serial(sessionId, () => this.bounded((job) => this.answerHeld(sessionId, planned, { preflight, confirm }, job, wrote), ANSWER_MAX_MS)));
+      return result.status === 'failed' && wrote.done ? { status: 'unconfirmed' } : result;
+    } finally {
+      this.answering.delete(sessionId);
+    }
+  }
+
+  async answerHeld(sessionId, planned, { preflight, confirm }, job, wrote) {
+    const first = await preflight({ maxAgeMs: POLL_AGE_MS });
+    if (!first.ok) return refused(first.reason || 'stale');
+    const got = await this.ensure(sessionId, { maxAgeMs: POLL_AGE_MS });
+    if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+    // The settle is over: read the prompt again, strictly fresh, right before the byte. The terminal must be attached to the job that was read.
+    const last = await preflight({ maxAgeMs: 0 });
+    if (!last.ok) return refused(last.reason || 'stale');
+    if (last.jobId !== got.entry.jobId) return refused('session');
+    if (job.cancelled) throw CANCELLED;
+    got.entry.terminal.write(planned.frame);
+    wrote.done = true;
+    const gone = await this.until(() => confirm(), ANSWER_CONFIRM_MS, POLL_MS);
+    return { status: gone ? 'answered' : 'unconfirmed' };
+  }
+
   // ---------- stopping and modes ----------
 
   /** Stop the turn: Esc, confirmed by an interrupt record or by the agent leaving `working`; Esc once more after 1 s. Resolves `stopped`, `unconfirmed` or `noLive`. */
@@ -777,5 +824,5 @@ class InputChannel {
 }
 
 module.exports = {
-  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
+  InputChannel, STATES, SETTLE_MS, READY_FLOOR_MS, CONFIRM_MS, ANSWER_CONFIRM_MS, ANSWER_MAX_MS, FLUSH_MS, ROW_MS, OPEN_MS, SEND_MAX_MS, DIALOG_WAIT_MS, STEP_MAX_MS, STOP_RETRY_MS, TRACK_POLL_MS, isDialog, isWaiting,
 };

@@ -388,6 +388,61 @@ test('typing a slash opens the menu and follows the text as its filter; typing "
   assert.deepEqual(t.posted('composer.command').at(-1), { id: 'btw', text: 'why that file', type: 'composer.command' });
 });
 
+test('Enter on a command typed in full sends it, whether or not the session\'s command list has arrived yet: /exit never depends on that race', () => {
+  for (const names of [[], ['exit', 'quit', 'context'], ['context']]) {
+    const t = load();
+    live(t);
+    t.host({ v: V, type: 'composer.commands', names });
+    t.type('/exit');
+    t.key('Enter');
+    assert.deepEqual(t.posted('composer.send').map((m) => m.text), ['/exit'], `commands ${JSON.stringify(names)}: /exit is sent, not completed in the box`);
+    assert.equal(t.el('text').value, '', 'the box is empty after the send');
+  }
+  // A menu row that the filter happens to match ("Compact conversation, frees up complex items" squashes to "...complexitems...") is not what Enter does for a whole command.
+  const rowed = load();
+  rowed.host(SESSION());
+  const menu = MENU();
+  menu.sections[1].rows[0].hint = 'Frees up complex items of context';
+  rowed.host(menu);
+  rowed.type('/exit');
+  assert.ok(rowed.el('pop').querySelectorAll('[role="option"]').length > 0, 'a menu row matches the filter');
+  rowed.key('Enter');
+  assert.deepEqual(rowed.posted('composer.send').map((m) => m.text), ['/exit']);
+  // The arrow keys make the highlighted row the user's choice: Enter then runs it, as before.
+  const chosen = load();
+  live(chosen);
+  chosen.host({ v: V, type: 'composer.commands', names: ['exit', 'exit-plan'] });
+  chosen.type('/exit');
+  chosen.el('text').emit('keydown', { key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
+  chosen.key('Enter');
+  assert.equal(chosen.posted('composer.send').length, 0, 'a row chosen with the arrow keys is completed, not sent');
+  assert.equal(chosen.el('text').value, '/exit-plan ');
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.commands', names: ['security-review'] });
+  t.type('/sec');
+  t.key('Enter');
+  assert.equal(t.el('text').value, '/security-review ', 'a part of a command is still completed by Enter');
+  assert.equal(t.posted('composer.send').length, 0);
+});
+
+test('/exit and /quit are sent whatever the page knows of the session: before the first session state, read only, waiting; a message is still held back in those states', () => {
+  for (const state of [undefined, { live: false }, { readOnly: true, holder: 'terminal' }, { waiting: true }]) {
+    for (const text of ['/exit', ' /quit ']) {
+      const t = load();
+      if (state) t.host(SESSION(state));
+      t.type(text);
+      t.key('Enter');
+      assert.deepEqual(t.posted('composer.send').map((m) => m.text), [text], `${JSON.stringify(state)}: ${text} reaches the host, which closes the tab`);
+    }
+    const held = load();
+    if (state) held.host(SESSION(state));
+    held.type('/exiting now');
+    held.key('Enter');
+    assert.equal(held.posted('composer.send').length, 0, `${JSON.stringify(state)}: anything else is still held back`);
+  }
+});
+
 test('/btw is sent to the host without a delivery bubble (it never becomes a message of the session)', () => {
   const t = load();
   live(t);

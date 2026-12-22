@@ -187,7 +187,7 @@ test('LV-04 todo dock: a new task list and a changed task state show within the 
 });
 
 const CARD = {
-  id: '17660000000000000001-1', kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build', terminalOnly: false,
+  id: '17660000000000000001-1', kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build',
   title: 'Run this command?', input: 'rm -rf build', risks: [], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }], fields: [],
 };
 

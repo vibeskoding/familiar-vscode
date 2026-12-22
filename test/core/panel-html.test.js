@@ -163,8 +163,8 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 29, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, the diagram expand and copy-sheets glyphs and our own quote glyph');
-  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
+  assert.equal(Object.keys(icons.ICONS).length, 30, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, the diagram expand and copy-sheets glyphs and our own quote glyph and the Agents popup\'s back arrow');
+  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote', 'arrow-left']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 

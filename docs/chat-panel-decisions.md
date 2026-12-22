@@ -47,7 +47,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Links | Only http, https and mailto, with no credentials, no control or bidi characters, at most 2,048 characters; checked in the page and again in the host. | Transcript text is untrusted. |
 | Diagrams | `@mermaid-js/tiny` copied to `dist/webview/mermaid.js`, loaded by a nonce'd script on the first diagram; the result is shown as a `data:` image. Mermaid creates temporary style elements and attributes that the page's policy refuses (the browser logs `style-src` reports from `mermaid.js`); the image is complete and correct, and the policy is not widened. | A widening to `'unsafe-inline'` is refused (O-2). Options if the console noise matters: draw in a sandboxed frame (needs `frame-src`, a new `EXTRA_DIRECTIVES` entry) or filter. |
 | Code colour | highlight.js core plus 24 language files loaded when first needed, coloured from the theme's symbol colours (`--vscode-symbolIcon-*`): the page has no editor token colours (spike risk R7). Colours differ a little from the editor. | The product designer may choose another mapping. |
-| Code size | Calibrated at run time from the x-height of the body and editor fonts (OD-7): 0.875 of body, the line pitch fixed at 16. Proven by `test/webview/glyph-box.test.js` (ratio 0.867 to 0.875 on five fonts at pixel ratios 1 and 2). | A font-size number cannot hold the ratio on every font. |
+| Code size | Fixed at 12.25 px, 0.875 of the 14 px body, on the fixed mono stack (inline code in running text 13 px, 0.93, from two captures with an inline advance of 14 device px); the line pitch is fixed at 16 (2026-12-22, spec-font LC-TYPE-04: reference mono advance 7.36 to 7.4 px a character). Supersedes the OD-7 x-height calibration, which existed only because the editor's own font varied. Proven by `test/page/glyph-box.test.js` (ratio 0.83 to 0.92 at pixel ratios 1 and 2). | The family no longer varies, so a number holds the ratio; a width over many characters is more exact than the x-height. |
 | Bookmarks | Three fields per reply in `globalState` (key `familiar.bookmarks`), no limit on their number (owner rule, 2026-12-22); the host accepts only ids on the active chain. The Bookmarks pane list and the picker are epic E7. | FC-BMK-13. |
 
 **Fix round (2026-12-22, after the appsec and tech-lead reviews).**
@@ -132,6 +132,8 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 **Decision.** While the agents listing says `status: waiting`, a `waitingFor` value, or state `blocked`, the channel writes no paste, no CR, no Enter, no Ctrl+U and no Shift+Tab; a send is refused with reason `waiting`, the box keeps its text, and the composer says "The session is waiting for an answer" and offers the terminal step. The row is read again after the settle and before the second write of a retry. Esc (Stop) stays allowed. The `/add-dir` trust answer is Enter only when the session was not waiting before the paste and the row then says exactly `dialog open`.
 
 **Why.** Enter in a permission, plan, question or sandbox prompt picks the highlighted option; a message typed while one is open could approve it. Checked on the real CLI (2.1.348, own haiku session with a forced permission prompt, row `blocked` / `waiting` / `permission prompt`): send, Shift+Tab and add-dir wrote 0 bytes.
+
+**Amended 2026-12-22 by D-9a** (owner order): one narrow exception exists, an answer key written after a click on a card. Everything above stays for every other write.
 
 ## D-10. The command-list probe and the mode step are host decisions (2026-12-22)
 
@@ -400,6 +402,24 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 **Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).
 
+## D-9a. One answer key may reach a waiting session, after a click on its card (2026-12-22, owner order; amends D-9)
+
+**Owner order (2026-12-22, translated).** "The Familiar chat panel must be able to do approvals just like the terminal. Don't be silly. A user must not have to open the terminal just to approve." The plan is `docs/chat-panel/plan-e5b.md` with the evidence in `docs/chat-panel/spikes/confirmations.md`.
+
+**Decision (O-1 approved, narrowly).** A write into a waiting session is allowed only when all of these hold: it is caused by one click of the user on a card of that session that shows the exact request; it is one key from the closed table `ANSWER_KEYS` (`src/core/answer-keys.js`); the pre-flight of the answer gateway passed at that moment (a fresh row says the session waits for that kind of prompt, the transcript has exactly one unresolved call with the card's id and fingerprint, and for a digit the label layout was verified); it is sent once per card; it is never sent on a timer, on a retry that did not re-check, or from text of the page or of the session. Everything else in D-9 stays: no paste, no CR typed for a message, no Ctrl+U, no Shift+Tab into a waiting session; Esc (Stop) stays allowed. A card click is the user's answer to a question the CLI asked: it sends no text, no draft, no message and no slash command, so it is not an injected prompt (wave 3 rule). The setting `familiar.cards.keyAnswers` turns the gateway into a no-op.
+
+**Why.** Without it a prompt that is already open and has no hook request (after a reload, a session started elsewhere, a non-tool dialog) is answerable only in the terminal, which the owner rejected. Option (c) of the plan, any dialog and any key, stays refused.
+
+**Residual risk accepted (plan R-8).** A terminal user pressing in the same millisecond: the second key meets a closed dialog or the next prompt; the pre-flight and the verification after the key bound it, and it is documented.
+
+## D-9b. The other owner answers of E5b (2026-12-22, owner order, recorded by the orchestrator)
+
+| Id | Answer |
+|---|---|
+| O-2 | The 23 interactive TUI pages get a read-only mirror and a Close (Esc) button, not full answers. |
+| O-3 | A gate that exists before a session does (workspace trust, first run, custom API key, `/login`) gets a setup card that runs the step in a visible terminal titled for the step. No blind keys. |
+| O-4 | See D-9c. |
+
 ## Mermaid box and separate diagram panel (2026-12-22, owner: "Mermaid, clean, can be enlarged in a separate panel")
 
 | Part | Decision | Why |
@@ -423,3 +443,49 @@ The cards sit in their own region directly above the composer (with the Needs yo
 | Changes view: 1,000 files and a notice about the rest; drop of at most 500 sessions; 20,000 indexed files; 2,000 command names; 200-character chip names, queries and command text | No limit |
 
 Kept, each a technical safeguard that refuses nothing: syntax colouring of blocks up to 2,000 characters only (appsec F-4: one synchronous highlight call, cost grows with the square of the length; the contract says 4,000, the measured 400 ms at that size is why the code keeps 2,000; a longer block draws as plain code in the same box, and colouring in idle slices is not possible because highlight.js 11 has no incremental call and cutting a block would colour a multi-line comment or string wrongly), the one-line display cut of titles and labels in the trees and dialogs (`text.cleanDisplay`, 200 characters, a hygiene rule for untrusted text), and the wire ceilings of the protocol (64 Mi characters, 100,000 items) that only stop a corrupt message.
+
+## D-9c. Approval cards for terminal sessions: environment plugin, read-only notice, no global write (2026-12-22, owner order, orchestrator decisions O-4a to O-4d)
+
+**Owner order (2026-12-22, translated).** A write to the global settings file is allowed in principle, but it should be possible inside the extension, the way the vendor's extension does it. Spike: `docs/chat-panel/spikes/hook-in-extension.md`.
+
+| Id | Decision |
+|---|---|
+| O-4a | Accepted: sessions started in a terminal that Visual Studio Code opens get the approval hook through `CLAUDE_CODE_PLUGIN_DIRS` (CLI 2.1.280 and later), set with the extension's environment variable collection. The plugin folder is `terminal-plugin` in the extension's own storage; nothing is written to `~/.claude/settings.json` or any file the user maintains. |
+| O-4b | External terminals and the vendor's panel get a read-only card ("This request is waiting in the terminal where the session started"): the request is shown, nothing can be pressed, nothing is written. Reviewed again after a month. R5 (a write to the global settings file) is not built. |
+| O-4c | Minimum CLI 2.1.280. An older CLI gets no variable and one note. Windows gets none either: the hook is not built there (security finding F-4). |
+| O-4d | The setting `familiar.cards.terminalSessions` (machine scope, default off) and the first-run question (asked once, when the first panel tab opens) switch it on; it applies to new terminals only. The command **Familiar: Stop Approval Cards in Terminals** turns the setting off, clears the variable and removes the folder. |
+
+**AR-1 exception.** The lint of the copy tables refuses every string that names the terminal as the place to answer. The R4 line names the terminal as where the request waits, so it is one separate key, `card.terminal.waiting`, listed as the only exception in `test/core/copy-lint.test.js`; the test fails for a second exception, for a changed text and for use of the key outside the read-only card.
+
+**Acknowledgement (review F-10).** The hook of the terminal plugin is loaded by every `claude` run in an editor terminal, including scripts and `claude -p`. A window with no tab for the session cannot answer, and the CLI would have denied at once, so the plugin's hook carries an acknowledgement bound of 2 s (`TERMINAL_ACK_MS`, the last hook argument). The window that has a tab for the request's session writes a signed `ack/<id>` file when it draws the card (signature over `familiar-ack-v1`, the request id and the SHA-256 of the request bytes, so a forged ack, one for another request or other bytes, a decision signature and a link are all ignored); another window with no tab writes nothing. Without a valid ack within the bound the hook ends with no output (event reason `noack`) and removes its request, so the terminal or the `-p` default stays in charge. After an ack the wait is the usual 10 minutes. The bound is the only limit: a host that needs longer than 2 s to see the request loses the card for that request, and the terminal dialog answers it. Sessions Familiar starts itself keep the old behaviour (no bound, the hook waits for a window that returns), because they have no ack argument. A request that arrives while no tab exists (a closed tab, a reload) now falls open after 2 s for terminal sessions.
+
+**What stays until a terminal restarts.** The collection is not persistent: it lives while the extension is active. Disabling or uninstalling the extension, turning the setting off or running the stop command removes the variable from terminals opened afterwards. A terminal that was open keeps its value until it is restarted; its sessions then load a plugin folder that may be gone, which the CLI reports as a non-blocking hook error, and the terminal dialog stays in charge. The same holds for a hostile repository whose `disableAllHooks` is true: the hook does not run and the terminal dialog stays.
+
+**Not covered.** A session whose process was started outside an editor terminal, or by the vendor's panel (R4 only), a background job started with `/bg` from such a terminal (the variable is carried or not: not tested), and Windows.
+
+**Undo.** `git revert` the B6 commits; for a user: the stop command.
+**The popup's three views (2026-12-22, orchestrator decision A + B after the owner's eleven captures; contract section 19, LC-320 to LC-336).**
+
+| Part | Decision | Why |
+|---|---|---|
+| Frame | 520 wide (the trace view 1000), top-anchored 8.3 under the header and growing down to a limit 8.3 above the bottom, radius 7, a 50 % black overlay over the whole panel. A panel narrower than 568: the dialog is the panel minus 16 (our rule, LC-333; the reference narrow state is not captured). | Sampled values of the captures. |
+| List | Title and "{n} agents" subtitle; the main agent row (session name, "Main agent · model · tokens in context"); the agents as a tree (line at 21.8, a curved tick to each dot) on a 51 pitch with the status word and, at the right, the time over the tokens; a divider and "{n} background tasks" with the command as title and "shell". | LC-324 to LC-327. |
+| Detail | A separate view with a back arrow: status, time and tokens; type, model and mode; the report clamped to five lines (Show more, Show as written); a collapsible Prompt; the number of tool calls; "Open transcript" pinned at the bottom. A command: the Output box (384 high, its end kept in view by `column-reverse`, no script or layout read) and Stop. The main agent: a summary. | LC-328 to LC-331. |
+| Trace | "Open transcript" widens the dialog: the prompt clamped to three lines, the agent's tool calls drawn by the transcript's own group renderer (100 calls a page, "Show N earlier tool calls"), the report and its time; the footer button there is "Open in editor", which opens the agent's own `agent-*.jsonl` with `vscode.open` (streamed by the editor, no text copied into the extension; set read-only for the session when the editor has the command). | LC-332; the paging rule of `fix/no-limits`. |
+| Stop | Disabled, with its reason and a link that opens the terminal, for an agent and for a background command. | The CLI has no per-agent or per-task stop outside its terminal screen (`claude stop` ends the whole job, killing every agent and command); our own fallback (FC-AGT-03 is class "ours", no owner decision covers it), kept disabled until a per-task stop is proven by the spike SPK-P4 (own haiku sessions, temporary HOME). Needed to enable it: a CLI verb or a documented key for one task (SPK-P4), then a write through the existing guarded input channel (never into a waiting session). |
+| Colours | The sampled dark values are `FIXED` entries `agt-*` in `panel-tokens.js`, each with a theme variable as its fallback in `agents-tokens.js`. | Wave 3 colour rule. |
+
+**Data behind the detail (verified against the real files of CLI 2.1.353, shapes only).**
+
+| Field | Source | State |
+|---|---|---|
+| Status, time, tokens (finished) | final `<task-notification>` usage, else the launch or foreground result, else the agent's own file | exists; the running token figure is the context size of the agent's last reply (the CLI's total could not be reproduced) |
+| Agent type, description | `subagent_type` and `description` of the call, `agent-*.meta.json` (`agentType`, `description`, `toolUseId`) | exists |
+| Model | `message.model` of the agent's replies (the label drops the `claude-` prefix, as the composer's) | exists; absent for an agent that has not replied (left out with its dot) |
+| Mode | "background" when the call had `run_in_background` | exists; the foreground word of the reference is not observed, so none is shown |
+| Report | the agent's last text; shown once the agent is no longer running | exists |
+| Prompt, tool calls | first user record, tool_use blocks and their results | exists |
+| Main agent's model and tokens in context | the composer's session facts (`model`, `tokens.used`) | exists |
+| Shell output | the task's `<id>.output` file (read-only, last 64 KiB, grows on request) | exists while the CLI keeps the file |
+| Permission mode of an agent | not found in any sub-agent record | **missing**: would need the CLI to write it; shown nowhere |
+| Stop for one task | none | **missing**, see Stop |

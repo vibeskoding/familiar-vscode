@@ -91,11 +91,24 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    * host for it the first time and answers a data URL when it is ready); until then, and for a picture the transcript does not hold, it is an empty box.
    */
   function attachChip(item, n, inline) {
-    const url = ui.picture ? ui.picture(item.i, n) : undefined;
-    const thumb = h('span', { class: `thumb${url ? ' has-img' : ''}`, 'aria-hidden': 'true', 'data-pic': `${item.i}:${n}` });
+    return chipNode(n, inline, ui.picture ? ui.picture(item.i, n) : undefined, `${item.i}:${n}`);
+  }
+
+  /** A picture chip: its thumbnail box (with the image when `url` is known) and its numbered label; `pic` names the box for the page's later thumbnails. */
+  function chipNode(n, inline, url, pic) {
+    const thumb = h('span', { class: `thumb${url ? ' has-img' : ''}`, 'aria-hidden': 'true', 'data-pic': pic });
     if (url) thumb.append(h('img', { class: 'thumb-img', src: url, alt: '' }));
     // A button: a click or Enter opens the picture larger in the image viewer (the host reads the bytes; the picture may be gone, the viewer says so).
     return h('button', { type: 'button', class: `chip${inline ? ' inline' : ''}`, 'data-act': 'view-image', 'data-n': String(n), 'aria-label': t('trn.attach.open', { n }), title: t('trn.attach.open', { n }) }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
+  }
+
+  /**
+   * The text of a message that waits to be sent, as nodes: the same view as a sent one (mentions, no wrapper lines), and each `[Image #N]` of a picture
+   * the box held as a chip with its thumbnail, from `pics` (number to data URL, the box's own thumbnails; a missing one leaves the empty box). O(length).
+   */
+  function pendingParts(text, pics) {
+    const count = Math.max(0, ...Object.keys(pics || {}).map(Number));
+    return messageImages.segments(viewText(String(text)), count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, pics[part.image], undefined)]));
   }
 
   /** `text` as strings and `mention` spans: each file mention is its own chip, the rest stays text. O(length). */
@@ -496,7 +509,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return el;
   }
 
-  return { render, clock, reachUser };
+  return { render, clock, reachUser, pendingParts };
 }
 
 module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, COLLAPSE_ABOVE_LINES };

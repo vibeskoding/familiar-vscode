@@ -9,7 +9,7 @@ body.dgv {
   overflow: hidden;
   background: var(--familiar-bg);
   color: var(--familiar-fg);
-  font-family: var(--familiar-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-font-size);
 }
 
@@ -128,6 +128,6 @@ body.dgv {
   padding: var(--familiar-dgv-source-pad);
   overflow: auto;
   background: var(--familiar-code-bg);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   tab-size: 4;
 }

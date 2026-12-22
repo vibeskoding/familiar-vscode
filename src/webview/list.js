@@ -250,7 +250,9 @@ class VirtualList {
     const el = this.drawn.get(hold.index);
     if (!entry || !el || el.__rev !== entry.rev) return;
     this.hold = undefined;
-    const target = this.fen.prefix(hold.index) - hold.top;
+    // The rows start `lead` px into the scrolled content (padding of the scroller under a header or above a dock): 0 when there is none.
+    const lead = this.spacer.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
+    const target = lead + this.fen.prefix(hold.index) - hold.top;
     const end = this.scroller.scrollHeight - this.scroller.clientHeight;
     if (this.stick && target >= end - STICK_PX) return;
     // The reader acted on this item: the view stays on it, even at the end (the stick is let go; it comes back when the view reaches the end again).

@@ -4,6 +4,9 @@ const path = require('path');
 const { createFake, installFake, createContext } = require('./fake-vscode');
 const { waitFor } = require('./harness');
 const { tempDir } = require('../core/helpers');
+const spoolAuth = require('../../src/core/spool-auth');
+
+const KEYS = spoolAuth.generateKeys();
 
 const DOCS = path.resolve('work-docs');
 const OTHER = path.resolve('work-other');
@@ -50,6 +53,8 @@ function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions 
   const configDir = configDirOption || path.join(tempDir('test-panel-config-'), 'claude');
   if (extension) context.extension = extension;
   const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readEdits, input, starter, cli, allSessions, index, configDir, diffOptions, gitOptions });
+  // The context has no secret storage, so the panel reads no key; the cards get the test pair at once (a pair the tests can check signatures against).
+  panels.cards.setKeys(KEYS);
   const subscriptions = panels.register();
   const events = [];
   subscriptions.push(panels.onDidEmit((e) => events.push(e)));
@@ -75,4 +80,4 @@ function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions 
 }
 
 
-module.exports = { setup, sid, DOCS, OTHER, NOW, MIN };
+module.exports = { setup, sid, KEYS, DOCS, OTHER, NOW, MIN };

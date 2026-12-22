@@ -97,8 +97,12 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
   });
 
   it('a session held by a terminal of THIS window opens read-only too, and no second terminal is made', async () => {
-    const terminal = vscode.window.createTerminal({ name: 'held-session', shellPath: process.execPath, shellArgs: ['-e', IDLE] });
+    // process.execPath is the editor's own binary: without ELECTRON_RUN_AS_NODE it starts another editor window process and exits at once (code 0),
+    // and VS Code then closes the terminal, so the test's own terminal vanished before the assertion (about 40 % of runs, wave 3 QA, 2026-12-22).
+    // With it the process is a plain idle Node that stays until the terminal is disposed.
+    const terminal = vscode.window.createTerminal({ name: 'held-session', shellPath: process.execPath, shellArgs: ['-e', IDLE], env: { ELECTRON_RUN_AS_NODE: '1' } });
     listHeld(await waitFor('the terminal process', async () => terminal.processId, { timeoutMs: TERMINAL_BOUND_MS }));
+    await waitFor('the terminal to stay open with its process running', async () => terminal.exitStatus === undefined && vscode.window.terminals.includes(terminal), { timeoutMs: TERMINAL_BOUND_MS });
     await vscode.commands.executeCommand('familiar.refresh');
     await opensReadOnly();
     assert.deepEqual(vscode.window.terminals.map((t) => t.name), ['held-session'], 'no second terminal');

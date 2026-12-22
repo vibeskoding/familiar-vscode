@@ -55,7 +55,7 @@ const pixels = (value) => {
 
 /** The font list of the chat text, or the generic sans family when the page gave none or one that holds anything else. */
 function fontFamily(read) {
-  const value = (read('chat-font-family') || '').trim();
+  const value = (read('font-sans') || '').trim();
   return value && FONT_LIST.test(value) ? value : FALLBACK_FONT;
 }
 

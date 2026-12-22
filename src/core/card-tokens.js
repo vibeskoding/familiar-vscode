@@ -34,7 +34,6 @@ const SIZES = Object.freeze({
   'crd-scrollbar-width': '5px',
   'crd-scrollbar-radius': '3px',
   'crd-fold-glyph-size': '12px',
-  'crd-mono-family': 'var(--vscode-editor-font-family)',
 });
 
 const COLOURS = Object.freeze({

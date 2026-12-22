@@ -21,7 +21,8 @@ const UNGROUPED = 'Ungrouped';
 const STATES = {
   panel: { label: 'In Claude Code panel', icon: 'circle-filled', color: 'charts.blue' },
   waiting: { label: 'Needs input', icon: 'circle-filled', color: 'familiar.needsInput' },
-  working: { label: 'Working', icon: 'loading~spin', color: 'charts.blue' },
+  // `asset`: the name of the own animated ring (media/working-<light|dark>.svg), the same size and weight as the dot and ring bullets; `icon` is the fallback where the files are unknown.
+  working: { label: 'Working', icon: 'loading~spin', color: 'charts.blue', asset: 'working' },
   done: { label: 'Completed', icon: 'circle-filled', color: 'charts.green' },
   stopped: { label: 'Stopped or failed', icon: 'circle-filled', color: 'familiar.failed' },
   saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },

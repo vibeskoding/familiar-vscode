@@ -31,6 +31,7 @@ const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const terminalCards = require('./terminal-cards');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
@@ -170,10 +171,17 @@ function activate(context) {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
+    // The working bullet: an animated ring of the size of the dot and ring bullets (a codicon cannot be sized); Uris only, no file is read here.
+    statusAssets: context.extensionPath ? {
+      working: {
+        light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-light.svg')),
+        dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-dark.svg')),
+      },
+    } : undefined,
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
   const panelInput = new PanelInput({
-    life, claudePath, agents, folders,
+    life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
     onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
   });
@@ -190,6 +198,7 @@ function activate(context) {
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
+  const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -938,6 +947,7 @@ function activate(context) {
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
+    ...terminal.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {
@@ -961,8 +971,9 @@ function activate(context) {
     if (e.affectsConfiguration('familiar.background.groupBy')) syncGroupingContext();
     if (e.affectsConfiguration('familiar.claudePath')) {
       forgetClaudePath();
-      probe.start();
+      probe.start().then(() => terminal.apply());
     }
+    terminal.onConfigChanged(e);
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
 
@@ -980,7 +991,7 @@ function activate(context) {
     { dispose: teardown },
   );
   removals.start().catch(() => undefined);
-  probe.start();
+  probe.start().then(() => terminal.apply());
   refreshAll();
   consumePending();
   syncExpandContext();

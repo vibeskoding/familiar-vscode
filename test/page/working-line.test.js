@@ -89,7 +89,7 @@ async function open(width) {
   await browser.load(page);
   await page.evaluate(`(() => { const v = ${JSON.stringify(DARK)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); document.body.style.background = '#1f1f1f'; return true; })()`);
   await page.waitFor("document.querySelector('.working') && document.querySelector('.actions-row.always')", { what: 'the working line and the reply row' });
-  await page.post({ type: 'card.init', notice: 'terminal' });
+  await page.post({ type: 'card.init', notice: 'hookoff' });
   await page.frames();
   return page;
 }
@@ -138,6 +138,19 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+test('working line: the dots and the agents chip dots are the activity amber in a dark theme; the verb and the timer stay text colours', { skip }, async () => {
+  const page = await open(400);
+  try {
+    const c = await page.evaluate(`(() => { const css = (s, p) => getComputedStyle(document.querySelector(s))[p]; return { dots: css('.working .dots i', 'backgroundColor'), chip: css('.cmp-dots i', 'backgroundColor'), verb: css('.working .verb', 'color'), elapsed: css('.working .elapsed', 'color') }; })()`);
+    assert.equal(c.dots, 'rgb(255, 154, 31)', 'the working-line dots');
+    assert.equal(c.chip, 'rgb(255, 154, 31)', 'the agents chip dots');
+    assert.notEqual(c.verb, 'rgb(255, 154, 31)', 'ordinary text is never amber');
+    assert.notEqual(c.elapsed, 'rgb(255, 154, 31)');
+  } finally {
+    await page.close();
+  }
+});
 
 test('working line: the timer has equal-width digits and a fixed slot, so a longer time moves nothing', { skip }, async () => {
   const page = await open(400);

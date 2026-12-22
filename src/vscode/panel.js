@@ -8,6 +8,7 @@
 // is the DiffPoller's business.
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -27,6 +28,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
+const { loadKeys } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelStatus } = require('./panel-status');
@@ -159,7 +161,7 @@ class ChatPanels {
       fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
       factsOf: (entry) => {
         const facts = (entry.composer && entry.composer.facts) || {};
-        return { live: Boolean(facts.live), working: Boolean(facts.working) };
+        return { live: Boolean(facts.live), working: Boolean(facts.working), model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
@@ -189,8 +191,15 @@ class ChatPanels {
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
+      configDir,
       life,
+      answers: input.answers,
     }).register(this.router);
+    // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
+    if (context.secrets && context.globalStorageUri) {
+      const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
+      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeys(context.secrets, { lockFile })).then((keys) => this.cards.setKeys(keys), () => undefined);
+    }
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
@@ -202,7 +211,6 @@ class ChatPanels {
       ...this.diffs.register(),
       this.events,
       // ---- E3 ----
-      ...this.agentsPanes.register(),
     ];
   }
 
@@ -543,7 +551,11 @@ class ChatPanels {
     const rowsById = this.rowsOf(wanted);
     for (const entry of this.entries.values()) {
       const rows = rowsById.get(entry.state.sessionId);
-      if (!rows) continue;
+      if (!rows) {
+        // No listing row (a session of another terminal that the CLI does not list): the cards still look at its own session file.
+        this.cards.refresh(entry);
+        continue;
+      }
       // A session that was just started keeps the title of a new session until it has a name or a title of its own (FC-HDR-11).
       if (entry.unnamed && panelHistory.isNamed(rows)) entry.unnamed = false;
       if (!entry.unnamed) this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), entry.state.title));
@@ -556,7 +568,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       this.composer.refresh(entry).catch(NOOP);
-      this.cards.refresh(entry);
+      this.cards.refresh(entry, rows);
     }
   }
 

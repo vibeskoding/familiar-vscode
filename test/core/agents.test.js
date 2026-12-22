@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { MainLedger, notificationsOf } = require('../../src/core/agents-ledger');
-const { SideFiles, sideDirOf, readDetail, readTranscript, readText } = require('../../src/core/agents-side');
+const { SideFiles, sideDirOf, readDetail, readTrace, readTranscript } = require('../../src/core/agents-side');
 const { buildRows, runningCount, NESTED_QUIET_MS } = require('../../src/core/agents-model');
 const { readOutput, isOutputPath } = require('../../src/core/agents-output');
 const protocol = require('../../src/core/panel-protocol');
@@ -137,7 +137,7 @@ test('SideFiles summarises each agent file: tools, context size, times, last act
   assert.equal((await new SideFiles({ dir: path.join(dir, 'nope') }).update()).size, 0);
 });
 
-test('readDetail gives the prompt and the last tool calls, readTranscript pages the items, readText gives the whole thing', async () => {
+test('readDetail gives the prompt, the report and the call count; readTrace pages the tool rows; readTranscript pages the items', async () => {
   const { dir } = fixture();
   const blocks = (n) => [{ type: 'tool_use', id: `tu${n}`, name: 'Bash', input: { command: `echo ${n}` } }];
   writeSide(dir, 'sideB2', [
@@ -147,25 +147,30 @@ test('readDetail gives the prompt and the last tool calls, readTranscript pages 
     sideAssistant('sideB2', [{ type: 'text', text: 'Done' }], { at: 20 }),
   ]);
   const file = path.join(dir, 'agent-sideB2.jsonl');
-  const detail = await readDetail(file, { max: 3 });
+  const detail = await readDetail(file);
   assert.equal(detail.prompt, 'The prompt');
+  assert.equal(detail.report, 'Done', 'the last text of the agent is its report');
+  assert.equal(detail.reportAt, T0 + 20000);
   assert.equal(detail.total, 5);
-  assert.deepEqual(detail.calls.map((c) => c.target), ['echo 3', 'echo 4', 'echo 5']);
+  // The tool rows are the ones the main transcript draws, a page at a time (the last page first), results paired by id.
+  const page = await readTrace(file, { cwd: '/w', count: 3 });
+  assert.deepEqual([page.total, page.from, page.rows.length], [5, 2, 3]);
+  assert.deepEqual(page.rows.map((r) => [r.kind, r.state, r.desc]), [['run', 'failed', 'echo 3'], ['run', 'done', 'echo 4'], ['run', 'done', 'echo 5']]);
+  const first = await readTrace(file, { cwd: '/w', from: 0, count: 2 });
+  assert.deepEqual([first.total, first.from, first.rows.map((r) => r.desc)], [5, 0, ['echo 1', 'echo 2']]);
+  assert.deepEqual((await readTrace(file, { cwd: '/w', from: 99, count: 2 })).rows, [], 'a page past the end is empty');
   const last = await readTranscript(file, { count: 3 });
   assert.deepEqual([last.total, last.from], [7, 4], 'prompt, five calls, one text');
   assert.deepEqual(last.items.map((i) => [i.k, i.state || '']), [['call', 'done'], ['call', 'done'], ['text', '']]);
   const early = await readTranscript(file, { from: 0, count: 4 });
   assert.deepEqual(early.items.map((i) => [i.k, i.state || '']), [['user', ''], ['call', 'done'], ['call', 'done'], ['call', 'failed']]);
-  const text = await readText(file);
-  assert.match(text, /^Prompt:\nThe prompt\n\n> run: echo 1/);
-  assert.match(text, /Done\n$/);
 });
 
 test('text from a file is made visible: an escape character and a bidirectional override never reach a row', async () => {
   const { dir } = fixture();
   writeSide(dir, 'sideC3', [sideUser('sideC3', 'a\u001b[31mred‮txt'), sideAssistant('sideC3', [{ type: 'text', text: 'x‮y' }])]);
   const file = path.join(dir, 'agent-sideC3.jsonl');
-  const detail = await readDetail(file, { max: 5 });
+  const detail = await readDetail(file);
   assert.ok(!/[\u001b‮]/.test(detail.prompt), detail.prompt);
   assert.match(detail.prompt, /<U\+001B>/);
   const side = await new SideFiles({ dir }).update();
@@ -284,10 +289,13 @@ test('every agents message has a schema: a well-formed one passes, a wrong one i
   assert.throws(() => protocol.message('agents.rows', { rev: 1, running: 1, rows: [{ ref: 'a1', kind: 'nope' }] }));
 });
 
-test('agents.css uses only tokens that exist and no literal colour; every agt. string the page asks for exists and reaches the transcript page', () => {
+test('every fixed colour of the popup has a theme variable as its fallback; agents.css uses only tokens that exist and no literal colour; every agt. string the page asks for exists and reaches the transcript page', () => {
   const tokens = require('../../src/core/panel-tokens');
   const copy = require('../../src/core/panel-copy');
   const css = fs.readFileSync(path.join(__dirname, '..', '..', 'media', 'panel', 'agents.css'), 'utf8');
+  const fixed = Object.keys(tokens.FIXED['body.vscode-dark:not(.vscode-high-contrast)']).filter((k) => k.startsWith('agt-'));
+  assert.ok(fixed.length >= 15);
+  for (const key of fixed) assert.match(tokens.ALL[key] || '', /^var\(--vscode-/, `${key} keeps its theme variable`);
   assert.deepEqual(tokens.literalColours(css), []);
   const used = new Set([...css.matchAll(/var\((--familiar-[a-z0-9-]+)/g)].map((m) => m[1]));
   const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));

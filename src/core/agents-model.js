@@ -77,6 +77,8 @@ function buildRows({ ledger, side, now, live, working, main = {} }) {
     } else {
       node.file = entry ? entry.id : undefined;
       node.prompt = call.prompt;
+      node.bg = call.bg;
+      node.model = entry ? entry.model : undefined;
       if (entry && entry.last) node.last = entry.last.text;
     }
     nodes.push(node);
@@ -99,7 +101,7 @@ function addNested({ nodes, side, claimed, now, facts }) {
     nodes.push({
       key: `side:${entry.id}`, kind: 'agent', file: entry.id, parent: parentId ? parentKey(nodes, parentId) : 'main', state, startedAt: entry.firstAt,
       label: clean((entry.meta && (entry.meta.agentType || entry.meta.name)) || 'agent', 300), task: clean(entry.meta && entry.meta.description, 600),
-      tokens: finite(entry.ctx), tools: entry.tools.size || undefined,
+      tokens: finite(entry.ctx), tools: entry.tools.size || undefined, bg: true, model: entry.model,
       ms: Number.isFinite(entry.firstAt) ? (state === 'running' ? now : entry.lastAt) - entry.firstAt : undefined, last: entry.last ? entry.last.text : undefined,
     });
     pending.delete(entry.id);
@@ -133,7 +135,7 @@ function order(nodes, { main, facts, working }) {
   }
   const sorter = (a, b) => (RANK[a.state] - RANK[b.state]) || ((b.startedAt || 0) - (a.startedAt || 0));
   for (const list of children.values()) list.sort(sorter);
-  const out = [{ key: 'main', kind: 'main', depth: 0, label: '', task: '', state: working ? 'working' : 'idle', ...(main.last ? { last: main.last } : {}), ...(Number.isFinite(main.ms) ? { ms: main.ms } : {}) }];
+  const out = [{ key: 'main', kind: 'main', depth: 0, label: '', task: '', state: working ? 'working' : 'idle', ...(main.last ? { last: main.last } : {}), ...(Number.isFinite(main.ms) ? { ms: main.ms } : {}), ...(main.model ? { model: main.model } : {}), ...(Number.isFinite(main.ctx) ? { ctx: main.ctx } : {}) }];
   const seen = new Set();
   const walk = (key, depth) => {
     for (const n of children.get(key) || []) {

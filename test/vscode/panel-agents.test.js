@@ -41,7 +41,7 @@ function writeSession(t) {
   ]));
   fs.writeFileSync(path.join(sub, 'agent-agentA1.jsonl'), jsonl([
     { type: 'user', isSidechain: true, timestamp: iso(1), message: { role: 'user', content: 'Do the review' } },
-    { type: 'assistant', isSidechain: true, timestamp: iso(4), message: { id: 'm1', role: 'assistant', usage: { input_tokens: 1, output_tokens: 2 }, content: [{ type: 'tool_use', id: 'p1', name: 'Read', input: { file_path: '/p/a.js' } }] } },
+    { type: 'assistant', isSidechain: true, timestamp: iso(4), message: { id: 'm1', role: 'assistant', model: 'claude-sonnet-5-5', usage: { input_tokens: 1, output_tokens: 2 }, content: [{ type: 'tool_use', id: 'p1', name: 'Read', input: { file_path: '/p/a.js' } }] } },
     { type: 'user', isSidechain: true, timestamp: iso(5), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'p1', content: 'x' }] } },
     { type: 'assistant', isSidechain: true, timestamp: iso(6), message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Looks fine' }] } },
   ]));
@@ -120,28 +120,81 @@ test('count is what the footer chip shows: running agents and commands, not the 
   }
 });
 
-test('detail of an agent: its prompt, its tool calls, Open transcript offered and Stop agent never offered; the transcript opens read-only', async () => {
+test('detail of an agent: prompt, report, type, model, mode, tool-call count; Stop is never offered; the agent file opens in the editor', async () => {
   const t = setup();
   try {
     const opened = [];
-    t.panels.agentsPanes.openText = async (text) => opened.push(text);
+    t.panels.agentsPanes.openFile = async (file) => opened.push(file);
     const panel = await openWithAgents(t);
     send(panel, 'agents.open', { open: true });
     await waitFor(() => panel.got('agents.rows').length, 'the rows');
-    const ref = lastRows(panel).rows[1].ref;
-    send(panel, 'agents.detail', { ref });
+    const reviewer = lastRows(panel).rows[1];
+    send(panel, 'agents.detail', { ref: reviewer.ref });
     await waitFor(() => panel.got('agents.detail').length, 'the detail');
     const detail = panel.got('agents.detail')[0];
-    assert.deepEqual([detail.ref, detail.prompt, detail.total, detail.canOpen, detail.canStop], [ref, 'Do the review', 1, true, false]);
-    assert.deepEqual(detail.calls, [{ kind: 'read', target: '/p/a.js' }]);
-    send(panel, 'agents.transcript', { ref });
-    await waitFor(() => opened.length, 'the transcript text');
-    assert.match(opened[0], /^Prompt:\nDo the review\n\n> read: \/p\/a.js\n\nLooks fine\n$/);
-    // A finished agent without an own file has its prompt from the call and nothing to open.
+    assert.deepEqual([detail.ref, detail.prompt, detail.total, detail.canOpen, detail.canStop], [reviewer.ref, 'Do the review', 1, true, false]);
+    assert.deepEqual([detail.agentType, detail.mode, detail.model], ['reviewer', 'background', 'sonnet-5-5']);
+    assert.equal(detail.report, null, 'a running agent has no report yet');
+    assert.ok(!('calls' in detail), 'the calls are shown in the trace view, not in the detail');
+    send(panel, 'agents.transcript', { ref: reviewer.ref });
+    await waitFor(() => opened.length, 'the editor open');
+    assert.ok(opened[0].endsWith(path.join('subagents', 'agent-agentA1.jsonl')), 'the agent\'s own file, not a copy of its text');
+    // A finished agent without an own file has its prompt from the call, no model, no mode, nothing to open.
     send(panel, 'agents.detail', { ref: lastRows(panel).rows[2].ref });
     await waitFor(() => panel.got('agents.detail').length === 2, 'the second detail');
     const second = panel.got('agents.detail')[1];
-    assert.deepEqual([second.prompt, second.canOpen], ['p', false]);
+    assert.deepEqual([second.prompt, second.canOpen, second.model, second.mode, second.report], ['p', false, undefined, undefined, null]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the report of a finished agent is its last text, with its time', async () => {
+  const t = setup();
+  try {
+    const panel = await openWithAgents(t, { live: false });
+    send(panel, 'agents.open', { open: true });
+    await waitFor(() => panel.got('agents.rows').length, 'the rows');
+    const reviewer = lastRows(panel).rows.find((r) => r.label === 'reviewer');
+    assert.equal(reviewer.state, 'stopped');
+    send(panel, 'agents.detail', { ref: reviewer.ref });
+    await waitFor(() => panel.got('agents.detail').length, 'the detail');
+    const detail = panel.got('agents.detail')[0];
+    assert.deepEqual([detail.report, detail.reportAt], ['Looks fine', T0 + 6000]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the trace of an agent: its tool calls as transcript rows, a page at a time; an agent without a file says none', async () => {
+  const t = setup();
+  try {
+    const panel = await openWithAgents(t);
+    send(panel, 'agents.open', { open: true });
+    await waitFor(() => panel.got('agents.rows').length, 'the rows');
+    const [, reviewer, explorer] = lastRows(panel).rows;
+    send(panel, 'agents.trace', { ref: reviewer.ref });
+    send(panel, 'agents.trace', { ref: explorer.ref });
+    await waitFor(() => panel.got('agents.traceRows').length === 2, 'two answers');
+    const answer = (ref) => panel.got('agents.traceRows').find((m) => m.ref === ref);
+    const a = answer(reviewer.ref);
+    assert.deepEqual([a.state, a.total, a.from, a.rows.map((r) => [r.kind, r.state, r.file && r.file.name])], ['ok', 1, 0, [['read', 'done', 'a.js']]]);
+    assert.deepEqual([answer(explorer.ref).state, answer(explorer.ref).rows], ['none', []]);
+    assert.ok(!JSON.stringify(a).includes(t.configDir), 'no session path reaches the page');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the main row carries the model and the tokens in context from the composer\'s facts', async () => {
+  const t = setup();
+  try {
+    const panel = await openWithAgents(t);
+    t.panels.agentsPanes.factsOf = () => ({ live: true, working: true, model: 'Opus 4', ctx: 90000 });
+    send(panel, 'agents.open', { open: true });
+    await waitFor(() => panel.got('agents.rows').length, 'the rows');
+    const main = lastRows(panel).rows[0];
+    assert.deepEqual([main.kind, main.state, main.model, main.ctx], ['main', 'working', 'Opus 4', 90000]);
   } finally {
     t.cleanup();
   }

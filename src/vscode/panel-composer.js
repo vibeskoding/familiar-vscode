@@ -150,7 +150,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(tone === 'wait' ? { action: 'terminal' } : {}) }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
   }
 
   // ---------- keeping the footer current ----------

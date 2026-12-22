@@ -95,6 +95,22 @@ jobs:
           FAMILIAR_CANARY_EXPECT_VERSION: ${{ inputs.version != 'latest' && inputs.version || '' }}
         run: node test/canary/real-cli.js "$CLI_PREFIX"
 
+      # The terminal approval plugin (CLAUDE_CODE_PLUGIN_DIRS): the real CLI lists Familiar's plugin once for the value the extension
+      # builds (the platform's own delimiter, a folder with a space) and for every shape the editor's concatenation can give, and does not
+      # list it without the variable. No account is needed: `claude plugin list` loads plugins without a model call.
+      - name: Run the terminal approval plugin check
+        timeout-minutes: 5
+        run: node test/canary/hook-env.js "$CLI_PREFIX"
+
+      - name: Check that the plugin check fails with no CLI
+        timeout-minutes: 2
+        run: |
+          if node test/canary/hook-env.js "$RUNNER_TEMP/no-cli-here"; then
+            echo "::error::the plugin check passed with no CLI installed, so it cannot fail"
+            exit 1
+          fi
+          echo "failed as expected"
+
       # The check above must be able to fail: with no CLI under the prefix the script has to exit non-zero.
       - name: Check that a missing CLI fails
         timeout-minutes: 2

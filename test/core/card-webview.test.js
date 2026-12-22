@@ -164,7 +164,7 @@ function load() {
 }
 
 const permission = (n, extra = {}) => ({
-  id: ID(n), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'ls', terminalOnly: false, title: 'Run this command?', input: 'echo a\u202Eb',
+  id: ID(n), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'ls', title: 'Run this command?', input: 'echo a\u202Eb',
   risks: ['Deletes files', 'Uses the network'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }], ...extra,
 });
 
@@ -343,7 +343,7 @@ test('a resolved card out of view does not raise the bar', () => {
 test('a question card posts the picks as bit masks, the other texts as JSON, and Skip posts skip', () => {
   const page = load();
   page.upsert({
-    id: ID(1), kind: 'question', state: 'pending', t: 1, subject: 'q', terminalOnly: false, title: 'Pick',
+    id: ID(1), kind: 'question', state: 'pending', t: 1, subject: 'q', title: 'Pick',
     questions: [
       { question: 'Which?', header: 'Pick', multi: false, options: [{ label: 'Alpha', description: 'first' }, { label: 'Beta', description: '' }] },
       { question: 'More?', header: '', multi: true, options: [{ label: 'X', description: '' }, { label: 'Y', description: '' }, { label: 'Z', description: '' }] },
@@ -380,7 +380,7 @@ test('other fields of the request are drawn verbatim under their own names, cont
   assert.doesNotThrow(() => page.upsert(permission(2, { fields: 'x' })));
 });
 
-test('an edit card offers Open in editor; a cut preview says so and adds Open terminal; a whole preview adds no note', () => {
+test('an edit card offers Open in editor; a cut preview says so; a whole preview adds no note', () => {
   const page = load();
   page.upsert(permission(1, { title: 'Make this change to a?', canOpen: true, partial: false, preview: { rows: [{ k: '+', text: 'x' }], more: 0 } }));
   const whole = page.article(1);
@@ -392,11 +392,9 @@ test('an edit card offers Open in editor; a cut preview says so and adds Open te
 
   page.upsert(permission(2, { title: 'Make this change to a?', canOpen: true, partial: true, preview: { rows: [{ k: '+', text: 'x' }], more: 40 } }));
   const cut = page.article(2);
-  assert.equal(cut.byClass('crd-partial')[0].textContent, 'Part of this change is cut in this view. Open it in the editor to read all of it, or answer in the terminal');
+  assert.equal(cut.byClass('crd-partial')[0].textContent, 'Part of this change is cut in this view. Open it in the editor to read all of it');
   const actions = cut.byClass('crd-actions').find((n) => n.children.some((b) => b.textContent === 'Open in editor'));
-  assert.deepEqual(actions.children.map((b) => b.textContent), ['Open in editor', 'Open terminal']);
-  actions.children[1].click();
-  assert.deepEqual(page.posted.pop(), { id: ID(2), type: 'card.terminal' });
+  assert.deepEqual(actions.children.map((b) => b.textContent), ['Open in editor'], 'no terminal button: the answer is in the card');
 
   const bash = load();
   bash.upsert(permission(3));
@@ -405,7 +403,7 @@ test('an edit card offers Open in editor; a cut preview says so and adds Open te
 
 test('a plan card: Open plan, Approve plan, and Keep planning with the note; Esc keeps planning', () => {
   const page = load();
-  page.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', terminalOnly: false, title: 'Plan ready for review · 2 steps', plan: { rows: ['1. a', '2. b'], more: 3 } });
+  page.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'Plan ready for review · 2 steps', plan: { rows: ['1. a', '2. b'], more: 3 } });
   const card = page.article(1);
   assert.equal(card.byClass('crd-title')[0].textContent, 'Plan ready for review · 2 steps');
   assert.equal(card.byClass('crd-more')[0].textContent, '+3');
@@ -423,23 +421,29 @@ test('a plan card: Open plan, Approve plan, and Keep planning with the note; Esc
   assert.deepEqual(other.posted, [{ id: ID(2), choice: 'approve', type: 'card.answer' }]);
 });
 
-test('a terminal-only card offers Open terminal and no choices; so does its expired line when opened', () => {
+test('a large card says how much is not shown, keeps Allow off until the host reports the text opened, and never offers the terminal as the only way', () => {
   const page = load();
-  page.upsert({ id: ID(1), kind: 'question', state: 'pending', t: 1, subject: 'q', terminalOnly: true, title: 'This question can only be answered in the terminal' });
+  const large = (locked) => permission(1, { title: 'Run this command?', input: 'HEAD…TAIL', canOpen: true, large: { hidden: 4000, text: '4000 characters not shown here', locked } });
+  page.upsert(large(true));
   const card = page.article(1);
-  assert.deepEqual(card.byClass('crd-option'), []);
-  card.byClass('crd-btn')[0].click();
-  assert.deepEqual(page.posted, [{ id: ID(1), type: 'card.terminal' }]);
-  page.upsert({ id: ID(1), kind: 'question', state: 'expired', outcome: 'Expired', t: 1, subject: 'q', terminalOnly: true, title: 'This question can only be answered in the terminal' });
-  page.list.children[0].byClass('crd-line')[0].click();
-  assert.equal(page.list.children[0].byClass('crd-btn')[0].textContent, 'Open terminal');
+  assert.equal(card.byClass('crd-large')[0].textContent, '4000 characters not shown here. This request is long. Open it in the editor to allow it');
+  const options = card.byClass('crd-option');
+  assert.deepEqual(options.map((o) => [o.getAttribute('data-key'), o.disabled]), [['once', true], ['no', false], ['tell', false]]);
+  options[0].click();
+  assert.deepEqual(page.posted, [], 'a locked Allow sends nothing');
+  const [open, terminal] = card.byClass('crd-actions')[0].children;
+  assert.deepEqual([open.textContent, terminal.textContent], ['Open full text', 'Open terminal']);
+  open.click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
+  page.upsert(large(false));
+  assert.equal(page.article(1).byClass('crd-option')[0].disabled, false, 'Allow is on once the full text was opened');
 });
 
 test('the notice line: shown while no card is open, gone while one is, and the region hides when there is nothing', () => {
   const page = load();
-  page.init('terminal');
+  page.init('hookoff');
   assert.equal(page.ids['crd-notice'].hidden, false);
-  assert.equal(page.ids['crd-notice'].textContent, 'Approvals for this session appear in the terminal');
+  assert.equal(page.ids['crd-notice'].textContent, 'Approvals appear here once you allow Familiar to watch this session');
   assert.equal(page.region.hidden, false);
   page.upsert(permission(1));
   assert.equal(page.ids['crd-notice'].hidden, true);

@@ -24,12 +24,13 @@ const AGENTS_INBOUND = Object.freeze({
   'agents.transcript': { ref: CALL_ID },
   'agents.output': { ref: REF, bytes: { optional: { int: [1, MAX_OUTPUT_BYTES] } } },
   'agents.sub': { id: CALL_ID, before: { optional: COUNT } },
+  'agents.trace': { ref: REF, before: { optional: COUNT } },
 });
 
 const ROW = {
   ref: REF, kind: KIND, depth: { int: [0, 64] }, label: { string: 300 }, task: { string: 600 }, state: STATE,
   tokens: { optional: COUNT }, tools: { optional: COUNT }, ms: { optional: { int: [0, 9007199254740991] } },
-  last: { optional: { string: 600 } }, bg: { optional: 'boolean' },
+  last: { optional: { string: 600 } }, bg: { optional: 'boolean' }, model: { optional: { string: 80 } }, ctx: { optional: COUNT },
 };
 
 /** Host to webview. */
@@ -37,9 +38,10 @@ const AGENTS_OUTBOUND = Object.freeze({
   'agents.show': {},
   'agents.rows': { rev: REV, rows: { array: { shape: ROW }, max: MAX_ROWS }, running: COUNT },
   'agents.detail': {
-    ref: REF, prompt: { nullable: { string: MAX_TEXT } }, calls: { array: { shape: { kind: { string: 24 }, target: { string: 400 } } }, max: MAX_CALLS },
-    total: COUNT, canOpen: 'boolean', canStop: 'boolean',
+    ref: REF, prompt: { nullable: { string: MAX_TEXT } }, report: { nullable: { string: MAX_TEXT } }, reportAt: { optional: { int: [0, 9007199254740991] } },
+    agentType: { string: 300 }, model: { optional: { string: 80 } }, mode: { optional: { enum: ['background'] } }, total: COUNT, canOpen: 'boolean', canStop: 'boolean',
   },
+  'agents.traceRows': { ref: REF, state: { enum: ['ok', 'none'] }, total: COUNT, from: COUNT, rows: { array: 'object', max: MAX_CALLS } },
   'agents.outputText': { ref: REF, state: { enum: ['ok', 'none', 'gone'] }, text: { string: MAX_OUTPUT_BYTES }, bytes: COUNT, size: COUNT, more: 'boolean' },
   'agents.subItems': {
     id: CALL_ID, state: { enum: ['ok', 'none'] }, total: COUNT, from: COUNT,

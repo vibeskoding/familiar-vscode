@@ -225,12 +225,16 @@ function mountSelectionBar({ root, rows, scroller, t, post, composer, side, ensu
   });
   on(scroller, 'scroll', schedule, { passive: true });
   if (typeof ResizeObserver === 'function') {
-    const watch = new ResizeObserver(() => {
+    // The floating header and dock lie over the scroller's padding: the bar keeps to the strip between them.
+    const measure = () => {
       const box = scroller.getBoundingClientRect();
-      bounds = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+      const pad = getComputedStyle(scroller);
+      bounds = { left: box.left, top: box.top + (parseFloat(pad.paddingTop) || 0), right: box.right, bottom: box.bottom - (parseFloat(pad.paddingBottom) || 0) };
       schedule();
-    });
+    };
+    const watch = new ResizeObserver(measure);
     watch.observe(scroller);
+    on(window, 'familiar:layout', measure);
     signal.addEventListener('abort', () => watch.disconnect());
   }
 

@@ -30,7 +30,7 @@
 
 .tx-status {
   position: absolute;
-  inset: var(--familiar-tx-status-pad) var(--familiar-column-margin);
+  inset: calc(var(--familiar-hdr-h, var(--familiar-header-height)) + var(--familiar-tx-status-pad)) var(--familiar-column-margin) calc(var(--familiar-cmp-h, 0px) + var(--familiar-tx-status-pad));
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -64,6 +64,14 @@
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
+  /* The header and the dock float over the list: the paddings keep the first and the last line clear of them, and scroll-padding keeps a focused or revealed element clear too. */
+  padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+  scroll-padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
+}
+
+/* The thumb travels only between the bars, so it is never under one. */
+.tx-scroller::-webkit-scrollbar-track {
+  margin-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
 }
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
@@ -141,6 +149,7 @@
    behind it (the top gap and the side margins, so no text shows around the rounded corners); the text under the bubble is hidden for a few px, then fades in. The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
+  /* The sticky edge is the scroller's content edge, which the header-height padding already puts under the header. */
   top: 0;
   z-index: 2;
   height: 0;
@@ -1807,7 +1816,7 @@ button.shell-label:focus-visible {
 .tx-latest {
   position: absolute;
   left: var(--familiar-tx-column-centre, 50%);
-  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-tx-todo-height, 0px));
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-cmp-h, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1972,7 +1981,6 @@ figure.diagram .diagram-source {
   margin-inline: auto;
   padding-inline: var(--familiar-column-margin);
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  background: var(--familiar-bg);
   font-family: var(--familiar-chat-font-family);
   font-size: var(--familiar-chat-font-size);
 }

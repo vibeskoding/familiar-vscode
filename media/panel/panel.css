@@ -21,19 +21,53 @@ body {
 }
 
 .panel {
-  display: flex;
-  flex-direction: column;
+  position: relative;
   height: 100%;
 }
 
+/* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and
+   the dock (task list, cards, composer) over its bottom; panel.js measures both and sets --familiar-hdr-h and --familiar-cmp-h on the panel, which
+   the transcript uses as its paddings, so the first and the last line can always be scrolled clear of them. The fade is a strip outside each bar
+   (a plain gradient: no blur over the scrolling surface) and takes no pointer events. */
+
 /* Header: 36 high, a 1 px divider across the panel, content aligned to the column (LC-010 to LC-012). */
 .header {
-  position: relative;
-  z-index: 1;
-  flex: none;
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: var(--familiar-hdr-layer);
   box-sizing: border-box;
   height: var(--familiar-header-height);
   border-bottom: var(--familiar-divider-width) solid var(--familiar-header-divider);
+  background: var(--familiar-bg);
+}
+
+.header::after,
+.dock::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  z-index: -1;
+  height: var(--familiar-bar-fade);
+  pointer-events: none;
+}
+
+.header::after {
+  top: 100%;
+  background: linear-gradient(var(--familiar-bg), transparent);
+}
+
+.dock {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  z-index: var(--familiar-dock-layer);
+  background: var(--familiar-bg);
+}
+
+.dock::before {
+  bottom: 100%;
+  background: linear-gradient(transparent, var(--familiar-bg));
 }
 
 .header-inner {
@@ -169,10 +203,9 @@ body {
 
 /* The body holds the chat column and, beside it, the Bookmarks pane. */
 .body {
-  position: relative;
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
   container-type: inline-size;
 }
 
@@ -188,6 +221,8 @@ body {
   flex-direction: column;
   box-sizing: border-box;
   width: var(--familiar-pane-width);
+  /* Full height: its own title row starts under the floating header and its last row ends above the dock. */
+  padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-divider);
   background: var(--familiar-bg);
 }

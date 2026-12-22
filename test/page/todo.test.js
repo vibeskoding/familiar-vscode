@@ -71,16 +71,18 @@ test('the dock shows the heading, the count, and each task in its state; the run
   }
 });
 
-test('the dock sits under the list and above the bottom edge, and the jump button rises with it', { skip }, async () => {
+test('the dock floats at the bottom edge, the list is padded by its height, and the jump button rises with it', { skip }, async () => {
   const { page, done } = await open(session([LIST]));
   try {
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
-      const dock = document.getElementById('tx-todo').getBoundingClientRect();
-      const list = document.getElementById('tx-scroller').getBoundingClientRect();
-      return { dockTop: dock.top, listBottom: list.bottom, height: dock.height, tokenPx: getComputedStyle(document.getElementById('transcript')).getPropertyValue('--familiar-tx-todo-height') };
+      const todo = document.getElementById('tx-todo').getBoundingClientRect();
+      const dock = document.getElementById('dock').getBoundingClientRect();
+      const scroller = document.getElementById('tx-scroller');
+      return { todoTop: todo.top, dockTop: dock.top, dockBottom: dock.bottom, height: innerHeight, pad: parseFloat(getComputedStyle(scroller).paddingBottom), dockH: dock.height };
     })())`));
-    assert.ok(m.dockTop >= m.listBottom - 0.5, 'the dock does not overlap the list');
-    assert.ok(Math.abs(parseFloat(m.tokenPx) - m.height) <= 1, `the jump button offset ${m.tokenPx} follows the dock height ${m.height}`);
+    assert.ok(Math.abs(m.dockBottom - m.height) <= 0.5, 'the dock sits on the bottom edge');
+    assert.ok(m.todoTop >= m.dockTop - 0.5, 'the task list is inside the dock');
+    assert.ok(Math.abs(m.pad - m.dockH) <= 1, `the list padding ${m.pad} follows the dock height ${m.dockH}`);
   } finally {
     await done();
   }

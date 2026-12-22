@@ -42,12 +42,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
-  // The pinned task list sits under the scrolling list and above the composer; the jump button rises with it.
-  const todoDock = createTodoDock({
-    root: byId('tx-todo'),
-    t: (key, vars) => t(key, vars),
-    onResize: () => root.style.setProperty('--familiar-tx-todo-height', `${byId('tx-todo').hidden ? 0 : byId('tx-todo').offsetHeight}px`),
-  });
+  // The pinned task list is the top row of the dock that floats over the bottom of the list; the dock's measured height keeps the list and the jump button clear of it.
+  const todoDock = createTodoDock({ root: byId('tx-todo'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -231,6 +227,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   };
   new ResizeObserver(placeLatest).observe(el.scroller);
   placeLatest();
+  // The header or the dock changed height (panel.js sets the paddings in the same frame): a view at the end stays at the end, so the last line never slips under the composer.
+  window.addEventListener('familiar:layout', () => {
+    if (list && list.stick) list.scrollToEnd();
+  });
 
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);

@@ -137,6 +137,8 @@ const COLOURS = Object.freeze({
   'cmp-button-fg': 'var(--vscode-button-foreground)',
   'cmp-button-hover': 'var(--vscode-button-hoverBackground)',
   'cmp-activity': 'var(--vscode-progressBar-background)',
+  // The context pie: the idle purple of docs/status-icons.md (FIXED in every theme kind); this variable is the fallback.
+  'cmp-pie': 'var(--vscode-charts-purple)',
   'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
   'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
   'cmp-drop-border': 'var(--vscode-focusBorder)',

@@ -17,7 +17,7 @@ const LARGE_CONTEXT_MARK = '[1m]';
 const MAX_CHARS = 120;
 const BYPASS = 'bypassPermissions';
 /** FC-CMP-07: the share of the context window from which the ring shows, when the setting is absent or not a number. */
-const RING_AT_DEFAULT = 50;
+const RING_AT_DEFAULT = 0;
 const PERCENT_MAX = 100;
 
 /** The ring threshold of the setting: a whole percent from 0 to 100, else the default. O(1). */

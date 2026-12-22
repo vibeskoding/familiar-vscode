@@ -563,6 +563,7 @@ const FIXED = Object.freeze({
     'agt-tree': '#414243',
     'agt-divider': '#2E2F30',
     'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
+    'cmp-pie': '#8B6CF0',
     'agt-idle': '#8B6CF0',
     'agt-running': '#F27B21',
     'agt-input': '#EBC000',
@@ -610,8 +611,13 @@ const FIXED = Object.freeze({
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
+    'cmp-pie': '#6A45D9',
     'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
   }),
+  // High contrast keeps the theme variables, except the context pie, which is the idle purple there too (docs/status-icons.md: High Contrast uses
+  // the dark value, High Contrast Light the light one).
+  'body.vscode-high-contrast:not(.vscode-high-contrast-light)': Object.freeze({ 'cmp-pie': '#8B6CF0' }),
+  'body.vscode-high-contrast-light': Object.freeze({ 'cmp-pie': '#6A45D9' }),
 });
 
 const PREFIX = '--familiar-';

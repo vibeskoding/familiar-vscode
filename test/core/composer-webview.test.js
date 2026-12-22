@@ -291,7 +291,7 @@ test('the footer shows model and effort, the mode name, the agents chip (singula
   t.host(SESSION({ clock: { visible: false, state: 'hidden', minutes: null } }));
   assert.equal(t.el('clock').hidden, true);
   for (const [used, tone, hidden] of [[99999, 'x', true], [100000, 'neutral', false], [160000, 'warning', false], [190000, 'danger', false]]) {
-    t.host(SESSION({ tokens: { used, limit: 200000 } }));
+    t.host(SESSION({ tokens: { used, limit: 200000 }, ringAt: 50 }));
     assert.equal(t.el('ring').hidden, hidden, String(used));
     if (!hidden) assert.equal(t.el('ring').dataset.tone, tone);
   }
@@ -335,9 +335,9 @@ test('compacting: the ring shows even below its threshold with the compacting st
   const t = load();
   const calls = [];
   t.window.familiarTranscript = { setCompacting: (on) => calls.push(['compacting', on]), setContextLimit: (n) => calls.push(['limit', n]) };
-  t.host(SESSION({ tokens: { used: 20000, limit: 200000 } }));
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50 }));
   assert.equal(t.el('ring').hidden, true, 'below the threshold');
-  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, compacting: true }));
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50, compacting: true }));
   assert.equal(t.el('ring').hidden, false);
   assert.equal(t.el('ring').dataset.compacting, 'true');
   assert.equal(t.el('ring').getAttribute('aria-label'), 'Compacting conversation');
@@ -345,7 +345,7 @@ test('compacting: the ring shows even below its threshold with the compacting st
   t.el('ring').emit('click');
   assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].textContent, 'Compacting conversation');
   assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].getAttribute('aria-disabled'), 'true');
-  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, compacting: false }));
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, ringAt: 50, compacting: false }));
   assert.equal(t.el('ring').hidden, true, 'back below the threshold once it ends');
 });
 

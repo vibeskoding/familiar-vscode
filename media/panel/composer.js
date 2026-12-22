@@ -31,8 +31,6 @@
   const SLIDER_WIDTH = 76;
   const SLIDER_EDGE = 9;
   const SLIDER_PITCH_FIVE = 14;
-  /** Circumference of the ring (radius 7.5): the dash that draws it. */
-  const RING_LENGTH = 47.12;
   const GLYPH = 16;
   /** Thumbnail size in pixels: twice the chip's 24 x 21, for sharp edges on a dense screen. */
   const THUMB_W = 48;
@@ -337,7 +335,11 @@
     const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
+    const share = logic.pieShare(percent);
+    el['ring-fill'].style.strokeDashoffset = String(100 - share);
+    // The browser's length of the circle is approximate, so at both ends the dash leaves a hairline at 12 o'clock: empty hides the wedge, full drops the dash.
+    el['ring-fill'].style.visibility = share === 0 ? 'hidden' : '';
+    el['ring-fill'].style.strokeDasharray = share === 100 ? 'none' : '';
   }
 
   function renderFooterFacts() {

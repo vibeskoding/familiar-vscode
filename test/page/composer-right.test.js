@@ -129,12 +129,15 @@ test('FC-CMP-17: a cold clock says "cold" and is named "Prompt cache expired"; a
   }
 });
 
-test('FC-CMP-07: the ring follows the threshold the host sends (default half) and the popover shows percent, figures and the compact action', { skip }, async () => {
+test('FC-CMP-07: the ring follows the threshold the host sends (default: every level) and the popover shows percent, figures and the compact action', { skip }, async () => {
   const page = await open(900);
   try {
-    await page.post(SESSION({ tokens: { used: 60000, limit: 200000 } }));
+    await page.post(SESSION({ tokens: { used: 0, limit: 200000 } }));
     await page.frames();
-    assert.equal(await visible(page, '#cmp-ring'), false, '30 % is below the default threshold');
+    assert.equal(await visible(page, '#cmp-ring'), true, '0 % shows by default');
+    await page.post(SESSION({ tokens: { used: 60000, limit: 200000 }, ringAt: 50 }));
+    await page.frames();
+    assert.equal(await visible(page, '#cmp-ring'), false, '30 % is below a threshold of 50');
     await page.post(SESSION({ tokens: { used: 60000, limit: 200000 }, ringAt: 25 }));
     await page.frames();
     assert.equal(await visible(page, '#cmp-ring'), true, '30 % passes a threshold of 25');

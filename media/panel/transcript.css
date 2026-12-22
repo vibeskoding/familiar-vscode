@@ -557,7 +557,6 @@ figure.diagram {
 /* The copy button of a code block shows on hover or focus (LC-044); where there is no hover it stays shown. */
 .code-copy {
   opacity: 0;
-  transition: opacity var(--familiar-tx-fade);
 }
 
 figure.code:hover .code-copy,
@@ -569,12 +568,6 @@ figure.code:focus-within .code-copy,
 @media (hover: none) {
   .code-copy {
     opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .code-copy {
-    transition: none;
   }
 }
 

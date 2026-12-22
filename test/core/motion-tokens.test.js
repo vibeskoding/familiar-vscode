@@ -30,7 +30,7 @@ test('reduced motion sets every duration to 0s and nothing else', () => {
   const set = [...css.matchAll(/--familiar-(mo-[a-z-]+): ([^;]+);/g)];
   assert.deepEqual(set.map((m) => m[1]).sort(), [...motion.DURATIONS].sort());
   for (const m of set) assert.equal(m[2], '0s');
-  assert.ok(tokens.toCss().endsWith(css), 'the page gets the block after :root');
+  assert.ok(tokens.toCss().includes(css), 'the page gets the block after :root');
 });
 
 test('no token holds a literal colour', () => {

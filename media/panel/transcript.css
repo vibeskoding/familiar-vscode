@@ -1802,12 +1802,8 @@ span.del {
 .working {
   display: flex;
   align-items: center;
-  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
-}
-
-/* The last reply's action row sits right above the line: the line keeps its own distance from the icons. */
-.tx-spacer:has(.actions-row.always) ~ .tx-tail .working {
-  padding-block-start: var(--familiar-tx-working-after-actions);
+  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
+  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
 }
 
 .working .verb {

@@ -244,8 +244,6 @@ const SIZES = Object.freeze({
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
-  'tx-working-lead': '3px',
-  'tx-working-after-actions': '12px',
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',

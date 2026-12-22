@@ -267,3 +267,24 @@ for (const { name, add, button, anchor, open: isOpen } of OPENED) {
     } finally { await done(); }
   });
 }
+
+test('finding 6: unfolding the rest of an output at the end of the chat keeps its first line where it was', { skip }, async () => {
+  const t = ending((transcript) => {
+    const c = transcript.tool('Bash', { command: 'seq 60', description: 'Count' });
+    transcript.result(c.id, Array.from({ length: 60 }, (_, k) => `line ${k}`).join('\n'));
+  });
+  const { page, done } = await open(t);
+  try {
+    const openNext = "(() => { const b = [...document.querySelectorAll('.tx-item.group [aria-expanded=false]')].pop(); if (b) b.click(); return Boolean(b); })()";
+    for (let i = 0; i < 4 && !await page.evaluate("Boolean(document.querySelector('[data-act=more-out]'))"); i += 1) { await page.evaluate(openNext); await page.frames(); }
+    await run(page, "const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight; return true");
+    await page.frames();
+    await page.frames();
+    const before = await page.evaluate(topOf('.tx-item:last-child pre.out'));
+    await run(page, "document.querySelector('[data-act=more-out]').click(); return true");
+    await page.frames();
+    await page.frames();
+    assert.ok(Math.abs(await page.evaluate(topOf('.tx-item:last-child pre.out')) - before) <= 2, `the start stays (${before})`);
+    await clean(page);
+  } finally { await done(); }
+});

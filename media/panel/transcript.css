@@ -48,6 +48,7 @@
      minimum, not verified); the editor font is then the fallback. */
   font-family: var(--familiar-chat-font-family);
   font-size: var(--familiar-chat-font-size);
+  color: var(--familiar-text);
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
@@ -251,7 +252,14 @@
   margin-block: var(--familiar-tx-para-gap) 0;
 }
 
-.md strong {
+.md strong,
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  color: var(--familiar-text-strong);
   font-weight: 600;
 }
 
@@ -453,6 +461,7 @@
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-code-bg);
+  color: var(--familiar-code-text);
   line-height: var(--familiar-tx-chip-height);
   vertical-align: baseline;
 }
@@ -607,14 +616,15 @@ figure.code:focus-within .code-copy,
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border: var(--familiar-divider-width) solid var(--familiar-table-border);
   border-radius: var(--familiar-tx-table-radius);
+  background: var(--familiar-table-fill);
 }
 
 .table th,
 .table td {
   padding: var(--familiar-tx-cell-pad-y) var(--familiar-tx-cell-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-top: var(--familiar-divider-width) solid var(--familiar-table-border);
   text-align: start;
   vertical-align: top;
 }
@@ -684,6 +694,11 @@ figure.code:focus-within .code-copy,
   transition: opacity var(--familiar-tx-fade);
 }
 
+.actions-row .icon-button,
+.actions-row .msg-time {
+  color: var(--familiar-ref-muted);
+}
+
 .actions-row .msg-time {
   margin: 0;
   margin-inline-start: auto;
@@ -731,8 +746,8 @@ figure.code:focus-within .code-copy,
 }
 
 .actions-row .bookmark[aria-pressed="true"] {
-  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark stays in the icon colour (LC-048). */
-  color: var(--familiar-icon);
+  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark keeps the colour of the other action glyphs (LC-048). */
+  color: var(--familiar-ref-muted);
 }
 
 .bookmark .solid,
@@ -952,7 +967,7 @@ figure.code:focus-within .code-copy,
 
 .meta {
   display: inline-flex;
-  color: var(--familiar-muted);
+  color: var(--familiar-meta);
   flex: none;
   align-self: center;
   align-items: baseline;
@@ -961,8 +976,9 @@ figure.code:focus-within .code-copy,
   font-size: var(--familiar-tx-small-size);
 }
 
+.meta .muted,
 .tally {
-  color: var(--familiar-muted);
+  color: var(--familiar-meta);
   white-space: nowrap;
 }
 

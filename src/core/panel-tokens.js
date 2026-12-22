@@ -182,10 +182,19 @@ const SIZES = Object.freeze({
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
+  // Transcript text and table colours. In a dark theme the measured values of FIXED below replace these; in every other theme (light, high contrast)
+  // these theme variables stand in as the nearest roles (colour pass, 2026-12-22).
+  text: 'var(--vscode-foreground)',
+  'text-strong': 'var(--vscode-foreground)',
+  'code-text': 'var(--vscode-foreground)',
+  'table-fill': 'var(--vscode-sideBar-background)',
+  'table-border': 'var(--vscode-editorWidget-border)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
+  meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
@@ -194,6 +203,9 @@ const COLOURS = Object.freeze({
   removed: 'var(--vscode-gitDecoration-deletedResourceForeground)',
   hover: 'var(--vscode-toolbar-hoverBackground)',
   pressed: 'var(--vscode-toolbar-activeBackground)',
+  // Option C (owner, 2026-12-22): a measured colour that no theme variable matches within dE 3 is a FIXED value per theme kind (FIXED below); this variable
+  // is the nearest one and the fallback for every kind without a measured value. Muted text and action glyphs of the reference, #989899 in 2026 Dark (F5): input.placeholderForeground #989898, dE 0.6 in Dark Modern.
+  'ref-muted': 'var(--vscode-input-placeholderForeground)',
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
   focus: 'var(--vscode-focusBorder)',
@@ -243,6 +255,32 @@ const COLOURS = Object.freeze({
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
 
+/**
+ * The ONE table of fixed colours: measured values (colour-samples.md, 2026 Dark capture against the reference) for a role whose sampled colour is more
+ * than dE 3 from every theme variable. Key = the body selector they apply under, value = role to hex. Every role keeps its theme variable in COLOURS as
+ * the fallback for the other theme kinds. Kept out of COLOURS and ALL, which the no-literal-colour checks cover; fixedCss() is the only emitter.
+ */
+const FIXED = Object.freeze({
+  'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
+    text: '#D6D6D6',
+    'text-strong': '#E9E9E9',
+    'code-text': '#DEDEDE',
+    muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
+    meta: '#989899', // F5: ref meta text of a tool row
+    'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'table-fill': '#1C1D1E',
+    'table-border': '#323334',
+    'scrollbar-thumb': '#737373',
+    // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
+    'cmp-bypass-border': '#F75C66',
+    'cmp-bypass-ink': '#FFB1B0',
+    'cmp-bypass-fill': '#40282A',
+    'cmp-bypass-arrow': '#B64951',
+    'cmp-clock-ink': '#989899',
+    'cmp-placeholder': '#989899',
+  }),
+});
+
 const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
@@ -254,10 +292,15 @@ const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|o
 /** The full custom property name of token `name`. */
 const prop = (name) => `${PREFIX}${name}`;
 
-/** `:root { --familiar-...: ...; }`, one property per token, in a stable order. O(tokens). */
+/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
   return `:root {\n${lines.join('\n')}\n}\n`;
+}
+
+/** `<selector> { --familiar-...: <hex>; }` for each key of FIXED: the fixed values over the theme variables of `toCss()`. O(FIXED). */
+function fixedCss() {
+  return Object.entries(FIXED).map(([selector, values]) => `${selector} {\n${Object.entries(values).map(([name, value]) => `  ${prop(name)}: ${value};`).join('\n')}\n}\n`).join('');
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
@@ -265,4 +308,4 @@ function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, FIXED, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, fixedCss, literalColours };

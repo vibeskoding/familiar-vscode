@@ -1,0 +1,211 @@
+'use strict';
+// `claude attach <id>` of the fake CLI: a stand-in for the terminal screen of a background session that needs no pty (it also runs under
+// one: raw mode is set when stdin is a TTY). It reads the bytes the panel writes, records them, and does what the real CLI does to the
+// session's transcript, so the panel's own delivery check ("the message shows in the transcript") passes for the right reasons.
+//
+// Records (one JSON line each, appended to <FAKE_CLAUDE_STATE>.attach.jsonl):
+//   { at, job, kind: 'bytes', text }   every chunk read from stdin, exactly as received (ESC written as \u001b)
+//   { at, job, kind: 'attach' }        the process started (tty: whether stdin is a TTY)
+//   { at, job, kind: 'frame', frame, text? }   one parsed unit: paste (text), enter, escape, clearLine, cycleMode, other
+// Effects on the transcript of the session (a user record with uuid, parentUuid and timestamp, like the CLI writes):
+//   paste "!cmd"   <bash-input> cmd</bash-input> (one space before the command, FC-SHL-12), then <bash-stdout>..</bash-stdout><bash-stderr>..</bash-stderr>
+//   paste "/cmd"   <command-name>/cmd</command-name><command-args>..</command-args>
+//   paste text     a user record when the session is idle; a `queue-operation` record when its state is `working`; a reply of
+//                  `reply` (the session's row in the state file) after `replyMs` ms, when the row has one
+//   escape         the record "[Request interrupted by user]"; a `working` session turns `done`
+//   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const ESC = '\u001b';
+const CR = '\r';
+const PASTE_START = `${ESC}[200~`;
+const PASTE_END = `${ESC}[201~`;
+const CYCLE_MODE = `${ESC}[Z`;
+const CLEAR_LINE = '\u0015';
+const INTERRUPT = '[Request interrupted by user]';
+const DEFAULT_REPLY_MS = 200;
+const VERSION = '2.1.353';
+
+/** Claude Code's folder name for a project: every character outside A-Za-z0-9 becomes `-`. */
+const encode = (dir) => dir.replace(/[^A-Za-z0-9]/g, '-');
+
+/** The path of the session's transcript: found again by session id on every write, because `/cd` moves it. */
+function transcriptOf(configDir, sessionId, cwd) {
+  const projects = path.join(configDir, 'projects');
+  const home = path.join(projects, encode(cwd || ''), `${sessionId}.jsonl`);
+  if (fs.existsSync(home)) return home;
+  for (const dir of fs.readdirSync(projects)) {
+    const file = path.join(projects, dir, `${sessionId}.jsonl`);
+    if (fs.existsSync(file)) return file;
+  }
+  return home;
+}
+
+/** The uuid of the newest record of `file` that has one (the parent of the next record), or null. O(file). */
+function lastUuid(file) {
+  if (!fs.existsSync(file)) return null;
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    try {
+      const { uuid } = JSON.parse(lines[i]);
+      if (uuid) return uuid;
+    } catch {
+      // A cut line.
+    }
+  }
+  return null;
+}
+
+class FakeAttach {
+  /** `io` is `{ stateFile, configDir, readState(), writeState(state), find(state, key) }`; `jobId` the row to attach to. */
+  constructor(io, jobId) {
+    this.io = io;
+    this.jobId = jobId;
+    this.logFile = `${io.stateFile}.attach.jsonl`;
+    this.buffer = '';
+    this.timers = new Set();
+  }
+
+  log(entry) {
+    fs.appendFileSync(this.logFile, `${JSON.stringify({ at: new Date().toISOString(), job: this.jobId, ...entry })}\n`);
+  }
+
+  row() {
+    return this.io.find(this.io.readState(), this.jobId);
+  }
+
+  /** Change the session's row in the state file (a rename keeps readers from seeing half a file). */
+  update(change) {
+    const state = this.io.readState();
+    const target = this.io.find(state, this.jobId);
+    if (target) change(target);
+    this.io.writeState(state);
+  }
+
+  /** Append one record to the session's transcript. */
+  append(type, body) {
+    const target = this.row();
+    const file = transcriptOf(this.io.configDir, target.sessionId, target.cwd);
+    const record = {
+      parentUuid: lastUuid(file), isSidechain: false, userType: 'external', cwd: target.cwd, sessionId: target.sessionId, version: VERSION,
+      uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), type, ...body,
+    };
+    fs.appendFileSync(file, `${JSON.stringify(record)}\n`);
+  }
+
+  user(content) {
+    this.append('user', { message: { role: 'user', content } });
+  }
+
+  assistant(text) {
+    this.append('assistant', { message: { role: 'assistant', model: 'fake-model', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } });
+  }
+
+  /** Bytes in; every complete frame is handled. A frame cut by the chunk boundary waits for the rest. */
+  feed(chunk) {
+    this.log({ kind: 'bytes', text: chunk });
+    this.buffer += chunk;
+    for (;;) {
+      const used = this.take();
+      if (!used) return;
+    }
+  }
+
+  /** Handle the first frame of the buffer; false when it is empty or incomplete. */
+  take() {
+    const b = this.buffer;
+    if (!b) return false;
+    if (b.startsWith(PASTE_START)) {
+      const end = b.indexOf(PASTE_END);
+      if (end < 0 || b.length < end + PASTE_END.length + CR.length) return false;
+      const text = b.slice(PASTE_START.length, end);
+      this.buffer = b.slice(end + PASTE_END.length);
+      const submit = this.buffer.startsWith(CR);
+      if (submit) this.buffer = this.buffer.slice(CR.length);
+      this.log({ kind: 'frame', frame: 'paste', text, submitted: submit });
+      if (submit) this.submit(text);
+      return true;
+    }
+    if (b.startsWith(CYCLE_MODE)) return this.single(CYCLE_MODE, 'cycleMode');
+    if (b.startsWith(CLEAR_LINE)) return this.single(CLEAR_LINE, 'clearLine');
+    if (b.startsWith(CR)) return this.single(CR, 'enter', () => this.answerDialog());
+    if (b.startsWith(ESC) && (b.length === 1 || !b.startsWith(`${ESC}[`))) return this.single(ESC, 'escape', () => this.interrupt());
+    if (b.startsWith(`${ESC}[`) && b.length < PASTE_START.length) return false;
+    return this.single(b[0], 'other');
+  }
+
+  single(bytes, frame, effect) {
+    this.buffer = this.buffer.slice(bytes.length);
+    this.log({ kind: 'frame', frame });
+    if (effect) effect();
+    return true;
+  }
+
+  submit(text) {
+    const trimmed = text.trim();
+    if (trimmed.startsWith('!')) return this.shell(trimmed.slice(1).trim());
+    if (trimmed.startsWith('/')) {
+      const [name, ...rest] = trimmed.slice(1).split(/\s+/);
+      return this.user(`<command-name>/${name}</command-name><command-args>${rest.join(' ')}</command-args>`);
+    }
+    const target = this.row();
+    if (target.state === 'working') return this.append('queue-operation', { operation: 'enqueue', content: text });
+    this.user(text);
+    if (typeof target.reply === 'string') this.later(Number(target.replyMs) || DEFAULT_REPLY_MS, () => this.assistant(target.reply));
+    return undefined;
+  }
+
+  /** `!cmd`: the CLI runs the command at once and records the input, then the output (`shell: { stdout, stderr }` on the row overrides the default). */
+  shell(command) {
+    const out = this.row().shell || {};
+    this.user(`<bash-input> ${command}</bash-input>`);
+    this.user(`<bash-stdout>${out.stdout === undefined ? `fake shell ran: ${command}` : out.stdout}</bash-stdout><bash-stderr>${out.stderr || ''}</bash-stderr>`);
+  }
+
+  interrupt() {
+    this.user(INTERRUPT);
+    this.update((t) => {
+      if (t.state === 'working') t.state = 'done';
+    });
+  }
+
+  answerDialog() {
+    const waiting = String((this.row() || {}).waitingFor || '');
+    if (!/dialog/i.test(waiting)) return;
+    this.update((t) => {
+      t.state = 'working';
+      delete t.waitingFor;
+      t.answered = (t.answered || 0) + 1;
+    });
+  }
+
+  later(ms, fn) {
+    const handle = setTimeout(() => {
+      this.timers.delete(handle);
+      fn();
+    }, ms);
+    this.timers.add(handle);
+  }
+
+  /** Runs until stdin ends or the process is told to stop; resolves then. */
+  run(stdin = process.stdin) {
+    return new Promise((resolve) => {
+      this.log({ kind: 'attach', tty: Boolean(stdin.isTTY) });
+      if (stdin.isTTY) stdin.setRawMode(true);
+      stdin.setEncoding('utf8');
+      stdin.on('data', (chunk) => this.feed(chunk));
+      const done = () => {
+        for (const handle of this.timers) clearTimeout(handle);
+        this.log({ kind: 'detach' });
+        resolve();
+      };
+      stdin.on('end', done);
+      process.once('SIGTERM', done);
+      process.once('SIGHUP', done);
+    });
+  }
+}
+
+module.exports = { FakeAttach, ESC, CR, PASTE_START, PASTE_END, CYCLE_MODE, CLEAR_LINE, INTERRUPT, encode };

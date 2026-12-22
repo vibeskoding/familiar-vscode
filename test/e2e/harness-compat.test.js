@@ -243,6 +243,50 @@ describe('Node 20 runner', () => {
     assert.equal(events.find((e) => e[1] === 'fails')[3], 'boom');
   });
 
+  it('skips a whole suite with a reason: no hook and no test runs, every event passes and carries the reason', async () => {
+    const file = testFile('skip.js', `
+      const { describe, it, before } = require('node:test');
+      globalThis.SKIPLOG = [];
+      describe('off', { skip: 'epic e9 has not landed' }, () => {
+        before(() => SKIPLOG.push('before'));
+        it('one', () => SKIPLOG.push('one'));
+        describe('inner', () => it('two', () => SKIPLOG.push('two')));
+      });
+      describe('on', () => it('runs', () => SKIPLOG.push('runs')));
+    `);
+    const seen = [];
+    const stream = run({ files: [file], timeout: WAIT_MS });
+    await new Promise((resolve) => {
+      const top = new Set();
+      const take = (type) => (data) => {
+        seen.push([type, data.name, data.nesting, data.skip]);
+        if (data.nesting === 0) top.add(data.name);
+        if (top.size === 2) setImmediate(resolve);
+      };
+      stream.on('test:pass', take('pass'));
+      stream.on('test:fail', take('fail'));
+    });
+    assert.deepEqual(globalThis.SKIPLOG, ['runs'], 'nothing of the skipped suite ran');
+    assert.deepEqual(seen, [
+      ['pass', 'one', 1, 'epic e9 has not landed'], ['pass', 'two', 2, 'epic e9 has not landed'], ['pass', 'inner', 1, 'epic e9 has not landed'],
+      ['pass', 'off', 0, 'epic e9 has not landed'], ['pass', 'runs', 1, undefined], ['pass', 'on', 0, undefined],
+    ]);
+  });
+
+  it('refuses a describe option other than skip', () => {
+    const file = testFile('badopt.js', `
+      const { describe } = require('node:test');
+      describe('x', { concurrency: 2 }, () => undefined);
+    `);
+    return new Promise((resolve) => {
+      const stream = run({ files: [file], timeout: WAIT_MS });
+      stream.on('test:fail', (data) => {
+        assert.match(data.details.error.message, /supports only the option "skip"/);
+        resolve();
+      });
+    });
+  });
+
   it('fails a hung test after the bound and still runs the next one', async () => {
     const file = testFile('hang.js', `
       const { describe, it } = require('node:test');

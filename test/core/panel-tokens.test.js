@@ -9,6 +9,7 @@ const { PANE_OVERLAY_BELOW_PX } = tokens;
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
+const composerTokens = require('../../src/core/composer-tokens');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
@@ -43,6 +44,12 @@ test('toCss: one --familiar- property per token, in a :root rule, and nothing el
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
   assert.equal(new Set(names).size, names.length, 'no token twice');
   assert.equal(Object.keys(tokens.SIZES).filter((k) => k in tokens.COLOURS).length, 0, 'a name is a size or a colour, not both');
+});
+
+test('fixedCss: the ONE emitter; the stylesheets still hold no literal colour', () => {
+  const out = tokens.fixedCss();
+  assert.match(out, /^body\.vscode-dark:not\(\.vscode-high-contrast\) \{\n[\s\S]*\n\}\n$/);
+  assert.deepEqual(tokens.literalColours(css), []);
 });
 
 test('literalColours: finds hex colours, colour functions and the reference terracotta; leaves variables and keywords', () => {
@@ -98,4 +105,19 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
 test('E3 tokens: syntax and diff colours are theme variables, and no token names a spark, a star or the reference palette', () => {
   for (const name of Object.keys(tokens.COLOURS).filter((n) => n.startsWith('hl-') || n.startsWith('diff-'))) assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
+});
+
+test('FIXED: the one table of fixed hex values; each role exists with a theme-variable fallback, is emitted in order, and stays out of ALL', () => {
+  const out = tokens.fixedCss();
+  const [selector, values] = Object.entries(tokens.FIXED)[0];
+  assert.equal(Object.keys(tokens.FIXED).length, 1, 'dark is the only kind');
+  assert.equal(selector, 'body.vscode-dark:not(.vscode-high-contrast)');
+  assert.deepEqual([...out.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]), Object.keys(values).map(tokens.prop));
+  for (const name of Object.keys(values)) {
+    assert.ok(name in tokens.ALL, `${name} has a theme-variable fallback for other themes`);
+    assert.match(tokens.ALL[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+    assert.deepEqual(tokens.literalColours(tokens.ALL[name]), [], name);
+  }
+  assert.equal(tokens.toCss().includes('#'), false, 'the :root block holds no literal colour');
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899' });
 });

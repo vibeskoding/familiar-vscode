@@ -55,6 +55,7 @@
     "familiar.sort",
     "familiar.stop",
     "familiar.stopTerminalCards",
+    "familiar.switchSession",
     "familiar.unarchive",
     "familiar.ungroup"
   ],

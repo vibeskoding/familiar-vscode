@@ -21,7 +21,7 @@ async function startFullServer() {
       res.end(buildHtml({
         cspSource: origin, nonce: NONCE, title: 'Session', scriptUri: m('panel.js'), styleUri: m('panel.css'), historyUri: m('history.js'), motionUri: m('motion.css'), agentsStyleUri: m('agents.css'), sqStyleUri: m('sq.css'), csp: { 'img-src': ['data:'] },
         cardUris: { logic: m('card-logic.js'), script: m('cards.js'), style: m('cards.css') },
-        composerUris: { logic: m('composer-logic.js'), script: m('composer.js'), style: m('composer.css') },
+        composerUris: { logic: m('composer-logic.js'), recall: m('composer-recall.js'), script: m('composer.js'), style: m('composer.css') },
         transcript: { scriptUri: `${origin}/dist/webview/transcript.js`, styleUri: m('transcript.css'), assetBase: `${origin}/dist/webview` },
       }));
       return;

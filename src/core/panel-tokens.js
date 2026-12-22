@@ -369,6 +369,7 @@ const COLOURS = Object.freeze({
   'diff-del': 'var(--vscode-diffEditor-removedLineBackground)',
   'diff-add-word': 'var(--vscode-diffEditor-insertedTextBackground)',
   'diff-del-word': 'var(--vscode-diffEditor-removedTextBackground)',
+  'hit-bg': 'var(--vscode-editor-findMatchHighlightBackground)',
   'badge-bg': 'var(--vscode-badge-background)',
   'badge-fg': 'var(--vscode-badge-foreground)',
   'kbd-bg': 'var(--vscode-keybindingLabel-background)',

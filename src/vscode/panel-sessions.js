@@ -1,10 +1,10 @@
 'use strict';
-// What the chat panel does with sessions (epic E7): the History popover, New session, and keeping a tab on its session when the job gets
+// What the chat panel does with sessions (epic E7): the list the Switch Session quick pick shows, New session, and keeping a tab on its session when the job gets
 // a new session id (`/clear`) or a new working folder (`/cd`). `ChatPanels` owns the tabs and delegates here; this module never opens a
 // tab itself except through `panels.open` and `panels.openDraft`, and it never starts a session except through `starter`.
 const path = require('path');
 const vscode = require('vscode');
-const { ids, sources } = require('../core');
+const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
@@ -41,68 +41,13 @@ class PanelSessions {
     this.choosing = false;
   }
 
-  // ---------- History ----------
-
-  /** The page opened the popover: list every session of every folder, newest first. */
-  async openHistory(entry) {
-    entry.history = { seq: 0, all: undefined, shown: [] };
-    await this.answer(entry, '');
-  }
-
-  /** The page's search field changed: the same list filtered by the words (title, folder and what the index holds of the conversation). */
-  async queryHistory(entry, query, rows) {
-    if (!entry.history) return;
-    await this.answer(entry, query, rows);
-  }
-
-  /** The page closed the popover (or the tab was hidden): forget the list; a later row number means nothing. */
-  closeHistory(entry) {
-    entry.history = undefined;
-  }
-
-  /** A row of the popover was chosen: open that session in a tab (an open one is revealed). `n` is checked against the list the page was shown. */
-  async chooseHistory(entry, n) {
-    const picked = entry.history && entry.history.shown[n];
-    entry.history = undefined;
-    if (!picked || this.life.disposed || entry.disposed) return;
-    await this.panels.open({ sessionId: picked.sessionId, name: picked.label, cwd: picked.cwd });
-  }
+  // ---------- Sessions (the Switch Session quick pick) ----------
 
   /** Every session the host knows, one entry each: the saved conversations of all folders plus the agent view's rows. O(n log n). */
   async historyList() {
     let saved = [];
     if (this.allSessions) saved = await this.allSessions.listAll().catch(() => []);
     return panelHistory.historyEntries([...saved, ...this.data.projects, ...this.data.visible()]);
-  }
-
-  /** The conversation text the search index already holds for `entry`; none when it holds nothing (a keystroke never reads a transcript). */
-  async indexed(entry) {
-    const file = this.index && sources.transcriptOf(entry.sessionId, entry.cwd, this.configDir);
-    if (!file || !this.index.has(file)) return [];
-    return this.index.messages(file).catch(() => []);
-  }
-
-  /** Answer the page with the list for `query`; an older answer that arrives after a newer keystroke is dropped. */
-  async answer(entry, query, rows) {
-    const history = entry.history;
-    const seq = history.seq + 1;
-    history.seq = seq;
-    const stale = () => entry.history !== history || history.seq !== seq || entry.disposed || this.life.disposed;
-    if (!history.all) this.send(entry, { query, state: 'loading', total: 0, rows: [] });
-    try {
-      history.all = history.all || await this.historyList();
-      const matching = await panelHistory.filterEntries(history.all, query, { messagesOf: (e) => this.indexed(e), isCancelled: stale });
-      if (!matching || stale()) return;
-      const page = panelHistory.pageOf(matching, rows);
-      history.shown = page.shown;
-      this.send(entry, { query, state: 'ready', total: matching.length, rows: page.rows });
-    } catch {
-      if (!stale()) this.send(entry, { query, state: 'error', total: 0, rows: [] });
-    }
-  }
-
-  send(entry, payload) {
-    this.panels.post(entry, panelProtocol.message('history', payload));
   }
 
   // ---------- New session ----------

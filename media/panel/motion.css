@@ -184,6 +184,12 @@
   animation: mo-flash var(--familiar-mo-dur-flash) var(--familiar-mo-ease-out);
 }
 
+/* A hit of the History search inside a message that was jumped to (CSS Custom Highlight API: no markup is added to the message). */
+::highlight(familiar-hit) {
+  background-color: var(--familiar-hit-bg);
+  color: inherit;
+}
+
 /* ---- working: three dots in the transcript, a pair on the agents chip; never a spinner ---- */
 @keyframes mo-pulse-work {
   0%,
@@ -275,7 +281,6 @@
   .mark[data-state="running"],
   .row[data-state="running"][data-kind="agent"] .dot,
   .row[data-state="running"][data-bg] .dot,
-  .tx-flash,
   .mo-enter,
   .mo-expand,
   .mo-chev-open,
@@ -285,5 +290,11 @@
   .pane.mo-slide:not([hidden]),
   .tx-latest:not([hidden]) {
     animation: none;
+  }
+
+  /* The jump highlight still shows under reduced motion, as a still tint that the script removes after the flash time. */
+  .tx-flash {
+    animation: none;
+    background: var(--familiar-hover);
   }
 }

@@ -10,11 +10,16 @@ const { TranscriptIndex, K, E, RENDER_CAP } = require('./transcript-index');
 const { foldTodos } = require('./todo-list');
 const items = require('./transcript-items');
 const images = require('./transcript-images');
+const chatText = require('./chat-text');
+const { readRecord } = require('./chat-read');
 
 /** Items of one window at most (render spike: a window of 200 held the shared extension host 10 to 25 ms, so a few dozen). */
 const MAX_WINDOW = 60;
 /** Bytes of records one window may read; a window stops early when the next entry would pass it (at least one entry is always read). */
 const WINDOW_BYTES = 8 * 1024 * 1024;
+/** Entries and bytes of records one `textBatch` call reads at most. */
+const TEXT_ENTRIES = 400;
+const TEXT_BYTES = 8 * 1024 * 1024;
 /** Records closer than this share one read. */
 const SPAN_GAP = 64 * 1024;
 /** Items sent with the first window when the page has no saved position: the last screen; and around a saved anchor. */
@@ -360,6 +365,41 @@ class TranscriptSession {
     return { entries: out.sort((a, b) => a.i - b.i), next };
   }
 
+  /**
+   * The messages of entries [from, to) for the chat history, as `{ items, next }`: `items` are `chat-text.itemOf` results (prompts, replies and typed
+   * slash commands, in entry order) and `next` the entry to ask from next (a call reads at most TEXT_ENTRIES entries and TEXT_BYTES of records, so the
+   * host yields between calls; at least one entry is always read). A record is read through `chat-read`, so a picture's bytes are never held. O(bytes read).
+   */
+  textBatch(from, to) {
+    return this.locked(() => this.textBatchNow(from, to));
+  }
+
+  async textBatchNow(from, to) {
+    const ix = this.index;
+    const start = Math.max(0, Math.min(from, ix.size));
+    const stop = Math.max(start, Math.min(to, ix.size));
+    const out = [];
+    let next = start;
+    let bytes = 0;
+    if (start === stop) return { items: out, next };
+    const handle = await openRegular(this.file);
+    try {
+      while (next < stop && next - start < TEXT_ENTRIES && (bytes < TEXT_BYTES || next === start)) {
+        const kind = ix.entries[next].kind;
+        if (kind === E.USER || kind === E.ASSISTANT || kind === E.LARGE || kind === E.NOTICE) {
+          const rec = ix.recordsOf(next)[0];
+          bytes += ix.len[rec];
+          const item = chatText.itemOf(next, ix.idOf(next), ix.time[rec], kind, await readRecord(handle, ix.off[rec], ix.len[rec]));
+          if (item) out.push(item);
+        }
+        next += 1;
+      }
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+    return { items: out, next };
+  }
+
   /** A record over the render cap, parsed whole into `docs` when it holds a digest hint (a failure leaves it out). */
   async readBigRecord(r, docs) {
     const ix = this.index;
@@ -574,4 +614,4 @@ class TranscriptSession {
   }
 }
 
-module.exports = { LARGE_PAGE_BYTES, MAX_PARSED_PROMPT_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };
+module.exports = { TEXT_ENTRIES, LARGE_PAGE_BYTES, MAX_PARSED_PROMPT_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };

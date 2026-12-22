@@ -87,6 +87,14 @@ const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
 const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
 
+/** The popover of History: what the host sends per row, and how many rows one answer holds at most (the list is the newest ones). */
+const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
+const HISTORY_MAX_ROWS = 100;
+const HISTORY_MAX_N = 1000000;
+const HISTORY_ROW = Object.freeze({
+  n: { int: [0, HISTORY_MAX_ROWS - 1] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
+});
+
 // ---- E3 ----
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
@@ -108,6 +116,9 @@ const INBOUND = Object.freeze({
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
+  'history.query': { query: { string: MAX_TITLE_CHARS } },
+  'history.choose': { n: { int: [0, HISTORY_MAX_ROWS - 1] } },
+  'history.close': {},
   'addDir.pick': {},
   'chat.new': {},
   // ---- E3 ----
@@ -131,6 +142,8 @@ const OUTBOUND = Object.freeze({
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   title: { title: { string: MAX_TITLE_CHARS } },
+  // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
+  state: { state: 'object' },
   controls: CONTROLS,
   // ---- E3 ----
   'transcript.init': {
@@ -148,10 +161,16 @@ const OUTBOUND = Object.freeze({
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
   'transcript.reveal': { ...ITEM },
+  history: {
+    query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
+    rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
+  },
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
-const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', ...composer.EVENTS });
+const EVENTS = Object.freeze({
+  addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', newChatStarted: 'chat.started', sessionFollowed: 'session.followed', sessionMoved: 'session.moved', ...composer.EVENTS,
+});
 
 const refused = (reason) => ({ ok: false, reason });
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -204,8 +223,9 @@ function migrate(raw, migrations = MIGRATIONS) {
 }
 
 /**
- * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, title, cwd?, bookmarksOpen, scroll }`. A panel is either a session
- * (`sessionId`) or an empty new chat (`draftId`). An older version is migrated first. Returns the cleaned state, or undefined when it
+ * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, jobId?, title, cwd?, bookmarksOpen, scroll }`. A panel is either a session
+ * (`sessionId`) or an empty new chat (`draftId`). `jobId` (optional, so the version stays 1) is the background job behind the session:
+ * a `/clear` gives the job a new session id and the tab follows the job. An older version is migrated first. Returns the cleaned state, or undefined when it
  * cannot be trusted (a newer version, a missing step, no identity, a bad id or path); the caller then closes the restored tab. O(fields).
  */
 function parseState(raw, { migrations } = {}) {
@@ -217,6 +237,7 @@ function parseState(raw, { migrations } = {}) {
   if (hasSession && !ids.isSessionId(current.sessionId)) return undefined;
   if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
   if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
+  if (current.jobId !== undefined && !(hasSession && ids.isJobId(current.jobId))) return undefined;
   if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
   const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New session' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
   if (hasSession) state.sessionId = current.sessionId;
@@ -225,6 +246,7 @@ function parseState(raw, { migrations } = {}) {
   state.scroll = cleanScroll(current.scroll);
   const draft = composer.parseDraft(current.composer);
   if (draft) state.composer = draft;
+  if (current.jobId !== undefined) state.jobId = current.jobId;
   return state;
 }
 
@@ -241,6 +263,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_MAX_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

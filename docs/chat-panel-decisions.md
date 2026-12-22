@@ -165,6 +165,21 @@ A file is read only inside the session folder and its added folders (after `real
 | Limits of the UI itself: the box grows to 40% of the panel height, 50 mention suggestions, 2,000 command names in the menu, 20 cached folders, 20,000 indexed files | Layout and cache bounds, not limits on what is sent. |
 | The 24 h forgetting of an unanswered mode press, the 60 s wait for a notification question | Staleness rules (the session probably ended; no answer is no decision). |
 
+## D-14. E7: History, New session and following a session (2026-12-22)
+
+**Decisions.**
+- **History** is a popover in the page, not a quick pick. The host owns the list and the session ids: the page sends the words typed and a row number, the host answers with at most 100 rows (`label`, `time`, `folder`) and the real total. A row number means the list the page was last shown; the host forgets the list on `history.close`, on a choice and when the tab is hidden.
+- **All folders** come from a second `ProjectsSource` (`listAll()`, the newest 5,000 transcripts) kept apart from the one the Projects and Search views use, because a source's caches hold only what its last listing saw. The words match the title, the folder name and the messages the search index already holds; a keystroke never reads a transcript.
+- **New session** starts `claude --bg` with no prompt in the chosen folder (checked on 2.1.348, 2026-12-22: the session is listed at once as `blocked`, status `idle`, and waits for its first message). The id comes from the `claude attach <id>` line of the output, the row from `claude agents --json`; the draft tab becomes that session's tab. The folder pick offers this tab's folder first, then the folders open in the window, then the folder picker. Restricted Mode refuses it, as for every command that starts the CLI. The CLI's own folder trust still applies to a folder that is not open in the window (it exits with "Workspace not trusted" in a script).
+- **Following.** A tab keeps the id of its background job (`jobId` in the state, optional, so `STATE_VERSION` stays 1). A `/clear` gives the job a new session id: the tab moves to it (same tab, new key, a new `init`, the event `session.followed`). A `/cd` lists the session under a new job in the new folder: the tab keeps its session, takes the job and folder and raises `session.moved`. `ChatPanels.transcriptOf(entry)` finds the transcript by session id in any project folder, never by a cached path. Where the new session already has a tab the tab stays; the next redraw tries again.
+- **Copy** uses the noun session (copy resolution 0.3): `hdr.new`, `hist.search`, `hist.empty`, `plc.tab.new`.
+
+**Gap.** The secondary side bar view and the side bar variant of the header (FC-HDR-13, P2-014) are not built. A `WebviewView` has no tab, no `onDidChangeViewState` and no serializer, so it needs its own entry kind, the view title bar commands and manifest and menu-baseline changes: more than a slice of this epic.
+
+**Why.** One list source per kind of listing keeps the Projects scan cheap; ids and paths stay on the host because the page is the less trusted side; following the job instead of the session id is what the observed `/clear` and `/cd` behaviour allows.
+
+**Decided by** the build agent of E7 within the brief (2026-12-22); the owner may undo.
+
 ## Open items
 
 | Id | Item | Owner and when |
@@ -176,3 +191,5 @@ A file is read only inside the session folder and its added folders (after `real
 | O-6 | Shift+Tab in the box cycles the mode (contract P2-082), so it cannot move focus backwards from the box; Esc then Tab leaves it. The accessibility review of E9 decides whether another key is needed. | E9 |
 | O-7 | Shell mode copy, icon and parity rows for the contract (add to `copy-catalogue.md`, `icon-map.md` and `parity-rows.md` once PR #15 merges). Proposed keys: `cmp.shell` "Shell", `cmp.shell.idle` "Runs as a shell command, without the agent", `cmp.shell.queued` "Runs when the turn ends", `cmp.shell.paste` "This text starts with ! and will run as a shell command", `menu.shell` "Shell command", `menu.shell.hint` "Runs without the agent". Icon: `terminal` for the glyph and the menu row. Proposed parity rows (class ours): P2-332 Shell state of the box; P2-333 Shell command menu row; P2-334 shell warning on a multi-line paste. | contract owner, after PR #15 |
 | O-8 | Items of the E4 review rounds not done: tech-lead F19 items 1 to 5 (accessibility of the custom controls, E9), F20 (debounce of the draft save), F21 (split of the two large files, E8), F6 part 3 (`/cd` re-resolution of the transcript inside the 5 s listing window), F18. | E8 and E9 |
+| O-9 | `showQuickPick` of New session names folders by `path.basename` and shows the full path as detail; a folder name with `$(` is escaped, other markup is plain text in a quick pick. The CLI, not Familiar, decides whether a folder outside the window is trusted. The appsec review of E7 checks the second sentence. | E7 review |
+| O-10 | The side bar view of the panel (D-14, Gap). | Owner decision on scope |

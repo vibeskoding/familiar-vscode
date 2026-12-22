@@ -73,17 +73,28 @@ function iconButton({ id, icon, label, extra = '' }) {
   return `<button type="button" class="icon-button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${extra}>${svg(icon)}</button>`;
 }
 
+/** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
+function historyPopover(t) {
+  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
+  return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
+      <input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200">
+      <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
+      <p class="history-status" id="history-status" role="status"></p>
+    </div>`;
+}
+
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
  * random-looking token, `cspSource` is not a short list of CSP source tokens, or an address holds anything that could leave its attribute.
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, historyUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
-  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...extraUris]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...extraUris, ...(historyUri === undefined ? [] : [historyUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -93,6 +104,9 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, t
   const addDir = iconButton({
     id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
+  });
+  const history = iconButton({
+    id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
   const newChat = iconButton({
     id: 'new-chat', icon: 'add', label: t('hdr.new.soon'),
@@ -119,11 +133,12 @@ ${sprite()}
       <div class="actions">
         ${iconButton({ id: 'edited-files', icon: 'files', label: t('hdr.files') })}
         ${bookmark}
-        ${iconButton({ id: 'history', icon: 'history', label: t('hdr.history') })}
+        ${history}
         ${addDir}
         ${newChat}
       </div>
     </div>
+    ${historyPopover(t)}
   </header>
   <div class="body">
     <main class="column" id="column">
@@ -144,7 +159,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
 <script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}
-${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
+${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;
 }

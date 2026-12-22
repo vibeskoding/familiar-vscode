@@ -33,6 +33,25 @@ test('every script and style element carries the nonce; the one script is from a
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
 });
 
+test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
+  const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
+  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(scripts.length, 2);
+  assert.match(scripts[1], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[1], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
+  assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
+  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
+  assert.match(page, /id="history-list" role="listbox" aria-label="Past sessions"/);
+  assert.match(page, /id="history-status" role="status"/);
+  assert.match(page, /id="history"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"/);
+  for (const text of ['data-no-match="Nothing matches &quot;{query}&quot;"', 'data-count="{n} sessions"', 'data-more="Showing the newest {n}. Type to narrow the list"']) assert.ok(page.includes(text), text);
+  assert.equal(html().includes('history.js'), false, 'without an address there is no second script');
+  assert.equal(ids(page).length, new Set(ids(page)).size);
+  assert.throws(() => html({ historyUri: 'a" onload="x' }), /not allowed/);
+  assert.throws(() => html({ historyUri: 5 }), /not allowed/);
+});
+
 test('no inline event handler, no style attribute, no javascript: address, no iframe or object', () => {
   const page = html({ title: 'x' });
   assert.doesNotMatch(page, /\son[a-z]+\s*=/i);

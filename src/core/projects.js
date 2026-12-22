@@ -208,15 +208,24 @@ class ProjectsSource {
     return this.flight.run(clean.join('\0'), () => this.listNow(clean));
   }
 
+  /**
+   * `list` for every project folder, whatever its working folder (the History list of the chat panel). Same rows and bounds as `list`
+   * (the newest `maxFiles` transcripts); a row whose transcript names no working folder is left out. Use a source of its own for
+   * this: the caches of a source hold only what its last listing saw, so two kinds of listing on one source would empty each other.
+   */
+  listAll() {
+    return this.flight.run('*', () => this.listNow(undefined));
+  }
+
   async listNow(roots) {
     const base = path.join(this.configDir, 'projects');
     const names = await fs.promises.readdir(base).catch(() => []);
-    const dirNames = [...new Set(roots.flatMap((r) => model.projectDirsUnder(names, r, path, this.fold)))];
+    const dirNames = roots ? [...new Set(roots.flatMap((r) => model.projectDirsUnder(names, r, path, this.fold)))] : names;
     const perDir = await mapLimit(dirNames, FOLDER_CONCURRENCY, (d) => this.statDir(path.join(base, d), d));
     const chosen = newest(perDir.flat(), this.maxFiles);
     const rows = await mapChunked(chosen, ROW_CHUNK, STAT_CONCURRENCY, async ({ file, dirName, st }) => {
       const e = await this.entryFor(file, dirName, st);
-      return e && e.cwd && model.isInside(e.cwd, roots, this.pathModule) ? toRow(file, e) : undefined;
+      return e && e.cwd && (!roots || model.isInside(e.cwd, roots, this.pathModule)) ? toRow(file, e) : undefined;
     });
     this.prune(new Set(dirNames.map((d) => path.join(base, d))), new Set(chosen.map((c) => c.file)));
     return markRewound(await this.continuations.link(newestPerSession(rows.filter(Boolean))));

@@ -9,7 +9,7 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'ring-arc', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
@@ -389,16 +389,18 @@
     el.ring.dataset.compacting = String(Boolean(session.compacting));
     el.ring.hidden = !(session.compacting && percent !== undefined) && !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
-    const tone = logic.ringTone(percent);
-    el.ring.dataset.tone = tone;
-    const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
+    const label = session.compacting ? t('cmp.ctx.compacting') : withContextNote(t('cmp.ctx.aria', { pct: percent }), percent);
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    const share = logic.pieShare(percent);
-    el['ring-fill'].style.strokeDashoffset = String(100 - share);
-    // The browser's length of the circle is approximate, so at both ends the dash leaves a hairline at 12 o'clock: empty hides the wedge, full drops the dash.
-    el['ring-fill'].style.visibility = share === 0 ? 'hidden' : '';
-    el['ring-fill'].style.strokeDasharray = share === 100 ? 'none' : '';
+    const paths = logic.piePaths(percent);
+    el['ring-fill'].setAttribute('d', paths.wedge);
+    el['ring-arc'].setAttribute('d', paths.arc);
+  }
+
+  /** `words` with the warning of a filling context after them, when there is one. */
+  function withContextNote(words, percent) {
+    const note = logic.contextNote(percent);
+    return note ? `${words}. ${t(note)}` : words;
   }
 
   function renderFooterFacts() {
@@ -1128,7 +1130,9 @@
     });
     const figures = h('div', { cls: 'cmp-ctx-figures' }, [h('div', { text: t('cmp.ctx.aria', { pct: percent }) }),
       h('div', { cls: 'cmp-row-hint', text: t('cmp.ctx.figures', { used: logic.formatCount(session.tokens.used), limit: logic.formatCount(session.tokens.limit) }) })]);
-    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
+    const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar' }, [fill])];
+    const note = logic.contextNote(percent);
+    if (note) parts.push(h('p', { cls: 'cmp-pop-reason', text: t(note) }));
     if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
     if (takeFocus) button.focus();

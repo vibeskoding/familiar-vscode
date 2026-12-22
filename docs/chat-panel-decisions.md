@@ -702,9 +702,9 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 ## D-context-pie. The context ring is a purple pie, shown at every level (2026-12-23, owner, `fix/context-pie`)
 
-**Decision.** A purple ring with a translucent purple wedge (opacity 0.4) clockwise from 12 o'clock, the share of the context in use; same size and hit target. Between 0 and 100 % the drawn wedge stays within 4 to 96 %, so 1 % and 97 % are told from empty and full; the name and popover give the exact figure. The purple is the idle colour of `docs/status-icons.md`, fixed in dark, light and both high-contrast kinds. Warning (80 %) and danger (95 %) still recolour ring and wedge (FC-CMP-14). The popover's bar and the header figure (text, no ring) are unchanged. `familiar.contextRing.threshold` defaults to 0 (was 50): a default, so a minor change (`docs/stability.md`).
+**Decision.** An outer arc and a translucent wedge (opacity 0.4), both clockwise from 12 o'clock to the exact share of the context in use, over a track at opacity 0.2; same size and hit target. Purple (the idle colour of `docs/status-icons.md`, fixed in dark, light and both high-contrast kinds) at every level: no orange or red on the ring or the popover bar (owner, 2026-12-23, superseding the tones of FC-CMP-14). From 80 % and 95 % the warning is words in the tooltip and the popover. `familiar.contextRing.threshold` defaults to 0 (was 50): a default, so a minor change (`docs/stability.md`).
 
-**Undo.** Revert `fix/context-pie`.
+**Undo.** Revert `fix/context-pie-2` and `fix/context-pie`.
 
 ## D-inline-code-size. Inline code is fitted smaller than the body text (2026-12-22, owner, `fix/inline-code-size`)
 

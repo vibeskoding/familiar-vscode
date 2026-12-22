@@ -292,10 +292,10 @@ test('the footer shows model and effort, the mode name, the agents chip (singula
   assert.deepEqual([t.el('clock-text').textContent, t.el('clock').title], ['cold', 'Prompt cache expired']);
   t.host(SESSION({ clock: { visible: false, state: 'hidden', minutes: null } }));
   assert.equal(t.el('clock').hidden, true);
-  for (const [used, tone, hidden] of [[99999, 'x', true], [100000, 'neutral', false], [160000, 'warning', false], [190000, 'danger', false]]) {
+  for (const [used, note, hidden] of [[99999, '', true], [100000, '', false], [160000, '. The context is filling up', false], [190000, '. The context is almost full', false]]) {
     t.host(SESSION({ tokens: { used, limit: 200000 }, ringAt: 50 }));
     assert.equal(t.el('ring').hidden, hidden, String(used));
-    if (!hidden) assert.equal(t.el('ring').dataset.tone, tone);
+    if (!hidden) assert.equal(t.el('ring').title, `${Math.floor(used / 2000)}% of context used${note}`);
   }
   t.host(SESSION({ tokens: { used: 100000, limit: 200000 } }));
   assert.equal(t.el('ring').title, '50% of context used');

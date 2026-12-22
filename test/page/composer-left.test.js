@@ -152,7 +152,7 @@ test('FC-CMP-11 while a reply runs: the clock stays and, from 320 to 600 px, the
   }
 });
 
-test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and the agents mark sit 8 to 12 apart and the model text starts 16 after the agents label; the ring is purple, orange from 80 %, red from 95 %', { skip }, async () => {
+test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and the agents mark sit 8 to 12 apart and the model text starts 16 after the agents label; the ring is purple at every level', { skip }, async () => {
   const page = await open(900, { agents: 3, tokens: { used: 100000, limit: 200000 } });
   try {
     const run = await page.evaluate(`(() => {
@@ -167,13 +167,9 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
     assert.ok(Math.abs(run.labelToName - 16) <= 1, `label to model ${run.labelToName}`);
     const colour = async (used) => {
       await page.post(SESSION({ agents: 3, tokens: { used, limit: 100 } }));
-      return page.evaluate("getComputedStyle(document.querySelector('#cmp-ring .cmp-ring-fill')).stroke");
+      return page.evaluate("['.cmp-ring-arc', '.cmp-ring-track'].map((s) => getComputedStyle(document.querySelector('#cmp-ring ' + s)).stroke).concat(getComputedStyle(document.querySelector('#cmp-ring .cmp-ring-fill')).fill)");
     };
-    const [neutral, warning, danger] = [await colour(50), await colour(85), await colour(97)];
-    assert.equal(new Set([neutral, warning, danger]).size, 3);
-    assert.equal(neutral, 'rgb(139, 108, 240)'); // the idle purple of docs/status-icons.md
-    assert.equal(warning, 'rgb(209, 134, 22)');
-    assert.equal(danger, 'rgb(248, 81, 73)');
+    for (const used of [50, 85, 97]) assert.deepEqual(await colour(used), Array(3).fill('rgb(139, 108, 240)'), `the idle purple of docs/status-icons.md at ${used} %`);
     const fonts = await page.evaluate(`['#cmp-model-name', '#cmp-model-effort', '#cmp-agents-label'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return [c.fontSize, c.color]; })`);
     assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(152, 152, 153)'], ['12px', 'rgb(204, 204, 204)']]); // the agents label is the muted role: the fixed #989899 in a dark theme (SR-04)
     const glyphs = await page.evaluate("['#cmp-add', '#cmp-cmds'].map((s) => getComputedStyle(document.querySelector(s)).color)");
@@ -183,28 +179,25 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
   }
 });
 
-// The pie (owner, 2026-12-23): a purple ring and a translucent wedge clockwise from 12 o'clock, at every level and in every theme kind.
+// The pie (owner, 2026-12-23): an arc and a translucent wedge clockwise from 12 o'clock to the exact share, purple at every level and in every theme kind.
 const PIE = [['vscode-dark', 'rgb(139, 108, 240)'], ['vscode-light', 'rgb(106, 69, 217)'], ['vscode-high-contrast', 'rgb(139, 108, 240)'], ['vscode-high-contrast vscode-high-contrast-light', 'rgb(106, 69, 217)']];
-const PIE_STATE = `(() => { const b = document.getElementById('cmp-ring'); const ring = getComputedStyle(b.querySelector('.cmp-ring-track')); const wedge = b.querySelector('.cmp-ring-fill'); const w = getComputedStyle(wedge);
-  const box = b.getBoundingClientRect(); const svg = b.querySelector('svg');
-  return { hidden: b.hidden, ring: ring.stroke, wedge: w.stroke, opacity: w.strokeOpacity, share: 100 - parseFloat(w.strokeDashoffset), dash: parseFloat(w.strokeDasharray) || w.strokeDasharray, length: wedge.getAttribute('pathLength'), size: [box.width, box.height, svg.width.baseVal.value], name: b.getAttribute('aria-label'), wedgeShown: w.visibility }; })()`;
+const PIE_STATE = `(() => { const b = document.getElementById('cmp-ring'); const part = (s) => b.querySelector(s); const style = (s) => getComputedStyle(part(s));
+  const arc = part('.cmp-ring-arc'); const box = b.getBoundingClientRect();
+  return { hidden: b.hidden, colours: [style('.cmp-ring-arc').stroke, style('.cmp-ring-track').stroke, style('.cmp-ring-fill').fill], opacity: [style('.cmp-ring-track').strokeOpacity, style('.cmp-ring-fill').fillOpacity],
+    share: arc.getAttribute('d') ? (100 * arc.getTotalLength()) / part('.cmp-ring-track').getTotalLength() : 0, size: [box.width, box.height, part('svg').width.baseVal.value] }; })()`;
 
-test('the context pie at 0, 1, 50, 97 and 100 %: always shown, the wedge is the share (never thinner than it can be seen), purple in dark, light and high contrast, the size as before', { skip }, async () => {
+test('the context pie at 0, 1, 50, 87, 97 and 100 %: the arc is the share, purple in dark, light and high contrast at every level, the size as before', { skip }, async () => {
   const page = await open(900, { tokens: { used: 0, limit: 100 } });
   try {
     for (const [kind, purple] of PIE) {
       await page.evaluate(`document.body.className = ${JSON.stringify(kind)}, true`);
-      for (const [used, share, dash] of [[0, 0, 100], [1, 4, 100], [50, 50, 100], [97, 96, 100], [100, 100, 'none']]) {
+      for (const used of [0, 1, 50, 87, 97, 100]) {
         await page.post(SESSION({ tokens: { used, limit: 100 } }));
         await page.frames();
         const pie = await page.evaluate(PIE_STATE);
         const at = `${kind} ${used} %`;
-        assert.deepEqual([pie.hidden, pie.share, pie.dash, pie.length, pie.opacity], [false, share, dash, '100', '0.4'], at);
-        assert.equal(pie.wedgeShown, used === 0 ? 'hidden' : 'visible', at);
-        assert.equal(pie.wedge, pie.ring, `wedge and ring share the colour (${at})`);
-        if (used < 80) assert.equal(pie.ring, purple, at);
-        assert.deepEqual(pie.size, [24, 24, 17], at);
-        assert.equal(pie.name, `${used}% of context used`);
+        assert.deepEqual([pie.hidden, pie.colours, pie.opacity, pie.size], [false, Array(3).fill(purple), ['0.2', '0.4'], [24, 24, 17]], at);
+        assert.ok(Math.abs(pie.share - used) < 1, `the arc is ${pie.share} % (${at})`);
       }
     }
     await page.post(SESSION({ tokens: null }));

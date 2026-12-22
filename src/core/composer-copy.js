@@ -36,6 +36,8 @@ const COPY = Object.freeze({
   'cmp.pr.merged': 'merged',
   'cmp.pr.closed': 'closed',
   'cmp.ctx.aria': '{pct}% of context used',
+  'cmp.ctx.filling': 'The context is filling up',
+  'cmp.ctx.almostFull': 'The context is almost full',
   'cmp.ctx.compact': 'Compact conversation',
   'cmp.ctx.figures': '{used} of {limit} tokens',
   'cmp.ctx.compactNow': 'Compact now',

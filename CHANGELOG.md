@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 - Chat panel: the permission-mode menu has compact rows with an icon, a name and one line each, sits above its button, and marks the current mode. On Linux and macOS every mode of the session can be picked: Familiar reads the session's screen before and after each Shift+Tab, and stops when the screen does not confirm it. The question before a switch stays. While a turn runs, a switch that would pass through a looser mode is refused.
 - Chat panel: one popover is open at a time. It closes when focus moves (the message box included), when you type elsewhere, on Esc (without stopping the turn), on a press or scroll outside it and when the panel loses focus.
-- Chat panel: the context ring is now a pie, a purple ring with a translucent wedge for the share of the context in use (orange from 80 %, red from 95 %, as before).
+- Chat panel: the context ring is now a pie, a purple arc and a translucent wedge for the share of the context in use, over a faint ring. It stays purple at every level, as does the popover bar; from 80 % and 95 % the tooltip and the popover say in words that the context is filling up.
 - The context ring shows at every level of use: `familiar.contextRing.threshold` now defaults to `0` (was `50`). A value you set yourself is kept.
 
 ### Security

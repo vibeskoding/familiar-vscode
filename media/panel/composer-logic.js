@@ -7,13 +7,15 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.familiarComposerLogic = api;
 }(typeof globalThis === 'object' ? globalThis : this, function factory() {
-  /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
+  /** FC-CMP-14: from these shares the tooltip and the popover say that the context is filling up. The colour never changes. */
   const WARN_PERCENT = 80;
   const DANGER_PERCENT = 95;
   /** FC-CMP-07: the ring shows once usage reaches this share (the setting's default: at every level). */
   const RING_DEFAULT_THRESHOLD = 0;
-  /** The smallest wedge, and the smallest gap, in percent, that can still be seen in a 17 px pie. */
-  const PIE_MIN_SLICE = 4;
+  /** The context pie in its 17 px box: the centre, the radius of the arc (its stroke is 2) and of the wedge, which ends under the arc. */
+  const PIE_CENTRE = 8.5;
+  const PIE_ARC_RADIUS = 7.5;
+  const PIE_WEDGE_RADIUS = 7;
 
   // C0 controls except TAB (09) and LF (0A), DEL, and the C1 controls (80 to 9F). A lone CR is a control; CR LF is first made LF.
   const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
@@ -148,10 +150,10 @@
     return mode === 'auto' ? 'accent' : 'neutral';
   }
 
-  /** FC-CMP-14: the colour role of the ring and of the popover bar for `percent` (0 to 100). */
-  function ringTone(percent) {
-    if (percent >= DANGER_PERCENT) return 'danger';
-    return percent >= WARN_PERCENT ? 'warning' : 'neutral';
+  /** FC-CMP-14: the copy key of the warning for `percent` (0 to 100), or '' under the first threshold. */
+  function contextNote(percent) {
+    if (percent >= DANGER_PERCENT) return 'cmp.ctx.almostFull';
+    return percent >= WARN_PERCENT ? 'cmp.ctx.filling' : '';
   }
 
   /** FC-CMP-07: `percent` of context used (a whole number, 0 to 100) or undefined when the figures are not known. */
@@ -163,10 +165,26 @@
   /** FC-CMP-07: the ring shows once usage reaches `threshold` percent. */
   const ringVisible = (percent, threshold = RING_DEFAULT_THRESHOLD) => percent !== undefined && percent >= threshold;
 
-  /** The share the pie draws for `percent`: exact at 0 and 100, else kept far enough from both to be told from them. */
-  function pieShare(percent) {
-    if (percent <= 0 || percent >= 100) return percent;
-    return Math.min(100 - PIE_MIN_SLICE, Math.max(PIE_MIN_SLICE, percent));
+  /** The point of the circle of `radius` at `percent` of a turn, clockwise from 12 o'clock. */
+  function piePoint(radius, percent) {
+    const angle = (percent / 100) * 2 * Math.PI;
+    const at = (value) => Number(value.toFixed(3));
+    return `${at(PIE_CENTRE + radius * Math.sin(angle))} ${at(PIE_CENTRE - radius * Math.cos(angle))}`;
+  }
+
+  /** The curve from 12 o'clock over `percent` (above 0) of a circle; a full turn is two halves, since one arc cannot end where it starts. */
+  function pieCurve(radius, percent) {
+    const to = (end, large) => `A${radius} ${radius} 0 ${large} 1 ${piePoint(radius, end)}`;
+    const top = `M${piePoint(radius, 0)}`;
+    return percent >= 100 ? `${top}${to(50, 0)}${to(100, 0)}` : `${top}${to(percent, percent > 50 ? 1 : 0)}`;
+  }
+
+  /** The path data of the pie at `percent` (0 to 100): the outer arc and the wedge, both ending at the same angle; empty at 0. O(1). */
+  function piePaths(percent) {
+    if (percent <= 0) return { arc: '', wedge: '' };
+    const centre = `M${PIE_CENTRE} ${PIE_CENTRE}`;
+    const edge = pieCurve(PIE_WEDGE_RADIUS, percent);
+    return { arc: pieCurve(PIE_ARC_RADIUS, percent), wedge: percent >= 100 ? `${edge}Z` : `${centre}L${edge.slice(1)}Z` };
   }
 
   /**
@@ -285,6 +303,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, pieShare, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
+    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, contextNote, percentUsed, ringVisible, piePaths, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

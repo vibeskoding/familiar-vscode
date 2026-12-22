@@ -283,11 +283,18 @@ function makeWorkspace(state, configuration) {
 }
 
 /** The fake module and its recordings: `options` = { trusted, folders, settings (user scope), workspaceSettings, answers (buttons to press), claudeInstalled, quickPick }. */
+/**
+ * The two feature switches of epic E8 (Attach to Terminal, the hand-off to the Claude Code panel) are off in the manifest. The suites
+ * written before E8 test those retained features, so the fake turns them on unless a test passes `manifestDefaults: true` (the real
+ * defaults) or sets them itself in `settings`.
+ */
+const SWITCHES_ON = Object.freeze({ 'familiar.attachInTerminal.enabled': true, 'familiar.claudePanel.enabled': true });
+
 function createFake(options = {}) {
   const state = {
     trusted: options.trusted !== false,
     folders: options.folders || [],
-    userSettings: { ...(options.settings || {}) },
+    userSettings: { ...(options.manifestDefaults ? {} : SWITCHES_ON), ...(options.settings || {}) },
     workspaceSettings: { ...(options.workspaceSettings || {}) },
     answers: [...(options.answers || [])],
     quickPick: options.quickPick,
@@ -384,4 +391,4 @@ function createContext(storageDir, seed = {}) {
   };
 }
 
-module.exports = { createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, REPO, MANIFEST };
+module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, REPO, MANIFEST };

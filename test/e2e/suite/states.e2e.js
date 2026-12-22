@@ -118,7 +118,7 @@ describe('Session states', () => {
       }]);
       await vscode.commands.executeCommand('familiar.refresh');
       const inBackground = await waitFor('the chat panel session in Background', () => rowOf('Background', PANEL.title));
-      assert.match(inBackground.label, /in chat panel/i, inBackground.label);
+      assert.match(inBackground.label, /in Claude Code panel/i, inBackground.label);
     });
   });
 });

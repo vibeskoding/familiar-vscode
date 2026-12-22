@@ -3,6 +3,7 @@
 const { host, model } = require('../core');
 const { cfg, chatTabs, folders, isChatTab } = require('./editor');
 const { isTrusted } = require('./cli');
+const switches = require('./switches');
 
 const CLOSE_EXIT_TIMEOUT_MS = 6000;
 
@@ -47,10 +48,16 @@ class Tabs {
 
   /**
    * Handle one tab event. Only opened tabs, and changed tabs with a label not seen before, are hand-off candidates; a
-   * rename is a weaker signal than an open, so it asks before stopping anything. O(tabs) per event.
+   * rename is a weaker signal than an open, so it asks before stopping anything. O(tabs) per event. Both reactions are part of the
+   * Claude Code panel hand-off, so they run only while its switch is on (read here, on every event); otherwise the event only refreshes.
    */
   onTabs(e) {
     const { handoff, tick } = this.deps;
+    if (!switches.isClaudePanelOn()) {
+      this.known = new Set(chatTabs().map((t) => t.label));
+      tick();
+      return;
+    }
     const closed = e.closed.filter((t) => isChatTab(t) && !handoff.closedByUs(t));
     const opened = e.opened.filter(isChatTab);
     const renamed = new Set(e.changed.filter((t) => isChatTab(t) && !this.known.has(t.label)));

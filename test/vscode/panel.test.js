@@ -183,7 +183,7 @@ test('history: a quick pick of the known sessions, newest first with their age; 
     assert.deepEqual(items.map((i) => [i.label, i.description]), [['Fresh \\$(sparkle) one', '2m'], ['Background job', '1h'], ['Old one', '3d']]);
     assert.equal(options.placeHolder, 'Search past chats');
     await waitFor(() => t.all.length === 2, 'the chosen session in a panel');
-    assert.equal(t.all[1].title, 'Background job');
+    assert.equal(t.all[1].title, 'Background job · work-other', 'a folder outside the open folders is named in the tab title');
     assert.equal(t.panels.entries.has(sid(12)), true);
   } finally {
     t.cleanup();

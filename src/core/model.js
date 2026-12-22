@@ -13,13 +13,13 @@ const HOURS_SHOWN_AS_HOURS = 48;
 const HOURS_PER_DAY = 24;
 const UNGROUPED = 'Ungrouped';
 
-// Bullets (owner decision 2026-12-19). Colour = state: blue = in a chat panel, yellow = needs input, spinning blue = working,
+// Bullets (owner decision 2026-12-19). Colour = state: blue = in the Claude Code chat panel (a session open in a Familiar panel tab keeps its own state colour; it is marked in the tooltip), yellow = needs input, spinning blue = working,
 // green = completed, bright red = stopped or failed, white = saved conversation, white with a state word = stopped by the
 // user (`interrupted`), grey = the original of a rewound or forked chat (`rewound`). A session outside this window's folders
 // is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19),
 // except in Background and Archived, where the bullet is always the state colour (owner decision D3, 2026-12-21). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
 const STATES = {
-  panel: { label: 'In chat panel', icon: 'circle-filled', color: 'charts.blue' },
+  panel: { label: 'In Claude Code panel', icon: 'circle-filled', color: 'charts.blue' },
   waiting: { label: 'Needs input', icon: 'circle-filled', color: 'familiar.needsInput' },
   working: { label: 'Working', icon: 'loading~spin', color: 'charts.blue' },
   done: { label: 'Completed', icon: 'circle-filled', color: 'charts.green' },
@@ -264,19 +264,19 @@ function agoWords(ms, now = Date.now()) {
 }
 
 /**
- * What a screen reader says for a session row: `<title>, <state>, <process>[, folder not open in this window | parent folder of
+ * What a screen reader says for a session row: `<title>, <state>, <process>[, open in Familiar panel][, folder not open in this window | parent folder of
  * this window's folder][, in <subpath>], last active <n> <unit> ago`. It starts with the visible label.
  */
-function accessibleLabel(s, { folders = [], subpath = '', now = Date.now() } = {}) {
+function accessibleLabel(s, { folders = [], subpath = '', familiar = false, now = Date.now() } = {}) {
   const relation = relationOf(s, folders);
   const where = relation === 'outside' ? ['folder not open in this window'] : relation === 'overlap' ? ['parent folder of this window\'s folder'] : [];
   const last = lastActive(s, now);
   const ago = agoWords(last, now);
-  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), s.pid ? 'process running' : 'no process', ...where,
+  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), s.pid ? 'process running' : 'no process', ...(familiar ? ['open in Familiar panel'] : []), ...where,
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
-const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in chat panel', done: 'done', interrupted: 'interrupted', saved: 'saved', rewound: 'rewound' };
+const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in Claude Code panel', done: 'done', interrupted: 'interrupted', saved: 'saved', rewound: 'rewound' };
 
 /** `[state noun, count]` per state present in `sessions`, most urgent state first (the order of the status sort). O(n). */
 function stateCounts(sessions) {
@@ -520,7 +520,7 @@ function byLastActive(a, b) {
 // Status order: what needs you first. Same status: by name.
 const STATUS_ORDER = ['waiting', 'stopped', 'working', 'panel', 'done', 'interrupted', 'saved', 'rewound'];
 
-/** By status (needs input, failed, working, in chat panel, completed, interrupted, saved, rewound), then by name. */
+/** By status (needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound), then by name. */
 function byStatus(a, b) {
   return (STATUS_ORDER.indexOf(stateOf(a)) - STATUS_ORDER.indexOf(stateOf(b))) || byName(a, b);
 }

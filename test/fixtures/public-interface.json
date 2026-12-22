@@ -80,6 +80,9 @@
       "type": "number",
       "minimum": 0
     },
+    "familiar.attachInTerminal.enabled": {
+      "type": "boolean"
+    },
     "familiar.autoHandoff": {
       "type": "boolean"
     },
@@ -89,6 +92,9 @@
         "folder",
         "custom"
       ]
+    },
+    "familiar.claudePanel.enabled": {
+      "type": "boolean"
     },
     "familiar.claudePath": {
       "type": "string",

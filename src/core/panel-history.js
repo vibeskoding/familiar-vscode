@@ -42,6 +42,21 @@ function labelOf(rows) {
   return labelFrom(rows.reduce((seen, row) => merge(seen, row), { name: '', title: '', cwd: undefined }));
 }
 
+const FOLDER_TAG_SEPARATOR = ' · ';
+
+/**
+ * The title of a session's panel tab: its label (`labelOf`), followed by its folder's name when that folder is not inside a folder open
+ * in this window (a parent of one, or an unrelated one), so the user can tell which project the tab belongs to. A session of this
+ * project, or of a folder below it, has no tag; neither has one without a known folder or when no folder is open. O(rows + folders).
+ */
+function tabTitle(rows, folders) {
+  const label = labelOf(rows);
+  const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
+  if (!cwd || model.relationOf({ cwd }, folders) === 'inside') return label;
+  const folder = model.labelOf({ cwd });
+  return label === folder ? label : `${label}${FOLDER_TAG_SEPARATOR}${folder}`;
+}
+
 /**
  * `[{ sessionId, label, cwd, at, time }]` for the sessions in `rows` (listing rows and project rows, mixed), one per session id,
  * newest activity first (ties by label), at most `max`. A row of another shape, a session a newer one continued, and a chat with no
@@ -62,4 +77,4 @@ function historyEntries(rows, now = Date.now(), max = MAX_ENTRIES) {
   return entries.slice(0, max);
 }
 
-module.exports = { historyEntries, labelOf, relativeTime, MAX_ENTRIES };
+module.exports = { historyEntries, labelOf, tabTitle, relativeTime, MAX_ENTRIES };

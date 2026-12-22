@@ -204,8 +204,9 @@ test('archived rows and chat-panel rows never carry ".retry", whatever the refus
   }
 });
 
-/** The `when` clauses of the view-item menu entries of `command`. */
-const menuWhens = (command) => MANIFEST.contributes.menus['view/item/context'].filter((m) => m.command === command).map((m) => m.when);
+/** The `when` clauses of the view-item menu entries of `command`, without the clause of a feature switch (switches.test.js covers it). */
+const menuWhens = (command) => MANIFEST.contributes.menus['view/item/context'].filter((m) => m.command === command)
+  .map((m) => m.when.replace(/^\((.*)\) && config\.familiar\.\w+\.enabled$/, '$1'));
 
 /** True when `when` (`viewItem =~ /re/` or `viewItem == value`, joined by ||) holds for the context value `context`. */
 function whenHolds(when, context) {
@@ -1038,7 +1039,7 @@ test('ask mode: a session of another folder that the panel refused before still 
   try {
     const other = t.dir('refused-elsewhere');
     t.write(other, sid(1));
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: other, title: 'Refused', lastActivity: Date.now() - FUTURE_MS } });
     await waitFor(() => t.messages('info').some((m) => /belongs to .*: open its project, move it here, or attach it to a terminal\?$/.test(m.message)), 'the question');
     assert.deepEqual(t.stub.calls.filter((a) => !['agents', '--version'].includes(a[0])), [], 'no claude call');
     assert.deepEqual(t.run.fake.state.terminals, [], 'no terminal');
@@ -1055,7 +1056,7 @@ test('a click on the question acts on the session as listed now: when it moved m
     t.write(now, sid(1));
     t.rows.push(job(1, { cwd: now, name: 'Moved meanwhile' }));
     await waitRow(t, 'background', 1);
-    await t.command('familiar.open', { session: { sessionId: sid(1), cwd: was, title: 'Moved meanwhile' } });
+    await t.command('familiar.openInChatPanel', { session: { sessionId: sid(1), cwd: was, title: 'Moved meanwhile' } });
     await waitFor(() => t.messages('info').some((m) => /is in .*is-here-now now; open it again/.test(m.message)), 'the stale-offer notice');
     assert.deepEqual(t.stub.cdCalls(), []);
     assert.deepEqual(t.run.fake.state.terminals, []);

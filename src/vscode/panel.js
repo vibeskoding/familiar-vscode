@@ -64,13 +64,15 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`.
+   * workspace folders), `onChange()` (called when a tab opens or closes: the views mark the rows that have one). Test seams: `readDiff`,
+   * `readBase`, `input`, `starter`.
    */
-  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
+  constructor({ context, life, data, folders, onChange, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
     this.context = context;
     this.life = life;
     this.data = data;
     this.folders = folders;
+    this.onChange = onChange;
     this.readDiff = readDiff;
     this.input = input;
     this.starter = starter;
@@ -123,7 +125,7 @@ class ChatPanels {
     const known = this.rowsOf(new Set([session.sessionId])).get(session.sessionId) || [];
     const rows = [session, ...known];
     const state = {
-      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), 'session'), bookmarksOpen: false,
+      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session'), bookmarksOpen: false,
     };
     const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
     if (cwd) state.cwd = cwd;
@@ -200,6 +202,7 @@ class ChatPanels {
     );
     this.entries.set(entry.key, entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
+    if (this.onChange) this.onChange();
     return entry;
   }
 
@@ -242,6 +245,17 @@ class ChatPanels {
   drop(entry) {
     this.detach(entry);
     this.entries.delete(entry.key);
+    if (this.onChange) this.onChange();
+  }
+
+  /** True when a tab of this window shows session `sessionId`: the registry the "open in Familiar panel" mark is derived from. O(1). */
+  has(sessionId) {
+    return this.entries.has(sessionId);
+  }
+
+  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n <= MAX_PANELS. */
+  openIds() {
+    return [...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean).sort();
   }
 
   // ---------- the diff pill ----------
@@ -403,7 +417,7 @@ class ChatPanels {
     for (const entry of this.entries.values()) {
       const rows = rowsById.get(entry.state.sessionId);
       if (!rows) continue;
-      this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title));
+      this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), entry.state.title));
       const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
       if (!entry.state.cwd && cwd) {
         this.update(entry, { cwd });

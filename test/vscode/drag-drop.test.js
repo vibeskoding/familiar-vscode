@@ -330,7 +330,7 @@ test('a session moved into a folder of this window shows under it in Projects an
     assert.equal(row.session.cwd, FOLDER);
     assert.equal(fs.existsSync(t.transcriptIn(a, sid(1))), false, 'and no longer under the old one');
     t.panelAccepts('Chat 1');
-    await t.command('familiar.open', { session: { ...row.session, title: 'Chat 1', name: 'Chat 1' } });
+    await t.command('familiar.openInChatPanel', { session: { ...row.session, title: 'Chat 1', name: 'Chat 1' } });
     assert.deepEqual(t.run.fake.state.opened, [`vscode://anthropic.claude-code/open?session=${sid(1)}`]);
   } finally {
     t.cleanup();

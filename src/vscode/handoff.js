@@ -3,8 +3,9 @@
 const vscode = require('vscode');
 const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
-const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
+const { cfg, chatTabs, cwdFor, focusTab, folders, RECENT_LIST_MS, status } = require('./editor');
 const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
+const switches = require('./switches');
 
 const EXIT_TIMEOUT_MS = 15000;
 const REOPEN_GRACE_MS = 1500;
@@ -19,6 +20,8 @@ const MOVE_HERE = 'Move to This Project';
 const MOVE_TO_FOLDER = 'Move to Folder…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
 const ATTACH_TO_TERMINAL = 'Attach to Terminal';
+// Shown when the Claude Code panel already runs the session: attaching a second process to it would fork the conversation.
+const HELD_BY_CLAUDE_PANEL = 'Open in the Claude Code panel, or close it there first';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
 const UNCONFIRMED = 'unconfirmed';
 // Sent as the next prompt of a session whose chat tab closed while it was working (setting continueOnClose): it says
@@ -41,7 +44,10 @@ function backgroundArgs(s, name, prompt) {
 /**
  * Where a session opens, and how it moves between the chat panel, the background and a terminal.
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
- * inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId), stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
+ * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
+ * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
+ * Open goes to the Familiar panel. Attach to Terminal and everything that hands a session to the chat panel of the Claude Code
+ * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
  */
 class Handoff {
   constructor(deps) {
@@ -94,11 +100,6 @@ class Handoff {
 
   markUnresolvable(id, at = Date.now()) {
     return this.deps.globalState.update(UNRESOLVABLE_KEY, { ...this.unresolvable(), [id]: at });
-  }
-
-  /** A failure is remembered only until the conversation changes again; then the chat panel gets another try. */
-  panelFailedBefore(s) {
-    return panelRefused(this.unresolvable(), s);
   }
 
   panelPids() {
@@ -292,8 +293,9 @@ class Handoff {
    * Resolves once the question is settled and the chosen action ended, never rejecting.
    */
   offerOtherFolder(s) {
-    const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here, or attach it to a terminal?`;
-    const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ATTACH_TO_TERMINAL];
+    const attach = switches.isAttachOn();
+    const question = `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window: open its project, move it here${attach ? ', or attach it to a terminal' : ''}?`;
+    const buttons = [OPEN_ITS_PROJECT, ...(folders().length ? [MOVE_HERE] : []), ...(attach ? [ATTACH_TO_TERMINAL] : [])];
     return notify.choose(question, buttons, { severity: 'info', timeoutMs: this.deps.askTimeoutMs, life: this.deps.life }).then((choice) => {
       if (this.deps.life.disposed || !buttons.includes(choice)) return undefined;
       const now = this.stillInFolder(s);
@@ -305,17 +307,18 @@ class Handoff {
   }
 
   /**
-   * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder gets the
-   * same question as Open instead (the panel resumes only sessions of this window's folder).
+   * Retry in Chat Panel: forget that the panel refused `s` and try the panel again. A session of another folder is opened as
+   * `familiar.otherFolderOpen` says (the panel resumes only sessions of this window's folder). Only while the Claude Code panel switch is on.
    */
   async openInChatPanel(s) {
+    if (switches.refuseIfOff(switches.CLAUDE_PANEL)) return;
     await this.claim(s);
     if (await this.focusIfOpen(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (await this.folderGone(s)) return;
     await this.markUnresolvable(s.sessionId, 0);
     if (!model.canOpenInPanel(s, folders())) {
-      this.offerOtherFolder(s);
+      await this.openOtherFolder(s);
       return;
     }
     if (s.kind === 'background') await this.handToPanel(s);
@@ -335,9 +338,11 @@ class Handoff {
 
   /**
    * The session in a terminal tab of this window that survives closing it: a background session is attached; a
-   * saved one is first continued in the background under its id (waiting for input), then attached.
+   * saved one is first continued in the background under its id (waiting for input), then attached. Only while the Attach to
+   * Terminal switch is on: every caller, including the fallbacks of the chat panel hand-off, is refused with a note otherwise.
    */
   async openInTerminal(s) {
+    if (switches.refuseIfOff(switches.ATTACH)) return;
     if (!requireTrust('Opening a session in a terminal')) return;
     await this.claim(s);
     if (s.kind === 'background' && s.empty && !s.pid) {
@@ -397,6 +402,10 @@ class Handoff {
 
   /** Leave the running session alone: attach it in a terminal and say why it is not in the chat panel. */
   async keepRunning(s, guard) {
+    if (!switches.isAttachOn()) {
+      notify.info(`"${text.forNotice(model.labelOf(s))}" was left running in the background: ${guard.reason}. ${switches.refusal(switches.ATTACH)}`);
+      return;
+    }
     notify.info(tasks.keptNotice(model.labelOf(s), guard.pendingCount, guard));
     await this.openInTerminal(s);
   }
@@ -411,6 +420,7 @@ class Handoff {
    */
   async handToPanel(s, failedTab, { confirm = false, ownCdJob } = {}) {
     const { runJob, tick } = this.deps;
+    if (!switches.isClaudePanelOn()) return;
     await this.claim(s);
     if (this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
@@ -486,7 +496,7 @@ class Handoff {
    */
   async toBackground(s, label, wasBusy) {
     const { life, runClaude, tick } = this.deps;
-    if (!isTrusted() || this.handing.has(s.sessionId)) return;
+    if (!switches.isClaudePanelOn() || !isTrusted() || this.handing.has(s.sessionId)) return;
     this.handing.add(s.sessionId);
     let release;
     try {
@@ -516,51 +526,55 @@ class Handoff {
   }
 
   /**
-   * Default action (click, Open): the chat panel of this window. The panel only resumes conversations of the folder
-   * open here, so another folder's session goes as familiar.otherFolderOpen says (by default a notification asks where to
-   * open it and nothing starts until the user answers); a terminal takes a session of this window the panel failed on before, and every session
-   * when the Claude Code extension is missing.
+   * The rows of `s` that the Claude Code panel holds (this window's panel or another window's), per the latest listing (not per the
+   * clicked row, which can be a search hit or a row built before it was opened); the row's own marks count only when the session
+   * is not listed at all. O(sessions).
+   */
+  panelHolder(s) {
+    const listed = this.rowsOf(s);
+    return (listed.length ? listed : [s]).find((r) => r.inPanel || r.inOtherWindow);
+  }
+
+  /**
+   * True when `s` is held by the Claude Code panel, after dealing with it: with the Claude Code panel switch on, that chat is shown
+   * (its tab, or its window); with it off, a one-line refusal says so and nothing is opened, because a second process on one
+   * conversation would fork it. O(sessions).
+   */
+  async heldByClaudePanel(s) {
+    if (!this.panelHolder(s)) return false;
+    if (switches.isClaudePanelOn()) await this.focusIfOpen(s);
+    else notify.info(HELD_BY_CLAUDE_PANEL);
+    return true;
+  }
+
+  /**
+   * Default action (click on a row, Open, a notification button, `familiar.open`): the Familiar panel of this window, whatever the
+   * session's folder (this project, a folder below it, or one outside every open folder: no window is opened and no question asked).
+   * A session the Claude Code panel holds is not opened a second time (see `heldByClaudePanel`), nor one that runs where Familiar
+   * cannot identify it (`refuseUnidentified`); an empty chat has nothing to open. Never stops, starts or attaches anything itself.
    */
   async open(s) {
     await this.claim(s);
-    if (await this.focusIfOpen(s)) return;
+    if (await this.heldByClaudePanel(s)) return;
     if (await this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !s.pid) {
       await this.refuseEmpty(s);
       return;
     }
-    if (await this.folderGone(s)) return;
-    // Another folder's session follows familiar.otherFolderOpen first (by default it starts nothing): the terminal fallback
-    // for a refused session is only for this window's sessions; without the Claude Code extension everything opens there.
-    if (hasClaudeExtension() && !model.canOpenInPanel(s, folders())) {
-      await this.openOtherFolder(s);
-      return;
-    }
-    if (!hasClaudeExtension() || this.panelFailedBefore(s)) {
-      await this.openInTerminal(s);
-      return;
-    }
-    if (s.kind === 'background') {
-      await this.handToPanel(s);
-      return;
-    }
-    if (!await this.panelOpen(s)) {
-      status(`the chat panel could not open "${model.labelOf(s)}"; opened in a terminal instead`);
-      await this.openInTerminal(s);
-    }
+    await this.deps.openInFamiliarPanel(s);
   }
 
   /**
-   * A session of a folder that is not open here, opened as `familiar.otherFolderOpen` says: `ask` (the default, and any
-   * unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, Attach to Terminal);
-   * `currentWindow` opens it in a terminal of this window and offers the move too; `folderWindow` opens it in its folder's
-   * window; `move` moves it here at once and opens it in the chat panel.
+   * A session of a folder that is not open here, opened by Retry in Chat Panel as `familiar.otherFolderOpen` says: `ask` (the default,
+   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Attach to Terminal
+   * while that is on); `currentWindow` opens it in a terminal of this window and offers the move too (it asks instead while Attach to
+   * Terminal is off); `folderWindow` opens it in its folder's window; `move` moves it here at once and opens it in the chat panel.
    */
   async openOtherFolder(s) {
     const mode = cfg().get('otherFolderOpen');
     if (mode === 'folderWindow') await this.deps.inFolderWindow(s.cwd, { action: 'open', sessionId: s.sessionId });
     else if (mode === 'move') await this.deps.moveHere(s, { click: true, open: true });
-    else if (mode === 'currentWindow') {
+    else if (mode === 'currentWindow' && switches.isAttachOn()) {
       this.offerMove(s, `"${model.labelOf(s)}" belongs to ${s.cwd}, which is not open in this window, so it opens in a terminal.`);
       await this.openInTerminal(s);
     } else {
@@ -568,17 +582,9 @@ class Handoff {
     }
   }
 
-  /**
-   * Open for requests that did not come from a click on a row (another window, a "needs input" notice): a running
-   * background process is attached in a terminal, never stopped; everything else opens as usual.
-   */
-  async openWithoutStopping(s) {
-    if (s.kind === 'background' && s.pid) await this.openInTerminal(s);
-    else await this.open(s);
-  }
-
   /** Close a chat tab and continue its session in the background. */
   async sendToBackground(s) {
+    if (switches.refuseIfOff(switches.CLAUDE_PANEL)) return;
     if (!requireTrust('Send to Background')) return;
     const tab = chatTabs().find((t) => t.label === s.name);
     const wasBusy = s.status === 'busy';

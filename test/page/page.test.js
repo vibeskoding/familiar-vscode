@@ -1348,7 +1348,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
-    assert.equal(await opacity(page, '.msg-acts', 0), '0');
+    assert.equal(await opacity(page, '.rewind', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
@@ -1357,13 +1357,13 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await stand.idle();
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the rewind icon on hover' });
+    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
     assert.equal(Math.round(time.top - bubble.bottom), 9);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.msg-acts')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }

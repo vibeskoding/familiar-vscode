@@ -427,20 +427,6 @@
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
 
-  // ---------- edit and resend (FC-TRN-20) ----------
-
-  // What the box held before an Edit and resend put a message in it. Armed until the user types or the host refuses the rewind (an error notice):
-  // the refusal gives the box back as it was ("the composer is left as it was"), a later keystroke makes the new text the user's own.
-  let edit = null;
-
-  function undoEdit() {
-    if (!edit) return;
-    el.text.value = edit.before;
-    edit = null;
-    renderAll();
-    saveDraft();
-  }
-
   // ---------- popovers ----------
 
   /** `refocus` gives the focus back: to the box after a choice, and with `toOrigin` (Escape, a cancel) to the button the popover opened from. */
@@ -809,7 +795,6 @@
       return;
     }
     sendWhenNamed = false;
-    edit = null;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
     const bubble = !(side && side.name === 'btw');
@@ -1118,7 +1103,6 @@
     },
     'composer.notice': (msg) => {
       if (msg.tone === 'error') {
-        undoEdit();
         sendWhenNamed = false;
         // A picture the host refused never gets a name: its chip and token go.
         for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
@@ -1187,10 +1171,7 @@
 
   // ---------- wiring ----------
 
-  el.text.addEventListener('input', () => {
-    edit = null;
-    onInput();
-  });
+  el.text.addEventListener('input', onInput);
   el.text.addEventListener('keydown', onKeydown);
   el.text.addEventListener('paste', onPaste);
   el.box.addEventListener('dragenter', (event) => carriesFiles(event) && (event.preventDefault(), setDropTarget(true)));
@@ -1292,13 +1273,6 @@
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
       el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
-      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
-      el.text.focus();
-      onInput();
-    },
-    beginEdit(text) {
-      edit = { before: el.text.value };
-      el.text.value = String(text);
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();

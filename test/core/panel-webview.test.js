@@ -176,7 +176,7 @@ test('the page offers the later scripts (history.js, the transcript, the compose
   assert.equal(typeof t.bridge.post, 'function');
   assert.equal(t.bridge.protocol, 1);
   assert.deepEqual(Object.keys(t.bridge).sort(), ['api', 'ensureIcon', 'post', 'protocol', 'remember']);
-  assert.equal(typeof t.bridge.ensureIcon, 'function', 'what it does is checked in a real page: test/page/bubble-edit.test.js (adds the symbol once, ignores an unknown name)');
+  assert.equal(typeof t.bridge.ensureIcon, 'function', 'what it does is checked in a real page: test/page/sprite-icons.test.js (adds the symbol once, ignores an unknown name)');
   t.clear();
   t.bridge.post('history.open');
   assert.deepEqual(t.page.posted, [{ v: 1, type: 'history.open' }]);

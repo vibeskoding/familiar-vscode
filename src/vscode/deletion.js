@@ -115,7 +115,7 @@ class Deletion {
   async removeRows(rows) {
     for (const r of rows.filter((x) => x.kind === 'background' && ids.isJobId(x.id))) {
       if (!await sources.jobSharesFolder(host.configDir(), r.id)) continue;
-      await this.deps.runClaude(['rm', r.id], jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
+      await this.deps.runClaude(['rm', r.id], await jobCwd(this.deps.cwdFor(r))).catch(() => undefined);
     }
   }
 

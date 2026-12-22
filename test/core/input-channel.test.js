@@ -17,7 +17,7 @@ const paste = (text) => frames.pasteFrame(text);
 const iso = (t) => new Date(t).toISOString();
 
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
-function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']) } = {}) {
+function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false } = {}) {
   const clock = { t: T0 };
   const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined };
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], deliveries: [], at: [] };
@@ -57,6 +57,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     now: () => clock.t,
     sleep: async (ms) => { clock.t += ms; },
     timers,
+    keepWhileWorking: keep,
   });
   return { channel, clock, world, log, timers, terminal };
 }
@@ -690,6 +691,81 @@ test('non-blocking: a send now posted right behind its message goes out behind i
   assert.deepEqual(idle.log.writes, [paste('plain')], 'a message that went out normally leaves nothing to flush');
   assert.equal(idle.channel.flushAfter.size, 0);
   idle.channel.dispose();
+});
+
+// ---------- keepWhileWorking: the wide terminal stays while a turn runs, so Stop is immediate (audit R2) ----------
+
+const WATCH = 3000;
+
+test('keepWhileWorking: after a send the terminal stays while the turn runs; Stop writes Esc at once, with no listing and no new attach', async () => {
+  const { channel, log, world, timers } = setup({ state: 'done', keep: true });
+  world.onEsc = () => { world.row.state = 'done'; };
+  assert.equal((await channel.send(SID, 'go')).status, 'sent');
+  assert.equal(log.disposed, 0, 'a message that starts a turn keeps the terminal');
+  assert.equal([...timers.handles.values()].filter((h) => h.ms === WATCH).length, 1);
+  world.row.state = 'working';
+  let listings = 0;
+  const before = log.writes.length;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => { if (!log.writes.slice(before).includes(ESC)) listings += 1; return original(...args); };
+  const stopping = channel.stop(SID);
+  for (let i = 0; i < 5 && log.writes.length === before; i += 1) await tick();
+  assert.equal(log.writes[before], ESC, 'Esc is written before any listing is read');
+  assert.equal(listings, 0, 'no listing was read before Esc');
+  assert.equal(await stopping, 'stopped');
+  assert.equal(log.opened.length, 1, 'no second attach');
+  channel.dispose();
+});
+
+test('keepWhileWorking: the terminal goes when the turn has ended, stays while it works or waits, and a hung listing lets it go', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working', keep: true });
+  await channel.send(SID, 'queued');
+  assert.equal(log.disposed, 0);
+  await fire(timers, WATCH);
+  await tick();
+  assert.equal(log.disposed, 0, 'still working: kept, and looked at again');
+  assert.equal([...timers.handles.values()].filter((h) => h.ms === WATCH).length, 1);
+  world.row.state = 'blocked';
+  world.row.waitingFor = 'permission prompt';
+  await fire(timers, WATCH);
+  await tick();
+  assert.equal(log.disposed, 0, 'waiting for an answer: kept, so Stop works');
+  world.row.waitingFor = undefined;
+  world.row.state = 'done';
+  await fire(timers, WATCH);
+  await tick();
+  assert.equal(log.disposed, 1, 'the turn ended: the terminal goes');
+  assert.equal([...timers.handles.values()].filter((h) => h.ms === WATCH).length, 0);
+  const hung = setup({ state: 'working', keep: true });
+  await hung.channel.send(SID, 'queued');
+  hung.world.gate = NEVER();
+  await fire(hung.timers, WATCH);
+  await fire(hung.timers, ROW_MS);
+  await tick();
+  assert.equal(hung.log.disposed, 1, 'a listing that does not answer does not keep the terminal for good');
+  channel.dispose();
+  hung.channel.dispose();
+});
+
+test('keepWhileWorking: a send during the linger reuses the terminal and stops the watch; a closed terminal is replaced; dispose clears the watch', async () => {
+  const { channel, log, timers, terminal } = setup({ state: 'working', keep: true });
+  await channel.send(SID, 'one');
+  await channel.send(SID, 'two');
+  assert.equal(log.opened.length, 1, 'joined the terminal that stayed');
+  assert.equal([...timers.handles.values()].filter((h) => h.ms === WATCH).length, 1, 'one watch, not two');
+  terminal.dispose();
+  await channel.send(SID, 'three');
+  assert.equal(log.opened.length, 2, 'a closed terminal is replaced');
+  channel.dispose();
+  assert.equal(timers.handles.size, 0, 'dispose clears the watch');
+});
+
+test('keepWhileWorking is off by default: the terminal goes with the last operation even while the agent works', async () => {
+  const { channel, log, timers } = setup({ state: 'working' });
+  await channel.send(SID, 'queued');
+  assert.equal(log.disposed, 1);
+  assert.equal([...timers.handles.values()].filter((h) => h.ms === WATCH).length, 0);
+  channel.dispose();
 });
 
 test('a terminal that was closed is replaced, not written to', async () => {

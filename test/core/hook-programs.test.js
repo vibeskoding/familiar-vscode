@@ -94,8 +94,8 @@ for (const program of fx.PROGRAMS) {
         const id = name.slice(0, -5);
         assert.ok(hook.isCardId(id), id);
         assert.equal(hook.parseRequest(fs.readFileSync(path.join(spool, 'req', name), 'utf8')).toolName, 'Bash');
-        assert.equal(writer.answer(id, ALLOW), 'written');
-        assert.equal(writer.answer(id, ALLOW), 'lost', 'a second writer loses');
+        assert.equal(await writer.answer(id, ALLOW), 'written');
+        assert.equal(await writer.answer(id, ALLOW), 'lost', 'a second writer loses');
       },
     });
     assert.equal(run.code, 0);
@@ -113,7 +113,7 @@ for (const program of fx.PROGRAMS) {
       spool, stdin: fx.payload(), env: { FAMILIAR_WAIT: '30' },
       onStart: async () => {
         const name = await fx.until(() => fx.requests(spool)[0], 'the request file');
-        new HookSpool(spool).cancel(name.slice(0, -5));
+        await new HookSpool(spool).cancel(name.slice(0, -5));
       },
     });
     assert.equal(run.stdout, '');
@@ -199,7 +199,7 @@ for (const program of fx.PROGRAMS) {
     const names = await fx.until(() => (fx.requests(spool).length === 2 ? fx.requests(spool) : undefined), 'both requests');
     assert.equal(new Set(names).size, 2);
     const writer = new HookSpool(spool);
-    for (const name of names) writer.cancel(name.slice(0, -5));
+    for (const name of names) await writer.cancel(name.slice(0, -5));
     await Promise.all(waits);
   });
 }
@@ -214,7 +214,7 @@ test('sh hook: on a machine whose date has no %N it hands over to the node versi
     spool, stdin: fx.payload(), env: { FAMILIAR_WAIT: '30', PATH: `${bin}${path.delimiter}${process.env.PATH}` },
     onStart: async () => {
       const name = await fx.until(() => fx.requests(spool)[0], 'the request file');
-      writer.answer(name.slice(0, -5), ALLOW);
+      await writer.answer(name.slice(0, -5), ALLOW);
     },
   });
   assert.equal(run.stdout.trim(), ALLOW);

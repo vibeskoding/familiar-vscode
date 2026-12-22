@@ -52,6 +52,8 @@ class PanelInput {
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
     this.channel = new InputChannel({
       openTerminal: openTerminal || ((target) => this.open(target)),
+      // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
+      keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
       agentRow: (sessionId) => this.agentRow(sessionId),
       checkText: async (sessionId, text) => this.checkText(sessionId, text),

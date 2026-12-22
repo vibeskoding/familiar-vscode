@@ -26,12 +26,20 @@ const KNOWN_KEYS = new Set(Object.values(KEYS));
 const CHUNK_CHARS = 32768;
 
 /**
+ * A text that ends in an `@path` mention. At the end of the draft the CLI keeps its file completion open for that token, and Enter then picks the
+ * completion instead of submitting (CLI 2.1.348, 2026-12-23: the message stayed in the input box, at any delay before Enter). A space after the
+ * token closes the completion. O(length).
+ */
+const ENDS_IN_MENTION = /(?:^|\s)@(?:"[^"\n]*"|\S+)$/;
+
+/**
  * One bracketed paste then CR, for `text` after `sanitize`; undefined when nothing is left to send (empty or only controls). There is no size
  * limit: the CLI and the context window decide. O(length).
  */
 function pasteFrame(text) {
   const clean = logic.sanitize(text);
-  return clean.trim() ? `${PASTE_START}${clean}${PASTE_END}${CR}` : undefined;
+  if (!clean.trim()) return undefined;
+  return `${PASTE_START}${clean}${ENDS_IN_MENTION.test(clean) ? ' ' : ''}${PASTE_END}${CR}`;
 }
 
 /**

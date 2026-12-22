@@ -37,6 +37,7 @@ async function open(width, session) {
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(SESSION(session));
   await page.frames();
+  if (session && session.agents) await page.waitFor("!document.getElementById('cmp-agents').hidden", { what: 'the agents chip' });
   return page;
 }
 
@@ -67,7 +68,7 @@ test('FC-CMP-06, LC-078: the agents chip shows only while agents run: three puls
   try {
     assert.equal((await geometry(page, 'cmp-agents')).hidden, true);
     await page.post(SESSION({ agents: 3 }));
-    await page.frames();
+    await page.waitFor("!document.getElementById('cmp-agents').hidden", { what: 'the agents chip' });
     const chip = await page.evaluate(`(() => {
       const chip = document.getElementById('cmp-agents'); const dots = [...chip.querySelectorAll('.cmp-dots i')];
       return { hidden: chip.hidden, label: chip.textContent.trim(), dots: dots.length, names: dots.map((d) => getComputedStyle(d).animationName), delays: dots.map((d) => getComputedStyle(d).animationDelay),

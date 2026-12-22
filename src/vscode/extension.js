@@ -35,7 +35,7 @@ const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
+const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -143,7 +143,7 @@ function activate(context) {
     // shown grey ("continued") in Projects. Known only once Projects has listed the transcripts.
     background: () => {
       const superseded = new Set(data.projects.filter((p) => p.continued).map((p) => p.sessionId));
-      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !s.pid) && !removals.hides(s)
+      return data.sessions.filter((s) => s.kind === 'background' && !(s.empty && !model.hasPid(s)) && !removals.hides(s)
         && !(superseded.has(s.sessionId) && !model.isRunningJob(s)));
     },
     // Every process of a chat panel, here or in another window. Background lists the ones that are chats (model.isOpenChat), view
@@ -276,7 +276,7 @@ function activate(context) {
       dropClearedArchiveMarks();
       rememberPanel();
       // After the notice, so the count it reports is the one read before the move, and after the store snapshot of announceWaiting().
-      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && s.pid));
+      await pendingTracker.observe(data.sessions.filter((s) => s.kind === 'background' && model.hasPid(s)));
       first = false;
     } catch (e) {
       health.observe(e);
@@ -630,10 +630,12 @@ function activate(context) {
 
   /** Resolves once agent view lists session `sessionId` under `name`, after RENAME_TIMEOUT_MS, or on dispose. */
   const waitForName = async (sessionId, name) => {
+    // The CLI keeps the first 200 characters of a name and the listing cuts at 200 too, so a longer name is compared by its first 200.
+    const stored = text.cleanDisplay(name);
     const end = Date.now() + RENAME_TIMEOUT_MS;
     while (!life.disposed && Date.now() < end) {
       const now = await handoff.recentSessions().catch(() => []);
-      if (now.some((x) => x.sessionId === sessionId && x.name === name)) return;
+      if (now.some((x) => x.sessionId === sessionId && x.name === stored)) return;
       await life.sleep(WAIT_POLL_MS);
     }
   };
@@ -697,7 +699,7 @@ function activate(context) {
   /** Why `s` cannot be renamed through the CLI right now, or undefined: a process running outside a chat panel of this window. */
   const renameBlock = (s) => {
     if (s.inOtherWindow) return `"${model.labelOf(s)}" is open in a chat panel of another window; rename it there.`;
-    if (s.kind !== 'background' && s.pid && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
+    if (s.kind !== 'background' && model.hasPid(s) && !s.inPanel) return `"${model.labelOf(s)}" is running in a terminal; close it first, then rename it.`;
     return undefined;
   };
 
@@ -723,7 +725,7 @@ function activate(context) {
       tick();
       return;
     }
-    const name = cliName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
+    const name = model.cleanName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
     if (!name || name === model.labelOf(s)) return;
     if (model.stateOf(s) === 'working') {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);
@@ -760,7 +762,7 @@ function activate(context) {
    * Restart act without a question). The process is checked against its start key so a reused pid is never hit.
    */
   const kill = async (arg) => {
-    const s = await pick(arg, (x) => bg(x) && x.pid);
+    const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
     if (!s) return;
     try {
       await host.killProcess(s.pid, s.startKey);
@@ -861,13 +863,13 @@ function activate(context) {
     },
     // Stop, Kill and Restart of one session act at once: choosing them is the decision (the conversation is kept).
     'familiar.stop': async (arg) => {
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await actOnJob('stop', s, `stopped "${model.labelOf(s)}"`);
     },
     'familiar.kill': kill,
     'familiar.respawn': async (arg) => {
       if (!requireTrust('Restart')) return;
-      const s = await pick(arg, (x) => bg(x) && x.pid);
+      const s = await pick(arg, (x) => bg(x) && model.hasPid(x));
       if (s) await claim(s);
       if (s) await actOnJob('respawn', s, `restarted "${model.labelOf(s)}"`);
     },

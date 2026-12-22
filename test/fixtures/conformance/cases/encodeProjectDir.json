@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "function": "encodeProjectDir",
+  "description": "The project folder name Claude Code uses for a working directory: every UTF-16 code unit outside A-Za-z0-9 becomes \"-\".",
+  "source": [
+    "familiar-vscode (MIT) at 7e25a67 test/core/model.test.js \"project dir encoding and matching\"",
+    "familiar-vscode (MIT) at 7e25a67 test/core/model-paths.test.js"
+  ],
+  "cases": [
+    {
+      "id": "posix-path",
+      "input": [
+        "/home/u/project/app/service"
+      ],
+      "expect": {
+        "ok": "-home-u-project-app-service"
+      }
+    },
+    {
+      "id": "dot-and-underscore",
+      "description": "a dot and an underscore each become one dash",
+      "input": [
+        "/w/repo/.cache/x_y"
+      ],
+      "expect": {
+        "ok": "-w-repo--cache-x-y"
+      }
+    },
+    {
+      "id": "windows-drive",
+      "input": [
+        "C:\\Users\\x\\p"
+      ],
+      "expect": {
+        "ok": "C--Users-x-p"
+      }
+    },
+    {
+      "id": "alnum-unchanged",
+      "input": [
+        "abc123XYZ"
+      ],
+      "expect": {
+        "ok": "abc123XYZ"
+      }
+    },
+    {
+      "id": "space",
+      "input": [
+        "a b"
+      ],
+      "expect": {
+        "ok": "a-b"
+      }
+    },
+    {
+      "id": "root",
+      "input": [
+        "/"
+      ],
+      "expect": {
+        "ok": "-"
+      }
+    },
+    {
+      "id": "empty",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": ""
+      }
+    },
+    {
+      "id": "latin-accent-and-cjk",
+      "description": "one dash for u-umlaut, one for the hyphen, one per CJK character",
+      "input": [
+        "/w/ü-日本語"
+      ],
+      "expect": {
+        "ok": "-w------"
+      }
+    },
+    {
+      "id": "astral-emoji-is-two-dashes",
+      "description": "a character outside the BMP is two UTF-16 code units, so two dashes: a regex that matches by code point gives one",
+      "input": [
+        "/w/😀"
+      ],
+      "expect": {
+        "ok": "-w---"
+      }
+    },
+    {
+      "id": "mixed-unicode",
+      "input": [
+        "/w/ü-日本語-😀"
+      ],
+      "expect": {
+        "ok": "-w---------"
+      }
+    }
+  ]
+}

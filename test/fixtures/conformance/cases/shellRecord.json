@@ -1,0 +1,735 @@
+{
+  "schema": 1,
+  "function": "shellRecord",
+  "description": "Classifies the message.content of a user record written by the CLI shell mode (\"!\"): an input record, an output record, or plain user text (null). The argument is any JSON value; only a string that is exactly one shell record counts.",
+  "source": [
+    "familiar-vscode (MIT) spike panel-e4, 2026-12-22: CLI 2.1.348, input \"! echo famspike\" gave a user record \"<bash-input> echo famspike</bash-input>\" and then \"<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>\" (values invented here)",
+    "rules beyond that observation are decisions of this corpus (FORMAT.md, \"Shell records\"); cases marked ASSUMED depend on facts not yet observed"
+  ],
+  "cases": [
+    {
+      "id": "input-simple",
+      "description": "the shape of CLI 2.1.348 for \"! echo famspike\": the space after the bang is part of the text",
+      "input": [
+        "<bash-input> echo famspike</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " echo famspike"
+        }
+      }
+    },
+    {
+      "id": "input-without-a-space-after-the-bang",
+      "description": "CLI 2.1.348 for \"!echo nospace\"",
+      "input": [
+        "<bash-input>echo nospace</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": "echo nospace"
+        }
+      }
+    },
+    {
+      "id": "input-two-leading-spaces-are-kept",
+      "description": "CLI 2.1.348 for \"!  echo two\": nothing is trimmed",
+      "input": [
+        "<bash-input>  echo two</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": "  echo two"
+        }
+      }
+    },
+    {
+      "id": "input-trailing-space-is-kept",
+      "input": [
+        "<bash-input> ls </bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " ls "
+        }
+      }
+    },
+    {
+      "id": "input-leading-tab-is-kept",
+      "input": [
+        "<bash-input>\techo</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": "\techo"
+        }
+      }
+    },
+    {
+      "id": "input-empty-command",
+      "input": [
+        "<bash-input></bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": ""
+        }
+      }
+    },
+    {
+      "id": "input-only-a-space-is-kept",
+      "description": "a lone space is not an empty command",
+      "input": [
+        "<bash-input> </bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " "
+        }
+      }
+    },
+    {
+      "id": "input-multi-line-command",
+      "input": [
+        "<bash-input> echo a\necho b\n</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " echo a\necho b\n"
+        }
+      }
+    },
+    {
+      "id": "input-escapes-and-bidi-are-kept",
+      "description": "control, bidi and escape characters are verbatim; the display layer makes them visible",
+      "input": [
+        "<bash-input> printf \u001b[31m\\n‮reversed⁦x⁩\u0000</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " printf \u001b[31m\\n‮reversed⁦x⁩\u0000"
+        }
+      }
+    },
+    {
+      "id": "input-unicode-and-emoji",
+      "input": [
+        "<bash-input> echo 日本語 😀 é 👨‍👩‍👧</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " echo 日本語 😀 é 👨‍👩‍👧"
+        }
+      }
+    },
+    {
+      "id": "input-entities-are-kept-literal",
+      "description": "ASSUMED: the CLI may or may not escape < and &; the corpus keeps entities literal and decodes nothing",
+      "input": [
+        "<bash-input> echo &lt;a&gt; &amp;</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " echo &lt;a&gt; &amp;"
+        }
+      }
+    },
+    {
+      "id": "input-angle-brackets-are-text",
+      "description": "a redirect or a tag-like word that is not one of the two input tags",
+      "input": [
+        "<bash-input> cat < in.txt > out.txt; echo <b></bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " cat < in.txt > out.txt; echo <b>"
+        }
+      }
+    },
+    {
+      "id": "input-may-name-an-output-tag",
+      "description": "only the input tags are special inside an input record",
+      "input": [
+        "<bash-input> echo <bash-stdout></bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " echo <bash-stdout>"
+        }
+      }
+    },
+    {
+      "id": "input-command-may-look-like-an-output-record",
+      "description": "only the input tags are special inside an input record",
+      "input": [
+        "<bash-input> <bash-stdout>a</bash-stdout><bash-stderr></bash-stderr></bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": " <bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>"
+        }
+      }
+    },
+    {
+      "id": "output-stdout-only",
+      "description": "the shape of CLI 2.1.348 for \"! echo famspike\": both tags are present, stderr is empty",
+      "input": [
+        "<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "famspike",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "output-stderr-only",
+      "input": [
+        "<bash-stdout></bash-stdout><bash-stderr>ls: cannot access x</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "",
+          "stderr": "ls: cannot access x"
+        }
+      }
+    },
+    {
+      "id": "output-both-streams",
+      "input": [
+        "<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "out",
+          "stderr": "err"
+        }
+      }
+    },
+    {
+      "id": "output-both-empty",
+      "description": "a command with no output",
+      "input": [
+        "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "",
+          "stderr": ""
+        }
+      }
+    },
+    {
+      "id": "output-multi-line-keeps-the-final-newline",
+      "input": [
+        "<bash-stdout>a\nb\n</bash-stdout><bash-stderr>e\n</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "a\nb\n",
+          "stderr": "e\n"
+        }
+      }
+    },
+    {
+      "id": "output-leading-space-is-kept",
+      "description": "only the command of an input record loses a leading space",
+      "input": [
+        "<bash-stdout> indented</bash-stdout><bash-stderr> also</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": " indented",
+          "stderr": " also"
+        }
+      }
+    },
+    {
+      "id": "output-escapes-and-bidi-are-kept",
+      "input": [
+        "<bash-stdout>\u001b[1mbold\u001b[0m ‮evil⁩ \u0007</bash-stdout><bash-stderr>\r\u0000‏</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "\u001b[1mbold\u001b[0m ‮evil⁩ \u0007",
+          "stderr": "\r\u0000‏"
+        }
+      }
+    },
+    {
+      "id": "output-unicode-and-emoji",
+      "input": [
+        "<bash-stdout>日本語 😀</bash-stdout><bash-stderr>é 🇮🇩</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "日本語 😀",
+          "stderr": "é 🇮🇩"
+        }
+      }
+    },
+    {
+      "id": "output-entities-are-kept-literal",
+      "description": "ASSUMED: see input-entities-are-kept-literal",
+      "input": [
+        "<bash-stdout>a &lt; b &amp;&amp; c</bash-stdout><bash-stderr>&gt;</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "a &lt; b &amp;&amp; c",
+          "stderr": "&gt;"
+        }
+      }
+    },
+    {
+      "id": "output-angle-brackets-are-text",
+      "description": "markup that is not one of the four output tags",
+      "input": [
+        "<bash-stdout><html><b>x</b> a < b > c</bash-stdout><bash-stderr><bash-input></bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "<html><b>x</b> a < b > c",
+          "stderr": "<bash-input>"
+        }
+      }
+    },
+    {
+      "id": "plain-text-is-not-a-shell-record",
+      "input": [
+        "hello"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "empty-string-is-plain-text",
+      "input": [
+        ""
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "tags-in-the-middle-of-a-message",
+      "description": "a normal message that mentions the tags",
+      "input": [
+        "Please explain <bash-input> ls</bash-input> to me"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-tags-in-the-middle-of-a-message",
+      "input": [
+        "Look: <bash-stdout>x</bash-stdout><bash-stderr></bash-stderr> done"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-text-before-the-tags",
+      "input": [
+        "run <bash-input> x</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-text-after-the-tags",
+      "input": [
+        "<bash-input> x</bash-input> tail"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-trailing-newline-is-not-a-record",
+      "description": "the tags must be the whole content",
+      "input": [
+        "<bash-input> x</bash-input>\n"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-leading-space-before-the-tags-is-not-a-record",
+      "input": [
+        " <bash-input> x</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-missing-closing-tag",
+      "input": [
+        "<bash-input> echo"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-missing-opening-tag",
+      "input": [
+        " echo</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-nested",
+      "input": [
+        "<bash-input> <bash-input>x</bash-input></bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-closing-tag-inside-the-command",
+      "description": "the first closing tag is not at the end: ambiguous, so plain text",
+      "input": [
+        "<bash-input> echo </bash-input> hi</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-two-records-in-one-string",
+      "input": [
+        "<bash-input> a</bash-input><bash-input> b</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-tag-is-case-sensitive",
+      "input": [
+        "<BASH-INPUT> x</BASH-INPUT>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-tag-with-an-attribute",
+      "input": [
+        "<bash-input x=\"1\"> a</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-opening-tag-alone",
+      "description": "the opening tag alone is not a record",
+      "input": [
+        "<bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-closing-tag-first",
+      "input": [
+        "</bash-input><bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-missing-closing-stdout-tag",
+      "input": [
+        "<bash-stdout>a<bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-missing-closing-stderr-tag",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr>e"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-stderr-tags-missing",
+      "description": "both streams must be present",
+      "input": [
+        "<bash-stdout>a</bash-stdout>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-stdout-tags-missing",
+      "input": [
+        "<bash-stderr>e</bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-reversed-order",
+      "description": "stdout comes first",
+      "input": [
+        "<bash-stderr>e</bash-stderr><bash-stdout>o</bash-stdout>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-duplicate-stdout",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stdout>b</bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-duplicate-stderr",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr>x</bash-stderr><bash-stderr>y</bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-nested-stdout",
+      "input": [
+        "<bash-stdout>a<bash-stdout>b</bash-stdout></bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-stderr-holding-a-stdout-tag",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr><bash-stdout></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-stdout-holding-a-stderr-tag",
+      "input": [
+        "<bash-stdout>a</bash-stderr></bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-text-before-the-tags",
+      "input": [
+        "x<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-text-after-the-tags",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>x"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-whitespace-between-the-tags",
+      "input": [
+        "<bash-stdout>a</bash-stdout> <bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-trailing-newline-is-not-a-record",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>\n"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-tag-is-case-sensitive",
+      "input": [
+        "<bash-STDOUT>a</bash-STDOUT><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "array-of-blocks-is-plain-text",
+      "input": [
+        [
+          {
+            "type": "text",
+            "text": "<bash-input> echo hi</bash-input>"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "empty-array-is-plain-text",
+      "input": [
+        []
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "object-is-plain-text",
+      "input": [
+        {
+          "type": "text",
+          "text": "<bash-input> x</bash-input>"
+        }
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "number-is-plain-text",
+      "input": [
+        42
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "boolean-is-plain-text",
+      "input": [
+        true
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "null-is-plain-text",
+      "description": "JSON null means no value",
+      "input": [
+        null
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-holding-only-an-opening-input-tag",
+      "description": "a second opening tag is nesting even with no second closing tag",
+      "input": [
+        "<bash-input> a <bash-input> b</bash-input>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "output-stderr-holding-its-own-opening-tag",
+      "input": [
+        "<bash-stdout></bash-stdout><bash-stderr><bash-stderr></bash-stderr>"
+      ],
+      "expect": {
+        "ok": null
+      }
+    },
+    {
+      "id": "input-keeps-crlf-inside",
+      "description": "a carriage return is text: nothing is normalised",
+      "input": [
+        "<bash-input>echo a\r\necho b</bash-input>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "input",
+          "command": "echo a\r\necho b"
+        }
+      }
+    },
+    {
+      "id": "output-keeps-crlf-inside",
+      "input": [
+        "<bash-stdout>a\r\nb\r\n</bash-stdout><bash-stderr>e\r\n</bash-stderr>"
+      ],
+      "expect": {
+        "ok": {
+          "kind": "output",
+          "stdout": "a\r\nb\r\n",
+          "stderr": "e\r\n"
+        }
+      }
+    },
+    {
+      "id": "output-trailing-crlf-is-not-a-record",
+      "description": "the tags must be the whole content; CRLF is not trimmed either",
+      "input": [
+        "<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>\r\n"
+      ],
+      "expect": {
+        "ok": null
+      }
+    }
+  ]
+}

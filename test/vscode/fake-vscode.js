@@ -290,6 +290,15 @@ function makeWorkspace(state, configuration) {
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
     onDidSaveTextDocument: state.saved.event,
+    createFileSystemWatcher: (pattern) => {
+      const watcher = { pattern, changed: new FakeEmitter(), created: new FakeEmitter(), deleted: new FakeEmitter(), disposed: false };
+      watcher.onDidChange = watcher.changed.event;
+      watcher.onDidCreate = watcher.created.event;
+      watcher.onDidDelete = watcher.deleted.event;
+      watcher.dispose = () => { watcher.disposed = true; };
+      state.watchers.push(watcher);
+      return watcher;
+    },
     onDidCloseTextDocument: state.closedDocs.event,
     registerTextDocumentContentProvider: (scheme, provider) => {
       state.contentProviders.set(scheme, provider);
@@ -327,6 +336,7 @@ function createFake(options = {}) {
     tabGroups: options.tabGroups || [],
     closedTabs: [],
     clipboard: [],
+    watchers: [],
     panels: [], serializers: new Map(), contentProviders: new Map(), quickPicks: [], pickers: [],
     reads: [], messages: [], progress: [], status: [], views: {}, inputBoxes: [], terminals: [], opened: [], executed: [], registered: new Map(),
   };
@@ -344,6 +354,7 @@ function createFake(options = {}) {
   const vscode = {
     version: '1.99.0',
     Uri: FakeUri,
+    RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
     EventEmitter: FakeEmitter,
     MarkdownString: FakeMarkdownString,
     DataTransferItem: FakeDataTransferItem,

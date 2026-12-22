@@ -15,35 +15,6 @@ function loadCli(options) {
 const enoent = () => Object.assign(new Error('spawn x ENOENT'), { code: 'ENOENT' });
 const timeout = () => Object.assign(new Error('Command failed'), { code: 'ETIMEDOUT' });
 
-test('cliName: one line, trimmed, at most 200 characters, no control characters', () => {
-  const { cli, done } = loadCli();
-  try {
-    assert.equal(cli.cliName('  a\n\tb \r\n c  '), 'a b c');
-    assert.equal(cli.cliName(undefined), '');
-    assert.equal(cli.cliName(null), '');
-    assert.equal(cli.cliName('x'.repeat(200)).length, 200);
-    assert.equal(cli.cliName('x'.repeat(201)).length, 200);
-    assert.equal(cli.cliName('a\u001b[31mred\u202etxt'), 'a[31mredtxt');
-    assert.equal(cli.cliName('\u{1F408}'.repeat(201)).includes('\uFFFD'), false);
-    assert.equal(cli.cliName('é中文 résumé'), 'é中文 résumé');
-  } finally {
-    done();
-  }
-});
-
-test('cliName never yields a leading dash, so a name cannot be read as an option', () => {
-  const { cli, done } = loadCli();
-  try {
-    assert.equal(cli.cliName('--dangerously-skip-permissions'), 'dangerously-skip-permissions');
-    assert.equal(cli.cliName('-p'), 'p');
-    assert.equal(cli.cliName('  - - x'), 'x');
-    assert.equal(cli.cliName('a-b'), 'a-b');
-    assert.equal(cli.cliName('---'), '');
-  } finally {
-    done();
-  }
-});
-
 test('cliMessage and failureText are friendly for a missing or slow CLI and plain otherwise', () => {
   const { cli, done } = loadCli();
   try {

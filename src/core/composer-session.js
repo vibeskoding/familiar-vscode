@@ -5,6 +5,9 @@ const cacheClock = require('./cache-clock');
 const cliversion = require('./cliversion');
 const { MODES } = require('./composer-protocol');
 const model = require('./model');
+const { figure } = require('./panel-format');
+const { copy } = require('./panel-copy');
+const logic = require('./composer-logic');
 const probes = require('./input-probe');
 
 const CONTEXT_LIMIT_TOKENS = 200000;
@@ -57,11 +60,17 @@ function modeOffer(modes, current) {
   return step.ok ? { modeNext: step.next, modeNeedsConfirm: step.needsConfirm } : { modeNext: null, modeNeedsConfirm: false };
 }
 
+/** The context usage as the terminal writes it, `90k/1M 9%`, or null when the figures are not known. O(1). */
+function contextText(tokens) {
+  if (!tokens) return null;
+  return `${figure(tokens.used, copy)}/${figure(tokens.limit, copy)} ${logic.percentUsed(tokens.used, tokens.limit)}%`;
+}
+
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
  * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, tasks = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
@@ -84,6 +93,8 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model, info.contextTokens) } : null,
     ringAt: ringThreshold(ringAt),
     agents,
+    tasks,
+    ctx: contextText(info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model, info.contextTokens) } : null),
     clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes },
     drift: Boolean(version) && cliversion.isDrift(version),
     version: String(extensionVersion || '').slice(0, 40),
@@ -92,4 +103,4 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   };
 }
 
-module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, sessionPayload };
+module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, contextText, sessionPayload };

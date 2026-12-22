@@ -313,9 +313,91 @@
   color: var(--familiar-muted);
 }
 
+.md ol ol {
+  list-style-type: lower-alpha;
+}
+
+.md ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* A loose list puts its text in paragraphs: they keep the list's own gap, not the paragraph gap. */
+.md li > p {
+  margin-block: 0;
+}
+
+.md li > p + p {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+.md li > pre,
+.md li > figure,
+.md li > .table {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
+/* Task list: the box replaces the bullet and hangs in the marker column. */
+.md li.task {
+  list-style: none;
+}
+
+.task-box {
+  box-sizing: border-box;
+  width: var(--familiar-tx-small-size);
+  height: var(--familiar-tx-small-size);
+  margin: 0 var(--familiar-tx-chip-pad-x) 0 calc(-1 * (var(--familiar-tx-small-size) + var(--familiar-tx-chip-pad-x)));
+  vertical-align: baseline;
+  accent-color: var(--familiar-link);
+}
+
+.md blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.md blockquote blockquote {
+  margin-block-start: var(--familiar-tx-list-gap);
+}
+
 .md hr {
+  margin-block: var(--familiar-tx-leadin-gap) 0;
   border: 0;
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+}
+
+.image-alt {
+  color: var(--familiar-muted);
+  font-style: italic;
+}
+
+/* Footnotes: a raised number, and the notes under the reply in the small size. */
+.fn-ref {
+  line-height: 0;
+  font-size: var(--familiar-tx-small-size);
+}
+
+.fn-ref .link {
+  text-decoration: none;
+}
+
+.md .footnotes {
+  margin-block-start: var(--familiar-tx-leadin-gap);
+  padding-block-start: var(--familiar-tx-para-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.footnotes ol {
+  margin: 0;
+  padding-inline-start: var(--familiar-tx-list-indent);
+}
+
+.footnotes li:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.footnotes li p {
+  display: inline;
 }
 
 .link,
@@ -403,6 +485,36 @@ figure.diagram {
 .code-body {
   padding: 0 var(--familiar-tx-bubble-pad-x) var(--familiar-tx-bubble-pad-x);
   overflow-x: auto;
+  tab-size: 4;
+}
+
+.code-body:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The copy button of a code block shows on hover or focus (LC-044); where there is no hover it stays shown. */
+.code-copy {
+  opacity: 0;
+  transition: opacity var(--familiar-tx-fade);
+}
+
+figure.code:hover .code-copy,
+figure.code:focus-within .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .code-copy {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .code-copy {
+    transition: none;
+  }
 }
 
 .icon-button {

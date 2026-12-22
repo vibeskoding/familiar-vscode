@@ -10,6 +10,7 @@ const { svg } = require('../core/panel-icons');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { safeUrl } = require('../core/panel-links');
 const model = require('./bookmarks-model');
+const { jump: footnoteJump } = require('./footnotes');
 
 const COPIED_MS = 1500;
 const LOADING_MARK = '\u2026';
@@ -350,6 +351,12 @@ function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => und
       event.preventDefault();
       const url = safeUrl(link.dataset.url);
       if (url) post('transcript.link', { url });
+      return;
+    }
+    const note = event.target.closest('a[data-fn], a[data-fn-back]');
+    if (note) {
+      event.preventDefault();
+      footnoteJump(note);
       return;
     }
     const target = event.target.closest('[data-act]');

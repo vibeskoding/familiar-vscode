@@ -200,6 +200,8 @@ const COPY = Object.freeze({
   'bm.removed': 'Bookmark removed',
   'bm.undo': 'Undo',
   'link.refused': 'That link was not opened',
+  'link.footnote': 'Footnote {n}',
+  'link.footnoteBack': 'Back to the text',
 });
 
 /** The cat-themed working verbs of the working line (the catalogue's own words, never the reference's). */

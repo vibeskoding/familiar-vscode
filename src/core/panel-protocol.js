@@ -8,6 +8,7 @@ const ids = require('./ids');
 const text = require('./text');
 const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 const composer = require('./composer-protocol');
+const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
 
@@ -150,6 +151,7 @@ const INBOUND = Object.freeze({
   'session.takeover': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
+  ...agents.AGENTS_INBOUND,
   ...card.INBOUND,
   ...sq.INBOUND,
 });
@@ -190,6 +192,7 @@ const OUTBOUND = Object.freeze({
   'history.toggle': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
+  ...agents.AGENTS_OUTBOUND,
   ...card.OUTBOUND,
   ...sq.OUTBOUND,
 });

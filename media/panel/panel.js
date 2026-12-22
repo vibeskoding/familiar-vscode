@@ -106,7 +106,8 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
-  el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
+  // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
+  el.bookmark.addEventListener('click', () => togglePane(el.pane.hidden));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');
   });

@@ -77,15 +77,17 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 5);
+  assert.equal(buttons.length, 6, 'four header buttons and the close button of each of the two panes');
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 7);
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 9);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
+  assert.match(page, /<aside class="pane agents-pane" id="agents-pane" aria-labelledby="agents-title" hidden>/, 'the Agents pane has its own name and starts hidden');
+  assert.match(page, /id="agents-close"[^>]*aria-label="Close Agents"/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
 });

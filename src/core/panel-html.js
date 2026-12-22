@@ -92,11 +92,11 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
-  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...(sqStyleUri === undefined ? [] : [sqStyleUri]), ...extraUris, ...(historyUri === undefined ? [] : [historyUri]), ...(motionUri === undefined ? [] : [motionUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...(sqStyleUri === undefined ? [] : [sqStyleUri]), ...(agentsStyleUri === undefined ? [] : [agentsStyleUri]), ...extraUris, ...(historyUri === undefined ? [] : [historyUri]), ...(motionUri === undefined ? [] : [motionUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -124,7 +124,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <style nonce="${nonce}">
 ${toCss()}</style>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
-${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
+${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 ${sprite()}
 <div class="panel" id="panel" data-pane="closed">
@@ -152,6 +152,14 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
         ${iconButton({ id: 'pane-close', icon: 'close', label: t('bm.close') })}
       </div>
       <div class="pane-body bm-body" id="pane-body"></div>
+    </aside>
+    <aside class="pane agents-pane" id="agents-pane" aria-labelledby="agents-title" hidden>
+      <div class="pane-header">
+        ${svg('hubot')}
+        <h2 class="pane-title" id="agents-title">${escapeHtml(t('agt.title'))}</h2>
+        ${iconButton({ id: 'agents-close', icon: 'close', label: t('agt.close') })}
+      </div>
+      <div class="pane-body agents-body" id="agents-body"></div>
     </aside>
   </div>
   ${cardHtml((key) => cardCopy.webviewCopy()[key])}

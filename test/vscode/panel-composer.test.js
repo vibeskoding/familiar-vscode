@@ -1122,6 +1122,18 @@ test('drop: a file the page could only read is saved under its own name in a fol
   }
 });
 
+test('thumbnail: a picture over the old 16 MiB limit still gets its thumbnail (the page shrinks it off its main thread)', async () => {
+  const { t, panel } = await open();
+  try {
+    const big = Buffer.concat([PNG, Buffer.alloc(17 * 1024 * 1024)]);
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: big.toString('base64') });
+    await waitFor(() => panel.got('composer.thumb').length === 1, 'the thumbnail of a 17 MiB picture', 10000);
+    assert.equal(panel.got('composer.thumb')[0].data.length, big.toString('base64').length);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('thumbnail: an image chip gets its picture once for the page to shrink; a file chip gets none; a rebuilt page gets the pictures again', async () => {
   const { t, panel, entry } = await open();
   try {

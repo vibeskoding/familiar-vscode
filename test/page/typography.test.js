@@ -224,7 +224,7 @@ test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px v
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
-    near(px(table.radius), 10, 'radius', 1);
+    near(px(table.radius), 7, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
     near(table.headBox.height, 28, 'header row', 1);
@@ -389,12 +389,12 @@ const COLOURS = `(() => {
   };
 })()`;
 
-test('colour pass: under a dark theme the measured colours apply (body D6D6D6, bold E9E9E9, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
+test('colour pass: under a dark theme the measured colours apply (body BFBFBF, bold D6D6D6, inline code text F2F2F2, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
   const page = await open({ theme: 'vscode-dark' });
   try {
     const c = await page.evaluate(COLOURS);
-    assert.equal(c.body, 'rgb(214, 214, 214)');
-    assert.equal(c.strong, 'rgb(233, 233, 233)');
+    assert.equal(c.body, 'rgb(191, 191, 191)');
+    assert.equal(c.strong, 'rgb(214, 214, 214)');
     assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');

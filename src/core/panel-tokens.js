@@ -95,7 +95,7 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '10px',
+  'tx-table-radius': '7px',
   'tx-code-radius': '8px',
   'tx-cell-pad-y': '4px',
   'tx-cell-chip-pad-x': '4px',
@@ -222,6 +222,7 @@ const COLOURS = Object.freeze({
   text: 'var(--vscode-foreground)',
   'text-strong': 'var(--vscode-foreground)',
   'code-text': 'var(--vscode-foreground)',
+  'bubble-ink': 'var(--vscode-foreground)',
   'table-fill': 'var(--vscode-sideBar-background)',
   'table-border': 'var(--vscode-editorWidget-border)',
   'table-divider': 'var(--vscode-editorWidget-border)',
@@ -316,11 +317,12 @@ const PANE_OVERLAY_BELOW_PX = 640;
  */
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
-    text: '#D6D6D6',
+    text: '#BFBFBF', // LC-291: plain running text is the foreground in four of five captures
+    'bubble-ink': '#D6D6D6', // LC-291: user bubble text is brighter than the running text
     'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
     'mention-bg': '#27343A', // LC-272, LC-286
     'mention-text': '#73CAF3', // LC-286 (fixed)
-    'text-strong': '#E9E9E9',
+    'text-strong': '#D6D6D6', // LC-291: bold lead-ins
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
@@ -335,7 +337,7 @@ const FIXED = Object.freeze({
     'table-border': '#323334',
     'table-divider': '#333334', // LC-286: row dividers
     'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
-    'table-text': '#C9C9C9',
+    'table-text': '#BFBFBF',
     'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

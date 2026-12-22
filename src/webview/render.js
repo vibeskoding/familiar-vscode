@@ -317,7 +317,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
       else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
-      else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+      else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }), ...largeBody(item, r.bigRec, r.big));
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
@@ -454,8 +454,28 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return wrap;
   }
 
-  function note(cls, glyph, text, action) {
-    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
+  function note(cls, glyph, text, action, ...more) {
+    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action, ...more);
+  }
+
+  /**
+   * The text of a large record (over 1 MiB) drawn in pages, never refused: the first page is asked for when the record is first drawn, and a
+   * button brings the next one for as long as there is one (`ui.large` holds the pages; `ui.askLarge` asks the host). The block is one text
+   * node with an inner scroll, so the DOM stays small whatever the size. O(pages drawn).
+   */
+  function largeBody(item, rec, total) {
+    if (!Number.isInteger(rec)) return [];
+    let state = ui.large.get(rec);
+    if (!state) {
+      state = { parts: [], next: 0, total, waiting: true };
+      ui.large.set(rec, state);
+      ui.askLarge(item.i, rec, 0);
+    }
+    const left = state.next === undefined ? 0 : state.total - state.next;
+    return [
+      state.parts.length ? h('pre', { class: 'block notice-detail code-text large-text', tabindex: '0', text: state.parts.join('') }) : undefined,
+      left > 0 ? h('button', { type: 'button', class: 'link-button', 'data-act': 'large-more', 'data-rec': String(rec), 'aria-disabled': String(state.waiting), text: t('trn.large.more', { size: format.size(left, t) }) }) : undefined,
+    ].filter(Boolean);
   }
 
   function render(item) {
@@ -469,7 +489,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
-      el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));
+      el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));
     } else el = note('unsupported', 'info', t('trn.unsupported', { kind: String(item.type || '?').slice(0, 40) + (String(item.type || '').length > 40 ? '\u2026' : '') }));
     el.dataset.i = String(item.i);
     el.dataset.k = item.k;

@@ -242,7 +242,7 @@
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
   background: var(--familiar-bubble-bg);
-  color: var(--familiar-text);
+  color: var(--familiar-bubble-ink);
 }
 
 .bubble-text {
@@ -1570,6 +1570,16 @@ figure.code:focus-within .code-copy,
 
 .notice-toggle:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.tx-item.note.large {
+  flex-wrap: wrap;
+}
+
+.tx-item.note.large .large-text {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0;
 }
 
 .notice-detail {

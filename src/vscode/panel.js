@@ -136,7 +136,7 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
+      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
@@ -197,7 +197,6 @@ class ChatPanels {
       ...this.diffs.register(),
       this.events,
       // ---- E3 ----
-      ...this.transcripts.register(),
       ...this.agentsPanes.register(),
     ];
   }

@@ -50,8 +50,6 @@ const GROUPING_MIGRATED_KEY = 'familiar.groupingMigrated';
 // The views with Expand All and Collapse All commands; every node of every view starts collapsed (views.js: DEFAULT_EXPANDED).
 const EXPAND_VIEWS = ['projects', 'background', 'search'];
 const PROJECTS_POLL_SECONDS = 30;
-/** The History popover scans at most this many newest transcripts of all folders (it shows at most 100 at a time). */
-const HISTORY_MAX_FILES = 5000;
 // Same ceiling as core's search index (HARD_MAX_BYTES), so the setting never promises more than the index keeps.
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
@@ -180,7 +178,7 @@ function activate(context) {
     onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
   });
   // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
-  const historySource = new projects.ProjectsSource({ configDir: host.configDir(), maxFiles: HISTORY_MAX_FILES });
+  const historySource = new projects.ProjectsSource({ configDir: host.configDir() });
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,

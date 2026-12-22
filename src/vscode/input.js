@@ -190,8 +190,12 @@ class PanelInput {
         if (!line.includes('"user"') && !line.includes('"queued_command"')) continue;
         for (const record of probes.parseTail(line)) {
           if (probes.inputKind(record) !== 'prompt') continue;
-          const at = waiting.findIndex((w) => Date.parse(record.timestamp) >= w.sentAt && probes.matchKey(probes.userText(record)) === w.key);
-          if (at >= 0) found.add(waiting.splice(at, 1)[0].id);
+          const says = probes.matchKey(probes.userText(record));
+          // One record can hold several queued messages (the CLI joins them).
+          for (let at = waiting.length - 1; at >= 0; at -= 1) {
+            const w = waiting[at];
+            if (Date.parse(record.timestamp) >= w.sentAt && w.key && says.includes(w.key)) found.add(waiting.splice(at, 1)[0].id);
+          }
         }
       }
     } catch {

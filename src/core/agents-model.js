@@ -155,4 +155,15 @@ function order(nodes, { main, facts, working }) {
 /** How many agents and background commands run now (the chip of the composer). O(n). */
 const runningCount = (rows) => rows.filter((r) => r.kind !== 'main' && r.state === 'running').length;
 
-module.exports = { buildRows, runningCount, stateOfCall, NESTED_QUIET_MS };
+const FAMILY = Object.freeze({ opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' });
+const MODEL_ID = /^(?:claude-)?(opus|sonnet|haiku)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{6,8})?(?:\[[^\]]*\])?$/;
+
+/** The readable name of a model id: `claude-opus-5-5` and `opus-5-5` give "Opus 5.5"; an id of another shape is shown as it is, without a `claude-` prefix. O(1). */
+function readableModel(id) {
+  if (typeof id !== 'string' || !id) return undefined;
+  const m = MODEL_ID.exec(id.trim());
+  if (!m) return id.replace(/^claude-/, '').slice(0, 80);
+  return `${FAMILY[m[1]]} ${m[2]}${m[3] === undefined ? '' : `.${m[3]}`}`;
+}
+
+module.exports = { readableModel, buildRows, runningCount, stateOfCall, NESTED_QUIET_MS };

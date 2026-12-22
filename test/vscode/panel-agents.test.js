@@ -133,7 +133,7 @@ test('detail of an agent: prompt, report, type, model, mode, tool-call count; St
     await waitFor(() => panel.got('agents.detail').length, 'the detail');
     const detail = panel.got('agents.detail')[0];
     assert.deepEqual([detail.ref, detail.prompt, detail.total, detail.canOpen, detail.canStop], [reviewer.ref, 'Do the review', 1, true, false]);
-    assert.deepEqual([detail.agentType, detail.mode, detail.model], ['reviewer', 'background', 'sonnet-5-5']);
+    assert.deepEqual([detail.agentType, detail.mode, detail.model], ['reviewer', 'background', 'Sonnet 5.5']);
     assert.equal(detail.report, null, 'a running agent has no report yet');
     assert.ok(!('calls' in detail), 'the calls are shown in the trace view, not in the detail');
     send(panel, 'agents.transcript', { ref: reviewer.ref });
@@ -190,11 +190,11 @@ test('the main row carries the model and the tokens in context from the composer
   const t = setup();
   try {
     const panel = await openWithAgents(t);
-    t.panels.agentsPanes.factsOf = () => ({ live: true, working: true, model: 'Opus 4', ctx: 90000 });
+    t.panels.agentsPanes.factsOf = () => ({ live: true, working: true, model: 'claude-opus-5-5', ctx: 90000 });
     send(panel, 'agents.open', { open: true });
     await waitFor(() => panel.got('agents.rows').length, 'the rows');
     const main = lastRows(panel).rows[0];
-    assert.deepEqual([main.kind, main.state, main.model, main.ctx], ['main', 'working', 'Opus 4', 90000]);
+    assert.deepEqual([main.kind, main.state, main.model, main.ctx], ['main', 'working', 'Opus 5.5', 90000]);
   } finally {
     t.cleanup();
   }

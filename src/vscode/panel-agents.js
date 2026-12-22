@@ -13,8 +13,7 @@ const protocol = require('../core/agents-protocol');
 const composerProtocol = require('../core/composer-protocol');
 const { MainLedger } = require('../core/agents-ledger');
 const { SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine } = require('../core/agents-side');
-const { modelLabel } = require('../core/composer-session');
-const { buildRows, runningCount } = require('../core/agents-model');
+const { buildRows, runningCount, readableModel } = require('../core/agents-model');
 const { readOutput, FIRST_BYTES, GROWTH } = require('../core/agents-output');
 const { readLines } = require('../core/util');
 const { visibleLine } = require('../core/visible-text');
@@ -123,7 +122,7 @@ class PanelAgents {
       st.side = new SideFiles({ dir: sideDirOf(file, sessionId) });
       st.main = {};
     }
-    st.main.model = facts.model;
+    st.main.model = readableModel(facts.model);
     st.main.ctx = facts.ctx;
     if (st.ledger) {
       const changed = await st.ledger.update();
@@ -223,7 +222,7 @@ class PanelAgents {
       total = detail.total;
     }
     if (entry.disposed) return;
-    const model = node.model ? modelLabel(node.model) : undefined;
+    const model = readableModel(node.model);
     this.panels.post(entry, panelProtocol.message('agents.detail', {
       ref, prompt: prompt === null ? null : prompt.slice(0, protocol.MAX_TEXT), report: report === null ? null : report.slice(0, protocol.MAX_TEXT),
       ...(reportAt === undefined ? {} : { reportAt }), agentType: node.label, ...(model ? { model } : {}), ...(node.bg ? { mode: 'background' } : {}),

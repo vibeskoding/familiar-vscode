@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { MainLedger, notificationsOf } = require('../../src/core/agents-ledger');
 const { SideFiles, sideDirOf, readDetail, readTrace, readTranscript } = require('../../src/core/agents-side');
-const { buildRows, runningCount, NESTED_QUIET_MS } = require('../../src/core/agents-model');
+const { buildRows, runningCount, readableModel, NESTED_QUIET_MS } = require('../../src/core/agents-model');
 const { readOutput, isOutputPath } = require('../../src/core/agents-output');
 const protocol = require('../../src/core/panel-protocol');
 const h = require('./helpers');
@@ -308,4 +308,16 @@ test('every fixed colour of the popup has a theme variable as its fallback; agen
   for (const key of [...asked].filter((k) => !k.endsWith('.'))) assert.ok(key in strings, key);
   for (const key of ['agt.main.working', 'agt.main.idle', 'agt.state.running', 'agt.state.done', 'agt.state.failed', 'agt.state.stopped', 'agt.cmd.state.running', 'agt.cmd.state.failed', 'agt.sub.call.done', 'agt.sub.call.pending', 'agt.sub.call.failed']) assert.ok(key in strings, key);
   for (const key of Object.keys(strings).filter((k) => k.startsWith('agt.'))) assert.ok(!/claude|anthropic/i.test(strings[key]), `${key}: no trademark in the strings`);
+});
+
+test('readableModel: a family and version become a name; anything else is shown as it is', () => {
+  assert.equal(readableModel('claude-opus-5-5'), 'Opus 5.5');
+  assert.equal(readableModel('sonnet-5-5'), 'Sonnet 5.5');
+  assert.equal(readableModel('claude-haiku-5'), 'Haiku 5');
+  assert.equal(readableModel('claude-sonnet-4-20250514'), 'Sonnet 4');
+  assert.equal(readableModel('claude-opus-5-5[1m]'), 'Opus 5.5');
+  assert.equal(readableModel('gpt-x'), 'gpt-x');
+  assert.equal(readableModel('claude-mystery'), 'mystery');
+  assert.equal(readableModel(''), undefined);
+  assert.equal(readableModel(undefined), undefined);
 });

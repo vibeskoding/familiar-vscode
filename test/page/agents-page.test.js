@@ -100,7 +100,7 @@ const ROWS = [
   { ref: 'a6', kind: 'command', depth: 0, label: 'Lint', task: 'npm run lint', state: 'failed', ms: 9000 },
 ];
 const runningOf = (rows) => rows.filter((r) => r.kind !== 'main' && r.state === 'running').length;
-const DETAIL = { ref: 'a2', prompt: 'Review <b>the</b> parser', report: null, agentType: 'reviewer', model: 'sonnet-5-5', mode: 'background', total: 14, canOpen: true, canStop: false };
+const DETAIL = { ref: 'a2', prompt: 'Review <b>the</b> parser', report: null, agentType: 'reviewer', model: 'Sonnet 5.5', mode: 'background', total: 14, canOpen: true, canStop: false };
 const REPORT = `# Findings\n\nThe parser **fails** on nested lists.\n\n${'A long explanatory line that makes the report longer than its clamp. '.repeat(8)}\n\n- one\n- two`;
 
 async function openDialog(page, rows = ROWS) {
@@ -139,8 +139,7 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.deepEqual(kinds(sent, 'agents.open').map((m) => m.open), [true]);
     assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog'); return [d.getAttribute('role'), d.getAttribute('aria-modal'), d.getAttribute('aria-labelledby'), document.getElementById('agents-title').textContent]; })()"), ['dialog', 'true', 'agents-title', 'Agents']);
     assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents']);
-    assert.deepEqual(await text(page, '.agt-name'), ['Session', 'reviewer', 'helper', 'explorer', 'npm run build', 'npm run lint'], 'the main row carries the session name');
-    assert.deepEqual(await text(page, '.agt-task'), ['', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', '', '']);
+    assert.deepEqual(await text(page, '.agt-name'), ['Session', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', 'npm run build', 'npm run lint'], 'the main row carries the session name; an agent row shows its description only');
     assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished', 'shell', 'shell']);
     assert.deepEqual(await text(page, '.agt-time'), ['1m 1s', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens');
     assert.deepEqual(await text(page, '.agt-tokens'), ['', '221.7k tokens', '', '4.2k tokens', '', ''], 'an absent figure is left out');
@@ -203,9 +202,10 @@ test('the agent detail: back arrow, mark, title, status and figures, type, model
     assert.deepEqual(kinds(sent, 'agents.detail').map((m) => m.ref), ['a2']);
     assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'detail');
     assert.deepEqual(await text(page, '.agt-head-detail .agt-title'), ['Check the parser']);
-    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running · 1m 5s · 221.7k tokens', 'reviewer · sonnet-5-5 · background']);
+    assert.deepEqual(await text(page, '.agt-meta:not([hidden])'), ['Running · 1m 5s · 221.7k tokens', 'reviewer · Sonnet 5.5 · background']);
     assert.equal(await page.evaluate("document.querySelector('.agt-meta strong').textContent"), 'Running');
-    assert.equal(await page.evaluate("document.activeElement.className.includes('agt-back')"), true, 'the focus is on the back arrow');
+    assert.equal(await page.evaluate("document.activeElement.className.includes('agt-dialog')"), true, 'the focus rests on the dialog: no outline shows on open');
+    assert.equal(await page.evaluate("document.querySelector('.agt-back').matches(':focus-visible')"), false);
     assert.equal(await page.evaluate("document.querySelector('.agt-back').getAttribute('aria-label')"), 'Back');
     assert.equal(await count(page, '.agt-head-detail .agt-mark'), 1);
     await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
@@ -275,12 +275,15 @@ test('a background command: the title is the command, "Running · shell · time"
     await post(page, 'agents.outputText', { ref: 'a5', state: 'none', text: '', bytes: 0, size: 0, more: false });
     await page.waitFor("document.querySelector('.agt-output-status')", { what: 'the empty output' });
     assert.deepEqual(await text(page, '.agt-output-status'), ['No output yet']);
+    assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box'); const s = document.querySelector('.agt-output-status'); return s.getBoundingClientRect().top - b.getBoundingClientRect().top < 20; })()"), true, 'at the top left of the box');
+    assert.equal(await page.evaluate("(() => { const b = document.querySelector('.agt-output-box').getBoundingClientRect().bottom; const s = document.querySelector('.agt-stop-btn').getBoundingClientRect().top; return Math.round(s - b); })()"), 41, 'Stop sits 41 under the box: Refresh is in the header row');
+    assert.equal(await count(page, '.agt-output-head [data-act="output-refresh"]'), 1);
     assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-output-box').getBoundingClientRect().height)"), 384);
     assert.deepEqual(await text(page, '[data-act="output-toggle"]'), ['Output']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-output-box')).flexDirection"), 'column-reverse', 'the end stays in view with CSS alone');
     await post(page, 'agents.outputText', { ref: 'a5', state: 'ok', text: 'step 1\n<img src=x onerror="window.__pwned=2">\n', bytes: 100, size: 400, more: true });
     await page.waitFor("document.querySelector('.agt-output')", { what: 'the output' });
     assert.equal(await count(page, '.agt-output img'), 0, 'output is text, never markup');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.agt-output-box')).flexDirection"), 'column-reverse', 'with output the end stays in view with CSS alone');
     await page.evaluate("document.querySelector('.agt-output').dataset.same = '1', true");
     await post(page, 'agents.outputText', { ref: 'a5', state: 'ok', text: 'step 1\nstep 2\n', bytes: 100, size: 410, more: true });
     await page.waitFor("document.querySelector('.agt-output').textContent.includes('step 2')", { what: 'the new output' });
@@ -430,10 +433,10 @@ test('live: a second-by-second update patches the same nodes, keeps the focus, c
     const next = [ROWS[0], { ...ROWS[2], ref: 'a7', label: 'newcomer', task: 'fresh', depth: 1 }, ROWS[2], { ...ROWS[1], state: 'done', tokens: 230000 }, ...ROWS.slice(3)];
     await post(page, 'agents.rows', { rev: 2, rows: next, running: runningOf(next) });
     await page.waitFor("document.querySelector('.agt-row[data-ref=\"a2\"]').dataset.state === 'done'", { what: 'the update' });
-    assert.deepEqual(await text(page, '.agt-name').then((n) => n.slice(0, 4)), ['Session', 'newcomer', 'helper', 'reviewer']);
+    assert.deepEqual(await text(page, '.agt-name').then((n) => n.slice(0, 4)), ['Session', 'fresh', '<img src=x onerror="window.__pwned=1">', 'Check the parser']);
     assert.deepEqual(await page.evaluate("['a1', 'a2', 'a4'].map((r) => document.querySelector('.agt-row[data-ref=\"' + r + '\"]').dataset.tag)"), ['0', '1', '3'], 'the same nodes, patched');
     assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a4', 'the focus stays on the row it was on');
-    assert.equal(await page.evaluate("document.querySelector('.agt-dialog .sr-only').textContent"), 'reviewer finished');
+    assert.equal(await page.evaluate("document.querySelector('.agt-dialog .sr-only').textContent"), 'Check the parser finished');
     assert.deepEqual(await text(page, '.agt-sub').then((n) => n.slice(0, 4)), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished']);
     // A detail header counts the clock too, and a row that vanishes returns to the list.
     await click(page, '.agt-row[data-ref="a7"]');
@@ -459,7 +462,7 @@ test('a large list: the first 200 rows are drawn, "Show earlier agents" adds a p
     await page.evaluate("document.querySelector('.agt-row').dataset.tag = 'kept', true");
     const changed = rows.map((r, i) => (i === 5 ? { ...r, task: 'changed task' } : r));
     await post(page, 'agents.rows', { rev: 2, rows: changed, running: runningOf(changed) });
-    await page.waitFor("[...document.querySelectorAll('.agt-task')].some((e) => e.textContent === 'changed task')", { what: 'the update' });
+    await page.waitFor("[...document.querySelectorAll('.agt-name')].some((e) => e.textContent === 'changed task')", { what: 'the update' });
     assert.equal(await page.evaluate("document.querySelector('.agt-row').dataset.tag"), 'kept');
     const ms = await page.evaluate(`(() => { const t0 = performance.now(); window.postMessage({ v: ${protocol.PROTOCOL_VERSION}, type: 'agents.rows', rev: 3, rows: ${JSON.stringify(changed)}, running: 500 }, '*'); return new Promise((r) => setTimeout(() => r(performance.now() - t0), 0)); })()`);
     assert.ok(ms < 500, `an update of a large list took ${Math.round(ms)} ms`);

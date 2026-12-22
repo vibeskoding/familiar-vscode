@@ -293,7 +293,6 @@ function parseState(raw, { migrations } = {}) {
   const seen = digest.parseState(current.digest);
   if (seen) state.digest = seen;
   if (current.jobId !== undefined) state.jobId = current.jobId;
-  // Additive and optional (an older state has none): the digest items this tab marked Seen. A restored value is cleaned; an empty list is left out.
   return state;
 }
 

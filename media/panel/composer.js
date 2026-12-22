@@ -142,8 +142,8 @@
     el.agents.hidden = session.agents <= 0;
     el['agents-label'].textContent = session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents });
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
-    el['model-name'].textContent = session.model || '';
-    el['model-effort'].textContent = session.effort || '';
+    el['model-name'].textContent = logic.modelLabel(session.model);
+    el['model-effort'].textContent = session.effort ? (COPY[`cmp.effort.${session.effort}`] || logic.modelLabel(session.effort)) : '';
     el.model.hidden = !session.model && !session.effort;
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
@@ -416,9 +416,9 @@
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
       clock: () => row({ id: 'more-clock', iconName: 'watch', label: el.clock.title, run: () => closePop(true) }),
-      model: () => row({ id: 'more-model', label: t('cmp.model'), value: [session.model, session.effort].filter(Boolean).join(' '), run: openModelMenu }),
+      model: () => row({ id: 'more-model', label: t('cmp.model'), value: [logic.modelLabel(session.model), el['model-effort'].textContent].filter(Boolean).join(' '), run: openModelMenu }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
-      commands: () => row({ id: 'more-cmds', iconName: 'terminal-cmd', label: t('cmp.cmds'), run: () => openMenu() }),
+      commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);

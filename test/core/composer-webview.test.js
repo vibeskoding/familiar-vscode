@@ -255,7 +255,7 @@ test('border: danger in bypass and accent in auto only while the box has focus; 
 test('the footer shows model and effort, the mode name, the agents chip (singular and plural), the clock and the ring by tone', () => {
   const t = load();
   t.host(SESSION({ agents: 1, tokens: { used: 100000, limit: 200000 }, clock: { visible: true, state: 'warm', minutes: 42 } }));
-  assert.deepEqual([t.el('model-name').textContent, t.el('model-effort').textContent, t.el('mode-name').textContent], ['haiku-5-5', 'high', 'Ask first']);
+  assert.deepEqual([t.el('model-name').textContent, t.el('model-effort').textContent, t.el('mode-name').textContent], ['Haiku 5.5', 'High', 'Ask first']);
   assert.deepEqual([t.el('agents').hidden, t.el('agents-label').textContent], [false, '1 agent']);
   t.host(SESSION({ agents: 3 }));
   assert.equal(t.el('agents-label').textContent, '3 agents');
@@ -507,7 +507,7 @@ test('footer overflow: items move into More options in the contract order as the
   t.el('more').emit('click');
   const labels = t.el('pop').querySelectorAll('[role="option"]').map((r) => r.children[1].textContent);
   assert.equal(labels.length, 4);
-  assert.match(t.el('pop').textContent, /haiku-5-5 high/);
+  assert.match(t.el('pop').textContent, /Haiku 5.5 High/);
   assert.match(t.el('pop').textContent, /75% of context used/);
 });
 

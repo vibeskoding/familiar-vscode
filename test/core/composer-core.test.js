@@ -332,3 +332,28 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
   assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');
   assert.equal(panelCopy.copy('menu.version', { version: '2.0.0', agentVersion: '2.1.353' }), 'Familiar 2.0.0 · agent 2.1.353');
 });
+
+// ---------- left footer (LC-075 to LC-079) ----------
+
+test('modelLabel: known ids and their claude- forms give a friendly name; unknown ids are title-cased; empty stays empty', () => {
+  const { modelLabel } = require('../../media/panel/composer-logic');
+  const cases = {
+    'opus-5-5': 'Opus 5.5', 'sonnet-5-5': 'Sonnet 5.5', 'haiku-5-5': 'Haiku 5.5', 'fable-5-2': 'Fable 5.2',
+    'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-haiku-4-5-20251001': 'Haiku 4.5',
+    'opus[1m]': 'Opus[1m]', opus: 'Opus', 'my_custom-model': 'My Custom Model', 'gpt-4o': 'Gpt 4o', 'opus-5-5-1': 'Opus 5.5.1', 'claude-': 'claude-', '': '',
+  };
+  for (const [id, label] of Object.entries(cases)) assert.equal(modelLabel(id), label, id);
+  assert.equal(modelLabel(undefined), '');
+  assert.equal(modelLabel(null), '');
+});
+
+test('left footer markup: commands is a square with a slash (not a terminal glyph); the agents mark is two dots, no icon or spinner', () => {
+  const page = composerHtml((key) => panelCopy.copy(key));
+  const cmds = /<button[^>]*id="cmp-cmds"[^>]*>(.*?)<\/button>/.exec(page)[1];
+  assert.match(cmds, /#ci-slash-box/);
+  assert.doesNotMatch(cmds, /terminal/);
+  const agents = /<button[^>]*id="cmp-agents"[^>]*>(.*?)<\/button>/.exec(page)[1];
+  assert.equal((agents.match(/<i><\/i>/g) || []).length, 2);
+  assert.doesNotMatch(agents, /<svg|spinner/);
+  assert.ok(icons.ICONS['slash-box']);
+});

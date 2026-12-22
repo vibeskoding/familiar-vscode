@@ -144,6 +144,24 @@
     return found ? { name: found[1], rest: found[2] || '' } : undefined;
   }
 
+  const SNAPSHOT_DATE = /-\d{8}$/;
+  const VERSION_PART = /^\d+(\.\d+)*$/;
+
+  /**
+   * LC-079: the friendly name of a model id: `opus-5-5` and `claude-opus-5-5` give "Opus 5.5", `fable-5-2` gives "Fable 5.2"; a trailing
+   * snapshot date is dropped, consecutive numbers join with a dot, any other word is title-cased. An empty id gives ''. O(length).
+   */
+  function modelLabel(id) {
+    const raw = String(id === undefined || id === null ? '' : id).trim();
+    const out = [];
+    for (const part of raw.replace(/^claude-/i, '').replace(SNAPSHOT_DATE, '').split(/[-_\s]+/).filter(Boolean)) {
+      const last = out.length - 1;
+      if (/^\d+$/.test(part) && last >= 0 && VERSION_PART.test(out[last])) out[last] += `.${part}`;
+      else out.push(/^\d/.test(part) ? part : part[0].toUpperCase() + part.slice(1).toLowerCase());
+    }
+    return out.length ? out.join(' ') : raw;
+  }
+
   const THOUSAND = 1000;
   const ROUND_UP_TO_TEN_THOUSAND = 9950;
   const ROUND_UP_TO_MILLION = 999500;
@@ -162,6 +180,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
+    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts, modelLabel,
   });
 }));

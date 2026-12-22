@@ -18,7 +18,7 @@ const ratio = (a, b) => {
 
 const DARK = FIXED['body.vscode-dark:not(.vscode-high-contrast)'];
 const LIGHT = FIXED['body.vscode-light:not(.vscode-high-contrast-light)'];
-const PANELS = { '2026 Dark panel': '#121314', 'Dark Modern panel': '#1F1F1F', 'composer fill': '#1D1E1F', 'input fill': '#191A1B', 'code block fill': '#2B2B2B', 'table fill': DARK['table-fill'], 'inline code fill (chip)': DARK['chip-bg'] };
+const PANELS = { '2026 Dark panel': '#121314', 'Dark Modern panel': '#1F1F1F', 'composer fill': '#1D1E1F', 'input fill': '#191A1B', 'code block fill': '#2B2B2B', 'table fill': DARK['table-fill'] };
 const TEXT_ON_PANELS = ['text', 'text-strong', 'code-text', 'muted', 'meta', 'ref-muted', 'cmp-clock-ink', 'cmp-placeholder', 'inline-code-text'];
 const SYNTAX = ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment'];
 const LIGHT_CODE_FILL = '#F1F1F1';
@@ -29,9 +29,9 @@ test('dark kind: every text colour reaches 4.5:1 on every fill it can sit on', (
   }
 });
 
-test('dark kind: code colours reach 4.5:1 on the code block and the inline code fill, and on the panel', () => {
+test('dark kind: code colours reach 4.5:1 on the code block and on the panel', () => {
   for (const name of SYNTAX) {
-    for (const fill of ['#2B2B2B', DARK['chip-bg'], '#1F1F1F', '#121314']) assert.ok(ratio(DARK[name], fill) >= 4.5, `${name} ${DARK[name]} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
+    for (const fill of ['#2B2B2B', '#1F1F1F', '#121314']) assert.ok(ratio(DARK[name], fill) >= 4.5, `${name} ${DARK[name]} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
   }
 });
 

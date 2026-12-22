@@ -271,6 +271,13 @@ const FIXED = Object.freeze({
     'table-fill': '#1C1D1E',
     'table-border': '#323334',
     'scrollbar-thumb': '#737373',
+    // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
+    'cmp-bypass-border': '#F75C66',
+    'cmp-bypass-ink': '#FFB1B0',
+    'cmp-bypass-fill': '#40282A',
+    'cmp-bypass-arrow': '#B64951',
+    'cmp-clock-ink': '#989899',
+    'cmp-placeholder': '#989899',
   }),
 });
 

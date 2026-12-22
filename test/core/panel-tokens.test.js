@@ -9,6 +9,7 @@ const { PANE_OVERLAY_BELOW_PX } = tokens;
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
+const composerTokens = require('../../src/core/composer-tokens');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
@@ -36,8 +37,8 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
   for (const [name, value] of Object.entries(tokens.ALL)) assert.deepEqual(tokens.literalColours(value), [], name);
 });
 
-test('toCss: one --familiar- property per token, in a :root rule, then only the fixed colours of the theme kinds', () => {
-  const out = tokens.toCss().replace(tokens.toFixedCss(), '');
+test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
+  const out = tokens.toCss();
   assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
   const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
@@ -113,10 +114,10 @@ test('FIXED: the one table of fixed hex values; each role exists with a theme-va
   assert.equal(selector, 'body.vscode-dark:not(.vscode-high-contrast)');
   assert.deepEqual([...out.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]), Object.keys(values).map(tokens.prop));
   for (const name of Object.keys(values)) {
-    assert.ok(name in tokens.COLOURS, `${name} has a theme-variable fallback for other themes`);
-    assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+    assert.ok(name in tokens.ALL, `${name} has a theme-variable fallback for other themes`);
+    assert.match(tokens.ALL[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
     assert.deepEqual(tokens.literalColours(tokens.ALL[name]), [], name);
   }
   assert.equal(tokens.toCss().includes('#'), false, 'the :root block holds no literal colour');
-  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373' });
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'table-border': '#323334', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899' });
 });

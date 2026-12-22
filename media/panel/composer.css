@@ -39,7 +39,7 @@
 }
 
 .cmp-box[data-border="danger"] {
-  border-color: var(--familiar-cmp-danger);
+  border-color: var(--familiar-cmp-bypass-border);
 }
 
 .cmp-box[data-border="accent"] {
@@ -284,14 +284,15 @@
 
 .cmp-clock {
   margin-inline-end: var(--familiar-cmp-clock-gap);
+  color: var(--familiar-cmp-clock-ink);
 }
 
 .cmp-clock-text {
-  color: var(--familiar-muted);
+  color: var(--familiar-cmp-clock-ink);
 }
 
 .cmp-mode[data-mode="bypassPermissions"] {
-  color: var(--familiar-cmp-error);
+  color: var(--familiar-cmp-bypass-ink);
 }
 
 /* The mode glyph is the shield, crossed in bypass; the label is the full name until the narrow footer shortens it. */
@@ -368,19 +369,14 @@
   filter: brightness(var(--familiar-cmp-hover-brightness));
 }
 
-.cmp-box[data-mode="bypassPermissions"] .cmp-action:hover {
-  background: color-mix(in srgb, var(--familiar-cmp-error) var(--familiar-cmp-tint-hover), var(--familiar-cmp-input-bg));
-  filter: none;
-}
-
 .cmp-queue {
   width: auto;
   padding: 0 var(--familiar-cmp-footer-gap);
 }
 
 .cmp-box[data-mode="bypassPermissions"] .cmp-action {
-  background: color-mix(in srgb, var(--familiar-cmp-error) var(--familiar-cmp-tint), var(--familiar-cmp-input-bg));
-  color: var(--familiar-cmp-error);
+  background: var(--familiar-cmp-bypass-fill);
+  color: var(--familiar-cmp-bypass-arrow);
 }
 
 /* Popovers: one container, above the box, opened by a button or by typing / or @. The open motion (a short fade and rise) is our own value:

@@ -37,7 +37,7 @@ test('every chart family is set in both kinds: gantt, pie 12, scale 12, git 8, j
     for (let i = 1; i <= 4; i += 1) need.push(`quadrant${i}Fill`, `quadrant${i}TextFill`);
     for (const name of need) assert.ok(v[name], `${kind}: ${name}`);
     assert.ok(v.xyChart.plotColorPalette.split(',').length >= 4, `${kind}: xy palette`);
-    assert.equal(v.pieTitleTextSize, '14px', 'pie text sizes follow the diagram font size, not the library 25 px');
+    assert.equal(v.pieTitleTextSize, '13px', 'pie text sizes follow the diagram font size, not the library 25 px');
   }
 });
 

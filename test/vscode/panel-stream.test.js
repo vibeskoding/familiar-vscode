@@ -26,7 +26,7 @@ function setup({ recorded = [], size = { cols: 100, rows: 30 }, version = '2.1.3
   });
   made.push(stream);
   const entry = (key = 'a') => {
-    const e = { key, ready: true, disposed: false, working: true, panel: { visible: true }, state: { jobId: 'abc123' }, tx: { inited: true, session: { size: 3, replyTexts: async () => recorded } } };
+    const e = { key, ready: true, disposed: false, working: true, panel: { visible: true }, state: { jobId: key === 'a' ? 'abc123' : `abc12${key}` }, tx: { inited: true, session: { size: 3, replyTexts: async () => recorded } } };
     entries.set(key, e);
     return e;
   };
@@ -193,4 +193,25 @@ test('dispose ends every reader, and a start still under way starts nothing', as
   assert.equal(s.running().length, 0);
   s.stream.sync(e);
   assert.equal(s.stream.readers, 0);
+});
+
+test('a reader and another Familiar attach of the job end together; the reader comes back only after the detaches', async () => {
+  const attachGroup = require('../../src/core/attach-group');
+  const s = setup({ detachMs: 60 });
+  const e = s.entry();
+  s.stream.sync(e);
+  await wait(5);
+  let closed = 0;
+  const leave = attachGroup.join('abc123', () => { closed += 1; });
+  leave();
+  assert.equal(s.running().length, 0, 'the other attach ended: the reader goes');
+  s.stream.sync(e);
+  await wait(10);
+  assert.equal(s.running().length, 0, 'not before the detach has reached the session');
+  await wait(90);
+  assert.equal(s.running().length, 1);
+  attachGroup.join('abc123', () => { closed += 1; });
+  e.working = false;
+  s.stream.sync(e);
+  assert.equal(closed, 1, 'and the end of the reader ends the other');
 });

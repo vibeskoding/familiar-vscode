@@ -21,6 +21,7 @@ const { Cdp } = require('./lib/cdp');
 const { bounded } = require('./lib/wait');
 const { reloadCheck } = require('./reload-check');
 const { trace } = require('./lib/trace');
+const { spawnTerminalProcess } = require('./lib/terminal-process');
 const { PINNED_VSCODE } = require('./version');
 const { removeTreeBestEffort } = require('../support/remove-tree');
 const { guardInstance } = require('../support/instance-guard');
@@ -131,7 +132,9 @@ async function abortWindow(root, port, why) {
 
 /** The suite, inside one window: resolves true when every test passed, false when one failed, 'hung' when the window stopped answering. */
 async function runSuite(vscodeExecutablePath, root) {
-  const fixture = buildFixture(root);
+  // The fixture's running jobs: a process on a terminal (Windows reads no size, so the launcher itself stands in).
+  const jobs = process.platform === 'win32' ? undefined : spawnTerminalProcess(path.dirname(root));
+  const fixture = buildFixture(root, jobs ? { livePid: jobs.pid } : undefined);
   const port = await freePort();
   const logsPath = path.join(fixture.userData, 'logs');
   trace(root, 'launcher: starting the suite window');
@@ -158,6 +161,7 @@ async function runSuite(vscodeExecutablePath, root) {
     }
     return false;
   } finally {
+    if (jobs) jobs.kill();
     await guard.release({ keep: true });
   }
 }

@@ -160,3 +160,20 @@ test('a fence body keeps its own characters: U+2028 inside a JSON string is not 
   assert.equal(r.items.length, 1);
   assert.equal(r.items[0].text, 'line\u2028two');
 });
+
+test('the request to explain: the number, a short title without marks, and nothing the transcript reads as an answer or an undo', () => {
+  const digestText = require('../../src/core/digest-text');
+  const { DigestIndex } = require('../../src/core/digest-index');
+  const decision = { kind: 'decision', key: 'd:92', n: 92, text: '**Footer shows "v1" only.** The version moves to the tooltip.' };
+  const sent = digestText.explainText(decision);
+  assert.equal(sent, "Explain decision #92 (\"Footer shows 'v1' only\") in plain, simple language before I decide: what changes for me, why, and what Undo would do. Do not change anything yet. Answer in the language I have been writing in.");
+  assert.match(digestText.explainText({ ...decision, undoable: false }), /what changes for me and why\./);
+  assert.match(digestText.explainText({ kind: 'question', id: 'O-4', text: 'Allow writing a hook?' }), /^Explain question O-4 \("Allow writing a hook"\).*what each option would do\./);
+  for (const risky of ['@/etc/passwd now', '/compact this', '']) assert.match(digestText.explainText({ ...decision, text: risky }), /^Explain decision #92 in plain/, JSON.stringify(risky));
+  assert.ok(digestText.explainText({ ...decision, text: 'x'.repeat(5000) }).length < 400, 'the title is short');
+  assert.equal(digestText.explainText({ kind: 'decision', n: 0, text: 'x' }), undefined);
+  assert.equal(digestText.explainText({ kind: 'question', id: 'a b', text: 'x' }), undefined);
+  const index = new DigestIndex();
+  index.addAssistant({ id: 'm', at: 1, text: '```familiar-digest\n{"v":1,"questions":[{"id":"O-4","q":"Allow?","options":[{"label":"yes"}]}],"decided":[{"n":92,"what":"Footer"}]}\n```\n' });
+  assert.equal(index.addUser({ id: 'u', at: 2, text: sent }), undefined);
+});

@@ -273,7 +273,7 @@ test('headings step down in size from the first to the third and stay above the 
     assert.ok(Number(m.hWeight) >= 600);
     near(m.hGap, 14, 'gap before a heading');
     assert.equal(m.link.deco, 'underline');
-    assert.equal(m.link.color, 'rgb(77, 170, 252)');
+    assert.equal(m.link.color, 'rgb(13, 71, 161)', 'the address colour of the light kind, the harness default');
   } finally {
     await page.close();
   }
@@ -400,7 +400,7 @@ test('colour pass: under a dark theme the measured colours apply (body BFBFBF, b
     assert.equal(c.body, 'rgb(191, 191, 191)');
     assert.equal(c.strong, 'rgb(214, 214, 214)');
     assert.equal(c.title, 'rgb(214, 214, 214)', 'the header folder name, which took the title\'s place (OD-12)');
-    assert.equal(c.code, 'rgb(242, 242, 242)'); // the inline chip text: the owner-requested stronger chip (2026-12-22), not the reference DEDEDE
+    assert.equal(c.code, 'rgb(244, 143, 177)'); // the inline chip text: its own colour (owner request, 2026-12-22), not the reference DEDEDE
     assert.equal(c.muted, 'rgb(152, 152, 153)');
     assert.equal(c.tableFill, 'rgb(28, 29, 30)');
     assert.equal(c.tableBorder, 'rgb(50, 51, 52)');
@@ -418,7 +418,7 @@ test('colour pass: under a light theme the theme variables stand in (foreground 
     const c = await page.evaluate(COLOURS);
     assert.equal(c.body, 'rgb(204, 204, 204)');
     assert.equal(c.strong, 'rgb(204, 204, 204)');
-    assert.equal(c.code, 'rgb(204, 204, 204)');
+    assert.equal(c.code, 'rgb(136, 14, 79)', 'inline code keeps its own colour in a light theme');
     assert.equal(c.muted, 'rgb(157, 157, 157)');
     assert.equal(c.tableFill, 'rgb(25, 26, 27)');
     assert.equal(c.tableBorder, 'rgb(69, 69, 69)');

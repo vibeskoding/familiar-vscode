@@ -137,7 +137,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     for (const match of text.matchAll(MENTION)) {
       const start = match.index + match[1].length;
       if (start > at) out.push(...pathNodes(text.slice(at, start)));
-      out.push(h('span', { class: 'mention', text: match[2] }));
+      out.push(ui.files ? ui.files.mention(match[2]) : h('span', { class: 'mention', text: match[2] }));
       at = start + match[2].length;
     }
     if (at < text.length) out.push(...pathNodes(text.slice(at)));
@@ -357,7 +357,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
-      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
+      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t, pathNodes)));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }), ...largeBody(item, r.bigRec, r.big));
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
@@ -382,9 +382,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       h('div', { class: 'plan-head' },
         h('span', { class: 'plan-title', text: t('tool.plan.title') }),
         h('span', { class: 'plan-outcome', text: outcome }),
-        h('button', { type: 'button', class: 'icon-button plan-open', 'data-act': 'plan', 'data-row': String(index), 'aria-label': t('tool.plan.open'), title: t('tool.plan.open') }, icon('go-to-file'))),
+        h('button', { type: 'button', class: 'link-button plan-open', 'data-act': 'plan', 'data-row': String(index), text: t('tool.plan.open') })),
       body,
-      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined,
+      r.feedback ? h('div', { class: 'plan-feedback' }, h('span', { class: 'plan-title', text: t('tool.plan.feedback') }), h('p', { class: 'plan-feedback-text', text: r.feedback })) : undefined);
   }
 
   function group(item) {

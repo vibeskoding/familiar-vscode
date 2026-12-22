@@ -469,3 +469,34 @@ test('one reply that cannot be read does not stop the scan: the next reply is st
     t.cleanup();
   }
 });
+
+test('Explain sends one message of the user\'s own with the number and a short title, marks nothing, and the row says Asked until a reply follows', async () => {
+  const { t, panel, input, tr, file } = await open((x) => { x.text(reply()); });
+  let leaf = tr;
+  const grow = (add) => {
+    const more = new Transcript();
+    more.leaf = leaf.leaf;
+    add(more);
+    fs.appendFileSync(file, more.text_());
+    leaf = more;
+  };
+  try {
+    const r = await revs(panel);
+    click(panel, 'digest.explain', { key: 'd:7', rev: r['d:7'] });
+    click(panel, 'digest.explain', { key: 'd:7', rev: r['d:7'] });
+    await settle();
+    assert.equal(input.calls.send.length, 1, 'single flight');
+    assert.match(input.calls.send[0][1], /^Explain decision #7 \("[^"]+"\) in plain, simple language before I decide: what changes for me, why, and what Undo would do\. Do not change anything yet\./);
+    assert.equal(lastRows(panel)['d:7'].asked, true);
+    assert.equal(lastRows(panel)['d:7'].state, 'open', 'neither seen nor undone');
+    assert.equal(lastCounts(panel).decided, 1);
+    grow((tr) => tr.user(input.calls.send[0][1]));
+    await settle();
+    assert.equal(lastRows(panel)['d:7'].asked, true, 'the prompt alone is not the reply');
+    grow((tr) => tr.text('It means the footer shows the version only.'));
+    await waitFor(() => lastRows(panel)['d:7'].asked === undefined, 'the reply');
+    assert.equal(lastRows(panel)['d:7'].state, 'open');
+  } finally {
+    t.cleanup();
+  }
+});

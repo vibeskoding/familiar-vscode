@@ -20,6 +20,7 @@ const SIZES = Object.freeze({
   'dgs-badge-font': '10px',
   'dgs-act-pad': '4px',
   'dgs-line-clamp': '3',
+  'dgs-act-icon': '14px',
 });
 
 const COLOURS = Object.freeze({
@@ -35,6 +36,8 @@ const COLOURS = Object.freeze({
   'dgs-chip-bg': 'var(--vscode-badge-background)',
   'dgs-chip-fg': 'var(--vscode-badge-foreground)',
   'dgs-divider': 'var(--vscode-editorWidget-border)',
+  'dgs-input-bg': 'var(--vscode-input-background)',
+  'dgs-input-fg': 'var(--vscode-input-foreground)',
 });
 
 module.exports = { SIZES, COLOURS };

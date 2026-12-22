@@ -163,7 +163,10 @@
     return button;
   }
 
+  const popup = { isOpen: () => isOpen, close: () => close(false), contains: (node) => el.pop.contains(node) || el.button.contains(node) };
+
   function open() {
+    bridge.opened(popup);
     isOpen = true;
     rows = [];
     more = false;

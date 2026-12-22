@@ -374,15 +374,16 @@ test('Q-24: the count follows the width: the same long paragraph is whole when i
   }
 });
 
-test('a file mention in a sent message is a chip (link colour on a tinted fill, radius 4, 4 each side); an e-mail, a trailing full stop and the image token are not', { skip }, async () => {
+test('a file mention in a sent message is a chip (the path link colour once the file is found, on a tinted fill, radius 4, 4 each side); an e-mail, a trailing full stop and the image token are not', { skip }, async () => {
   const t = new Transcript();
   t.user('see @/w/repo/src/a.js and @"/w/my docs/b c.txt". mail me@x.test, then [Image #1] done.');
   t.text('ok');
   const { page, done } = await open(t, { width: 500, theme: 'vscode-dark' });
   try {
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.bubble .mention')].map((m) => m.textContent)"), ['@/w/repo/src/a.js', '@"/w/my docs/b c.txt"']);
+    await page.waitFor("document.querySelector('.mention[data-linked]')", { what: 'the file found' });
     const look = await q(page, "(() => { const s = getComputedStyle(document.querySelector('.mention')); const r = document.querySelector('.mention').getClientRects()[0]; return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, pad: s.paddingLeft, border: s.borderTopWidth, h: r.height }; })()");
-    assert.deepEqual([look.color, look.bg, look.radius, look.pad, look.border], ['rgb(115, 202, 243)', 'rgb(39, 52, 58)', '4px', '4px', '0px']);
+    assert.deepEqual([look.color, look.bg, look.radius, look.pad, look.border], ['rgb(128, 203, 196)', 'rgb(39, 52, 58)', '4px', '4px', '0px']);
     const bare = await q(page, "(() => { const m = document.querySelector('.mention'); m.style.paddingBlock = '0'; const h = m.getClientRects()[0].height; m.style.paddingBlock = ''; return h; })()");
     assert.ok(Math.abs(look.h - bare - 2.6) < 0.1, `chip ${look.h} high = content area ${bare} + 1.3 above and below (the reference's 16.7 on its 14 high content area)`);
     assert.equal(await q(page, "document.querySelector('.bubble').textContent.includes('me@x.test')"), true);

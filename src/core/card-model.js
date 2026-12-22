@@ -21,7 +21,7 @@ const MAX_INPUT_CHARS = 200000;
 const LARGE_HEAD_CHARS = 6000;
 const LARGE_TAIL_CHARS = 2000;
 /** The answers that grant something; a large card keeps them off until its full text was opened. */
-const GRANTS = Object.freeze(['once', 'session', 'approve', 'answer']);
+const GRANTS = Object.freeze(['once', 'session', 'approve', 'auto', 'answer']);
 const MAX_HISTORY = 20;
 const SUBJECT_CHARS = 80;
 const TITLE_CHARS = 120;
@@ -256,7 +256,7 @@ const grantLocked = (card, choice) => card.large !== undefined && !card.opened &
 
 const OUTCOME_COPY = Object.freeze({
   once: 'card.state.once', session: 'card.state.session', no: 'card.state.no', tell: 'card.state.tell', skip: 'card.state.no',
-  answer: 'card.state.answer', approve: 'card.state.plan.ok', revise: 'card.state.plan.revise',
+  answer: 'card.state.answer', approve: 'card.state.plan.ok', auto: 'card.state.plan.auto', revise: 'card.state.plan.revise', feedback: 'card.state.plan.feedback',
 });
 
 /** The collapsed line's words for a state: the outcome of an answer, "Answered on {client}", or "Expired"; undefined while the card is open. */

@@ -181,7 +181,7 @@ function activate(context) {
   const panelInput = new PanelInput({
     life, claudePath, agents, folders, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined),
     onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
-    onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
+    onStep: (sessionId, what, command) => panels.composer.onStep(sessionId, what, command),
   });
   // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
   const historySource = new projects.ProjectsSource({ configDir: host.configDir() });

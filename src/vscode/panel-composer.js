@@ -625,11 +625,11 @@ class PanelComposer {
     this.track();
   }
 
-  /** A terminal step began (the terminal is in front) or ended (back to the panel, which is shown again). */
-  onStep(sessionId, what) {
+  /** A terminal step began (the terminal is in front; `command` is the slash command whose screen it shows) or ended (back to the panel, which is shown again). */
+  onStep(sessionId, what, command) {
     const entry = this.panels.entries.get(sessionId);
     if (!entry) return;
-    if (what === 'shown') this.note(entry, 'cmp.note.step', 'info');
+    if (what === 'shown') this.note(entry, command ? 'cmp.note.step.command' : 'cmp.note.step', 'wait', { command }, 'terminal');
     else entry.panel.reveal(undefined, false);
   }
 
@@ -843,18 +843,20 @@ class PanelComposer {
   }
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */
-  async runCommand(entry, line, failKey = 'cmp.note.failed') {
+  async runCommand(entry, line, failKey = 'cmp.note.command.failed') {
     const sessionId = entry.state.sessionId;
     if (!sessionId || !this.active) {
       this.note(entry, 'cmp.note.noLive');
       return;
     }
-    const result = await this.input.send(sessionId, `/${line}`);
+    const command = `/${line}`;
+    const result = await this.input.send(sessionId, command);
     if (result.status === 'refused' || result.status === 'failed') {
       const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
-      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error');
-    }
-    else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error', { command });
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    // A command behind a running turn leaves nothing to see until the turn ends: say so.
+    else if (result.status === 'queued') this.note(entry, 'cmp.note.command.queued', 'info', { command });
     this.refresh(entry).catch(NOOP);
   }
 
@@ -981,6 +983,8 @@ class PanelComposer {
     const on = flags.switchModelsOnFlag !== false;
     const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: !on });
     if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    // The menu closes on the click, so the new state is said.
+    else this.note(entry, on ? 'cmp.note.fallback.off' : 'cmp.note.fallback.on', 'info');
     this.refresh(entry).catch(NOOP);
   }
 

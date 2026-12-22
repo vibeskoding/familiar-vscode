@@ -20,7 +20,7 @@ const iso = (t) => new Date(t).toISOString();
 function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready } = {}) {
   const clock = { t: T0 };
   const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined };
-  const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], deliveries: [], at: [] };
+  const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], screens: [], deliveries: [], at: [] };
   const timers = { handles: new Map(), n: 0, set(fn, ms) { this.n += 1; const id = this.n; this.handles.set(id, { fn: () => { this.handles.delete(id); fn(); }, ms }); return id; }, clear(h) { this.handles.delete(h); } };
   let closed = false;
   const terminal = {
@@ -31,8 +31,8 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
       if (bytes === frames.KEYS.enter) world.row.waitingFor = undefined;
       if (bytes.startsWith(`${ESC}[200~`)) {
         const text = bytes.slice(6, -(6 + 1));
-        if (world.accept(text, log.writes.length)) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
-        if (world.dialogOnPaste && text.startsWith('/')) world.row.waitingFor = 'dialog open';
+        if (world.accept(text, log.writes.length) && !(world.dialogNoRecord && text.startsWith('/'))) world.records.push({ type: 'user', timestamp: iso(clock.t), message: { role: 'user', content: text.startsWith('/') ? `<command-name>${text.split(' ')[0]}</command-name>` : text } });
+        if ((world.dialogOnPaste || world.dialogNoRecord) && world.row && world.row.state !== 'working' && text.startsWith('/')) world.row.waitingFor = 'dialog open';
       }
     },
     show() { log.shown += 1; },
@@ -54,7 +54,7 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
     },
     checkText: async (_id, text) => cmd.check(text, registry),
     onDelivery: (sessionId, clientId, deliveryState) => log.deliveries.push([clientId, deliveryState]),
-    onStep: (sessionId, what) => log.steps.push(what),
+    onStep: (sessionId, what, command) => { log.steps.push(what); if (command) log.screens.push(command); },
     now: () => clock.t,
     sleep: async (ms) => { clock.t += ms; },
     timers,
@@ -1298,5 +1298,107 @@ test('security: addDir refuses a folder that sanitize would turn into another on
   const { channel, log } = setup();
   for (const hidden of ['\u{E0001}', '\u{E007F}']) assert.deepEqual(await channel.addDir(SID, `${OUTSIDE}${hidden}`), { status: 'refused', reason: 'path' });
   assert.equal(log.writes.length, 0);
+  channel.dispose();
+});
+
+test('a command whose screen writes no record (the real CLI) is typed once and the terminal is shown for it, not reported as failed', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['mcp']) });
+  world.dialogNoRecord = true;
+  world.closeDialogAfterPolls = 30;
+  const result = await channel.send(SID, '/mcp', { clientId: 'm1' });
+  assert.deepEqual([result.status, result.step], ['sent', 'terminal']);
+  assert.deepEqual(log.writes, [paste('/mcp')]);
+  assert.deepEqual([log.shown, log.screens], [1, ['/mcp']]);
+  assert.equal(log.deliveries.at(-1)[1], 'sent');
+  channel.dispose();
+});
+
+test('a dialog command that shows nothing is never typed a second time: a second paste would type into the screen as it opens', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['config']) });
+  world.accept = () => false;
+  assert.equal((await channel.send(SID, '/config')).status, 'failed');
+  assert.deepEqual(log.writes, [paste('/config')]);
+  assert.equal(log.shown, 0);
+  channel.dispose();
+});
+
+test('/clear moves the job to a new session id: it is accepted and not typed again', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['clear']) });
+  world.accept = () => false;
+  const original = channel.deps.agentRow;
+  channel.deps.agentRow = async (...args) => (log.writes.length ? undefined : original(...args));
+  assert.equal((await channel.send(SID, '/clear')).status, 'sent');
+  assert.deepEqual(log.writes, [paste('/clear')]);
+  channel.dispose();
+});
+
+test('a command queued behind a turn opens its screen when the turn ends, and the terminal is shown then', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working', registry: new Set(['usage']) });
+  world.dialogNoRecord = true;
+  const result = await channel.send(SID, '/usage', { clientId: 'm1' });
+  assert.equal(result.status, 'queued');
+  assert.equal(log.shown, 0);
+  world.row.state = 'done';
+  world.row.waitingFor = 'dialog open';
+  world.closeDialogAfterPolls = 5;
+  await fire(timers, WATCH);
+  for (let i = 0; i < 50 && log.steps.length < 2; i += 1) await tick();
+  assert.deepEqual(log.steps, ['shown', 'returned']);
+  assert.equal(log.deliveries.at(-1)[1], 'sent');
+  assert.deepEqual(log.writes, [paste('/usage')]);
+  channel.dispose();
+});
+
+test('a queued command that opens no screen lets its terminal go after the turn', async () => {
+  const { channel, log, world, timers } = setup({ state: 'working', registry: new Set(['usage']) });
+  await channel.send(SID, '/usage');
+  world.row.state = 'done';
+  await fire(timers, WATCH);
+  await fire(timers, WATCH);
+  assert.equal(log.disposed, 1);
+  assert.equal(log.shown, 0);
+  channel.dispose();
+});
+
+test('a screen left open longer than the send limit keeps its terminal: the step is not cut off', async () => {
+  const { channel, log, world, timers } = setup({ registry: new Set(['status']) });
+  world.dialogNoRecord = true;
+  world.closeDialogAfterPolls = 200;
+  const onStep = channel.deps.onStep;
+  // The send limit passes while the screen is open: every timer of that length fires.
+  channel.deps.onStep = (...args) => {
+    onStep(...args);
+    for (const handle of [...timers.handles.values()]) if (handle.ms === SEND_MAX_MS) handle.fn();
+  };
+  const result = await channel.send(SID, '/status');
+  assert.deepEqual([result.status, result.step], ['sent', 'terminal']);
+  assert.equal(log.disposed, 1, 'disposed only after the screen closed');
+  channel.dispose();
+});
+
+test('the first send after stopping a command clears the input line: the CLI puts it back there, and it would swallow the message', async () => {
+  const { channel, log, world } = setup({ registry: new Set(['compact']) });
+  world.onEsc = () => { world.row.state = 'done'; };
+  await channel.send(SID, '/compact');
+  world.row.state = 'working';
+  await channel.stop(SID);
+  log.writes.length = 0;
+  assert.equal((await channel.send(SID, 'hello')).status, 'sent');
+  assert.deepEqual(log.writes, [frames.KEYS.clearLine, paste('hello')]);
+  log.writes.length = 0;
+  await channel.send(SID, 'again');
+  assert.deepEqual(log.writes, [paste('again')], 'only the first one');
+  channel.dispose();
+});
+
+test('a Stop of an ordinary turn adds no key to the next send', async () => {
+  const { channel, log, world } = setup();
+  world.onEsc = () => { world.row.state = 'done'; };
+  await channel.send(SID, 'hello');
+  world.row.state = 'working';
+  await channel.stop(SID);
+  log.writes.length = 0;
+  await channel.send(SID, 'again');
+  assert.deepEqual(log.writes, [paste('again')]);
   channel.dispose();
 });

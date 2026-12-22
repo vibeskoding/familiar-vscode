@@ -13,6 +13,7 @@
 //   paste text     a user record when the session is idle; a `queue-operation` record when its state is `working`; a reply of
 //                  `reply` (the session's row in the state file) after `replyMs` ms, when the row has one
 //   escape         the record "[Request interrupted by user]"; a `working` session turns `done`
+//   paste "/cmd"   a command with a screen (no argument): `waitingFor: dialog open` and no record; Esc closes it
 //   enter          answers an open dialog (`waitingFor` names a dialog): the row goes back to `working`
 const crypto = require('crypto');
 const fs = require('fs');
@@ -20,6 +21,9 @@ const path = require('path');
 
 const ESC = '\u001b';
 const CR = '\r';
+/** Commands with a screen in the real CLI (2.1.348, observed 2026-12-23); this file is copied into the fake machine, so the list is here. */
+const SCREENS = ['mcp', 'plugin', 'hooks', 'memory', 'permissions', 'sandbox', 'usage', 'status', 'rewind', 'help', 'fast', 'config', 'model', 'effort'];
+const SCREEN_POLL_MS = 100;
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 const CYCLE_MODE = `${ESC}[Z`;
@@ -153,6 +157,8 @@ class FakeAttach {
         this.update((t) => { t.state = 'working'; t.status = 'busy'; });
         return this.later(Number(this.row().compactMs), () => this.compacted());
       }
+      // As the CLI: a command with a screen writes NO record while the screen is open, and behind a running turn it waits for the turn to end.
+      if (!rest.length && SCREENS.includes(name)) return this.openScreen();
       return this.user(`<command-name>/${name}</command-name><command-args>${rest.join(' ')}</command-args>`);
     }
     const target = this.row();
@@ -160,6 +166,14 @@ class FakeAttach {
     this.user(text);
     if (typeof target.reply === 'string') this.later(Number(target.replyMs) || DEFAULT_REPLY_MS, () => this.assistant(target.reply));
     return undefined;
+  }
+
+  /** The screen of a command: the row says `dialog open` until Esc closes it; while a turn runs it opens when the turn has ended. */
+  openScreen() {
+    const open = () => this.update((t) => { t.state = 'blocked'; t.status = 'waiting'; t.waitingFor = 'dialog open'; });
+    if (this.row().state !== 'working') return open();
+    const wait = () => (this.row().state === 'working' ? this.later(SCREEN_POLL_MS, wait) : open());
+    return this.later(SCREEN_POLL_MS, wait);
   }
 
   /** A manual compaction as the CLI records it (docs/chat-panel/spikes/compaction.md). */
@@ -178,6 +192,9 @@ class FakeAttach {
   }
 
   interrupt() {
+    if (/dialog/i.test(String(this.row().waitingFor || ''))) {
+      return this.update((t) => { t.state = 'done'; t.status = 'idle'; delete t.waitingFor; });
+    }
     this.user(INTERRUPT);
     this.update((t) => {
       if (t.state === 'working') t.state = 'done';

@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel `/` menu: a command whose screen only the terminal shows (Rewind, MCP, Plugins, Hooks, Memory, Permissions, Sandbox, Usage, Status) now opens the terminal and says why. It used to report "could not be sent" and leave the screen open where nobody saw it. Behind a running turn the command is said to be queued, and the terminal opens when the turn ends.
+- Chat panel `/` menu: it no longer stays empty when opened before its rows arrived, "Mention file from this project" shows its file list again, "Slash commands" lists every command (no cap) without touching the draft, and a typed `/filter` no longer stays in the box after a row runs.
+- Typed `/model`, `/effort`, `/focus`, `/export` and `/tasks` open the panel's own control instead of a terminal screen.
+- `/clear` is typed once and no longer reported as failed, and the first message after Stop is no longer swallowed by a command the CLI put back into its input box (`/compact`).
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 

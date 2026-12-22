@@ -85,6 +85,8 @@ const POLL_AGE_MS = 300;
 /** A Queued message of an idle session older than this is no longer in the CLI's queue (the queue drains at turn end). */
 const QUEUE_STALE_MS = 15000;
 const STEP_BACKOFF_MS = 2000;
+/** A command the CLI queued behind a turn may open its dialog a moment after the turn ends: this many quiet looks before it is forgotten. */
+const QUEUED_DIALOG_LOOKS = 2;
 const refused = (reason) => ({ status: 'refused', reason });
 const CANCELLED = Object.freeze({ cancelled: true });
 
@@ -114,6 +116,9 @@ class InputChannel {
     this.holds = new Map();
     this.rewinding = new Set();
     this.claimed = new Map();
+    /** Sessions whose last send was a command, and those a Stop was then written to (cleared by the next send). */
+    this.commanded = new Set();
+    this.stopped = new Set();
     this.limits = new Map();
     this.keepWhileWorking = keepWhileWorking;
     this.watching = new Map();
@@ -320,7 +325,8 @@ class InputChannel {
     const entry = this.sessions.get(sessionId);
     if (!entry || entry.pinned) return;
     const known = this.known.get(sessionId);
-    if (this.keepWhileWorking && !this.disposed && !entry.terminal.isClosed() && (entry.expectWorking || (known && known.state === 'working'))) this.watch(sessionId);
+    const needed = entry.command || (this.keepWhileWorking && (entry.expectWorking || (known && known.state === 'working')));
+    if (needed && !this.disposed && !entry.terminal.isClosed()) this.watch(sessionId);
     else this.drop(sessionId);
   }
 
@@ -345,7 +351,20 @@ class InputChannel {
     const row = await this.row(sessionId, { maxAgeMs: WATCH_AGE_MS });
     const entry = this.sessions.get(sessionId);
     if (this.disposed || this.holds.get(sessionId) || !entry || entry.pinned) return;
-    if (row && (row.state === 'working' || isWaiting(row)) && !entry.terminal.isClosed()) {
+    if (entry.command && isDialog(row) && !entry.terminal.isClosed()) {
+      // The command the CLI had queued ran when the turn ended and opened its dialog: it is shown now, never left in the hidden terminal.
+      const { clientId } = entry.command;
+      entry.command = undefined;
+      if (clientId) this.delivery.seen(clientId);
+      await this.using(sessionId, () => this.terminalStep(sessionId, entry));
+      return;
+    }
+    const busy = row && (row.state === 'working' || isWaiting(row));
+    if (entry.command && !busy) {
+      entry.command.looks += 1;
+      if (entry.command.looks >= QUEUED_DIALOG_LOOKS) entry.command = undefined;
+    }
+    if ((busy || entry.command) && !entry.terminal.isClosed()) {
       entry.expectWorking = false;
       this.watch(sessionId);
     } else this.drop(sessionId);
@@ -408,9 +427,12 @@ class InputChannel {
     const verdict = await this.within(Promise.resolve(this.deps.checkText(sessionId, text)), ROW_MS);
     // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
     if (verdict.cls === 'detach') return { status: 'detach' };
+    const command = Boolean(verdict.name);
     // A command with an argument (/model sonnet) runs without a dialog; /add-dir may open the trust dialog.
-    const dialog = (verdict.cls === 'dialog' && !/\s/.test(text)) || verdict.name === 'add-dir';
-    return this.using(sessionId, () => this.serial(sessionId, () => this.bounded(async (job) => {
+    const dialog = command && verdict.cls === 'dialog' && !/\s/.test(text);
+    const addDir = verdict.name === 'add-dir';
+    let terminal;
+    const run = () => this.bounded(async (job) => {
       const got = await this.ensure(sessionId, { refuseWaiting: true, maxAgeMs: ROW_AGE_MS });
       if (got.error === 'waiting') return refused('waiting');
       if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
@@ -422,10 +444,21 @@ class InputChannel {
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
-      const result = await this.deliver(sessionId, got, { parts, text, clientId }, put);
-      if (dialog && result.status !== 'failed' && result.status !== 'queued') result.step = await this.step(sessionId, got.entry, answer, put);
+      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
+      const { dialogOpen, ...sent } = result;
+      // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
+      if (dialogOpen || ((dialog || addDir) && sent.status === 'sent')) {
+        sent.step = await this.openedDialog(sessionId, got.entry, { answer, put, seen: dialogOpen });
+        if (sent.step === 'open') terminal = got.entry;
+      }
+      return sent;
+    }, SEND_MAX_MS);
+    return this.using(sessionId, async () => {
+      const result = await this.serial(sessionId, run);
+      // The user may take minutes over a dialog: the step is outside the send's time limit and outside the session's chain.
+      if (terminal) result.step = await this.terminalStep(sessionId, terminal);
       return result;
-    }, SEND_MAX_MS)));
+    });
   }
 
   /**
@@ -444,35 +477,63 @@ class InputChannel {
     }
   }
 
-  async deliver(sessionId, { entry, row }, { parts, text, clientId }, put) {
+  /**
+   * How the CLI took a command: its record, or the dialog it opened (a command with a dialog writes NO record until the dialog closes, and some write
+   * none at all, seen on CLI 2.1.348). Resolves 'record', 'dialog' or false. Text is only ever a record.
+   */
+  async taken(sessionId, sentAt, command) {
+    if (await this.arrived(sessionId, sentAt)) return 'record';
+    return command && isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
+  }
+
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog }, put) {
     const queued = row.state === 'working';
     if (queued && clientId) this.delivery.queued(clientId);
-    if (!queued && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS })) {
+    const stopped = !queued && this.stopped.delete(sessionId);
+    if (stopped || (!queued && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS }))) {
       put(frames.KEYS.clearLine);
       await this.sleep(CLEAR_SETTLE_MS);
     }
     let sentAt = this.now();
+    if (command) this.commanded.add(sessionId);
+    else this.commanded.delete(sessionId);
+    entry.command = undefined;
+    entry.screen = command ? text.split(/\s/, 1)[0] : undefined;
     for (const part of parts) put(part);
+    let how = false;
+    const taken = async () => {
+      how = await this.taken(sessionId, sentAt, command);
+      return how;
+    };
+    const sent = () => {
+      if (clientId) this.delivery.seen(clientId);
+      entry.expectWorking = true;
+      return how === 'dialog' ? { status: 'sent', dialogOpen: true } : { status: 'sent' };
+    };
     if (queued) {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
-      await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS, sessionId);
+      await this.until(taken, CONFIRM_MS, POLL_MS, sessionId);
+      // Some commands run at once while a turn works (/mcp); the others run when it ends, and their dialog is shown then.
+      if (how === 'dialog') return sent();
       entry.expectWorking = true;
+      if (command) entry.command = { clientId, looks: 0 };
       return { status: 'queued' };
     }
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS, sessionId)) {
-        if (clientId) this.delivery.seen(clientId);
-        entry.expectWorking = true;
-        return { status: 'sent' };
-      }
+    // A dialog command is written once: a second paste would type into the dialog that is still opening, and its Enter would choose there.
+    const attempts = dialog ? 1 : 2;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (await this.until(taken, dialog ? DIALOG_WAIT_MS : CONFIRM_MS, POLL_MS, sessionId)) return sent();
       if (attempt === 0) {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
         const row = await this.row(sessionId, BEFORE_WRITE);
-        if (isWaiting(row)) break;
-        if ((row && row.state === 'working') || await this.arrived(sessionId, sentAt)) {
-          if (clientId) this.delivery.seen(clientId);
-          return { status: 'sent' };
+        if (command && isDialog(row)) {
+          how = 'dialog';
+          return sent();
         }
+        if (isWaiting(row)) break;
+        // /clear moves the job to a new session id: the old one is no longer listed and nothing is written twice.
+        if ((command && !row) || (row && row.state === 'working') || await this.arrived(sessionId, sentAt)) return sent();
+        if (dialog) break;
         put(frames.KEYS.clearLine);
         await this.sleep(CLEAR_SETTLE_MS);
         sentAt = this.now();
@@ -511,7 +572,14 @@ class InputChannel {
     const keyOf = (r) => r.uuid || `${r.timestamp}|${probes.matchKey(probes.userText(r))}`;
     const claimed = this.claimed.get(sessionId) || new Set();
     const fresh = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= since && !claimed.has(keyOf(r)));
-    const left = [...waiting];
+    const ran = records.filter((r) => probes.inputKind(r) === 'command' && Date.parse(r.timestamp) >= since).map((r) => ({ at: Date.parse(r.timestamp), text: String(r.content || probes.userText(r)) }));
+    // A typed command is no prompt: it is matched by the name of its own command record.
+    const left = waiting.filter((w) => {
+      const found = /^\/(\S+)/.exec(w.text.trim());
+      if (!found || !ran.some((r) => r.at >= w.sentAt && r.text.includes(`<command-name>/${found[1]}</command-name>`))) return true;
+      this.delivery.seen(w.clientId);
+      return false;
+    });
     const unmatched = [];
     for (const record of fresh) {
       const says = probes.matchKey(probes.userText(record));
@@ -612,6 +680,8 @@ class InputChannel {
 
   /** Stop the turn: Esc, confirmed by an interrupt record or by the agent leaving `working`; Esc once more after 1 s. Resolves `stopped`, `unconfirmed` or `noLive`. */
   stop(sessionId) {
+    // A stopped command is put back into the CLI's input box (`/compact`, CLI 2.1.348): the next send clears the line first, or it would be glued to it.
+    if (this.commanded.delete(sessionId)) this.stopped.add(sessionId);
     return this.using(sessionId, () => this.stopHeld(sessionId).catch(() => 'unconfirmed'));
   }
 
@@ -710,9 +780,9 @@ class InputChannel {
 
   // ---------- dialogs and folders ----------
 
-  /** After a command that may open a dialog: nothing within DIALOG_WAIT_MS is `none`; Enter is `answered`; anything else is the terminal step (`terminal`). */
-  async step(sessionId, entry, answer, put = (bytes) => this.write(entry, bytes)) {
-    const open = await this.until(async () => isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
+  /** After a command that may open a dialog: nothing within DIALOG_WAIT_MS is `none`; Enter (add-dir only) is `answered`; a dialog that stays is `open` (the caller runs the terminal step). */
+  async openedDialog(sessionId, entry, { answer, put = (bytes) => this.write(entry, bytes), seen = false } = {}) {
+    const open = seen || await this.until(async () => isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
     if (!open) return 'none';
     // Enter answers the dialog that /add-dir opened, and only that one: exactly "dialog open", and the session was not waiting before the paste (send refused it).
     const row = await this.row(sessionId, BEFORE_WRITE);
@@ -721,7 +791,7 @@ class InputChannel {
       const gone = await this.until(async () => !isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
       if (gone) return 'answered';
     }
-    return this.terminalStep(sessionId, entry);
+    return 'open';
   }
 
   /**
@@ -731,7 +801,7 @@ class InputChannel {
    */
   async terminalStep(sessionId, entry) {
     entry.terminal.show();
-    this.deps.onStep(sessionId, 'shown');
+    this.deps.onStep(sessionId, 'shown', entry.screen);
     const end = this.now() + STEP_MAX_MS;
     let wait = STEP_POLL_MS;
     try {

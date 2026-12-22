@@ -26,6 +26,12 @@ const FIRST_STATE_MS = 100;
 const nodeTimers = require('timers');
 const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
+/** After a live read caused by transcript growth, the next one waits this long: a tool-heavy turn grows the file many times a second, one listing is a process spawn. */
+const LIVE_GAP_MS = 200;
+/** A holder listing (a full one, with the process snapshot) up to this old is good enough for a footer read caused by growth. */
+const HOLDER_LIVE_AGE_MS = 5000;
+/** The footer read that follows a live read reuses its listing: one made this moment ago is not made again. */
+const LIVE_SHARE_MS = 1000;
 const INDEX_TTL_MS = 30000;
 const COMMANDS_RETRY_MS = 60000;
 const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/**';
@@ -69,6 +75,9 @@ class ComposerState {
     this.stepping = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state }`, so a rebuilt page gets them back. */
     this.pending = new Map();
+    /** A live read caused by transcript growth is running / was asked again while it ran. */
+    this.live = false;
+    this.liveAgain = false;
   }
 }
 
@@ -242,7 +251,7 @@ class PanelComposer {
     this.panels.post(entry, panelProtocol.message('composer.session', payload));
   }
 
-  async readAndPost(entry, { maxAgeMs } = {}) {
+  async readAndPost(entry, { maxAgeMs, holderAgeMs } = {}) {
     if (this.disposed || entry.disposed || !entry.ready) return;
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
@@ -253,7 +262,7 @@ class PanelComposer {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
       records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
-    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs }).catch(() => null);
+    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs: holderAgeMs === undefined ? maxAgeMs : holderAgeMs }).catch(() => null);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -276,6 +285,42 @@ class PanelComposer {
     }
     this.postMenu(entry);
     if (payload.live) this.loadCommands(entry).catch(NOOP);
+  }
+
+  /** The live state of the session as the CLI listing last said it: the transcript's working line follows it (it was only the views' 5 s poll before). */
+  setWorking(entry, working) {
+    entry.working = working;
+    entry.workingAt = this.clock();
+    if (typeof this.panels.syncWorking === 'function') this.panels.syncWorking(entry);
+  }
+
+  /**
+   * The transcript grew (a record the CLI wrote): read the session's live state now, so the working line and the Stop button follow the turn within a listing (about
+   * 50 ms) instead of the next poll (up to 5 s, or 20 s for the footer). One read at a time, a new one asked meanwhile runs after LIVE_GAP_MS; a change of state
+   * posts the footer. O(1) per call; one listing per read.
+   */
+  onGrow(entry) {
+    const composer = this.state(entry);
+    if (this.disposed || entry.disposed || !entry.ready || !entry.state.sessionId || typeof this.input.agentRow !== 'function') return;
+    if (typeof this.input.wake === 'function') this.input.wake(entry.state.sessionId);
+    if (composer.live) {
+      composer.liveAgain = true;
+      return;
+    }
+    composer.live = true;
+    this.liveReads(entry, composer).catch(NOOP).finally(() => { composer.live = false; });
+  }
+
+  async liveReads(entry, composer) {
+    do {
+      composer.liveAgain = false;
+      const row = await this.input.agentRow(entry.state.sessionId, { maxAgeMs: 0 }).catch(() => undefined);
+      if (this.disposed || entry.disposed || !entry.ready) return;
+      const working = Boolean(row) && row.state === 'working';
+      this.setWorking(entry, working);
+      if (!composer.facts || composer.facts.working !== working) await this.refresh(entry, { maxAgeMs: LIVE_SHARE_MS, holderAgeMs: HOLDER_LIVE_AGE_MS });
+      if (composer.liveAgain) await new Promise((resolve) => nodeTimers.setTimeout(resolve, LIVE_GAP_MS).unref());
+    } while (composer.liveAgain && !this.disposed && !entry.disposed);
   }
 
   /** How many agents and background tasks run, and (with a status row) the git facts posted when they changed. */

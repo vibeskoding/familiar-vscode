@@ -72,6 +72,15 @@
   const pending = new Map();
   /** The ids of this panel's messages that are Queued (the agent has not started on them): the page's own copy of the host's queue. */
   const queued = new Set();
+  /**
+   * What a send promises before the CLI has answered, so the working line and the Stop button show in the frame of the press (latency, owner rule 2026-12-22):
+   * `{}` from the press, `{ sentAt }` once the message is Sent or Queued. It ends when the host says the session works (the host then owns the state), when
+   * the message fails or is refused, or HOPE_MS after the message was seen in the transcript with no word of work (a turn that was too short to be listed,
+   * or a message that starts none). A host answer of "idle" in between is not believed, because the listing may be a moment older than the CLI.
+   */
+  let hope = null;
+  let hopeTimer;
+  const HOPE_MS = 2500;
   const widths = {};
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -845,6 +854,7 @@
       const waiting = [clientId, session.working ? 'queued' : 'sending', text];
       if (Object.keys(pics).length) waiting.push(pics);
       if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
+      expectWork(text);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
     const order = logic.tokenNumbers(text);
@@ -1094,9 +1104,38 @@
     return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
   }
 
+  /** Start promising work for a message that begins a turn (a command or a shell line does not), unless the session already works. */
+  function expectWork(text) {
+    if (session.working || !logic.startsTurn(text)) return;
+    hope = {};
+    session = { ...session, working: true };
+    if (window.familiarTranscript && window.familiarTranscript.setHope) window.familiarTranscript.setHope(true);
+  }
+
+  /** Stop promising work; with `show` the box and the transcript fall back to what the host last said (idle). */
+  function endHope(show) {
+    if (!hope) return;
+    hope = null;
+    clearTimeout(hopeTimer);
+    if (window.familiarTranscript && window.familiarTranscript.setHope) window.familiarTranscript.setHope(false);
+    if (show) {
+      session = { ...session, working: false };
+      renderAll();
+    }
+  }
+
+  /** The message was seen (Sent or Queued): the promise now has a bound. */
+  function boundHope() {
+    if (!hope || hope.sentAt !== undefined) return;
+    hope.sentAt = Date.now();
+    hopeTimer = setTimeout(() => endHope(true), HOPE_MS);
+  }
+
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
+    if (state === 'sent' || state === 'queued') boundHope();
+    else if (state === 'failed') endHope(true);
     if (state === 'queued') queued.add(clientId);
     else queued.delete(clientId);
     if (state === 'sent') {
@@ -1114,7 +1153,8 @@
     'composer.session': (msg) => {
       if (!validSession(msg)) return;
       const waitChanged = (session.waiting === true) !== (msg.waiting === true);
-      session = msg;
+      if (hope && msg.working) endHope(false);
+      session = hope && !msg.working ? { ...msg, working: true } : msg;
       renderAll();
       if (waitChanged) notice('', 'info');
     },
@@ -1235,6 +1275,7 @@
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
+      endHope(true);
       renderAll();
       saveDraft();
     },

@@ -218,6 +218,9 @@
     return found ? { name: found[1], rest: found[2] || '' } : undefined;
   }
 
+  /** Whether a sent text begins a model turn the panel may promise (the working line before the CLI answers): not a slash command (it mostly runs locally) and not a shell line (`!`). */
+  const startsTurn = (text) => !/^\s*[/!]/.test(String(text));
+
   /**
    * What Escape does at the page level, so a second press is never harmful: `'close'` when a popover of the box is open (it goes first), `'stop'`
    * when the turn runs and can be stopped, else `''`. Nothing happens for a held key (`repeat`), while an input method is composing, when
@@ -268,6 +271,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
+    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

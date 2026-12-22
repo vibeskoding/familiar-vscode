@@ -192,3 +192,57 @@ test('dispose stops every timer: nothing runs after it', async () => {
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(calls, 0);
 });
+
+test('a watcher that never fires is found out: after two polls that find growth alone the tail polls fast, and one event brings it back', async () => {
+  const { watch, made } = fakeWatch();
+  const { tail, session, file, t } = setup({ watch, pollMs: 15 });
+  await tail.start();
+  assert.equal(tail.blind, false, 'a watcher is open and nothing is missed yet');
+  const grow = async (text, size) => {
+    t.lines = [];
+    t.text(text);
+    fs.appendFileSync(file, t.text_());
+    await until(() => session.size === size);
+  };
+  await grow('two', 2);
+  assert.equal(tail.blind, false, 'one poll-only growth is not enough');
+  await grow('three', 3);
+  assert.equal(tail.blind, true, 'two in a row: the watcher is blind');
+  t.lines = [];
+  t.text('four');
+  fs.appendFileSync(file, t.text_());
+  made[0].listener('change');
+  await until(() => session.size === 4);
+  assert.equal(tail.blind, false, 'an event that announced growth ends it');
+  tail.dispose();
+});
+
+test('with no watcher at all (it failed to open) the tail is blind from the start and reads growth by the poll', async () => {
+  const { tail, session, file, t } = setup({ watch: () => { throw new Error('EMFILE'); }, pollMs: 15 });
+  await tail.start();
+  assert.equal(tail.blind, true);
+  t.lines = [];
+  t.text('two');
+  fs.appendFileSync(file, t.text_());
+  await until(() => session.size === 2);
+  tail.dispose();
+});
+
+test('a blind tail polls every BLIND_POLL_MS, which is shorter than the normal poll', async () => {
+  const { BLIND_POLL_MS, POLL_MS } = require('../../src/core/transcript-tail');
+  assert.ok(BLIND_POLL_MS < POLL_MS);
+  const { tail } = setup({ watch: () => { throw new Error('no'); }, pollMs: POLL_MS });
+  await tail.start();
+  tail.timer && clearTimeout(tail.timer);
+  tail.timer = undefined;
+  let delay;
+  const real = global.setTimeout;
+  global.setTimeout = (fn, ms) => { delay = ms; return real(() => undefined, 0); };
+  try {
+    tail.schedule();
+  } finally {
+    global.setTimeout = real;
+  }
+  assert.equal(delay, BLIND_POLL_MS);
+  tail.dispose();
+});

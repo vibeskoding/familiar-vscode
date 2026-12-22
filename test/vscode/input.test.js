@@ -110,8 +110,10 @@ test('records: the transcript tail of the session, found by session id in the fo
     writeJsonl(file, [{ type: 'user', message: { content: 'hi' } }, { type: 'assistant', message: { model: 'm' } }]);
     assert.deepEqual((await t.input.records(SID)).map((r) => r.type), ['user', 'assistant']);
     t.rows[0] = row({ cwd: path.resolve('work-moved') });
-    assert.deepEqual(await t.input.records(SID), [], 'after /cd the file is under the new folder and is looked up there');
-    assert.deepEqual(await t.input.records(SID, { cwd }), [], 'a live job wins over the hint');
+    assert.equal((await t.input.records(SID)).length, 2, 'the listing names a folder that holds no transcript (the session works elsewhere): found by its id');
+    const moved = path.join(t.configDir, 'projects', model.encodeProjectDir(path.resolve('work-moved')), `${SID}.jsonl`);
+    writeJsonl(moved, [{ type: 'user', message: { content: 'after the move' } }]);
+    assert.deepEqual((await t.input.records(SID, { cwd })).map((r) => r.message.content), ['after the move'], 'the listed folder of a live job wins over the hint');
     t.rows.length = 0;
     assert.equal((await t.input.records(SID, { cwd })).length, 2, 'a saved session is found by the folder hint');
   } finally {

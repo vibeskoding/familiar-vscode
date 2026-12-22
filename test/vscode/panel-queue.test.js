@@ -434,3 +434,117 @@ test('messages sent in a row are held in the order sent, however long each look 
     t.cleanup();
   }
 });
+
+// ---------- nothing written is dropped before the transcript shows it ----------
+
+const saved = (queue) => (queue.memento.get(QUEUE_KEY) || {})[sid(1)] || [];
+const reopen = (queue, entry) => {
+  queue.entries = new WeakMap();
+  queue.live.clear();
+  queue.onReady(entry);
+};
+
+test('an item sent now stays in saved state until the transcript shows it, then leaves', async () => {
+  const { t, panel, queue } = await open();
+  try {
+    sendMsg(panel, 'keep until seen', 'a');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => saved(queue).length === 1 && saved(queue)[0].sentAt > 0, 'saved as written');
+    t.panels.composer.onDelivery(sid(1), 'a', 'queued');
+    assert.equal(saved(queue).length, 1);
+    t.panels.composer.onDelivery(sid(1), 'a', 'sent');
+    await waitFor(() => saved(queue).length === 0, 'gone once seen');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a written message that is Not sent comes back above the box, marked, with its actions; it is never sent by itself and does not block the next', async () => {
+  const { t, panel, input, entry, queue, advance } = await open();
+  try {
+    sendMsg(panel, 'lost one', 'a');
+    sendMsg(panel, 'next one', 'b');
+    await waitFor(() => ids(panel).length === 2, 'held');
+    input.world.results.push({ status: 'failed' });
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => lastItems(panel).some((i) => i.id === 'a' && i.unconfirmed === true), 'back and marked');
+    assert.deepEqual(ids(panel), ['a', 'b']);
+    assert.equal(panel.got('input.delivery').length, 0);
+    input.world.state = 'done';
+    await queue.pump(entry);
+    advance(HOLD_MS + 1);
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[1]), ['a', 'b'], 'only b went by itself');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    await waitFor(() => input.world.sends.length === 3, 'the user sends it');
+    t.panels.composer.onDelivery(sid(1), 'a', 'sent');
+    assert.deepEqual(ids(panel), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('after a reload: a written message the transcript shows is forgotten; one it does not show is tracked again, then kept as not confirmed; nothing is lost', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'delivered one', 'a');
+    sendMsg(panel, 'missing one', 'b');
+    await waitFor(() => ids(panel).length === 2, 'held');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'a' });
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'b' });
+    await waitFor(() => saved(queue).filter((i) => i.sentAt).length === 2, 'both written');
+    input.delivered = async () => new Set(['a']);
+    const adopted = [];
+    input.adopt = (sessionId, clientId, text) => adopted.push([clientId, text]);
+    reopen(queue, entry);
+    await waitFor(() => adopted.length === 1, 'b tracked again');
+    assert.deepEqual(adopted, [['b', 'missing one']]);
+    await waitFor(() => saved(queue).length === 1, 'a forgotten');
+    t.panels.composer.onDelivery(sid(1), 'b', 'failed');
+    await waitFor(() => lastItems(panel).some((i) => i.id === 'b' && i.unconfirmed), 'kept, marked');
+    delete input.adopt;
+    reopen(queue, entry);
+    await waitFor(() => ids(panel).join() === 'b', 'still there after another reload');
+    assert.equal(lastItems(panel)[0].unconfirmed, true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a message typed while idle is saved until seen too, and one that fails to send comes back with its actions', async () => {
+  const { t, panel, input, queue } = await open();
+  try {
+    input.world.state = 'done';
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)), { maxAgeMs: 0 });
+    input.world.results.push({ status: 'failed' });
+    sendMsg(panel, 'typed idle', 'n1');
+    await waitFor(() => lastItems(panel).some((i) => i.id === 'n1' && i.unconfirmed), 'kept');
+    assert.equal(saved(queue)[0].unconfirmed, true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a turn that ended while background work still runs (state done, status busy) releases the queue, and a new message is written, not held', async () => {
+  const input = makeInput();
+  const plain = input.agentRow;
+  let background = false;
+  input.agentRow = async (...args) => {
+    const row = await plain(...args);
+    return background ? { ...row, state: 'working', row: { ...row.row, state: 'done', status: 'busy' } } : row;
+  };
+  const { t, panel, entry, queue } = await open({ input });
+  try {
+    sendMsg(panel, 'held during the turn', 'a');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    background = true;
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[1]), ['a'], 'released although the session still reads working');
+    sendMsg(panel, 'typed after the turn', 'b');
+    await waitFor(() => input.world.sends.length === 2, 'written');
+    assert.deepEqual(ids(panel), []);
+  } finally {
+    t.cleanup();
+  }
+});

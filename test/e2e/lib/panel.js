@@ -98,6 +98,35 @@ class PanelPage {
     }, text);
   }
 
+  /**
+   * A real pointer on the element: move onto it, then press and release where it is drawn, so whatever covers it takes the click. Resolves
+   * whether the element (or a child) was on top at that point.
+   */
+  async pointer(selector) {
+    const centre = () => this.inner((d, w, sel) => {
+      const el = d.querySelector(sel);
+      if (!el) return null;
+      el.scrollIntoView({ block: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, selector);
+    const at = await centre();
+    if (!at) return false;
+    // The panel's document is a frame inside the webview's own page: its offset is added for the input event.
+    const offset = await this.cdp.send('Runtime.evaluate', { expression: "(() => { const r = document.getElementById('active-frame').getBoundingClientRect(); return { x: r.left, y: r.top }; })()", returnByValue: true });
+    const x = at.x + offset.result.value.x;
+    const y = at.y + offset.result.value.y;
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    const top = await this.inner((d, w, sel, px, py) => {
+      const hit = d.elementFromPoint(px, py);
+      return Boolean(hit) && Boolean(hit.closest(sel));
+    }, selector, at.x, at.y);
+    const click = { x, y, button: 'left', clickCount: 1 };
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...click });
+    await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...click });
+    return top;
+  }
+
   /** A `keydown` on the composer's box (`key` as `KeyboardEvent.key`). Resolves whether the page left it alone (not default-prevented). */
   key(key, { shift = false } = {}) {
     return this.inner((d, w, name, shiftKey) => {

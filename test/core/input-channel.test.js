@@ -1271,7 +1271,7 @@ test('a record is matched once; the picture token and the image line do not stop
   channel.dispose();
 });
 
-test('a Queued message of a session that no longer works is let go after 15 s; while the session works it stays', async () => {
+test('a Queued message of a session that no longer works is Not sent after 15 s, never dropped silently; a record that shows later still makes it Sent', async () => {
   const { channel, log, world, clock } = setup({ state: 'working' });
   world.accept = () => false;
   await channel.send(SID, 'gone', { clientId: 'g1' });
@@ -1283,6 +1283,10 @@ test('a Queued message of a session that no longer works is let go after 15 s; w
   await channel.poll();
   assert.deepEqual(sentIds(log), [], 'younger than 15 s');
   clock.t += 19000;
+  await channel.poll();
+  assert.deepEqual(sentIds(log), []);
+  assert.deepEqual(log.deliveries.at(-1), ['g1', 'failed']);
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'gone' } });
   await channel.poll();
   assert.deepEqual(sentIds(log), ['g1']);
   assert.equal(channel.tracking, false);

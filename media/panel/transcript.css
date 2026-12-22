@@ -1774,6 +1774,14 @@ figure.code:focus-within .code-copy,
 }
 
 /* The seconds tick in a slot of fixed width with equal-width digits, so nothing beside it moves. */
+.working .tokens {
+  flex: none;
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .working .elapsed {
   flex: none;
   min-width: var(--familiar-tx-working-elapsed-slot);

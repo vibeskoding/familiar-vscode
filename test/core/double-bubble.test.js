@@ -135,3 +135,13 @@ test('a picture-only message is a prompt; a tool result with a picture, a meta r
   assert.equal(probe.inputKind(result), undefined);
   assert.equal(probe.inputKind({ ...only, message: { role: 'user', content: [] } }), undefined);
 });
+
+test('a prompt that a busy turn pushed out of the window between two polls is still returned once', async () => {
+  const file = transcript([prompt('start', 0)]);
+  const tail = new RecordTail(file, { windowBytes: 1000 });
+  await tail.read();
+  const noise = { type: 'assistant', timestamp: new Date(T0 + 3000).toISOString(), message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } };
+  fs.appendFileSync(file, line(prompt('woi', 2)) + line(noise));
+  assert.equal(prompts(await tail.read()).some((r) => r.message.content === 'woi'), true, 'seen although far above the window');
+  assert.equal(prompts(await tail.read()).some((r) => r.message.content === 'woi'), false, 'then it leaves the window');
+});

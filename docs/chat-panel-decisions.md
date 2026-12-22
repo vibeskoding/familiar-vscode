@@ -76,7 +76,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | A table draws 50 rows | The DOM | "Show all {n} rows" brings in the rest (kept as text until asked for); Copy as Markdown copies the whole table |
 | Open on a record over 32 MiB reads the first 32 MiB | Memory | The editor tab shows that text and says at which byte of which file the whole record starts |
 | An edit snippet shows 80 rows, a write preview 40 lines | One row of a group | "N more lines" says how many; Show in editor opens the whole change in the diff editor (E6) |
-| A message to another agent and a hook's text show 4,000 characters; a tool description 300 | Row size | **Not yet reachable in full** (open: a "Show the full text" on those two bodies; the command and output of the same row are) |
+| A message to another agent and a hook's text show 4,000 characters; a tool description 300 | Row size | "Show the full text" on each asks `transcript.full` with `part` `msg`, `hook` or `desc` (the row's command and output have `cmd` and `out`) |
 
 **Open after this round (deferred by the owner to after E9, 2026-12-22):** appsec F-5 option (b) (a host-side confirmation when the link text is itself a URL with another host), appsec F-7 index memory beyond the record budget as a measured figure, tech-lead F-13 (a tool_use over 1 MiB), F-16 (hidden panels keep their whole index), F-17 (smells: magic numbers, one large page module) and F-20 (wording); the delta review of this round by appsec.
 

@@ -211,6 +211,7 @@ test('transcript inbound messages: indexes are bounded, text limits hold at the 
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX }).ok, true, 'a row of a very long group is reachable');
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: protocol.MAX_INDEX + 1 }).ok, false);
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'cmd' }).msg.part, 'cmd');
+  for (const part of ['out', 'cmd', 'msg', 'hook', 'desc']) assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part }).msg.part, part);
   assert.equal(parse('transcript.full', { epoch: 1, item: 2, row: 0, part: 'other' }).ok, false);
   assert.equal(parse('transcript.clip', { text: 'x'.repeat(300001) }).ok, true, 'a long table or code block can be copied whole');
   assert.deepEqual(parse('transcript.rows', { epoch: 1, item: 3, from: 200, to: 400, extra: 1 }).msg, { v: 1, type: 'transcript.rows', epoch: 1, item: 3, from: 200, to: 400 });

@@ -134,6 +134,7 @@ const COPY = Object.freeze({
   'tool.full': 'Show the full output',
   'tool.showMore': 'Show {n} more',
   'tool.fullCommand': 'Show the full command',
+  'tool.fullText': 'Show the full text',
   'trn.showFull': 'Show the full message',
   'shell.label': 'You ran a command',
   'shell.stdout': 'Output',

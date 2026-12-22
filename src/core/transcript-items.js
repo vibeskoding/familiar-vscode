@@ -65,7 +65,7 @@ function resultText(block) {
 const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
 
 /** The one-line description of a tool call, from its input (never the full input). */
-function describe(name, input, kind) {
+function describeFull(name, input, kind) {
   const i = isObject(input) ? input : {};
   const first = (...keys) => keys.map((k) => str(i[k])).find(Boolean) || '';
   let text;
@@ -75,8 +75,11 @@ function describe(name, input, kind) {
   else if (kind === 'agent') text = [first('subagent_type', 'name'), first('description', 'prompt')].filter(Boolean).join(': ');
   else if (kind === 'message') text = first('summary', 'type');
   else text = kind === 'other' ? name : '';
-  return text.replace(/\s+/g, ' ').trim().slice(0, MAX_DESC);
+  return text.replace(/\s+/g, ' ').trim();
 }
+
+/** The one-line description of a tool call, cut at MAX_DESC (the whole line is `fullPart(.., 'desc')`). */
+const describe = (name, input, kind) => describeFull(name, input, kind).slice(0, MAX_DESC);
 
 /** `{ name, path, dir }` of a file path the tool input names, or undefined. */
 function fileOf(input, cwd) {
@@ -118,6 +121,7 @@ function toolRow(block, res, ctx) {
   const kind = toolKind(name);
   const input = isObject(block.input) ? block.input : {};
   const row = { id: str(block.id).slice(0, 80), kind, state: 'pending', desc: describe(name, input, kind) };
+  if (describeFull(name, input, kind).length > MAX_DESC) row.descCut = true;
   const file = ['read', 'edit', 'write'].includes(kind) ? fileOf(input, ctx.cwd) : undefined;
   if (file) row.file = file;
   if (kind === 'read') {
@@ -163,7 +167,7 @@ function cleanRow(row) {
 function failureRow(row, text) {
   const f = failure(text);
   const out = { state: f.state };
-  if (f.state === 'blocked') out.hook = { event: f.event, text: f.text.slice(0, MAX_FIELD) };
+  if (f.state === 'blocked') out.hook = { event: f.event, text: f.text.slice(0, MAX_FIELD), cut: f.text.length > MAX_FIELD };
   return out;
 }
 
@@ -207,7 +211,7 @@ function agentTally(row, extra, res) {
 
 function messageBody(row, input, res) {
   const text = cap(str(input.message) || str(input.content), MAX_FIELD);
-  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text };
+  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut };
   row.open = true;
   row.queued = Boolean(res) && row.state === 'done';
 }
@@ -346,10 +350,35 @@ function fullResult(docs, rowIndex, ctx = {}) {
   return undefined;
 }
 
+/**
+ * The whole text of one cut field of the first tool call in `docs`, made visible: `msg` (the body of a message to another agent), `hook` (the
+ * text a hook returned when it blocked the call) or `desc` (the one-line description). Undefined when there is none.
+ */
+function fullPart(docs, part) {
+  for (const { doc } of docs) {
+    for (const block of blocksOf(doc)) {
+      if (block.type !== 'tool_use' || !isObject(block.input)) continue;
+      if (part === 'msg') return visibleText(str(block.input.message) || str(block.input.content));
+      if (part === 'desc') return visibleLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
+      if (part === 'hook') {
+        for (const { doc: later } of docs) {
+          for (const b of blocksOf(later)) if (b.type === 'tool_result' && b.tool_use_id === block.id) {
+            const f = failure(resultText(b));
+            return f.state === 'blocked' ? visibleText(f.text) : undefined;
+          }
+        }
+        return undefined;
+      }
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 /** The complete command of the first tool call in `docs`, made visible; undefined when there is none. */
 function fullCommand(docs) {
   for (const { doc } of docs) for (const block of blocksOf(doc)) if (block.type === 'tool_use' && isObject(block.input)) return visibleText(str(block.input.command));
   return undefined;
 }
 
-module.exports = { toolRows, fullCommand, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };
+module.exports = { toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };

@@ -130,7 +130,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const kids = [h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text' }, h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''))];
     if (body.cmdCut && !ui.full.has(`${key}:cmd`)) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'cmd', 'data-row': String(index), text: t('tool.fullCommand') }));
     if (row.hook) {
-      kids.push(h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), row.hook.text, h('div', { class: 'muted', text: row.hook.event })));
+      const hookFull = ui.full.has(`${key}:hook`);
+      kids.push(h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), hookFull ? ui.full.get(`${key}:hook`) : row.hook.text, h('div', { class: 'muted', text: row.hook.event }),
+        row.hook.cut && !hookFull ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'hook', 'data-row': String(index), text: t('tool.fullText') }) : undefined));
     } else if (out) {
       kids.push(h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }));
       if (long) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }));
@@ -139,8 +141,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return h('div', { class: 'block cmd' }, kids);
   }
 
-  function messageBody(body) {
-    return h('div', { class: 'block msg' }, h('div', { class: 'muted', text: t('tool.msg.to', { recipient: body.to }) }), h('div', { text: body.text }));
+  function messageBody(body, item, index) {
+    const full = ui.full.has(`${item.i}:${index}:msg`);
+    return h('div', { class: 'block msg' }, h('div', { class: 'muted', text: t('tool.msg.to', { recipient: body.to }) }), h('div', { text: full ? ui.full.get(`${item.i}:${index}:msg`) : body.text }),
+      body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
   }
 
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
@@ -156,11 +160,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const expandable = Boolean(r.body) || r.big;
     const pending = r.state === 'pending' && ui.workingLast(item.i);
     const state = r.state === 'pending' ? (pending ? 'running' : 'stopped') : r.state;
-    const desc = r.file ? undefined : h('span', { class: 'desc', text: r.desc });
+    const descFull = ui.full.has(`${item.i}:${index}:desc`);
+    const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
+    const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
     const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
       h('span', { class: 'dot', 'data-state': state }),
       h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
       desc,
+      descMore,
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
@@ -169,7 +176,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
-      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body));
+      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
     }
     return wrap;

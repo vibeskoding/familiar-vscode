@@ -902,3 +902,28 @@ test('a message over the window cap offers the whole message; a command over its
     await done();
   }
 });
+
+test('Show the full text: a message to another agent, a hook text and a tool description each open to their whole text', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  const m = t.tool('SendMessage', { to: 'reviewer', summary: `${'S'.repeat(400)}DESC-END`, message: `${'m'.repeat(4500)}MSG-END` });
+  t.result(m.id, 'queued');
+  const b = t.tool('Bash', { command: 'git push -f' });
+  t.result(b.id, `PreToolUse:Bash hook blocking error from command: "x": ${'h'.repeat(4500)}HOOK-END`, { isError: true });
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group' });
+    await click(page, '.group-head');
+    await page.waitFor("document.querySelectorAll('[data-part]').length === 3", { what: 'three buttons' });
+    assert.deepEqual(await text(page, '[data-part]'), ['Show the full text', 'Show the full text', 'Show the full text']);
+    const contains = (needle) => page.evaluate(`document.getElementById('tx-rows').textContent.includes(${JSON.stringify(needle)})`);
+    for (const [part, needle] of [['desc', 'DESC-END'], ['msg', 'MSG-END'], ['hook', 'HOOK-END']]) {
+      assert.equal(await contains(needle), false, `${part} is cut`);
+      await click(page, `[data-part="${part}"]`);
+      await page.waitFor(`document.getElementById('tx-rows').textContent.includes(${JSON.stringify(needle)})`, { what: `the whole ${part}` });
+      assert.equal(await count(page, `[data-part="${part}"]`), 0, `${part} button gone once shown`);
+    }
+  } finally {
+    await done();
+  }
+});

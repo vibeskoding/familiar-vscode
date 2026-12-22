@@ -71,7 +71,10 @@ function mountSessionMenu({ root, post, protocol }) {
     if (!menu.contains(event.target) && !button.contains(event.target)) close(false);
   }
 
+  const popup = { isOpen: () => !menu.hidden, close: () => close(false), contains: (node) => menu.contains(node) || button.contains(node) };
+
   function open(at) {
+    window.familiarPanel.opened(popup);
     menu.hidden = false;
     window.familiarPanel.placePopover(menu, button, 'content');
     button.setAttribute('aria-expanded', 'true');

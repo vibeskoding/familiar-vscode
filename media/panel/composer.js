@@ -654,7 +654,19 @@
     (origin && origin.isConnected && !origin.hidden ? origin : el.text).focus();
   }
 
+  /** The popovers without a text field of their own. */
+  const PICKER_TYPING_CLOSES = Object.freeze(['mode', 'model', 'ctx', 'ttl', 'more']);
+
+  /** The button that opens each popover; typing drives the mention list and the slash menu, so the box belongs to those. */
+  const popAnchors = (kind) => ({ mode: [el.mode], model: [el.model, el.more], ttl: [el.clock, el.more], ctx: [el.ring, el.more], more: [el.more], menu: [el.cmds, el.more], mention: [el.text] })[kind] || [];
+  const popup = {
+    isOpen: () => Boolean(popKind),
+    close: () => closePop(false),
+    contains: (node) => el.pop.contains(node) || popAnchors(popKind).some((anchor) => anchor && anchor.contains(node)) || (node === el.text && popKind === 'menu' && logic.isSlashStart(el.text.value)),
+  };
+
   function openPop(kind, small) {
+    shared.opened(popup);
     if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     popKind = kind;
     el.pop.removeAttribute('style');
@@ -930,28 +942,53 @@
     onInput();
   }
 
-  /** Why a mode row is off: a step is pending, the mode is unknown, or it is not the one next step (modes change one step at a time). */
-  function modeRowHint(mode) {
-    if (mode === session.mode) return t(`mode.${mode}.hint`);
+  /** The codicon of each permission mode. */
+  const MODE_ICONS = Object.freeze({ default: 'question', acceptEdits: 'edit', plan: 'checklist', auto: 'play', bypassPermissions: 'shield-off' });
+  const BYPASS = 'bypassPermissions';
+
+  /** Why `mode` cannot be picked now, or ''. Where the host reads the screen (`modeAny`) every mode the session has can be picked; else only the next one. */
+  function modeBlocked(mode) {
+    if (mode === session.mode) return '';
+    if (!session.modes.includes(mode)) return t('cmp.mode.bypass.off');
+    if (session.waiting === true) return t('cmp.mode.waiting');
+    if (session.modeAny) return '';
     if (session.modePending) return t('mode.locked');
-    return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
+    if (!session.mode) return t('cmp.mode.unknown');
+    return mode === session.modeNext ? '' : t('cmp.mode.step');
   }
 
-  /** The mode picker: a centred list of the session's modes, each with its one-line effect; the reason a mode cannot be picked now is its tooltip (modes change one step at a time). */
-  function openModeMenu() {
+  /** The one muted line of a mode: why it is off, else what it does (in a session with Bypass, plan mode no longer holds the tools back, and says so). */
+  function modeLine(mode, blocked) {
+    if (blocked) return blocked;
+    return t(mode === 'plan' && session.modes.includes(BYPASS) ? 'mode.plan.hint.bypass' : `mode.${mode}.hint`);
+  }
+
+  /** A row of the mode menu: the mode's icon, its name over one line, and a check at the right for the current one. */
+  function modeRow(mode) {
+    const current = mode === session.mode;
+    const blocked = modeBlocked(mode);
+    const node = h('li', { cls: 'cmp-row cmp-mode-row', attrs: { role: 'option', id: `cmp-opt-mode-${mode}`, 'aria-selected': 'false', 'aria-checked': String(current), 'aria-disabled': String(Boolean(blocked)), tabindex: '-1' } }, [
+      icon(MODE_ICONS[mode]), h('span', { cls: 'cmp-mode-title', text: t(`mode.${mode}`) }), h('span', { cls: 'cmp-mode-line', text: modeLine(mode, blocked) }),
+      current ? icon('check') : h('span'),
+    ]);
+    if (mode === BYPASS) node.dataset.tone = 'danger';
+    if (current) node.dataset.current = 'true';
+    node.run = blocked ? undefined : () => (current ? closePop(true) : stepMode(mode));
+    node.addEventListener('click', () => node.run && node.run());
+    return node;
+  }
+
+  /** The mode menu: every mode, above its footer button. Bypass is listed where the session has it, else it says why not. */
+  function openModeMenu(keep) {
+    const before = active;
     openPop('mode', true);
+    const all = session.modes.includes(BYPASS) ? session.modes : [...session.modes, BYPASS];
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
-    for (const mode of session.modes) {
-      const next = mode === session.modeNext && !session.modePending;
-      list.append(row({
-        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: t(`mode.${mode}.hint`),
-        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next, current: mode === session.mode, reason: next || mode === session.mode ? '' : modeRowHint(mode),
-        run: () => stepMode(mode),
-      }));
-    }
+    list.append(...all.map(modeRow));
     el.pop.replaceChildren(list);
+    placeAbove(el.mode);
     focusList(list);
-    setActive(Math.max(0, session.modes.indexOf(session.mode)));
+    setActive(keep && before >= 0 ? before : Math.max(0, all.indexOf(session.mode)));
   }
 
   /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
@@ -1107,7 +1144,7 @@
       h('p', { cls: 'cmp-ttl-now', text: live ? t('cmp.ttl.now', { ttl: t(`cmp.ttl.${live}`) }) : t('cmp.ttl.unknown') })]);
     if (!session.ttlSupported || session.ttlLocked) {
       el.pop.replaceChildren(head, ttlNote(t(session.ttlSupported ? 'cmp.ttl.locked' : 'cmp.ttl.unsupported')));
-      placeTtl();
+      placeAbove(el.clock);
       return;
     }
     const chosenTtl = ttlSave && ttlSave.ok ? ttlSave.ttl : session.ttlSetting;
@@ -1123,7 +1160,7 @@
     el.pop.replaceChildren(...parts);
     // Filled after the region is in the page, so a screen reader announces the change.
     status.textContent = !ttlSave ? '' : ttlSave.pending ? t('cmp.ttl.saving') : ttlSave.error || t('cmp.ttl.saved');
-    placeTtl();
+    placeAbove(el.clock);
     focusList(list);
     setActive(keep);
   }
@@ -1141,16 +1178,21 @@
     return node;
   }
 
-  /** Right edge on the clock (the footer's right end when the clock is folded away), inside the composer. */
-  function placeTtl() {
+  /**
+   * The popover sits above its footer button, inside the composer: its right edge on the button's where the button is in the right half,
+   * else its left edge on the button's; the footer's right end when the button is folded away.
+   */
+  function placeAbove(anchor) {
     const host = el.pop.offsetParent;
     if (!host) return;
     const box = host.getBoundingClientRect();
-    const at = el.clock.getBoundingClientRect();
+    const at = anchor.getBoundingClientRect();
     const width = el.pop.offsetWidth;
-    const right = at.width ? at.right - box.left : box.width;
+    let left = box.width - width;
+    if (at.width) left = at.left + at.width / 2 > box.left + box.width / 2 ? at.right - box.left - width : at.left - box.left;
     el.pop.style.insetInline = 'auto';
-    el.pop.style.left = `${Math.max(0, Math.min(right, box.width) - width)}px`;
+    el.pop.style.margin = '0';
+    el.pop.style.left = `${Math.max(0, Math.min(left, box.width - width))}px`;
   }
 
   /** The host writes the CLI setting and answers; the footer follows the transcript once the next request shows the new lifetime. */
@@ -1188,6 +1230,12 @@
 
   /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
+    // Typing on a picker (not in a field of its own) means the person is writing: it closes, and the character goes to the box.
+    if (PICKER_TYPING_CLOSES.includes(popKind) && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      closePop(false);
+      el.text.focus();
+      return;
+    }
     if (event.key !== 'Escape') el.pop.dataset.keys = 'true';
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -1655,6 +1703,7 @@
       if (tx && tx.setCompacting) tx.setCompacting(session.compacting);
       if (tx && tx.setOwnCompactions) tx.setOwnCompactions(Array.isArray(session.ownCompactions) ? session.ownCompactions : []);
       // The check mark follows a switch made anywhere, the terminal included.
+      if (popKind === 'mode') openModeMenu(true);
       if (popKind === 'model') openModelMenu(modelStep, true);
       if (popKind === 'ctx') openCtxMenu();
       if (popKind === 'ttl') openTtlMenu();
@@ -1872,13 +1921,14 @@
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);
-  document.addEventListener('pointerdown', (event) => {
-    if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
-  });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
-  window.addEventListener('resize', () => renderAll());
+  window.addEventListener('resize', () => {
+    renderAll();
+    if (popKind === 'mode') placeAbove(el.mode);
+    else if (popKind === 'ttl') placeAbove(el.clock);
+  });
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 
   /** For the transcript: quote selected lines into the box (FC-CMP-13), the caret on the line below them, and focus it. */

@@ -694,7 +694,7 @@
 }
 
 .cmp-row[data-tone="danger"] .cmp-row-label {
-  color: var(--familiar-cmp-danger);
+  color: var(--familiar-cmp-error);
 }
 
 .cmp-row-label {
@@ -728,35 +728,66 @@
   content: "";
 }
 
-/* A row with a one-line effect under its label (the mode picker). */
 .cmp-pop[data-kind="mode"] .cmp-list {
-  grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(0, 1fr) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
+  display: block;
+  scrollbar-gutter: auto;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row {
+/* A mode row: its icon, the name over one muted line, and the check of the current one at the right. */
+.cmp-mode-row {
+  grid-template-columns: var(--familiar-cmp-icon) minmax(0, 1fr) var(--familiar-cmp-icon);
   grid-template-rows: auto auto;
+  column-gap: var(--familiar-cmp-pad-x);
   height: auto;
   min-height: var(--familiar-cmp-row-height-tall);
   align-content: center;
+  padding: 0 var(--familiar-cmp-pop-gap);
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint {
-  white-space: normal;
+.cmp-mode-row::before,
+.cmp-mode-row::after {
+  content: none;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row > svg,
-.cmp-pop[data-kind="mode"] .cmp-row > span:first-child {
+.cmp-mode-row > svg,
+.cmp-mode-row > span:last-child {
   grid-row: 1 / 3;
-  grid-column: 2;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-label {
+.cmp-mode-row > svg:first-child {
+  grid-column: 1;
+}
+
+.cmp-mode-row > :last-child {
   grid-column: 3;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row::after {
-  grid-column: 4;
+.cmp-mode-title {
+  grid-column: 2;
   grid-row: 1;
+}
+
+.cmp-mode-line {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+/* A mode that cannot be picked is dim but its reason stays readable. */
+.cmp-mode-row[aria-disabled="true"] {
+  opacity: 1;
+}
+
+.cmp-mode-row[aria-disabled="true"] > svg,
+.cmp-mode-row[aria-disabled="true"] .cmp-mode-title {
+  opacity: var(--familiar-disabled-opacity);
+}
+
+.cmp-mode-row[data-tone="danger"] > svg:first-child,
+.cmp-mode-row[data-tone="danger"] .cmp-mode-title {
+  color: var(--familiar-cmp-error);
 }
 
 .cmp-pop[data-kind="mode"] .cmp-row[data-current="true"] {

@@ -427,6 +427,7 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
   function openDialog() {
     if (ui.open) return;
     if (!dom) build();
+    window.familiarPanel.opened(popup);
     ui.open = true;
     delete dom.pop.dataset.keys;
     ui.loaded = false;
@@ -447,6 +448,8 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
     startAges();
     post('digest.open', { open: true });
   }
+
+  const popup = { isOpen: () => ui.open, close: () => closeDialog(false), contains: (node) => dom.pop.contains(node) || Boolean(button && button.contains(node)) };
 
   /** Close the popover; the focus goes back to the button when `restoreFocus` (Esc, the close cross) and when it is still there. */
   function closeDialog(restoreFocus) {

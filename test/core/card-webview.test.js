@@ -145,7 +145,7 @@ function load() {
   const windowListeners = {};
   const context = {
     document: { getElementById: (id) => ids[id] || null, createElement: make, createElementNS: (ns, tag) => make(tag), createTextNode: (data) => Object.assign(make('#text'), { data }) },
-    window: { addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {} }, familiarCardLogic: LOGIC },
+    window: { addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }), placePopover: () => {}, opened: () => {} }, familiarCardLogic: LOGIC },
     JSON, Object, Array, String, Number, Date, Math,
   };
   vm.runInNewContext(SOURCE, context, { filename: 'cards.js' });

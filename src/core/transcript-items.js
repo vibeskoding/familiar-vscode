@@ -28,7 +28,7 @@ const KIND_OF_TOOL = Object.freeze({
   Read: 'read', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Write: 'write', Bash: 'run', BashOutput: 'run', KillShell: 'run',
   Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message',
 });
-const toolKind = (name) => KIND_OF_TOOL[name] || 'other';
+const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
 /** Plain text of message content: a string, or the text blocks of an array; `images` counts image blocks. */
 function contentText(content) {
@@ -110,7 +110,7 @@ function toolRow(block, res, ctx) {
   const kind = toolKind(name);
   const input = isObject(block.input) ? block.input : {};
   const row = { id: str(block.id).slice(0, 80), kind, state: 'pending', desc: describe(name, input, kind) };
-  const file = fileOf(input, ctx.cwd);
+  const file = ['read', 'edit', 'write'].includes(kind) ? fileOf(input, ctx.cwd) : undefined;
   if (file) row.file = file;
   if (kind === 'read') {
     const r = readRange(input);

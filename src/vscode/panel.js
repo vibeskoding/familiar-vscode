@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const vscode = require('vscode');
-const { diffstat, gitdiff, ids, model } = require('../core');
+const { diffstat, gitdiff, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
 const panelHistory = require('../core/panel-history');
 const panelHtml = require('../core/panel-html');
@@ -68,9 +68,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`.
+   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `configDir` (the folder of the session files).
    */
-  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter }) {
+  constructor({ context, life, data, folders, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, configDir = host.configDir() }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -89,7 +89,7 @@ class ChatPanels {
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
-      configDir: require('../core/host').configDir(),
+      configDir,
       store: context.globalState,
     });
     this.router = new Router()

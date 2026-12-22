@@ -132,7 +132,7 @@ test('the group grows in place: a result for a call already shown re-sends that 
   assert.ok(b.id);
 });
 
-test('a rewind (a prompt whose parent is an older record) switches to the new branch and sends everything again', async () => {
+test('a rewind (a prompt whose parent is an older record) switches to the new branch and re-sends from the first entry that differs', async () => {
   const t = new Transcript();
   t.user('first');
   const a1 = t.text('reply one');
@@ -145,7 +145,7 @@ test('a rewind (a prompt whose parent is an older record) switches to the new br
   fs.appendFileSync(file, t.text_());
   const r = await ix.update(file);
   assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT, E.USER]);
-  assert.equal(r.from, 0);
+  assert.equal(r.from, 2, 'entry 2 is a different record now; entries 0 and 1 are untouched');
   assert.equal(ix.entries.length, 3);
 });
 

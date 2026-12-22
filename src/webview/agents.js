@@ -53,8 +53,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   const rowOf = (ref) => ui.rows.find((r) => r.ref === ref);
   const stateWord = (row) => t(row.kind === 'main' ? `agt.main.${row.state}` : `agt.state.${row.state}`);
-  const nameOf = (row) => (row.kind === 'main' ? sessionTitle() || t('agt.main') : row.kind === 'command' ? row.task || row.label : row.label);
-  const taskOf = (row) => (row.kind === 'agent' ? row.task : '');
+  const nameOf = (row) => (row.kind === 'main' ? sessionTitle() || t('agt.main') : row.kind === 'command' ? row.task || row.label : row.task || row.label);
   const plural = (n, one, many) => t(n === 1 ? one : many, { n });
   const isRunning = (row) => row.state === 'running' || row.state === 'working';
   const elapsed = (row, now) => (row.ms === undefined ? undefined : isRunning(row) ? row.ms + (now - ui.rowsAt) : row.ms);
@@ -194,15 +193,14 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   function makeEntry(row) {
     const name = h('span', { class: 'agt-name' });
-    const task = h('span', { class: 'agt-task' });
     const sub = h('span', { class: 'agt-sub' });
     const time = h('span', { class: 'agt-time' });
     const tokens = h('span', { class: 'agt-tokens' });
     const m = mark(row.state);
     const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, tabindex: '-1' }, m,
-      h('span', { class: 'agt-main' }, h('span', { class: 'agt-line' }, name, task), sub), h('span', { class: 'agt-fig' }, time, tokens), h('span', { class: 'agt-chev' }, icon('chevron-right')));
+      h('span', { class: 'agt-main' }, h('span', { class: 'agt-line' }, name), sub), h('span', { class: 'agt-fig' }, time, tokens), h('span', { class: 'agt-chev' }, icon('chevron-right')));
     const item = h('div', { class: 'agt-item', role: 'listitem' }, button);
-    return { item, button, mark: m, name, task, sub, time, tokens, cache: {} };
+    return { item, button, mark: m, name, sub, time, tokens, cache: {} };
   }
 
   /** Set `node[prop]` only when the value changed: an unchanged row costs no DOM write. */
@@ -214,7 +212,6 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   function patch(entry, row, now) {
     put(entry, 'name', entry.name, 'textContent', nameOf(row));
-    put(entry, 'task', entry.task, 'textContent', taskOf(row));
     put(entry, 'nameCls', entry.name, 'className', `agt-name${row.kind === 'command' ? ' code-text' : ''}`);
     put(entry, 'sub', entry.sub, 'textContent', subOf(row));
     put(entry, 'time', entry.time, 'textContent', timeOf(row, now));
@@ -376,17 +373,18 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   function commandBody(row) {
     const out = ui.output && ui.output.ref === row.ref ? ui.output : undefined;
     const toggle = h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'output-toggle', 'aria-expanded': String(ui.outputOpen) }, t('agt.output'), icon(ui.outputOpen ? 'chevron-down' : 'chevron-right'));
-    if (!ui.outputOpen) return [toggle, stopBlock(row)];
+    const refresh = h('button', { type: 'button', class: 'link-button agt-refresh', 'data-act': 'output-refresh', text: t('agt.output.refresh') });
+    const header = h('div', { class: 'agt-output-head' }, toggle, ui.outputOpen ? refresh : undefined);
+    if (!ui.outputOpen) return [header, stopBlock(row)];
     // `column-reverse` keeps the end of a growing output in view and a scrolled-up position where it is, with no script and no layout read.
     const text = out && out.state === 'ok' ? out.text.replace(/\n$/, '') : '';
     const status = !out ? '…' : out.state === 'gone' ? t('agt.output.gone') : out.state === 'none' ? t('agt.output.none') : '';
     const pre = h('pre', { class: 'agt-output code-text', 'aria-label': t('agt.output') }, text);
-    const box = h('div', { class: 'agt-box agt-output-box', tabindex: '0', role: 'region', 'aria-label': t('agt.output') }, pre, status ? h('span', { class: 'agt-muted agt-output-status', text: status }) : undefined);
+    const box = h('div', { class: `agt-box agt-output-box${text ? '' : ' bare'}`, tabindex: '0', role: 'region', 'aria-label': t('agt.output') }, pre, status ? h('span', { class: 'agt-muted agt-output-status', text: status }) : undefined);
     return [
-      toggle,
+      header,
       out && out.more ? h('button', { type: 'button', class: 'link-button', 'data-act': 'output-earlier', text: t('agt.output.earlier') }) : undefined,
       box,
-      h('div', { class: 'agt-actions' }, h('button', { type: 'button', class: 'link-button', 'data-act': 'output-refresh', text: t('agt.output.refresh') })),
       stopBlock(row),
     ];
   }
@@ -499,7 +497,8 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     paintDetailBody();
     if (row.kind === 'command') post('agents.output', { ref });
     else if (row.kind === 'agent') post('agents.detail', { ref });
-    dom.back.focus();
+    // The focus rests on the dialog, so no outline shows on open; the first Tab reaches the back arrow.
+    dom.dialog.focus();
   }
 
   function showTrace() {
@@ -510,14 +509,14 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     setView('trace');
     paintTrace();
     askTrace();
-    dom.back.focus();
+    dom.dialog.focus();
   }
 
   function goBack() {
     if (ui.view === 'trace') {
       setView('detail');
       paintDetailBody();
-      dom.back.focus();
+      dom.dialog.focus();
     } else showList();
   }
 

@@ -281,3 +281,48 @@ test('the module uses async fs only, logs nothing, and names no key but the two 
   assert.deepEqual([...settings.READ_KEYS], ['switchModelsOnFlag', 'ultracode', 'promptCacheTtl']);
   assert.deepEqual([...settings.WRITE_KEYS], ['switchModelsOnFlag', 'promptCacheTtl']);
 });
+
+test('write: a change made by another process between the read and the rename is not lost (F-15): the file is re-read, the write retried; after three changes it gives up with `changed`', async () => {
+  const { config, file } = fresh('xproc');
+  fs.writeFileSync(file, '{\n  "permissions": { "deny": ["Bash(rm *)"] }\n}\n');
+  const realCopy = fs.promises.copyFile;
+  let injected = 0;
+  fs.promises.copyFile = async (...args) => {
+    const done = await realCopy(...args);
+    if (injected < 1) {
+      injected += 1;
+      fs.writeFileSync(file, '{\n  "permissions": { "deny": ["Bash(rm *)"] },\n  "theme": "dark"\n}\n');
+    }
+    return done;
+  };
+  try {
+    assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: true, changed: true });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { permissions: { deny: ['Bash(rm *)'] }, theme: 'dark', switchModelsOnFlag: false }, 'the other writer\'s key survived');
+    fs.promises.copyFile = realCopy;
+    const realStat = fs.promises.stat;
+    let n = 0;
+    fs.promises.stat = async (...args) => {
+      const st = await realStat(...args);
+      n += 1;
+      fs.writeFileSync(file, `{"theme":"dark","n":${n}}`);
+      return st;
+    };
+    try {
+      fs.writeFileSync(file, '{"theme":"dark"}');
+      assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: true }), { ok: false, reason: 'changed' });
+      assert.equal(n, 3, 'three tries');
+    } finally {
+      fs.promises.stat = realStat;
+    }
+  } finally {
+    fs.promises.copyFile = realCopy;
+  }
+});
+
+test('write: the spliced text must change only the key asked for: a nested key of the same name is never rewritten (F-18)', async () => {
+  const { config, file } = fresh('nested');
+  const text = '{"switchModelsOnFlag":1,"env":{"switchModelsOnFlag":true}}';
+  fs.writeFileSync(file, text);
+  assert.deepEqual(await settings.write({ configDir: config, key: KEY, value: false }), { ok: false, reason: 'parse' });
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+});

@@ -180,7 +180,28 @@ function splice(text, key, value, json) {
  * ends and final newline; the first write copies the file to `settings.json.familiar-bak` (an existing backup is never replaced); the mode of the file is
  * kept (0600 for a file made here). Atomic; async fs only; nothing of the file is logged. O(file size).
  */
-async function writeNow({ configDir, key, value }) {
+/** Whether `out` parses to `before` with only `key` set to `value` (the key at its old place, or last when new): nothing else moved, and no nested key of the same name was touched. */
+function onlyKeyChanged(out, before, key, value) {
+  try {
+    return JSON.stringify(JSON.parse(out)) === JSON.stringify({ ...before, [key]: value });
+  } catch {
+    return false;
+  }
+}
+
+/** The tries of one write when the file changes under it (about 3: a second writer rarely lands three times in a row). */
+const MAX_TRIES = 3;
+
+async function writeNow(options) {
+  let result;
+  for (let i = 0; i < MAX_TRIES; i += 1) {
+    result = await writeOnce(options);
+    if (result.reason !== 'changed') return result;
+  }
+  return result;
+}
+
+async function writeOnce({ configDir, key, value }) {
   if (!WRITE_KEYS.includes(key) || !VALID[key](value)) return { ok: false, reason: 'key' };
   const file = await targetOf(path.join(configDir, FILE), configDir);
   if (!file) return { ok: false, reason: 'link' };
@@ -204,10 +225,13 @@ async function writeNow({ configDir, key, value }) {
   }
   if (json[key] === value) return { ok: true, changed: false };
   const out = splice(text, key, value, json);
-  if (out === undefined) return { ok: false, reason: 'parse' };
+  if (out === undefined || !onlyKeyChanged(out, json, key, value)) return { ok: false, reason: 'parse' };
   try {
     await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     if (text !== undefined) await backupOnce(file);
+    // Another process (a second window, the CLI) may have written since the read: if the file is not what was read, nothing is written and the caller tries again.
+    const now = await boundedText(file).catch((err) => (err.code === 'ENOENT' ? undefined : null));
+    if (now === null || now !== text) return { ok: false, reason: 'changed' };
     await replace(file, out, mode);
     return { ok: true, changed: true };
   } catch {

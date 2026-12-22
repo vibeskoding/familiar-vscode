@@ -387,7 +387,8 @@ test('@ mentions: typing @ and a name asks the host; the answer fills the list; 
   assert.equal(t.el('pop').hidden, true);
   t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq, items: [{ path: 'src/parser.js', dir: false }, { path: 'src', dir: true }, 'junk', { path: 5 }] });
   const rows = t.el('pop').querySelectorAll('[role="option"]');
-  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['src/parser.js', 'src']);
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['parser.js', 'src'], 'the name is the label');
+  assert.deepEqual(rows.map((r) => r.children[2].textContent), ['src', ''], 'the folder is the muted hint');
   t.key('Enter');
   assert.equal(t.el('text').value, 'see @src/parser.js ');
   assert.equal(t.el('pop').hidden, true);
@@ -413,7 +414,8 @@ test('the mode menu lists the modes of the session, marks the current one, and o
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.deepEqual(rows.map((r) => r.children[1].textContent), ['Ask first', 'Edit freely', 'Plan only', 'Auto']);
   assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'true', 'false', 'true']);
-  assert.equal(rows[0].children[2].textContent, 'One step at a time');
+  assert.deepEqual(rows.map((r) => r.children[2].textContent), ['Asks before edits and most commands', 'Edits workspace files without asking', 'Describes the plan and waits for approval', 'A second check decides instead of asking you'], 'every row carries its one-line effect');
+  assert.equal(rows[0].title, 'One step at a time', 'the reason a row is off is its tooltip');
   rows[0].emit('click');
   rows[3].emit('click');
   assert.equal(t.posted('composer.mode').length, 0, 'a disabled row posts nothing');
@@ -461,7 +463,7 @@ test('after a Shift+Tab the footer says the mode is unknown, every row says to s
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
-  assert.equal(rows[0].children[2].textContent, 'Send a message to see the mode');
+  assert.equal(rows[0].title, 'Send a message to see the mode');
   rows[1].emit('click');
   assert.equal(t.posted('composer.mode').length, 0);
   t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
@@ -834,4 +836,42 @@ test('hidden characters (bidi, zero width) stay in the text and the box says it 
   assert.equal(t.posted('composer.send')[0].text, 'invoice\u202Efdp.exe', 'sent as typed: the host decides, the user was told');
   t.type('plain');
   assert.equal(t.el('size').hidden, true);
+});
+
+const SWITCH_MENU = () => {
+  const menu = MENU();
+  menu.sections.splice(2, 0, { id: 'model', label: 'Model', rows: [
+    { id: 'model', icon: 'robot', label: 'Model', hint: '', value: 'haiku', state: 'enabled', local: 'model' },
+    { id: 'workflows', icon: 'play', label: 'Workflows', hint: 'Plan multi-agent runs', value: '', state: 'enabled', local: '', switch: true, on: true },
+    { id: 'fast', icon: 'rocket', label: 'Fast mode', hint: '', value: '', state: 'enabled', local: '', switch: true, on: false },
+    { id: 'fallback', icon: 'shield', label: 'Fall back when a message is flagged', hint: '', value: '', state: 'disabled', local: '', switch: true, on: false },
+  ] });
+  return menu;
+};
+
+test('the model picker (FC-CMP-04) checks the current model and effort and ends with the switches, each with its state; a switch runs its row', () => {
+  const t = load();
+  t.host(SESSION({ model: 'opus-5', effort: 'high' }));
+  t.host(SWITCH_MENU());
+  t.el('model').emit('click');
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  const checked = rows.filter((r) => r.children[0].walk().some((n) => n.tag === 'use' && n.attrs.href === '#ci-check')).map((r) => r.children[1].textContent);
+  assert.deepEqual(checked, ['Opus', 'High']);
+  const switches = rows.filter((r) => r.attrs['aria-checked'] !== undefined);
+  assert.deepEqual(switches.map((r) => [r.children[1].textContent, r.attrs['aria-checked'], r.attrs['aria-disabled']]), [['Workflows', 'true', 'false'], ['Fast mode', 'false', 'false'], ['Fall back when a message is flagged', 'false', 'true']]);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-switch').length, 3);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 2, 'a separator before Effort and before the switches');
+  switches[1].emit('click');
+  assert.deepEqual(t.posted('composer.command'), [{ id: 'fast', type: 'composer.command' }]);
+});
+
+test('the command menu draws a switch for a switch row and one separator between sections, none before the first', () => {
+  const t = load();
+  t.host(SESSION());
+  t.host(SWITCH_MENU());
+  t.el('cmds').emit('click');
+  const items = t.el('pop').querySelector('.cmp-list').children;
+  assert.equal(items[0].className, 'cmp-section', 'the list starts with a header, not a separator');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 3);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-switch').length, 3);
 });

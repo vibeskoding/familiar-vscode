@@ -8,6 +8,9 @@
 // "Coming soon" until that epic says it handles the event).
 const { copy } = require('./panel-copy');
 
+/** The rows that draw a switch at the right (FC-MNU-04, FC-CMP-04); `facts.switches[id]` says whether it is on. */
+const SWITCHES = new Set(['workflows', 'fast', 'fallback', 'focus']);
+
 const SECTION_IDS = Object.freeze(['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
 
 /** `[sectionId, rows]`: a row is `{ id, icon, label, hint?, action }`; `label` and `hint` are copy keys. Row counts: 2, 8, 5, 10, 3, 3, 3 (FC-MNU-02, 0.3). */
@@ -90,6 +93,7 @@ function build({ handled = new Set(), facts = {} }) {
 
 function rowOf(def, { handled, facts }) {
   const row = { id: def.id, icon: def.icon, label: copy(def.label), hint: def.hint ? copy(def.hint) : '', value: '', state: 'enabled', local: '' };
+  if (SWITCHES.has(def.id)) Object.assign(row, { switch: true, on: Boolean(facts.switches && facts.switches[def.id]) });
   if (def.action.note) return { ...row, state: 'note' };
   if (def.action.local) row.local = def.action.local;
   if (def.id === 'model') row.value = facts.model || '';

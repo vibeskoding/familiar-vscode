@@ -1,0 +1,211 @@
+'use strict';
+// The popovers of the composer in the real page against layout-contract.md LC-090 to LC-100 and FC-CMP-04: the command menu (filter pinned
+// on top, rows 28, headers 26, one hint column, the version line at the bottom right), the @ list, the centred mode picker with an effect
+// on every row, and the model picker with its switches. Geometry is read from the layout; a screenshot of each is saved for design review
+// in `.cache/20261222_polish/menus-*.png` (the folder is git-ignored). Skipped, with the reason, when no browser is found.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const browser = require('./browser');
+const menu = require('../../src/core/composer-menu');
+const { ROWS } = menu;
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+const SHOTS = path.join(browser.REPO, '.cache', '20261222_polish');
+const TOLERANCE = 1;
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+});
+
+const EVENTS = new Set(Object.values(ROWS).flat().map((r) => r.action.event).filter(Boolean));
+const SESSION = {
+  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'], modePending: false, modeNext: 'acceptEdits',
+  modeNeedsConfirm: false, model: 'opus-5', effort: 'high', tokens: null, agents: 2, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+};
+
+/** Values of a light Visual Studio Code theme, so that a screenshot shows borders, fills and switches as the editor draws them (the test page has no theme). */
+const THEME = {
+  '--vscode-foreground': '#3b3b3b', '--vscode-descriptionForeground': '#717171', '--vscode-editor-background': '#ffffff', '--vscode-quickInput-background': '#f8f8f8', '--vscode-widget-border': '#c8c8c8',
+  '--vscode-list-hoverBackground': '#e8e8e8', '--vscode-focusBorder': '#005fb8', '--vscode-button-background': '#005fb8', '--vscode-button-foreground': '#ffffff', '--vscode-input-placeholderForeground': '#767676',
+  '--vscode-menu-separatorBackground': '#d4d4d4', '--vscode-font-family': 'system-ui, sans-serif', '--vscode-font-size': '13px',
+};
+
+/** A page with the composer, a live session and the menu the host builds. */
+async function open(width = 900, height = 800) {
+  const page = await browser.openPage(chrome, server, { width, height });
+  page.onMessage = () => {};
+  await browser.load(page);
+  await page.waitFor("document.getElementById('cmp-text')", { what: 'the composer' });
+  await page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+  await page.post(SESSION);
+  await page.post({ type: 'composer.menu', sections: menu.build({ handled: EVENTS, facts: { agents: 2, runs: 1, model: 'Opus', effort: 'high', live: true, switches: { workflows: true } } }), version: 'Familiar 2.0.0 · agent 2.1.353' });
+  await page.post({ type: 'composer.commands', names: ['review', 'init'] });
+  return page;
+}
+
+const rect = (page, selector, index = 0) => page.evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+const near = (actual, expected, what) => assert.ok(Math.abs(actual - expected) <= TOLERANCE, `${what}: ${actual} is not within ${TOLERANCE} of ${expected}`);
+
+async function shot(page, name) {
+  await page.evaluate("new Promise((r) => setTimeout(r, 200))");
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(SHOTS, { recursive: true });
+  fs.writeFileSync(path.join(SHOTS, `menus-${name}.png`), Buffer.from(data, 'base64'));
+}
+
+test('LC-090 to LC-100: the command menu is a popover above the box with the filter on top, rows 28, headers 26, one hint column and the version line at the bottom right', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("!document.getElementById('cmp-pop').hidden && document.querySelector('.cmp-row')", { what: 'the menu' });
+    const pop = await rect(page, '#cmp-pop');
+    const box = await rect(page, '#cmp-box');
+    assert.ok(pop.bottom <= box.top, 'above the composer');
+    assert.ok(pop.width <= 612 + TOLERANCE && pop.height <= 447 + TOLERANCE, `the box is at most 612 x 447 (${pop.width} x ${pop.height})`);
+    const filter = await rect(page, '.cmp-filter');
+    near(filter.height, 36, 'filter height');
+    near(filter.top - pop.top, 1, 'the filter is pinned at the top');
+    near((await rect(page, '.cmp-row')).height, 28, 'row height');
+    near((await rect(page, '.cmp-section')).height, 26, 'header height');
+    const hints = await page.evaluate("[...document.querySelectorAll('.cmp-row .cmp-row-hint')].filter((h) => h.textContent).map((h) => Math.round(h.getBoundingClientRect().left - document.getElementById('cmp-pop').getBoundingClientRect().left))");
+    assert.ok(hints.length >= 10, 'rows with a hint');
+    assert.equal(new Set(hints).size, 1, `hints start in one column (${[...new Set(hints)]})`);
+    assert.ok(hints[0] >= 143 - TOLERANCE, `the hint column starts at 143 or later (${hints[0]})`);
+    const sections = await page.evaluate("[...document.querySelectorAll('.cmp-section')].map((n) => n.textContent)");
+    assert.deepEqual(sections, ['Context', 'Session', 'Model', 'Customize', 'Settings', 'Account', 'Support']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.cmp-sep').length"), 6);
+    const version = await rect(page, '.cmp-version');
+    const list = await rect(page, '.cmp-list');
+    assert.ok(version.top >= list.bottom - TOLERANCE, 'the version line is below the list');
+    const versionText = await page.evaluate("(() => { const n = document.querySelector('.cmp-version'); const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(); return n.getBoundingClientRect().right - b.right; })()");
+    near(versionText, 19, 'the version line ends 19 from the right edge');
+    const switches = await page.evaluate("[...document.querySelectorAll('.cmp-switch')].map((s) => [Math.round(s.getBoundingClientRect().width), Math.round(s.getBoundingClientRect().height), s.dataset.on])");
+    assert.deepEqual(switches.slice(0, 1), [[32, 18, 'true']], 'the Workflows switch is on, 32 x 18');
+    await shot(page, 'command-menu');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the command menu: the keyboard moves the outline through the rows, Enter runs, Escape closes and returns the focus', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("document.querySelector('.cmp-row')", { what: 'the menu' });
+    const selected = () => page.evaluate("document.querySelector('.cmp-row[aria-selected=\"true\"] .cmp-row-label').textContent");
+    assert.equal(await selected(), 'Attach a file');
+    const key = (k) => page.evaluate(`document.getElementById('cmp-pop').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })), true`);
+    await key('ArrowDown');
+    assert.equal(await selected(), 'Mention a project file');
+    await key('ArrowUp');
+    await key('ArrowUp');
+    assert.equal(await selected(), 'Report a problem', 'Up from the first row wraps to the last');
+    const outline = await page.evaluate("getComputedStyle(document.querySelector('.cmp-row[aria-selected=\"true\"]')).outlineStyle");
+    assert.equal(outline, 'solid', 'the focused row has a 1 px outline');
+    await key('Escape');
+    assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), true);
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the filter narrows the menu, and typing a slash filters live; a name of the session commands is offered', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = '/rev'; t.setSelectionRange(4, 4); t.dispatchEvent(new Event('input', { bubbles: true })); })(), true");
+    await page.waitFor("document.querySelector('.cmp-row')", { what: 'the filtered rows' });
+    const labels = await page.evaluate("[...document.querySelectorAll('.cmp-row-label')].map((n) => n.textContent)");
+    assert.ok(labels.includes('/review'), `the session command is listed: ${labels}`);
+    await shot(page, 'slash-filter');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the @ list: the file name is the label, its folder the muted hint, a folder and a picture have their own glyph, and the box is above the composer', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = '@p'; t.setSelectionRange(2, 2); t.dispatchEvent(new Event('input', { bubbles: true })); })(), true");
+    await page.post({ type: 'composer.mentions', seq: 1, items: [{ path: 'src/parser.js', dir: false }, { path: 'media/pic.png', dir: false }, { path: 'src', dir: true }, { path: 'README.md', dir: false }] });
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the file list' });
+    const rows = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => [r.children[1].textContent, r.children[2].textContent, r.querySelector('use').getAttribute('href')])");
+    assert.deepEqual(rows, [['parser.js', 'src', '#ci-file'], ['pic.png', 'media', '#ci-file-media'], ['src', '', '#ci-folder'], ['README.md', '', '#ci-file']]);
+    const pop = await rect(page, '#cmp-pop');
+    const box = await rect(page, '#cmp-box');
+    assert.ok(pop.bottom <= box.top);
+    await shot(page, 'mention-list');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the mode picker is a centred list: every mode has its one-line effect, the current one is checked, only the next step can be picked', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-mode').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"mode\"] .cmp-row')", { what: 'the mode picker' });
+    const pop = await rect(page, '#cmp-pop');
+    const box = await rect(page, '#cmp-box');
+    near((pop.left + pop.right) / 2, (box.left + box.right) / 2, 'centred over the composer');
+    assert.ok(pop.bottom <= box.top);
+    const rows = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].map((r) => [r.children[1].textContent, r.children[2].textContent, r.getAttribute('aria-disabled'), Math.round(r.getBoundingClientRect().height)])");
+    assert.deepEqual(rows.map((r) => r[0]), ['Ask first', 'Edit freely', 'Plan only', 'Auto', 'Bypass']);
+    assert.ok(rows.every((r) => r[1].length > 10), 'an effect on every row');
+    assert.deepEqual(rows.map((r) => r[2]), ['true', 'false', 'true', 'true', 'true']);
+    for (const row of rows) near(row[3], 44, 'a two-line row');
+    for (const [selector, what] of [['#cmp-pop .cmp-row-hint', 'the effect'], ['#cmp-pop .cmp-row-label', 'the label']]) {
+      assert.equal(await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].every((n) => n.scrollWidth <= n.clientWidth)`), true, `${what} is not cut off`);
+    }
+    await shot(page, 'mode-picker');
+  } finally {
+    await page.close();
+  }
+});
+
+test('the model picker (FC-CMP-04): models, effort with the current one checked, then the switches with their state', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.getElementById('cmp-model').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop[data-kind=\"model\"] .cmp-row')", { what: 'the model picker' });
+    const checked = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].filter((r) => (r.querySelector('use') || document.body).getAttribute('href') === '#ci-check').map((r) => r.children[1].textContent)");
+    assert.deepEqual(checked, ['Opus', 'High']);
+    const switches = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row[aria-checked]')].map((r) => [r.children[1].textContent, r.getAttribute('aria-checked')])");
+    assert.deepEqual(switches, [['Workflows', 'true'], ['Fast mode', 'false'], ['Fall back when a message is flagged', 'false']]);
+    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-pop .cmp-switch').length"), 3);
+    await shot(page, 'model-picker');
+  } finally {
+    await page.close();
+  }
+});
+
+test('at 320 px the popovers stay inside the panel and the rows do not wrap', { skip }, async () => {
+  const page = await open(320, 700);
+  try {
+    for (const [button, kind] of [['cmp-cmds', 'wide'], ['cmp-mode', 'mode'], ['cmp-model', 'model']]) {
+      await page.evaluate(`document.getElementById(${JSON.stringify(button)}).click(), true`);
+      await page.waitFor(`document.querySelector('#cmp-pop .cmp-row')`, { what: `the ${kind} popover` });
+      const pop = await rect(page, '#cmp-pop');
+      assert.ok(pop.left >= -TOLERANCE && pop.right <= 320 + TOLERANCE, `${kind}: ${pop.left} to ${pop.right} stays in 320`);
+      assert.equal(await page.evaluate('document.documentElement.scrollWidth <= 320'), true, `${kind}: no horizontal scroll`);
+      await page.evaluate("document.getElementById('cmp-text').focus(), document.getElementById('cmp-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    }
+    await shot(page, 'narrow');
+  } finally {
+    await page.close();
+  }
+});

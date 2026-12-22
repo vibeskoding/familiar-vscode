@@ -12,8 +12,18 @@ const { svg } = require('../core/panel-icons');
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
-/** Body rows of a table drawn before "Show all" (FC-TRN-25). */
+/** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
 const TABLE_ROWS = 50;
+/** Nesting (block quote marks, list markers) beyond which marked is not asked to parse: its parser recurses once per level, and a text of a few thousand levels overflows the stack. */
+const MAX_NESTING = 32;
+const NEST_RUN = new RegExp(`^[ \\t]*(?:(?:>[ \\t]*|(?:[-*+]|\\d{1,9}[.)])[ \\t]+)){${MAX_NESTING + 1},}`);
+const INDENT_RUN = /^[ \t]{256,}\S/;
+
+/** True when a line of `source` nests deeper than MAX_NESTING (block quote marks or list markers in a row, or a very deep indent). O(length). */
+function tooDeep(source) {
+  for (const line of source.split('\n')) if (line.length > MAX_NESTING && (NEST_RUN.test(line) || INDENT_RUN.test(line))) return true;
+  return false;
+}
 
 /** The fence's language: the first word of its info string when it is a plain word, else ''. */
 const langOf = (info) => {
@@ -21,8 +31,8 @@ const langOf = (info) => {
   return LANG.test(word) ? word.toLowerCase() : '';
 };
 
-/** The Markdown renderer with the page's copy lookup `t(key, vars)`. */
-function createRenderer(t) {
+/** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam). */
+function createRenderer(t, { parse } = {}) {
   const copyIcon = svg('copy');
   const codeBlock = ({ text, lang }) => {
     const language = langOf(lang);
@@ -47,19 +57,37 @@ function createRenderer(t) {
       link(token) {
         const inner = this.parser.parseInline(token.tokens);
         const url = safeUrl(token.href);
-        return url ? `<a class="link" href="#" role="link" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
+        // The title shows where the link really goes (the normalised address; an internationalised host in its `xn--` form).
+        return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
       },
       table(token) {
         const cell = (c, tag) => `<${tag}${c.align ? ` class="align-${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
         const head = `<thead><tr>${token.header.map((c) => cell(c, 'th')).join('')}</tr></thead>`;
-        const body = token.rows.map((row, i) => `<tr${i >= TABLE_ROWS ? ' class="extra" hidden' : ''}>${row.map((c) => cell(c, 'td')).join('')}</tr>`).join('');
-        const more = token.rows.length > TABLE_ROWS ? `<button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button>` : '';
+        const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c) => cell(c, 'td')).join('')}</tr>`;
+        const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
+        const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
+        const more = rest ? `<button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button>` : '';
         return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><table>${head}<tbody>${body}</tbody></table>`
           + `<div class="table-actions">${more}<button type="button" class="link-button table-copy" data-act="table-copy">${copyIcon}<span>${escapeHtml(t('tbl.copy'))}</span></button></div></div>\n`;
       },
     },
   });
-  return (source) => marked.parse(String(source));
+  // A text that cannot be parsed (nesting that would overflow the stack, or any other failure of the parser) is shown as plain escaped text:
+  // one bad reply never stops the rest of the transcript from drawing.
+  return (source) => {
+    const text = String(source);
+    if (tooDeep(text)) return fallback(text);
+    try {
+      return parse ? parse(text) : marked.parse(text);
+    } catch {
+      return fallback(text);
+    }
+  };
 }
 
-module.exports = { createRenderer, escapeHtml, langOf, TABLE_ROWS };
+/** The source as one paragraph of escaped text (line breaks kept by the stylesheet). */
+function fallback(text) {
+  return `<p class="md-fallback">${escapeHtml(text)}</p>\n`;
+}
+
+module.exports = { createRenderer, escapeHtml, langOf, tooDeep, TABLE_ROWS, MAX_NESTING };

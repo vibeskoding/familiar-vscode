@@ -43,6 +43,7 @@ module.exports = {
   projects: require('./projects'),
   search: require('./search'),
   settings: require('./settings'),
+  'shell-record': require('./shell-record'),
   sources: require('./sources'),
   target: require('./target'),
   tasks: require('./tasks'),
@@ -54,5 +55,6 @@ module.exports = {
   'transcript-tail': require('./transcript-tail'),
   trash: require('./trash'),
   util: require('./util'),
+  'visible-text': require('./visible-text'),
   windows: require('./windows'),
 };

@@ -4,7 +4,7 @@
 // text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
-const { h } = require('./dom');
+const { h, markup } = require('./dom');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -15,6 +15,7 @@ const { safeUrl } = require('../core/panel-links');
 const format = require('../core/panel-format');
 
 const COPIED_MS = 1500;
+const FLASH_MS = 1500;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
@@ -63,7 +64,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
-      render: (item) => enhance(itemRenderer.render(item), item),
+      render: safeRender,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -77,6 +78,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
   }
 
+  /**
+   * Draw one item; an item that cannot be drawn (any exception while building it) becomes a muted error row, never an empty list: the
+   * items around it still draw.
+   */
+  function safeRender(item) {
+    try {
+      return enhance(itemRenderer.render(item), item);
+    } catch {
+      return itemRenderer.render({ i: item.i, k: 'error', text: t('err.render') });
+    }
+  }
+
   /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
   function enhance(node, item) {
     let ordinal = 0;
@@ -85,7 +98,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (code) colourer.colour(code, figure.dataset.lang);
     }
     for (const figure of node.querySelectorAll('figure.diagram')) {
-      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`);
+      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
       ordinal += 1;
     }
     return node;
@@ -171,12 +184,36 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (list.stick) list.scrollToEnd();
   }
 
+  /** Remove the pending bubble of `clientId` (a send that was refused and whose text went back into the box). */
+  function removeDelivery(clientId) {
+    const bubble = ui.delivery.get(clientId);
+    if (bubble) bubble.remove();
+    ui.delivery.delete(clientId);
+  }
+
+  /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
+  function reveal(index) {
+    list.scrollToIndex(index);
+    let frames = 0;
+    const flash = () => {
+      const node = list.elementAt(index);
+      if (node && node.dataset.filled) {
+        node.classList.add('tx-flash');
+        setTimeout(() => node.classList.remove('tx-flash'), FLASH_MS);
+      } else if ((frames += 1) < 60) {
+        requestAnimationFrame(flash);
+      }
+    };
+    requestAnimationFrame(flash);
+  }
+
   // ---------- messages from the host ----------
 
   const handlers = {
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
+      quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
@@ -217,6 +254,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
       renderWorking();
+    },
+    'transcript.reveal'(msg) {
+      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item);
     },
     'transcript.bookmarks'(msg) {
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
@@ -317,11 +357,19 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
+      const body = target.closest('.table').querySelector('tbody');
+      // The rows past the first 50 are kept as text until asked for, so a huge table costs no DOM at rest.
+      if (open && !body.querySelector('tr.extra') && target.dataset.more) {
+        const holder = document.createElement('tbody');
+        markup(holder, target.dataset.more);
+        body.append(...holder.children);
+      }
       target.setAttribute('aria-expanded', String(open));
       target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
-      target.closest('.table').querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
       list.schedule();
     },
+    diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
     'diagram-copy': (target) => {
       post('transcript.clip', { text: target.closest('figure').source || '' });
       flash(target, 'trn.copied');
@@ -350,7 +398,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
 
-  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true, text: t('trn.quote') });
+  // The label is set when the copy arrives (`transcript.init`): until then there is no string to show, and a raw key must never reach the page.
+  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true });
   root.append(quoteButton);
   let quoteText = '';
   let quotePending = false;
@@ -412,5 +461,5 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setDelivery, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
 }());

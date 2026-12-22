@@ -290,3 +290,111 @@ test('an unreadable path rejects; an empty file gives an empty list', async () =
   assert.deepEqual(await ix.update(file), { changed: false, reset: false, from: 0 });
   assert.equal(ix.size, 0);
 });
+
+// ---------- fix round: findings of the tech lead review (TL) ----------
+
+test('TL F-1: records the index skips (system, attachment, progress, isMeta) between tool records do not split the group', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const a = t.tool('Read', { file_path: '/w/repo/a.js' });
+  t.add('attachment', { attachment: { type: 'hook_success' } });
+  t.result(a.id, 'x');
+  const b = t.tool('Bash', { command: 'ls' });
+  t.add('system', { subtype: 'informational', content: 'note' });
+  t.add('user', { message: { role: 'user', content: 'meta note' } }, { flags: { isMeta: true } });
+  t.add('progress', { data: {} });
+  t.result(b.id, 'y');
+  t.add('system', { subtype: 'stop_hook_summary', content: 'trailing' });
+  t.text('done');
+  const { ix } = await indexOf(t);
+  assert.deepEqual(kinds(ix), [E.USER, E.TOOLS, E.ASSISTANT]);
+  assert.equal(ix.recordsOf(1).length, 4, 'two calls and two results; skipped records are not read');
+});
+
+test('TL F-1: a skipped record between a compaction boundary and its summary keeps them one divider', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.compact();
+  t.add('system', { subtype: 'informational', content: 'n' });
+  t.summary('The summary');
+  const { ix } = await indexOf(t);
+  assert.deepEqual(kinds(ix), [E.USER, E.COMPACT]);
+});
+
+test('TL F-3: a file that starts with an unknown record without a uuid keeps its first prompt when a reply is appended', async () => {
+  const t = new Transcript();
+  t.raw({ type: 'brand-new-kind' });
+  t.user('first prompt');
+  const { ix, file } = await indexOf(t);
+  assert.deepEqual(kinds(ix), [E.UNSUPPORTED, E.USER]);
+  t.lines = [];
+  t.text('a reply');
+  fs.appendFileSync(file, t.text_());
+  await ix.update(file);
+  assert.deepEqual(kinds(ix), [E.UNSUPPORTED, E.USER, E.ASSISTANT]);
+});
+
+test('TL F-5: a record whose message comes first still gets its uuid, parent and time from the parsed line (long content before them)', async () => {
+  const lines = [];
+  const rec = (uuid, parent, message, type) => JSON.stringify({ message, parentUuid: parent, uuid, timestamp: '2026-12-01T10:00:00.000Z', type, sessionId: 's' });
+  lines.push(rec('u1', null, { role: 'user', content: 'q' }, 'user'));
+  lines.push(rec('a1', 'u1', { role: 'assistant', content: [{ type: 'text', text: 'x'.repeat(5000) }] }, 'assistant'));
+  lines.push(rec('u2', 'a1', { role: 'user', content: 'again' }, 'user'));
+  const { ix } = await indexOf({ text_: () => `${lines.join('\n')}\n` });
+  assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT, E.USER]);
+  assert.deepEqual([ix.uuid[1], ix.parent[1], ix.time[1] > 0], ['a1', 0, true]);
+});
+
+test('TL F-15: entryOfUuid never answers with an entry made from an unknown record', async () => {
+  const t = new Transcript();
+  const u = t.user('a');
+  t.raw({ type: 'brand-new-kind' });
+  const { ix } = await indexOf(t);
+  assert.equal(ix.entryOfUuid(u), 0);
+});
+
+test('shell mode: the command record and its output record are one shell entry, not two prompts, and a skipped record between them does not split it', async () => {
+  const t = new Transcript();
+  t.user('before');
+  t.add('user', { message: { role: 'user', content: '<bash-input> ls -la</bash-input>' }, rowSource: 'local' });
+  t.add('system', { subtype: 'informational', content: 'n' });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout>total 0\n</bash-stdout><bash-stderr></bash-stderr>' }, rowSource: 'local' });
+  t.text('the model answers');
+  const { ix } = await indexOf(t);
+  assert.deepEqual(kinds(ix), [E.USER, E.SHELL, E.ASSISTANT]);
+  assert.equal(ix.recordsOf(1).length, 2);
+});
+
+test('shell mode: a command whose output has not arrived yet, and an output without its command, are each one shell entry', async () => {
+  const lone = new Transcript();
+  lone.add('user', { message: { role: 'user', content: '<bash-input> sleep 9</bash-input>' } });
+  assert.deepEqual(kinds((await indexOf(lone)).ix), [E.SHELL]);
+  const orphan = new Transcript();
+  orphan.add('user', { message: { role: 'user', content: '<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>' } });
+  assert.deepEqual(kinds((await indexOf(orphan)).ix), [E.SHELL]);
+});
+
+test('a record budget stops indexing and says so (the file is never read past it)', async () => {
+  const t = new Transcript();
+  for (let i = 0; i < 20; i += 1) t.user(`m${i}`);
+  const file = path.join(tempDir('transcript-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const ix = new TranscriptIndex({ maxRecords: 10 });
+  const result = await ix.update(file);
+  assert.equal(ix.records, 10);
+  assert.equal(ix.truncated, true);
+  assert.equal(result.changed, true);
+  assert.equal(ix.size, 10);
+});
+
+test('a record without a uuid whose type is recognised is drawn as that kind (a minimal transcript with no uuid chain), not as an unsupported item', async () => {
+  const lines = [
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] } }),
+    JSON.stringify({ type: 'user', message: { role: 'user', content: '<bash-input>ls</bash-input>' } }),
+    JSON.stringify({ type: 'future-thing' }),
+  ];
+  const { ix } = await indexOf({ text_: () => `${lines.join('\n')}\n` });
+  assert.deepEqual(kinds(ix), [E.USER, E.ASSISTANT, E.USER, E.UNSUPPORTED].map((k, i) => (i === 2 ? E.SHELL : k)));
+  assert.equal(ix.entries[1].last, 2, 'the reply flag works for a record without a uuid');
+});

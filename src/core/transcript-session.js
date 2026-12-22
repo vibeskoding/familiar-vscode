@@ -21,6 +21,8 @@ const INIT_BEFORE = 8;
 const INIT_AFTER = 32;
 const TRANSCRIPT_EXT = '.jsonl';
 const MAX_PROJECT_DIRS = 2000;
+/** The most of one record that "Open" reads into memory (a record over this opens cut, with a notice). */
+const MAX_RAW_BYTES = 32 * 1024 * 1024;
 
 /** Estimated height (CSS px) of an entry before it is measured; the page corrects it (spike: mean error 0.5, total +12 %). */
 function estimateHeight(kind, bytes, records) {
@@ -48,10 +50,15 @@ async function resolveTranscript(sessionId, { configDir, hint } = {}) {
   if (ids.isAbsolutePath(hint) && path.basename(hint) === name && await isFile(hint)) return hint;
   if (!ids.isAbsolutePath(configDir)) return undefined;
   const base = path.join(configDir, 'projects');
+  const realBase = await fs.promises.realpath(base).catch(() => undefined);
+  if (!realBase) return undefined;
   const dirs = (await fs.promises.readdir(base).catch(() => [])).slice(0, MAX_PROJECT_DIRS);
   for (const dir of dirs) {
     const file = path.join(base, dir, name);
-    if (await isFile(file)) return file;
+    if (!(await isFile(file))) continue;
+    // A project folder that is a link to somewhere else is not followed: the folder must stay under the projects folder.
+    const realDir = await fs.promises.realpath(path.join(base, dir)).catch(() => undefined);
+    if (realDir && path.dirname(realDir) === realBase) return file;
   }
   return undefined;
 }
@@ -82,9 +89,11 @@ class TranscriptSession {
 
   /** Point at another file (the session moved). The index restarts: a different file is a different list. */
   setFile(file) {
-    if (file === this.file) return;
-    this.file = file;
-    this.index.reset();
+    return this.locked(() => {
+      if (file === this.file) return;
+      this.file = file;
+      this.index.reset();
+    });
   }
 
   /** Read what was appended: see `TranscriptIndex.update`. Rejects when the file cannot be read. */
@@ -116,14 +125,14 @@ class TranscriptSession {
     let end = Math.max(start, Math.min(to, ix.size, start + MAX_WINDOW));
     let bytes = 0;
     for (let i = start; i < end; i += 1) {
-      bytes += ix.recordsOf(i).reduce((n, r) => n + (ix.big[r] ? 0 : ix.len[r]), 0);
+      bytes += this.readable(i).reduce((n, r) => n + (ix.big[r] ? 0 : ix.len[r]), 0);
       if (bytes > WINDOW_BYTES && i > start) {
         end = i;
         break;
       }
     }
     const wanted = new Set();
-    for (let i = start; i < end; i += 1) for (const r of ix.recordsOf(i)) if (!ix.big[r]) wanted.add(r);
+    for (let i = start; i < end; i += 1) for (const r of this.readable(i)) if (!ix.big[r]) wanted.add(r);
     const docs = await this.readDocs([...wanted]);
     const out = [];
     for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
@@ -150,17 +159,31 @@ class TranscriptSession {
     return { epoch: this.epoch, seq, from: start, n: this.size, est: this.estimates(start), items: window.items };
   }
 
+  /** The records of entry `i` that are read and parsed: all of them, except that a long group is read only up to MAX_ENTRY_RECORDS (the rest become stubs). */
+  readable(i) {
+    const recs = this.index.recordsOf(i);
+    return this.index.entries[i].kind === E.TOOLS && recs.length > items.MAX_ENTRY_RECORDS ? recs.slice(0, items.MAX_ENTRY_RECORDS) : recs;
+  }
+
+  /** The calls of a long group past the parsed records, as `{ name, path }` from the index (no parsing). */
+  stubsOf(i) {
+    const ix = this.index;
+    const recs = ix.recordsOf(i);
+    if (ix.entries[i].kind !== E.TOOLS || recs.length <= items.MAX_ENTRY_RECORDS) return undefined;
+    return recs.slice(items.MAX_ENTRY_RECORDS).filter((r) => ix.kind[r] === K.TOOLUSE).map((r) => ix.toolMeta.get(r) || { name: '' });
+  }
+
   itemOf(i, docs) {
     const ix = this.index;
     const entry = ix.entries[i];
-    const recs = ix.recordsOf(i);
+    const recs = this.readable(i);
     const list = recs.map((r) => {
       const at = ix.chainPos[r];
       const next = at >= 0 && at + 1 < ix.chain.length ? ix.time[ix.chain[at + 1]] : 0;
       return { doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1, time: ix.time[r], nextTime: next };
     });
     const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
-    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName });
+    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName, stubs: this.stubsOf(i) });
   }
 
   /** Parsed records for record indexes `recs`: a Map from index to object (a record that is not JSON is left out). */
@@ -204,7 +227,7 @@ class TranscriptSession {
   /** The records of entry `i` as `{ doc, size, big }`, read now. */
   async docsOf(i) {
     const ix = this.index;
-    const recs = ix.recordsOf(i);
+    const recs = this.readable(i);
     const docs = await this.readDocs(recs.filter((r) => !ix.big[r]));
     return recs.map((r) => ({ doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 }));
   }
@@ -222,7 +245,8 @@ class TranscriptSession {
   resultOf(i, row) {
     return this.locked(async () => {
       const entry = this.index.entries[i];
-      if (!entry || entry.kind !== E.TOOLS) return undefined;
+      if (!entry || (entry.kind !== E.TOOLS && entry.kind !== E.SHELL)) return undefined;
+      if (entry.kind === E.SHELL) return items.fullShell(await this.docsOf(i), row);
       return items.fullResult(await this.docsOf(i), row, { cwd: this.cwd });
     });
   }
@@ -234,7 +258,7 @@ class TranscriptSession {
       if (!entry || entry.kind !== E.TOOLS) return undefined;
       const { items: got } = await this.windowNow(i, i + 1);
       const target = got[0] && got[0].rows ? got[0].rows[row] : undefined;
-      return target && target.file ? { path: target.file.path, line: target.range ? target.range.from : undefined } : undefined;
+      return target && target.file ? { path: target.file.raw, line: target.range ? target.range.from : undefined } : undefined;
     });
   }
 
@@ -246,9 +270,10 @@ class TranscriptSession {
       const r = ix.recordsOf(i)[0];
       const handle = await openRegular(this.file);
       try {
-        const buf = Buffer.alloc(ix.len[r]);
+        const buf = Buffer.alloc(Math.min(ix.len[r], MAX_RAW_BYTES));
         const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
-        return buf.toString('utf8', 0, bytesRead);
+        const cut = ix.len[r] > MAX_RAW_BYTES;
+        return buf.toString('utf8', 0, bytesRead) + (cut ? `\n\n[Cut: the record is ${ix.len[r]} bytes; the first ${MAX_RAW_BYTES} are shown]\n` : '');
       } finally {
         await handle.close().catch(() => undefined);
       }
@@ -265,16 +290,22 @@ class TranscriptSession {
   turnState() {
     const ix = this.index;
     let lastUser = -1;
+    let lastKind = K.SKIP;
+    for (let p = ix.chain.length - 1; p >= 0; p -= 1) {
+      if (ix.kind[ix.chain[p]] !== K.SKIP) {
+        lastKind = ix.kind[ix.chain[p]];
+        break;
+      }
+    }
     for (let i = ix.size - 1; i >= 0; i -= 1) {
       if (ix.entries[i].kind === E.USER) {
         lastUser = i;
         break;
       }
     }
-    const lastKind = ix.chain.length ? ix.kind[ix.chain[ix.chain.length - 1]] : K.SKIP;
     const phase = lastKind === K.TOOLUSE || lastKind === K.TOOLRESULT ? 'run' : 'think';
-    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SKIP && ix.size > 0, phase };
+    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SHELLOUT && lastKind !== K.SKIP && ix.size > 0, phase };
   }
 }
 
-module.exports = { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };
+module.exports = { MAX_RAW_BYTES, TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };

@@ -47,8 +47,8 @@ test('parseState: a valid session state round-trips; unknown keys are dropped', 
 });
 
 test('parseState: a draft (new chat) state has a draft id and no session id; a missing cwd is allowed', () => {
-  const draft = protocol.parseState({ v: 2, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false });
-  assert.deepEqual(draft, { v: 2, draftId: 'd1_a-B', title: 'New chat', bookmarksOpen: false, scroll: null });
+  const draft = protocol.parseState({ v: 2, draftId: 'd1_a-B', title: 'New session', bookmarksOpen: false });
+  assert.deepEqual(draft, { v: 2, draftId: 'd1_a-B', title: 'New session', bookmarksOpen: false, scroll: null });
   assert.equal(protocol.keyOfState(draft), 'draft:d1_a-B');
   assert.equal(protocol.keyOfState(protocol.parseState(state())), SID);
 });
@@ -69,7 +69,7 @@ test('parseState: a title is one clean line of at most 200 characters, with a fa
   assert.equal(protocol.parseState(state({ title: ' a\n\u202eb\u0007 ' })).title, 'a b');
   assert.equal(protocol.parseState(state({ title: '日本語 😀' })).title, '日本語 😀');
   assert.equal(protocol.parseState(state({ title: '\u0007\u202e ' })).title, 'session');
-  assert.equal(protocol.parseState({ v: 2, draftId: 'd', title: '', bookmarksOpen: false }).title, 'New chat');
+  assert.equal(protocol.parseState({ v: 2, draftId: 'd', title: '', bookmarksOpen: false }).title, 'New session');
   assert.equal(protocol.parseState(state({ title: 'x'.repeat(protocol.MAX_TITLE_CHARS) })).title.length, protocol.MAX_TITLE_CHARS, 'limit');
   assert.equal(protocol.parseState(state({ title: 'x'.repeat(protocol.MAX_TITLE_CHARS + 1) })).title.length, protocol.MAX_TITLE_CHARS, 'limit + 1 is cut');
 });
@@ -234,6 +234,12 @@ test('transcript host messages: a window of items, an append and the init carry 
   assert.throws(() => protocol.message('transcript.init', { ...init, est: [0] }), /does not fit/, 'a height is at least 1');
   assert.deepEqual(protocol.message('transcript.working', { working: null }).working, null);
   assert.deepEqual(protocol.message('transcript.bookmarks', { ids: ['a', 'b'] }).ids, ['a', 'b']);
+});
+
+test('transcript.reveal: the host names the entry to scroll to by epoch and index, bounded', () => {
+  assert.deepEqual(protocol.message('transcript.reveal', { epoch: 3, item: 12, extra: 1 }), { epoch: 3, item: 12, v: 1, type: 'transcript.reveal' });
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: 3, item: -1 }), /does not fit/);
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: 3, item: protocol.MAX_INDEX + 1 }), /does not fit/);
 });
 
 test('state version 2: the scroll position is cleaned, bad values become null, and a version 1 state migrates with scroll null', () => {

@@ -147,6 +147,7 @@ const OUTBOUND = Object.freeze({
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
+  'transcript.reveal': { ...ITEM },
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
@@ -217,7 +218,7 @@ function parseState(raw, { migrations } = {}) {
   if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
   if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
   if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
-  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New chat' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
+  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New session' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
   if (hasSession) state.sessionId = current.sessionId;
   else state.draftId = current.draftId;
   if (current.cwd !== undefined) state.cwd = current.cwd;

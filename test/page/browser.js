@@ -273,4 +273,14 @@ async function load(page) {
   await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the page scripts' });
 }
 
-module.exports = { findBrowser, ensureBuilt, launchBrowser, startServer, openPage, load, PROTOCOL, REPO, os };
+/**
+ * Register a failing test when a browser is required (`FAMILIAR_REQUIRE_BROWSER=1`, set by CI) and none was found, so a runner without one
+ * cannot pass by skipping. `test` is `node:test`'s function.
+ */
+function requireBrowser(test, executable) {
+  if (!executable && process.env.FAMILIAR_REQUIRE_BROWSER === '1') {
+    test('a Chrome or Chromium is required here (FAMILIAR_REQUIRE_BROWSER=1)', () => { throw new Error('no browser found; set FAMILIAR_BROWSER to an executable'); });
+  }
+}
+
+module.exports = { requireBrowser, findBrowser, ensureBuilt, launchBrowser, startServer, openPage, load, PROTOCOL, REPO, os };

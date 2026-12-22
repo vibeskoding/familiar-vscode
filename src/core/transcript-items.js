@@ -9,6 +9,8 @@
 const path = require('path');
 const diffsnip = require('./diffsnip');
 const { E } = require('./transcript-index');
+const { shellRecord } = require('./shell-record');
+const { visibleText, visibleLine } = require('./visible-text');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
 const MAX_TEXT = 200000;
@@ -18,6 +20,10 @@ const MAX_FIELD = 4000;
 const MAX_FULL = 200000;
 const MAX_DESC = 300;
 const MAX_THINK_MS = 3600000;
+/** Records of one tools entry that are parsed and drawn as full rows; the calls after them are stubs (kind and file only), at most MAX_STUBS. */
+const MAX_ENTRY_RECORDS = 200;
+const MAX_STUBS = 3000;
+
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' ? v : '');
@@ -79,7 +85,11 @@ function fileOf(input, cwd) {
   const p = isObject(input) ? str(input.file_path) || str(input.notebook_path) || str(input.path) : '';
   if (!p) return undefined;
   const rel = cwd && p.startsWith(cwd + path.sep) ? p.slice(cwd.length + 1) : p;
-  return { name: path.basename(p), path: p, shown: rel };
+  // The name, the shown path and the path text are what the user reads: hidden and bidirectional characters are made visible. The real
+  // path stays on the object but is not enumerable, so it never leaves the host (the click is resolved here from the transcript).
+  const file = { name: visibleLine(path.basename(p)), path: visibleLine(p), shown: visibleLine(rel) };
+  Object.defineProperty(file, 'raw', { value: p, enumerable: false });
+  return file;
 }
 
 /** The text range of a read: `lines a-b`, from the `offset` and `limit` of the input. */
@@ -129,6 +139,26 @@ function toolRow(block, res, ctx) {
   else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  return cleanRow(row);
+}
+
+/** Every text of a row that the user reads is made unable to mislead (visible-text.js). O(row). */
+function cleanRow(row) {
+  row.desc = visibleLine(row.desc);
+  const body = row.body;
+  if (row.hook) {
+    row.hook.text = visibleText(row.hook.text);
+    row.hook.event = visibleLine(row.hook.event);
+  }
+  if (body && body.t === 'cmd') {
+    body.cmd = visibleText(body.cmd);
+    if (body.out !== undefined) body.out = visibleText(body.out);
+  } else if (body && body.t === 'msg') {
+    body.to = visibleLine(body.to);
+    body.text = visibleText(body.text);
+  } else if (body && body.t === 'diff') {
+    for (const r of body.rows) r.text = visibleLine(r.text);
+  }
   return row;
 }
 
@@ -225,8 +255,41 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
-  if (entry.kind === E.TOOLS) return { ...base, k: 'tools', ts: first.time, rows: toolRows(docs, ctx) };
+  if (entry.kind === E.SHELL) return shellItem(base, docs) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.TOOLS) return { ...base, k: 'tools', ts: first.time, ...groupRows(docs, ctx) };
   return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
+}
+
+/** Rows of a group: full rows for the parsed records, then stubs for the calls the index saw but the host did not parse (`ctx.stubs`). */
+function groupRows(docs, ctx) {
+  const stubs = Array.isArray(ctx.stubs) ? ctx.stubs : [];
+  const rows = toolRows(docs, ctx);
+  if (stubs.length) for (const row of rows) if (row.state === 'pending') row.state = 'done';
+  for (const s of stubs.slice(0, MAX_STUBS)) {
+    const row = { kind: toolKind(s.name), state: 'done', stub: true };
+    if (s.path) row.file = { name: visibleLine(path.basename(s.path)), path: visibleLine(s.path), shown: visibleLine(s.path) };
+    rows.push(row);
+  }
+  return { rows, more: Math.max(0, stubs.length - MAX_STUBS) };
+}
+
+/** The command and output of a `!` shell command, from its records `[input, output]` (either may be missing). Null when neither is a shell record. */
+function shellItem(base, docs) {
+  let command;
+  let output;
+  for (const { doc } of docs) {
+    const record = shellRecord(isObject(doc) && isObject(doc.message) ? doc.message.content : undefined);
+    if (record && record.kind === 'input' && command === undefined) command = record.command;
+    else if (record && record.kind === 'output' && output === undefined) output = record;
+  }
+  if (command === undefined && output === undefined) return null;
+  const cmd = cap(visibleText(command === undefined ? '' : command), MAX_FIELD);
+  const out = cap(visibleText(output ? output.stdout : ''), MAX_FIELD);
+  const err = cap(visibleText(output ? output.stderr : ''), MAX_FIELD);
+  return {
+    ...base, k: 'shell', ts: (docs[0] || {}).time, command: cmd.text, cmdCut: cmd.cut, pending: output === undefined,
+    stdout: out.text, stdoutCut: out.cut, stdoutLines: lineCount(output ? output.stdout : ''), stderr: err.text, stderrCut: err.cut, stderrLines: lineCount(output ? output.stderr : ''),
+  };
 }
 
 function capped(key, text) {
@@ -254,6 +317,15 @@ function compaction(docs) {
   return out;
 }
 
+/** The full stdout (row 0) or stderr (row 1) of a shell entry, up to MAX_FULL characters, made visible; undefined when there is none. */
+function fullShell(docs, rowIndex) {
+  for (const { doc } of docs) {
+    const record = shellRecord(isObject(doc) && isObject(doc.message) ? doc.message.content : undefined);
+    if (record && record.kind === 'output') return visibleText(rowIndex === 0 ? record.stdout : rowIndex === 1 ? record.stderr : '').slice(0, MAX_FULL);
+  }
+  return undefined;
+}
+
 /** The complete text of the reply or message of an entry (what Copy takes), not capped. */
 function fullText(entryKind, docs) {
   const first = docs[0] && docs[0].doc;
@@ -267,9 +339,9 @@ function fullResult(docs, rowIndex, ctx = {}) {
   const row = rows[rowIndex];
   if (!row || !row.id) return undefined;
   for (const { doc } of docs) {
-    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return resultText(block).slice(0, MAX_FULL);
+    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block).slice(0, MAX_FULL));
   }
   return undefined;
 }
 
-module.exports = { buildItem, fullText, fullResult, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD, MAX_FULL };
+module.exports = { buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD, MAX_FULL };

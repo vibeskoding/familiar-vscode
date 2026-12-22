@@ -120,6 +120,8 @@ const SIZES = Object.freeze({
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
   muted: 'var(--vscode-descriptionForeground)',
+  // Meta text of a tool row (19-meta): the variable where no fixed value applies; see FIXED.
+  meta: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
@@ -177,6 +179,14 @@ const COLOURS = Object.freeze({
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
 
+/**
+ * Fixed colours per theme kind (option C), for a role whose sampled reference colour is more than dE 3 from every theme variable (colour-samples.md,
+ * 2026 Dark). They apply to the body class VS Code sets (`vscode-dark`); other kinds keep the variable of the role. Values are samples, not brand colours.
+ */
+const FIXED = Object.freeze({
+  'vscode-dark': Object.freeze({ meta: '#989899' }), // F5: ref meta and muted text; descriptionForeground #8C8C8C is dE 4.1 away
+});
+
 const PREFIX = '--familiar-';
 const composerTokens = require('./composer-tokens');
 
@@ -193,9 +203,14 @@ function toCss() {
   return `:root {\n${lines.join('\n')}\n}\n`;
 }
 
+/** `body.<kind> { --familiar-...: <value>; }` for each theme kind of FIXED: the sampled values that no theme variable matches. */
+function fixedCss() {
+  return Object.entries(FIXED).map(([kind, values]) => `body.${kind} {\n${Object.entries(values).map(([name, value]) => `  ${prop(name)}: ${value};`).join('\n')}\n}\n`).join('');
+}
+
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
 function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, FIXED, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, fixedCss, literalColours };

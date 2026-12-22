@@ -123,7 +123,7 @@ stateDiagram-v2
 | # | User action | System response | Screen and state | Notes |
 |---|---|---|---|---|
 | 1 | Opens the panel | Chip shows "2 waiting" | Footer, chip | Chip exists only when something is waiting or unseen |
-| 2 | Clicks the chip | Dialog opens, focus on the first waiting item | Digest dialog | Same shell as Agents |
+| 2 | Clicks the chip | Dialog opens, focus on the first waiting item's row | Digest dialog | Same shell as Agents |
 | 3 | Reads item and age | Question text, options, recommended marked | Row | Age "3 h" with the absolute time in the tooltip |
 | 4 | Clicks "yes" | Text `O-4: yes` is sent as a user message; row shows Sending then Answered | Row | Dialog stays open for the next item |
 | 5 | Clicks Undo on #3 | Row asks `Send "undo #3"` | Row, armed | Cancel returns the row |
@@ -364,7 +364,7 @@ Targets: every button at least 26 x 26 (WCAG 2.2 target size 24); 44 on the phon
 | Context | Order and keys |
 |---|---|
 | Inline card | Header "Open all", then per item: one Tab stop on the option set (roving: Left/Right/Up/Down move, Home/End first/last), then Seen or Undo and Seen. Enter or Space activates; Shift+Enter or Shift+Space puts the text in the composer |
-| Dialog | Opens with focus on the first waiting item's option set (or the close cross when empty); order: close cross, "N new" bar, then rows in DOM order = visual order; Tab wraps; Esc closes; focus returns to the chip (or the menu row's opener) |
+| Dialog | Opens with focus on the first waiting item's row (the item itself; one Tab reaches its option set, which is one stop), or on the close cross when empty; order: close cross, "N new" bar, then rows in DOM order = visual order; Tab wraps; Esc closes; focus returns to the chip (or the menu row's opener) |
 | Armed undo | Focus moves to Send; Esc cancels and returns focus to Undo |
 | After a send | Focus stays on the item (now collapsed, its row is focusable) or moves to the next waiting item's option set when the user activated with Enter, so a keyboard user can clear the list without hunting; never into the composer |
 | Something else… | Dialog closes, composer focused, caret after the inserted text |

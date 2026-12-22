@@ -73,10 +73,10 @@ for (const [outcome, label] of [[undefined, 'Waiting for your review'], ['approv
   });
 }
 
-test('Open in editor asks the host for the plan of that row, with a name for assistive technology', { skip }, async () => {
+test('Review plan asks the host for the plan of that row, with a name for assistive technology', { skip }, async () => {
   const { page, stand, done } = await open(session('approved'), 400);
   try {
-    assert.equal(await page.evaluate('document.querySelector(".plan-open").getAttribute("aria-label")'), 'Open in editor');
+    assert.equal(await page.evaluate('document.querySelector(".plan-open").textContent'), 'Review plan');
     await page.evaluate('document.querySelector(".plan-open").click(), true');
     await page.waitFor('true');
     const sent = stand.received.filter((m) => m.type === 'transcript.plan');

@@ -382,9 +382,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       h('div', { class: 'plan-head' },
         h('span', { class: 'plan-title', text: t('tool.plan.title') }),
         h('span', { class: 'plan-outcome', text: outcome }),
-        h('button', { type: 'button', class: 'icon-button plan-open', 'data-act': 'plan', 'data-row': String(index), 'aria-label': t('tool.plan.open'), title: t('tool.plan.open') }, icon('go-to-file'))),
+        h('button', { type: 'button', class: 'link-button plan-open', 'data-act': 'plan', 'data-row': String(index), text: t('tool.plan.open') })),
       body,
-      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined,
+      r.feedback ? h('div', { class: 'plan-feedback' }, h('span', { class: 'plan-title', text: t('tool.plan.feedback') }), h('p', { class: 'plan-feedback-text', text: r.feedback })) : undefined);
   }
 
   function group(item) {

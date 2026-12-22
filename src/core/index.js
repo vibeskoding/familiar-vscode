@@ -87,6 +87,7 @@ module.exports = {
   'safe-path': require('./safe-path'),
   'reply-match': require('./reply-match'),
   'screen-reply': require('./screen-reply'),
+  'plan-review': require('./plan-review'),
   'preview-viewer': require('./preview-viewer'),
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),

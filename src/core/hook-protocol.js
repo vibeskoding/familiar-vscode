@@ -130,20 +130,26 @@ const wrap = (decision) => JSON.stringify({ hookSpecificOutput: { hookEventName:
 /** The text every valid decision file starts with (the hook checks it before printing: a file that does not is ignored). */
 const DECISION_PREFIX = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"';
 
-/** A free text from a card as a message for the agent: line breaks kept, controls and tag characters removed, at most NOTE_CHARS. */
-function cleanNote(value, fallback) {
-  const cleaned = String(value === undefined || value === null ? '' : value)
+/** A free text for the agent: line breaks kept, controls and tag characters removed, the ends trimmed. O(length). */
+function cleanText(value) {
+  return String(value === undefined || value === null ? '' : value)
     .replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu, '').trim();
-  return (cleaned || fallback).slice(0, LIMITS.NOTE_CHARS);
+}
+
+/** A note from a card: cleaned, `fallback` when empty, at most NOTE_CHARS. */
+function cleanNote(value, fallback) {
+  return (cleanText(value) || fallback).slice(0, LIMITS.NOTE_CHARS);
 }
 
 const ACCEPT_EDITS = Object.freeze([{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
+const AUTO_MODE = Object.freeze([{ type: 'setMode', mode: 'auto', destination: 'session' }]);
 
 /**
  * The decision JSON for an answer, built only from the stored request (never from the page):
  *   permission: `{ choice: 'once' | 'session' | 'no' | 'tell', note? }` ('session' = edit freely for this session; edit tools only)
  *   question:   `{ answers: { [question text]: label(s) joined by ", " } }`, or `{ skip: true }`
- *   plan:       `{ choice: 'approve' | 'revise', note? }`
+ *   plan:       `{ choice: 'approve' | 'auto' | 'revise', note? }` or `{ choice: 'feedback', message }`, the CLI's own dialog choices: `approve`
+ *               (manually approve edits), `auto` (use auto mode), `revise` and `feedback` (keep planning; the message reaches the session)
  * Returns undefined for an answer that does not fit the kind.
  */
 function buildDecision(kind, request, answer) {
@@ -173,8 +179,16 @@ function questionDecision(request, { answers, skip }) {
   return wrap({ behavior: 'allow', updatedInput: { ...request.toolInput, answers: clean } });
 }
 
-function planDecision(request, { choice, note }) {
-  if (choice === 'approve') return wrap({ behavior: 'allow', updatedInput: { ...request.toolInput } });
+const refusal = (message) => wrap({ behavior: 'deny', message });
+/** True when a "keep planning" with `message` is a decision file the hook prints (the whole file within DECISION_BYTES). */
+const fitsDecision = (message) => isDecision(refusal(message));
+
+function planDecision(request, { choice, note, message }) {
+  const allow = (extra) => wrap({ behavior: 'allow', updatedInput: { ...request.toolInput }, ...extra });
+  if (choice === 'approve') return allow();
+  if (choice === 'auto') return allow({ updatedPermissions: AUTO_MODE });
+  // Never cut: a message that does not fit is refused, and the card says so.
+  if (choice === 'feedback') return message && fitsDecision(message) ? refusal(message) : undefined;
   if (choice === 'revise') return wrap({ behavior: 'deny', message: cleanNote(note, 'The user wants the plan revised. Keep planning.') });
   return undefined;
 }
@@ -192,5 +206,5 @@ function isDecision(raw) {
 }
 
 module.exports = {
-  PROTOCOL, LIMITS, EDIT_TOOLS, END_REASONS, DECISION_PREFIX, isCardId, spoolPaths, kindOf, parseRequest, parseEventLine, buildDecision, isDecision, cleanNote,
+  PROTOCOL, LIMITS, EDIT_TOOLS, END_REASONS, DECISION_PREFIX, isCardId, spoolPaths, kindOf, parseRequest, parseEventLine, buildDecision, isDecision, cleanNote, cleanText, fitsDecision,
 };

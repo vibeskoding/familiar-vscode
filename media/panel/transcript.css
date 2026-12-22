@@ -2294,6 +2294,19 @@ button.shell-label:focus-visible {
   flex: none;
 }
 
+/* The feedback the user sent back with "Send feedback", as written, under the plan it answered. */
+.plan-feedback {
+  margin-top: var(--familiar-crd-gap);
+  padding-top: var(--familiar-crd-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+.plan-feedback-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .plan-text {
   overflow-wrap: anywhere;
 }

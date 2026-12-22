@@ -22,7 +22,6 @@ const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
-const { openPlanDocument } = require('./panel-cards');
 const { PanelMedia } = require('./panel-media');
 
 const SAVED_MS = 3000;
@@ -57,7 +56,7 @@ class Transcripts {
     this.onText = onText;
     this.settle = settle;
     this.open = {
-      file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, code: openCodeDocument, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      file: openFile, dir: revealFolder, plan: () => undefined, record: openRecord, code: openCodeDocument, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
     };
   }
@@ -486,11 +485,16 @@ class Transcripts {
     this.post(entry, panelProtocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
   }
 
-  /** "Open in editor" on a plan: the whole plan text of the row as an untitled Markdown document (FC-CRD-04). */
+  /** "Review plan" on a plan block: the whole plan text of the row in the review tab (FC-CRD-04). */
   async onPlan(entry, msg) {
     const tx = this.current(entry, msg);
     const text = tx ? await tx.session.resultOf(msg.item, msg.row, 'plan') : undefined;
-    if (text) await this.open.plan(text);
+    if (text) await this.open.plan(text, entry);
+  }
+
+  /** The newest plan of the session with how its review ended, or undefined (the review tab and `/plan`). */
+  async latestPlan(entry) {
+    return entry.tx ? entry.tx.session.latestPlan() : undefined;
   }
 
   /**

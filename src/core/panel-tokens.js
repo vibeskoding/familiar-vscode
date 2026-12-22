@@ -303,6 +303,12 @@ const SIZES = Object.freeze({
   'sel-button-pad': '8px',
   'sel-button-gap': '4px',
   'sel-layer': '4',
+  // The plan review tab: padding, gaps, corner, the comments column and the plan's line length.
+  'pln-pad': '16px',
+  'pln-gap': '8px',
+  'pln-radius': '6px',
+  'pln-side-width': '18rem',
+  'pln-measure': '76ch',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
@@ -390,6 +396,9 @@ const COLOURS = Object.freeze({
   // The marker of a removed line of a diff snippet (LC-213).
   'diff-del-mark': 'var(--vscode-gitDecoration-deletedResourceForeground)',
   error: 'var(--vscode-errorForeground)',
+  // The plan review tab: commented text and the text of a comment being written.
+  'pln-mark': 'var(--vscode-editor-findMatchHighlightBackground)',
+  'pln-mark-draft': 'var(--vscode-editor-selectionBackground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
   // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
   'bubble-bg': 'var(--vscode-editorWidget-background)',

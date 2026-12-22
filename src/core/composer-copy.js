@@ -109,6 +109,7 @@ const COPY = Object.freeze({
   'cmp.note.step': 'This step needs the terminal. Come back here when it is done',
   'cmp.note.attach.bad': 'That file cannot be attached',
   'cmp.note.btw': 'Side questions are coming soon',
+  'cmp.note.noplan': 'This session has no plan yet',
   'cmp.note.soon': 'This is coming soon',
   'cmp.note.model': 'The model could not be changed from here',
   'cmp.note.settings.parse': 'The settings file is not plain JSON, so it was left as it is',

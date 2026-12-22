@@ -2330,6 +2330,11 @@ figure.diagram .diagram-source {
   cursor: pointer;
 }
 
+/* A path in prose is drawn in the link colour at rest, like a Markdown link and a tool row's file name; no underline at rest. A chip keeps the chip look. */
+span.fpath {
+  color: var(--familiar-link);
+}
+
 .fpath:hover {
   text-decoration: underline;
   text-underline-offset: var(--familiar-tx-underline-offset);

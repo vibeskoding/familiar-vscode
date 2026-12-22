@@ -5,7 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { resolveWritten, mayReach } = require('../../src/core/file-target');
+const { resolveWritten } = require('../../src/core/file-target');
+const { mayReach } = require('../../src/core/safe-path');
 const { scanPaths, pathOf } = require('../../src/core/path-scan');
 const diffrebuild = require('../../src/core/diffrebuild');
 const { isOutputPath } = require('../../src/core/agents-output');
@@ -45,9 +46,10 @@ test('text such as ~///host is no path to link', () => {
 
 test('the diff reader and the agent output never touch a network file a transcript names', async (t) => {
   const calls = [];
-  for (const name of ['realpath', 'stat', 'readFile']) t.mock.method(fs.promises, name, async (file) => { calls.push(file); throw new Error('touched'); });
+  for (const name of ['realpath', 'lstat', 'stat', 'readFile']) t.mock.method(fs.promises, name, async (file) => { calls.push(file); throw new Error('touched'); });
   assert.equal(await diffrebuild.readInside('//host/share/x', ['/repo']), undefined);
   assert.equal(await diffrebuild.readInside('\\\\host\\share\\x', ['/repo']), undefined);
-  assert.deepEqual(calls, []);
+  // Only the session's own folder is resolved, to see where it really is; the share is never asked about.
+  assert.deepEqual(calls.filter((file) => file.includes('host')), []);
   assert.equal(isOutputPath('//host/share/tasks/a1.output', 'a1'), false);
 });

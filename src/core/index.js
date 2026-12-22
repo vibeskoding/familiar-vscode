@@ -74,6 +74,7 @@ module.exports = {
   'input-commands': require('./input-commands'),
   'delivery-match': require('./delivery-match'),
   'input-delivery': require('./input-delivery'),
+  'safe-path': require('./safe-path'),
   'send-queue': require('./send-queue'),
   'queued-command': require('./queued-command'),
   'input-frames': require('./input-frames'),

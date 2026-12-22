@@ -1,0 +1,231 @@
+'use strict';
+// The approval, question and plan cards, the collapsed lines and the "Needs you" bar in a real browser (contract FC-CRD-01, 07, 09 to 11;
+// layout rows LC-065 to 067, 175 to 180): the built page with the card and composer files, cards played in by the host's own messages.
+// Skipped, with the reason, when no Chrome or Chromium is found. When FAMILIAR_SHOTS_DIR names a folder, one screenshot per card state is
+// written there (design review); nothing is written otherwise.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const { cleanup } = require('../core/helpers');
+const { buildHtml } = require('../../src/core/panel-html');
+const browser = require('./browser');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+let chrome;
+let server;
+
+const DARK = {
+  '--vscode-foreground': '#cccccc', '--vscode-editor-background': '#1f1f1f', '--vscode-panel-border': '#2b2b2b', '--vscode-editorWidget-background': '#202122',
+  '--vscode-editorWidget-border': '#454545', '--vscode-icon-foreground': '#cccccc', '--vscode-focusBorder': '#0078d4', '--vscode-descriptionForeground': '#9d9d9d',
+  '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-badge-background': '#616161', '--vscode-badge-foreground': '#ffffff', '--vscode-list-hoverBackground': '#2a2d2e',
+  '--vscode-button-background': '#0078d4', '--vscode-button-foreground': '#ffffff', '--vscode-button-hoverBackground': '#026ec1', '--vscode-button-secondaryBackground': '#3a3d41',
+  '--vscode-editorWarning-foreground': '#cca700', '--vscode-errorForeground': '#f85149', '--vscode-input-background': '#313131', '--vscode-input-foreground': '#cccccc',
+  '--vscode-gitDecoration-addedResourceForeground': '#81b88b', '--vscode-gitDecoration-deletedResourceForeground': '#c74e39',
+  '--vscode-diffEditor-insertedLineBackground': '#9bb95533', '--vscode-diffEditor-removedLineBackground': '#ff000033', '--vscode-scrollbarSlider-background': '#79797966', '--vscode-scrollbarSlider-hoverBackground': '#646464b3',
+  '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace', '--vscode-textLink-foreground': '#4daafc',
+};
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  const nonce = 'abcdef0123456789abcdef0123456789';
+  let origin;
+  const http1 = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/') {
+      const m = (name) => `${origin}/media/panel/${name}`;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(buildHtml({
+        cspSource: origin, nonce, title: 'Session', scriptUri: m('panel.js'), styleUri: m('panel.css'), historyUri: m('history.js'), csp: { 'img-src': ['data:'] },
+        cardUris: { logic: m('card-logic.js'), script: m('cards.js'), style: m('cards.css') },
+        composerUris: { logic: m('composer-logic.js'), script: m('composer.js'), style: m('composer.css') },
+        transcript: { scriptUri: `${origin}/dist/webview/transcript.js`, styleUri: m('transcript.css'), assetBase: `${origin}/dist/webview` },
+      }));
+      return;
+    }
+    const hit = /^\/(media\/panel|dist\/webview)\/([A-Za-z0-9_./-]+)$/.exec(url.pathname);
+    const file = hit && path.join(browser.REPO, hit[1], hit[2]);
+    if (!file || hit[2].includes('..') || !fs.existsSync(file)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': { '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  await new Promise((resolve) => http1.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${http1.address().port}`;
+  server = { origin, close: () => new Promise((done) => { http1.closeAllConnections?.(); http1.close(done); }) };
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+  cleanup();
+});
+
+const ID = (n) => `17660000000000000${String(n).padStart(3, '0')}-${n}`;
+const OPTIONS = [{ key: 'once', label: 'Allow once' }, { key: 'session', label: 'Allow and edit freely for this session' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }];
+const CARDS = {
+  edit: { id: ID(1), kind: 'permission', toolName: 'Edit', state: 'pending', t: 1766000000000, subject: 'parser.js', terminalOnly: false, title: 'Make this change to parser.js?', input: '/work/app/src/parser.js', canOpen: true, risks: ['Outside the project'], meta: { file: 'parser.js', folder: '/work/app/src', added: '+2' }, preview: { rows: [{ k: '-', text: 'const depth = 1;' }, { k: '+', text: 'const depth = 2;' }, { k: '+', text: 'const limit = depth * 8;' }], more: 0 }, options: OPTIONS, fields: [] },
+  command: { id: ID(2), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'rm -rf build', terminalOnly: false, title: 'Run this command?', input: 'rm -rf build && npm run build\necho done', risks: ['Deletes files'], options: OPTIONS.filter((o) => o.key !== 'session'), fields: [] },
+  question: { id: ID(3), kind: 'question', toolName: 'AskUserQuestion', state: 'pending', t: 1766000000000, subject: 'Which parser?', terminalOnly: false, title: 'A question from the agent', questions: [{ question: 'Which parser should I use?', header: 'Parser', multi: false, options: [{ label: 'Hand written', description: 'Fastest to start' }, { label: 'Generated', description: 'Needs a grammar file' }] }] },
+  plan: { id: ID(4), kind: 'plan', toolName: 'ExitPlanMode', state: 'pending', t: 1766000000000, subject: 'Plan', terminalOnly: false, title: 'Plan ready for review', plan: { rows: [{ k: ' ', text: '1. Split the parser from the lexer' }, { k: ' ', text: '2. Add a depth limit' }], more: 0 } },
+};
+
+/** A page 600 wide with the dark theme variables and `cards` upserted. */
+async function open(cards, { width = 600, height = 900 } = {}) {
+  const page = await browser.openPage(chrome, server, { width, height, theme: 'vscode-dark' });
+  page.onMessage = () => {};
+  await browser.load(page);
+  await page.evaluate(`(() => { const v = ${JSON.stringify(DARK)}; for (const k in v) document.documentElement.style.setProperty(k, v[k]); document.body.style.background = '#1f1f1f'; return true; })()`);
+  await page.post({ type: 'card.init', notice: 'none' });
+  for (const card of cards) await page.post({ type: 'card.upsert', card });
+  await page.frames();
+  return page;
+}
+
+async function shot(page, name) {
+  const dir = process.env.FAMILIAR_SHOTS_DIR;
+  if (!dir) return;
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `cards-${name}.png`), Buffer.from(data, 'base64'));
+}
+
+const box = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { left: r.left, width: r.width, height: r.height, top: r.top, fontSize: parseFloat(s.fontSize), lineHeight: s.lineHeight, color: s.color, position: s.position, family: s.fontFamily, radius: s.borderTopLeftRadius }; })()`);
+
+test('the permission card for an edit: one-line header with the tool glyph, the verbatim box, the diff, numbered choices and an Esc hint', { skip }, async () => {
+  const page = await open([CARDS.edit]);
+  try {
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-head > *')].map((e) => e.tagName.toLowerCase() + ':' + (e.querySelector('use') ? e.querySelector('use').getAttribute('href') : e.textContent))"), ['svg:#ci-edit', 'h3:Make this change to parser.js?', 'button:#ci-chevron-down']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-title code.crd-file')).fontFamily"), 'monospace', 'the file name is monospace');
+    const head = await box(page, '.crd-head');
+    assert.ok(head.height <= 20, `the header is one line (${head.height} px)`);
+    const order = await page.evaluate("[...document.querySelectorAll('.crd-card > *')].map((e) => e.className.split(' ')[0])");
+    assert.deepEqual(order.slice(0, 3), ['crd-head', 'crd-label', 'crd-input']);
+    assert.ok(order.indexOf('crd-input') < order.indexOf('crd-preview'), 'the diff follows the verbatim input');
+    const input = await box(page, '.crd-input');
+    const code = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size')");
+    assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the OD-7 code size');
+    assert.equal(input.lineHeight, '16px');
+    assert.equal(input.family, 'monospace');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-option svg').length"), 0, 'no glyph on a choice');
+    assert.equal(await page.evaluate("document.querySelector('.crd-hint').textContent"), 'Press 1-4 to choose');
+    const rows = await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, height: r.height }; })");
+    assert.ok(rows.every((r) => Math.abs(r.height - 25) <= 2), 'rows about 25 high');
+    assert.ok(Math.abs(rows[1].top - rows[0].top - 25) <= 2, 'rows on a 25 pitch');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-option')).backgroundColor"), 'rgb(0, 120, 212)', 'the first row is selected');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelectorAll('.crd-option')[1]).backgroundColor"), 'rgba(0, 0, 0, 0)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-row[data-k=\"+\"]')).backgroundColor"), 'rgba(155, 185, 85, 0.2)', 'added lines are tinted');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-row[data-k=\"-\"]')).backgroundColor"), 'rgba(255, 0, 0, 0.2)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.crd-input'), '::-webkit-scrollbar').width"), '5px', 'the thin scrollbar');
+    await shot(page, 'permission');
+    if (process.env.FAMILIAR_SHOTS_DIR) fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, 'cards-styles.json'), JSON.stringify(await page.evaluate(`Object.fromEntries(['.crd-title', '.crd-file', '.crd-option-label', '.crd-num', '.crd-hint', '.crd-btn', '.crd-label', '.crd-meta', '.crd-input', '.crd-esc'].map((q) => { const s = getComputedStyle(document.querySelector(q)); return [q, { family: s.fontFamily, size: s.fontSize, weight: s.fontWeight, color: s.color, line: s.lineHeight }]; }))`), null, 1));
+    await page.evaluate("document.querySelector('.crd-fold').click(), true");
+    assert.equal(await page.evaluate("document.querySelector('.crd-input').offsetParent === null && document.querySelector('.crd-head').offsetParent !== null"), true, 'folded: the header stays');
+  } finally { await page.close(); }
+});
+
+test('the cards use the transcript column: same width and margins as the composer', { skip }, async () => {
+  for (const width of [320, 600, 1000]) {
+    const page = await open([CARDS.command], { width });
+    try {
+      const card = await box(page, '.crd-card');
+      const composer = await box(page, '.composer-region');
+      assert.ok(Math.abs(card.left - composer.left) < 1 && Math.abs(card.width - composer.width) < 1, `width ${width}: card ${card.left}/${card.width}, composer ${composer.left}/${composer.width}`);
+      assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true, `no horizontal overflow at ${width}`);
+    } finally { await page.close(); }
+  }
+});
+
+test('a command card shows the command whole, with a terminal glyph and the risk line', { skip }, async () => {
+  const page = await open([CARDS.command]);
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-terminal-cmd');
+    assert.equal(await page.evaluate("document.querySelector('.crd-input').textContent"), 'rm -rf build && npm run build\necho done');
+    assert.equal(await page.evaluate("document.querySelector('.crd-risk').textContent"), 'Deletes files');
+    await shot(page, 'command');
+  } finally { await page.close(); }
+});
+
+test('question and plan cards follow the same layout: header, numbered choices, an Esc hint', { skip }, async () => {
+  const page = await open([CARDS.question]);
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-question');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-choice .crd-num')].map((e) => e.textContent)"), ['1', '2']);
+    assert.equal(await page.evaluate("document.querySelector('.crd-hint').textContent"), 'Esc');
+    await shot(page, 'question');
+  } finally { await page.close(); }
+  const plan = await open([CARDS.plan]);
+  try {
+    assert.equal(await plan.evaluate("document.querySelector('.crd-head use').getAttribute('href')"), '#ci-checklist');
+    assert.equal(await plan.evaluate("document.querySelector('.crd-hint').textContent"), 'Esc');
+    await shot(plan, 'plan');
+  } finally { await plan.close(); }
+});
+
+test('answered elsewhere, expired and answered cards are one muted line of 28 px; a click shows the original', { skip }, async () => {
+  const done = (n, state, outcome) => ({ ...CARDS.command, id: ID(n), state, outcome, resolvedAt: 1766000060000 });
+  const page = await open([done(10, 'answered', 'Allowed once'), done(11, 'elsewhere', 'Answered on terminal'), done(12, 'expired', 'Expired')]);
+  try {
+    const muted = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--vscode-descriptionForeground')");
+    assert.equal(muted.trim(), DARK['--vscode-descriptionForeground']);
+    const lines = await page.evaluate("[...document.querySelectorAll('.crd-line')].map((e) => ({ h: e.getBoundingClientRect().height, c: getComputedStyle(e).color, g: e.querySelector('use').getAttribute('href'), t: e.textContent }))");
+    assert.equal(lines.length, 3);
+    for (const line of lines) {
+      assert.equal(line.h, 28);
+      assert.equal(line.c, 'rgb(157, 157, 157)', 'muted colour');
+    }
+    assert.deepEqual(lines.map((l) => l.g), ['#ci-check', '#ci-info', '#ci-history']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-card').length"), 0, 'collapsed: no open card');
+    await shot(page, 'lifecycle');
+    await page.evaluate("document.querySelectorAll('.crd-line')[2].click(), true");
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-readonly').length"), 1);
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-readonly .crd-option').length"), 0, 'read-only: nothing to press');
+  } finally { await page.close(); }
+});
+
+test('the Needs you bar is sticky, 32 high with a 24 high Review button, and shows only for a card out of view', { skip }, async () => {
+  const cards = [CARDS.edit, CARDS.command, CARDS.question, CARDS.plan];
+  const page = await open(cards, { height: 500 });
+  try {
+    assert.equal(await page.evaluate("document.getElementById('crd-bar').hidden"), false);
+    const bar = await box(page, '#crd-bar');
+    assert.equal(bar.position, 'sticky');
+    assert.equal(bar.height, 32);
+    assert.equal((await box(page, '#crd-review')).height, 24);
+    assert.equal(await page.evaluate("document.getElementById('crd-bar-text').textContent"), 'Needs you · 4 waiting');
+    await shot(page, 'needs-you');
+    await page.evaluate("document.getElementById('crd-review').click(), true");
+    assert.equal(await page.evaluate("document.activeElement.closest('.crd-card').getAttribute('data-id')"), ID(1));
+  } finally { await page.close(); }
+});
+
+test('our own code raises no error and no policy violation while cards are drawn', { skip }, async () => {
+  const page = await open([CARDS.edit, CARDS.question]);
+  try {
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+    assert.deepEqual((await page.evaluate('window.__csp')).filter((v) => !/mermaid/.test(v)), []);
+  } finally { await page.close(); }
+});
+
+test('every glyph a card can pick exists in the page sprite, and a long title keeps its full text in a tooltip', { skip }, async () => {
+  const tools = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'mcp__x__y', 'Bash', 'Edit'];
+  const cards = tools.map((toolName, i) => ({ ...CARDS.command, id: ID(20 + i), toolName, title: `Allow ${toolName}? ${'long '.repeat(40)}` }));
+  const states = ['answered', 'elsewhere', 'expired'].map((state, i) => ({ ...CARDS.command, id: ID(40 + i), state, outcome: state }));
+  const sending = { ...CARDS.command, id: ID(50), state: 'sending' };
+  const page = await open([...cards, ...states, sending, CARDS.question, CARDS.plan]);
+  try {
+    const missing = await page.evaluate("[...document.querySelectorAll('#crd use')].map((u) => u.getAttribute('href')).filter((h) => !document.querySelector('symbol' + h))");
+    assert.deepEqual(missing, []);
+    assert.equal(await page.evaluate("document.querySelectorAll('#crd use').length >= 14"), true);
+    assert.equal(await page.evaluate("document.querySelector('.crd-title').title === document.querySelector('.crd-title').textContent"), true);
+  } finally { await page.close(); }
+});

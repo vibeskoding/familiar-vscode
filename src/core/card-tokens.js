@@ -8,21 +8,35 @@ const SIZES = Object.freeze({
   'crd-preview-height': '120px',
   // The region above the composer takes at most this much of the panel; longer lists scroll (ours).
   'crd-region-max-height': '45vh',
-  'crd-radius': '8px',
+  // LC-065: radius 9, one pixel accent border; LC-066: rows 25 high, selected row radius 5; LC-175: bar 32 high, radius 8; LC-177: collapsed line 28 high.
+  'crd-radius': '9px',
+  'crd-option-radius': '5px',
+  'crd-bar-radius': '8px',
+  'crd-bar-height': '32px',
+  'crd-button-height': '24px',
+  'crd-line-height': '28px',
+  'crd-head-glyph-size': '16px',
+  'crd-state-glyph-size': '14px',
+  'crd-small-glyph-size': '12px',
   'crd-pad': '12px',
   'crd-gap': '8px',
-  'crd-option-height': '28px',
+  'crd-option-height': '25px',
   'crd-small-size': '12px',
   'crd-chip-pad': '4px',
   'crd-dot-size': '8px',
   'crd-icon-size': '16px',
   'crd-border-width': '1px',
+  // Scrollbars of the card region and its code blocks (LC-006): 5 wide, a rounded thumb, no arrows and no track.
+  'crd-scrollbar-width': '5px',
+  'crd-scrollbar-radius': '3px',
+  'crd-fold-glyph-size': '12px',
   'crd-mono-family': 'var(--vscode-editor-font-family)',
 });
 
 const COLOURS = Object.freeze({
   'crd-bg': 'var(--vscode-editorWidget-background)',
-  'crd-border': 'var(--vscode-editorWidget-border)',
+  'crd-border': 'var(--vscode-focusBorder)',
+  'crd-bar-border': 'var(--vscode-editorWidget-border)',
   'crd-warn': 'var(--vscode-editorWarning-foreground)',
   'crd-danger': 'var(--vscode-errorForeground)',
   'crd-code-bg': 'var(--vscode-textCodeBlock-background)',
@@ -37,6 +51,10 @@ const COLOURS = Object.freeze({
   'crd-input-fg': 'var(--vscode-input-foreground)',
   'crd-input-border': 'var(--vscode-input-border, var(--vscode-editorWidget-border))',
   'crd-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
+  'crd-added-bg': 'var(--vscode-diffEditor-insertedLineBackground)',
+  'crd-removed-bg': 'var(--vscode-diffEditor-removedLineBackground)',
+  'crd-scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'crd-scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'crd-removed': 'var(--vscode-gitDecoration-deletedResourceForeground)',
 });
 

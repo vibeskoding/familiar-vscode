@@ -16,6 +16,35 @@
   font-size: var(--familiar-crd-small-size);
 }
 
+.crd-list::-webkit-scrollbar,
+.crd-input::-webkit-scrollbar,
+.crd-preview::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+  height: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-list::-webkit-scrollbar-track,
+.crd-input::-webkit-scrollbar-track,
+.crd-preview::-webkit-scrollbar-track,
+.crd-list::-webkit-scrollbar-corner,
+.crd-input::-webkit-scrollbar-corner,
+.crd-preview::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.crd-list::-webkit-scrollbar-thumb,
+.crd-input::-webkit-scrollbar-thumb,
+.crd-preview::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
+.crd-list::-webkit-scrollbar-thumb:hover,
+.crd-input::-webkit-scrollbar-thumb:hover,
+.crd-preview::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-crd-scrollbar-thumb-hover);
+}
+
 .crd-list {
   position: relative;
   display: flex;
@@ -39,17 +68,74 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-.crd-title {
+/* One-line header: the tool glyph, the title and, at the right, the sending mark (LC-065, LC-176). */
+.crd-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-crd-gap);
   margin: 0 0 var(--familiar-crd-gap);
+}
+
+.crd-glyph {
+  flex: none;
+  width: var(--familiar-crd-head-glyph-size);
+  height: var(--familiar-crd-head-glyph-size);
+  fill: currentColor;
+}
+
+.crd-file {
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+}
+
+.crd-fold {
+  flex: none;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--familiar-icon);
+  cursor: pointer;
+}
+
+.crd-fold:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.crd-fold-glyph {
+  width: var(--familiar-crd-fold-glyph-size);
+  height: var(--familiar-crd-fold-glyph-size);
+  transition: none;
+}
+
+.crd-fold[aria-expanded="false"] .crd-fold-glyph {
+  rotate: -90deg;
+}
+
+/* A folded card keeps its header only. */
+.crd-card[data-folded] > :not(.crd-head) {
+  display: none;
+}
+
+.crd-tool {
+  color: var(--familiar-icon);
+}
+
+.crd-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: var(--familiar-font-size);
   font-weight: 600;
-  overflow-wrap: anywhere;
 }
 
 .crd-meta {
   display: flex;
   gap: var(--familiar-crd-gap);
-  margin: 0 0 var(--familiar-crd-gap);
+  margin: 0 0 var(--familiar-crd-chip-pad);
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
   overflow-wrap: anywhere;
@@ -70,23 +156,34 @@
 .crd-preview {
   box-sizing: border-box;
   margin: 0 0 var(--familiar-crd-gap);
-  padding: var(--familiar-crd-gap);
+  padding: calc(var(--familiar-crd-gap) - var(--familiar-crd-chip-pad) / 2) var(--familiar-crd-gap);
   overflow: auto;
-  border-radius: var(--familiar-crd-chip-pad);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-option-radius);
   background: var(--familiar-crd-code-bg);
-  font-family: var(--familiar-crd-mono-family);
-  font-size: var(--familiar-crd-small-size);
+  font-family: var(--familiar-code-font);
+  font-size: var(--familiar-tx-code-size);
+  line-height: var(--familiar-tx-code-line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
 }
 
 .crd-input {
+  margin-bottom: var(--familiar-crd-gap);
   max-height: var(--familiar-crd-input-height);
 }
 
 .crd-preview {
   max-height: var(--familiar-crd-preview-height);
+}
+
+.crd-row[data-k="+"] {
+  background: var(--familiar-crd-added-bg);
+}
+
+.crd-row[data-k="-"] {
+  background: var(--familiar-crd-removed-bg);
 }
 
 .crd-row[data-k="+"] .crd-mark {
@@ -140,7 +237,6 @@
 .crd-options {
   display: flex;
   flex-direction: column;
-  gap: var(--familiar-crd-chip-pad);
 }
 
 .crd-option,
@@ -152,7 +248,7 @@
   min-height: var(--familiar-crd-option-height);
   padding: 0 var(--familiar-crd-gap);
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-option-border);
-  border-radius: var(--familiar-crd-chip-pad);
+  border-radius: var(--familiar-crd-option-radius);
   background: transparent;
   color: var(--familiar-fg);
   font-family: inherit;
@@ -163,6 +259,40 @@
 
 .crd-option {
   width: 100%;
+  border-color: transparent;
+}
+
+/* The row that has the focus is the selected row: filled with the primary button role (LC-066). */
+/* With no row focused, the first row is the selected one (LC-066). */
+.crd-options:not(:focus-within) .crd-option:first-child:not(:disabled),
+.crd-option:focus-visible:not(:disabled) {
+  border-color: var(--familiar-crd-primary-bg);
+  background: var(--familiar-crd-primary-bg);
+  color: var(--familiar-crd-primary-fg);
+  outline: var(--familiar-focus-width) solid transparent;
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-num,
+.crd-option:focus-visible .crd-num {
+  color: inherit;
+}
+
+.crd-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The Esc hint at the right of the decline row. */
+.crd-esc {
+  flex: none;
+  color: var(--familiar-muted);
+  font-family: inherit;
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-options:not(:focus-within) .crd-option:first-child .crd-esc,
+.crd-option:focus-visible .crd-esc {
+  color: inherit;
 }
 
 .crd-option:hover:not(:disabled),
@@ -227,11 +357,23 @@
   margin-top: 0;
 }
 
-.crd-hint,
-.crd-sending {
+.crd-hint {
   margin: var(--familiar-crd-gap) 0 0;
   color: var(--familiar-muted);
   font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-crd-chip-pad);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+}
+
+.crd-sending .crd-glyph {
+  width: var(--familiar-crd-small-glyph-size);
+  height: var(--familiar-crd-small-glyph-size);
 }
 
 .crd-error {
@@ -288,11 +430,12 @@
   gap: var(--familiar-crd-gap);
   box-sizing: border-box;
   width: 100%;
-  min-height: var(--familiar-crd-option-height);
+  min-height: var(--familiar-crd-line-height);
   padding: 0 var(--familiar-crd-gap);
   border: 0;
+  border-radius: var(--familiar-crd-chip-pad);
   background: transparent;
-  color: var(--familiar-fg);
+  color: var(--familiar-muted);
   font-family: inherit;
   font-size: inherit;
   text-align: start;
@@ -303,20 +446,9 @@
   background: var(--familiar-crd-option-hover);
 }
 
-.crd-state-dot {
-  flex: none;
-  width: var(--familiar-crd-dot-size);
-  height: var(--familiar-crd-dot-size);
-  border-radius: 50%;
-  background: var(--familiar-muted);
-}
-
-.crd-done[data-state="answered"] .crd-state-dot {
-  background: var(--familiar-crd-added);
-}
-
-.crd-done[data-state="expired"] .crd-state-dot {
-  background: var(--familiar-crd-warn);
+.crd-state {
+  width: var(--familiar-crd-state-glyph-size);
+  height: var(--familiar-crd-state-glyph-size);
 }
 
 .crd-subject {
@@ -326,6 +458,10 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--familiar-muted);
+}
+
+.crd-outcome {
+  flex: none;
 }
 
 .crd-time {
@@ -343,11 +479,20 @@
   display: flex;
   align-items: center;
   gap: var(--familiar-crd-gap);
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  min-height: var(--familiar-crd-bar-height);
   margin-top: var(--familiar-crd-gap);
-  padding: var(--familiar-crd-chip-pad) var(--familiar-crd-gap);
-  border: var(--familiar-crd-border-width) solid var(--familiar-crd-border);
-  border-radius: var(--familiar-crd-radius);
+  padding: 0 var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
+  border-radius: var(--familiar-crd-bar-radius);
   background: var(--familiar-crd-bg);
+}
+
+.crd-bar .crd-btn {
+  min-height: var(--familiar-crd-button-height);
 }
 
 .crd-dot {
@@ -360,6 +505,7 @@
 
 .crd-bar-text {
   flex: 1 1 auto;
+  font-weight: 600;
 }
 
 .crd-live {

@@ -33,6 +33,7 @@ test('permission card for a command: title, the verbatim command, the risk hints
 test('permission card for an edit: file, folder, added count, preview and four choices with edit freely second', () => {
   const view = model.present(make(2, 'Write', { file_path: path.join(CWD, 'notes.md'), content: 'a\nb\nc\n' }));
   assert.equal(view.title, 'Make this change to notes.md?');
+  assert.equal(view.toolName, 'Write', 'the page picks the header glyph from the tool');
   assert.deepEqual(view.meta, { file: 'notes.md', folder: CWD, added: '+3' });
   assert.deepEqual(view.preview.rows.map((r) => `${r.k}${r.text}`), ['+a', '+b', '+c']);
   assert.deepEqual(view.options.map((o) => o.key), ['once', 'session', 'no', 'tell']);

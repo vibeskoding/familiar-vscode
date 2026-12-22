@@ -20,6 +20,8 @@
   const NOTICES = { terminal: 'card.notice.terminal', bypass: 'card.notice.bypass' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
+  /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */
+  const folded = new Set();
   let notice = 'none';
   let barShown = false;
 
@@ -41,6 +43,39 @@
     }
     return parent;
   }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
+  const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+  const NET_TOOLS = ['WebFetch', 'WebSearch'];
+
+  /** A decorative glyph from the page's icon sprite (`ci-<name>`); it never carries a name of its own. */
+  function glyph(name, cls) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', cls ? `crd-glyph ${cls}` : 'crd-glyph');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS(SVG_NS, 'use');
+    use.setAttribute('href', `#ci-${name}`);
+    svg.append(use);
+    return svg;
+  }
+
+  /** The tool glyph of a card header: the kind decides for a question and a plan, the tool for a permission request. */
+  function toolGlyph(card) {
+    if (card.kind === 'question') return 'question';
+    if (card.kind === 'plan') return 'checklist';
+    if (card.terminalOnly) return 'terminal';
+    const tool = text(card.toolName);
+    if (tool === 'Bash') return 'terminal-cmd';
+    if (EDIT_TOOLS.includes(tool) || card.canOpen === true) return 'edit';
+    if (READ_TOOLS.includes(tool)) return 'search';
+    if (NET_TOOLS.includes(tool)) return 'globe';
+    return 'tools';
+  }
+
+  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history' };
 
   const list = (value) => (Array.isArray(value) ? value : []);
   const text = (value) => (typeof value === 'string' ? value : '');
@@ -104,6 +139,45 @@
     return [h('p', { cls: 'crd-risk' }, [mark, h('span', { text: risks.join(' · ') })])];
   }
 
+  /** One header line: the tool glyph and the title, and at the right the "Sending…" mark while a choice is on its way (LC-176). */
+  function head(card) {
+    const title = h('h3', { cls: 'crd-title', attrs: { title: card.title } });
+    titleParts(title, card);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), title]);
+    if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
+    return row;
+  }
+
+  /** The title as text, with the file name of an edit in monospace (LC-065); the name is found in the title, never added to it. */
+  function titleParts(title, card) {
+    const file = isObject(card.meta) ? text(card.meta.file) : '';
+    const at = file ? card.title.indexOf(file) : -1;
+    if (at < 0) {
+      title.textContent = card.title;
+      return;
+    }
+    title.append(document.createTextNode(card.title.slice(0, at)), h('code', { cls: 'crd-file', text: file }), document.createTextNode(card.title.slice(at + file.length)));
+  }
+
+  /** The chevron at the right of an open card's header: folds the card to its header and back (LC-065). */
+  function foldButton(card, node) {
+    const open = !folded.has(card.id);
+    const toggle = button('', 'crd-fold', () => {
+      const now = node.hasAttribute('data-folded');
+      if (now) {
+        node.removeAttribute('data-folded');
+        folded.delete(card.id);
+      } else {
+        node.setAttribute('data-folded', '');
+        folded.add(card.id);
+      }
+      toggle.setAttribute('aria-expanded', String(now));
+    }, { 'aria-label': t('card.details'), 'aria-expanded': String(open) });
+    toggle.append(glyph('chevron-down', 'crd-fold-glyph'));
+    if (!open) node.setAttribute('data-folded', '');
+    return toggle;
+  }
+
   function metaLine(card) {
     const meta = card.meta;
     if (!isObject(meta)) return [];
@@ -145,10 +219,14 @@
         } else choose(card, node, option.key);
       }, { 'data-key': option.key });
       item.append(h('span', { cls: 'crd-num', text: String(index + 1) }), h('span', { cls: 'crd-option-label', text: option.label }));
+      if (option.key === 'no') {
+        item.append(h('kbd', { cls: 'crd-esc', text: t('card.esc'), attrs: { 'aria-hidden': 'true' } }));
+        item.setAttribute('aria-keyshortcuts', 'Escape');
+      }
       item.disabled = busy;
       return item;
     });
-    out.push(h('div', { cls: 'crd-options', attrs: { role: 'group' } }, items), note.row, h('p', { cls: 'crd-hint', text: t('card.esc') }));
+    out.push(h('div', { cls: 'crd-options', attrs: { role: 'group' } }, items), note.row, h('p', { cls: 'crd-hint', text: t('card.keys', { range: options.length > 1 ? `1-${options.length}` : '1' }) }));
     node.addEventListener('keydown', (event) => {
       if (event.target === note.field) {
         if (event.key === 'Escape') {
@@ -175,11 +253,11 @@
       const group = h('fieldset', { cls: 'crd-question' }, [h('legend', { cls: 'crd-legend', text: text(q.question) })]);
       if (text(q.header)) group.prepend(h('div', { cls: 'crd-header-chip', text: text(q.header) }));
       const boxes = [];
-      list(q.options).forEach((o) => {
+      list(q.options).forEach((o, oi) => {
         const input = h('input', { attrs: { type: q.multi === true ? 'checkbox' : 'radio', name: `q${qi}` } });
         input.disabled = busy;
         boxes.push(input);
-        const label = h('label', { cls: 'crd-choice' }, [input, h('span', { cls: 'crd-choice-text' }, [h('span', { text: isObject(o) ? text(o.label) : '' }), h('span', { cls: 'crd-choice-desc', text: isObject(o) ? text(o.description) : '' })])]);
+        const label = h('label', { cls: 'crd-choice' }, [h('span', { cls: 'crd-num', text: String(oi + 1) }), input, h('span', { cls: 'crd-choice-text' }, [h('span', { text: isObject(o) ? text(o.label) : '' }), h('span', { cls: 'crd-choice-desc', text: isObject(o) ? text(o.description) : '' })])]);
         group.append(label);
       });
       const other = h('input', { cls: 'crd-other', attrs: { type: 'text', maxlength: '2000', placeholder: t('card.q.other'), 'aria-label': t('card.q.other') } });
@@ -226,16 +304,17 @@
   function openCard(card) {
     const busy = card.state !== 'pending';
     const node = h('article', { cls: 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
-    node.append(h('h3', { cls: 'crd-title', text: card.title }));
+    const header = head(card);
+    if (!card.terminalOnly) header.append(foldButton(card, node));
+    node.append(header);
     if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
     else {
-      node.append(...metaLine(card), ...inputBlock(card), ...fieldBlocks(card));
+      node.append(...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
       if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
       node.append(...editActions(card), ...riskLine(card));
       const body = card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
       node.append(...body(card, node, busy));
     }
-    if (card.state === 'sending') node.append(h('p', { cls: 'crd-sending', text: t('card.state.sending') }));
     if (card.state === 'notSent') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t('card.state.failed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
     }
@@ -245,7 +324,7 @@
   /** The original card, read-only: what it asked, and nothing to press. */
   function readOnlyCard(card) {
     const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(h('h3', { cls: 'crd-title', text: card.title }), ...metaLine(card), ...inputBlock(card), ...fieldBlocks(card));
+    node.append(head(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
@@ -259,7 +338,7 @@
     const { card } = entry;
     const wrap = h('div', { cls: 'crd-done', attrs: { 'data-id': card.id, 'data-state': card.state } });
     const line = h('button', { cls: 'crd-line', attrs: { type: 'button', 'aria-expanded': String(entry.open), title: t('card.state.show') } }, [
-      h('span', { cls: 'crd-state-dot', attrs: { 'aria-hidden': 'true' } }),
+      glyph(STATE_GLYPHS[card.state] || 'info', 'crd-state'),
       h('span', { cls: 'crd-outcome', text: text(card.outcome) }),
       h('span', { cls: 'crd-subject', text: text(card.subject) }),
       h('span', { cls: 'crd-time', text: clock(Number.isFinite(card.resolvedAt) ? card.resolvedAt : card.t) }),
@@ -303,7 +382,7 @@
     const first = open[0];
     if (!first || !first.node) return;
     el.list.scrollTop = first.node.offsetTop;
-    const control = first.node.querySelector('button, input, textarea');
+    const control = first.node.querySelector('button:not(.crd-fold), input, textarea');
     if (control) control.focus();
     refresh();
   }

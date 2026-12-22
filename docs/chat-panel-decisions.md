@@ -232,6 +232,14 @@ No lease, no folder, a folder that is a link or owned by someone else, a request
 
 The page sends `card.answer` with a choice, a note, or two flat strings for a question (`picks`, `others`); the host checks them against the request it stored and builds the JSON. "Allow and edit freely for this session" exists only for edit tools and is `setMode acceptEdits` for the session; no "always allow" rule is built from `permission_suggestions` (the contract's four choices have none). Free text is cleaned of controls, bidi and tag characters and capped at 2,000 characters.
 
+### E5-6. The user sees every field of what they allow (2026-12-22, contract M-16)
+
+A permission card lists, under the input line, every `tool_input` key that the line and the preview do not show (`run_in_background`, `replace_all`, `description`, an `offset`), verbatim and under the key's own name, with control and bidi characters as chips. The key names are the agent's text too and are drawn the same way. These fields count toward the 200,000 character display limit; over it the card is terminal-only and says it is too large. An edit's preview stays short (60 lines of 300 characters, 50 edits); when anything is cut the card says so and offers "Open in editor" (the whole change, every old and new text and every other field, hidden characters written as `U+XXXX`) and "Open terminal". "Open in editor" is offered for every edit tool. The message `card.plan.open` became `card.open` (a plan, or an edit request).
+
+### E5-7. The Windows hook runs the editor's own program (2026-12-22)
+
+On Windows the hook command is `process.execPath` with `ELECTRON_RUN_AS_NODE=1` in the session's settings `env`, never a bare `node` that the search path could resolve to another program. If the editor was updated and the path is gone, the hook cannot start (a non-blocking error) and the terminal dialog stays. Not run on Windows here: unit tests cover the command and the env only.
+
 ### E5-5. Where a card shows (2026-12-22)
 
 The cards sit in their own region directly above the composer (with the Needs you bar below them), not inside the transcript. The transcript belongs to E3; an inline card needs a hook in its list. A pending card in that region is out of view only when the region itself scrolls (more cards than fit in 45 % of the panel).
@@ -240,7 +248,7 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 | Id | Item | Owner and when |
 |---|---|---|
-| O-E5-1 | The session starter (E7) must call `cards.sessionSettings(key)` and pass `args` to the CLI. `key` should be the session id (start with `--session-id <uuid>`), so a restored tab finds its folder; with a draft id as key the tab finds it only while the draft id is in its state. | E7 |
+| O-E5-1 | **Closed (2026-12-22).** New session (`panel-sessions.js`) starts the draft's session with `--settings <file>` made for the draft id. `--bg` ignores `--session-id` (checked on CLI 2.1.348), so `cards.adopt` links the session id the CLI picked to that folder (`<storage>/hook/bind/<sessionId>`), which a reload finds again. | E7 |
 | O-E5-2 | Cards exist only when the CLI would prompt. In `acceptEdits`, `auto`, `bypassPermissions` or with allow rules there is no `PermissionRequest` (SPK-P3 R-MODE); the panel shows "No approvals needed in this mode" from the mode the hook reports. | E9 re-check |
 | O-E5-3 | Left and right arrows to change where an approval is saved (FC-CRD-03) are not built: the CLI's permission suggestions are not used (E5-4). | product decision |
 | O-E5-4 | What the hook does when the CLI ends it (terminal Esc: SIGTERM and an `Interrupt` event; terminal Enter: no signal, a post-tool event) is observed on CLI 2.1.348, not documented. | E9 contract test |

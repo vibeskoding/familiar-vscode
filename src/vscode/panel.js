@@ -131,7 +131,7 @@ class ChatPanels {
       entries: this.entries,
       claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
       cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
-      enabled: () => vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
       pidOf: (entry) => {
         const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
         return row && row.pid;

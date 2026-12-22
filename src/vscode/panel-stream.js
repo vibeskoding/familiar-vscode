@@ -5,6 +5,7 @@
 // reader has the size of the session's terminal, so no other terminal changes. The transcript stays the authority: a record replaces the
 // preview in the same message that carries it (panel-transcript.js). Where the screen cannot be read with confidence the panel shows what
 // it showed without this.
+const os = require('os');
 const { Terminal } = require('@xterm/headless');
 const host = require('../core/host');
 const ids = require('../core/ids');
@@ -92,7 +93,8 @@ class PanelStream {
         this.onEnd(entry, stream);
         return;
       }
-      stream.screen = new this.Screen({ launch, Terminal, cwd: entry.state.cwd, onReply: (text) => this.onReply(entry, stream, text), onEnd: () => this.onEnd(entry, stream) });
+      // The home folder: an attach needs no project, so no project's settings are read for it.
+      stream.screen = new this.Screen({ launch, Terminal, cwd: os.homedir(), onReply: (text) => this.onReply(entry, stream, text), onEnd: () => this.onEnd(entry, stream) });
       stream.screen.start();
       stream.life = setTimeout(() => this.replace(entry, stream), this.lifeMs);
       stream.sizeTimer = setInterval(() => this.checkSize(entry, stream, size), this.sizeMs);

@@ -4,8 +4,9 @@
 
 /** Recorded replies kept for the comparison: the last ones of the conversation, far more than a screen holds. */
 const KEPT = 12;
-/** Characters of the start of a screen block that must be found in a record. */
+/** Characters of the start of a screen block that must be found in a record, and how much of the block is folded to get them. */
 const HEAD_CHARS = 48;
+const HEAD_SOURCE_CHARS = 400;
 /** The preview turns off for the session when more than this share of the last replies differ from the record that followed. */
 const WINDOW = 20;
 const MAX_MISMATCH_RATE = 0.05;
@@ -27,7 +28,7 @@ class RecordedReplies {
 
   /** True when a record holds the start of `screen` (or the screen text has no letters to compare). */
   covers(screen) {
-    const head = fold(screen).slice(0, HEAD_CHARS);
+    const head = fold(screen.slice(0, HEAD_SOURCE_CHARS)).slice(0, HEAD_CHARS);
     return !head || this.folded.some((record) => record.includes(head));
   }
 

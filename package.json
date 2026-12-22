@@ -1221,7 +1221,7 @@
     "colors": [
       {
         "id": "familiar.otherFolder",
-        "description": "Bullet of a Claude session whose folder is not open in this window and does not overlap it.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF9A1F",
           "light": "#E86A00",
@@ -1231,7 +1231,7 @@
       },
       {
         "id": "familiar.needsInput",
-        "description": "Bullet of a Claude session that waits for your input.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#E8C200",
           "light": "#946B00",
@@ -1241,7 +1241,7 @@
       },
       {
         "id": "familiar.failed",
-        "description": "Bullet of a Claude session that stopped or failed.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF3B3B",
           "light": "#E00000",

@@ -349,7 +349,7 @@ test('a session with a tab in the Familiar panel is marked in its tooltip and sc
     const after = await find();
     assert.match(after.tooltip.value, /Familiar panel:\*\* open(&nbsp;| )in(&nbsp;| )this(&nbsp;| )window/);
     assert.match(after.accessibilityInformation.label, /open in Familiar panel/);
-    assert.deepEqual([after.iconPath.id, after.iconPath.color.id], [before.iconPath.id, before.iconPath.color.id], 'the state bullet does not change');
+    assert.equal(after.iconPath.dark.fsPath, before.iconPath.dark.fsPath, 'the bullet does not change');
     assert.doesNotMatch(before.description, /\bFamiliar\b/);
     assert.match(after.description, /\bFamiliar$/, 'the row says so in a word, not by colour');
     const panel = t.run.fake.state.panels[0];
@@ -390,7 +390,7 @@ test('a project folder that holds a session with a tab in the Familiar panel sho
 test('the state label of the official panel says so: "In Claude Code panel"', () => {
   const { model } = require('../../src/core');
   assert.equal(model.STATES.panel.label, 'In Claude Code panel');
-  assert.deepEqual(model.stateCounts([{ inPanel: true, sessionId: sid(9) }]), [['in Claude Code panel', 1]]);
+  assert.deepEqual(model.stateCounts([{ inPanel: true, sessionId: sid(9) }]), [['idle', 1]]);
 });
 
 // ---------- New Session ----------

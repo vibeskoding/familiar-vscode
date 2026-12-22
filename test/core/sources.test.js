@@ -468,3 +468,21 @@ test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and l
   fail = false;
   assert.deepEqual(await src.listLight({ maxAgeMs: 5000 }), []);
 });
+
+test('a row of a forked conversation carries forkedFrom from the head of its transcript; others and empty chats do not', async () => {
+  const configDir = h.tempDir('forks-');
+  const cwd = path.join(configDir, 'work');
+  const [parent, child, plain] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+  const dir = path.join(configDir, 'projects', model.encodeProjectDir(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${child}.jsonl`), `${JSON.stringify({ type: 'attachment', forkedFrom: { sessionId: parent } })}\n`);
+  fs.writeFileSync(path.join(dir, `${plain}.jsonl`), `${JSON.stringify({ type: 'user' })}\n`);
+  const source = new sources.AgentsSource(() => 'claude', { configDir });
+  const row = (sessionId) => source.withForks({ sessionId, cwd });
+  assert.deepEqual((await row(child)).forkedFrom, [parent]);
+  assert.deepEqual((await row(child)).forkedFrom, [parent], 'kept');
+  assert.equal('forkedFrom' in (await row(plain)), false);
+  assert.equal('forkedFrom' in (await row(parent)), false, 'no transcript');
+  source.forgetForksNotIn([{ sessionId: plain }]);
+  assert.deepEqual([...source.forks.keys()], [plain]);
+});

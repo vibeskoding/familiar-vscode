@@ -4,19 +4,17 @@ What each colour in Familiar means. Only colours that carry meaning are listed. 
 
 ## Sessions view (Projects, Background, Archived)
 
-The bullet colour is the state; the shape shows the process (a full dot runs, a ring has stopped). See also the [bullet legend](guide.md#bullet-legend).
+The bullet colour is the status; the shape shows where the folder lies and whether the conversation was forked. See also the [bullet legend](guide.md#bullet-legend).
 
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
-| Yellow | `#E8C200` | Session bullet | Needs your input (a permission, question or plan is waiting) | `familiar.needsInput`, `package.json:1200`, `src/core/model.js:23` |
-| Amber, turning ring | `#FF9A1F` | Session bullet | Working | `media/working-dark.svg`, `src/core/model.js:25` |
-| Blue | theme `charts.blue` (default `#59a4f9`) | Session bullet | Open in the Claude Code panel | `src/core/model.js:22` |
-| Green | theme `charts.green` (default `#89D185`) | Session bullet | Completed | `src/core/model.js:26` |
-| Red | `#FF3B3B` | Session bullet | Stopped or failed | `familiar.failed`, `package.json:1210`, `src/core/model.js:27` |
-| White | theme `foreground` | Session bullet | Saved conversation, or one you interrupted (the word "interrupted" tells them apart) | `src/core/model.js:28-29` |
-| Grey | theme `descriptionForeground` | Session bullet | Rewound or forked original | `src/core/model.js:30` |
-| Bright orange | `#FF9A1F` | Session bullet (Chat Panel group, Search) | Folder not open in this window | `familiar.otherFolder`, `package.json:1190`, `src/core/model.js:80` |
-| Purple | theme `charts.purple` (default `#B180D7`) | Session bullet (Chat Panel group, Search) | Folder contains this window's folder | `src/core/model.js:81` |
+| Purple | `#8B6CF0` (light `#6A45D9`) | Session bullet | Idle | `tools/status-icons/generate.js` |
+| Orange, turning arc | `#F27B21` (light `#B85A00`) | Session bullet | Running | `tools/status-icons/generate.js` |
+| Yellow | `#EBC000` (light `#8A6D00`) | Session bullet | Needs input | `tools/status-icons/generate.js` |
+| Green | `#40A34D` (light `#1E7A32`) | Session bullet | Done | `tools/status-icons/generate.js` |
+| Red | `#E24C4B` (light `#C62828`) | Session bullet | Killed | `tools/status-icons/generate.js` |
+| Grey | `#8E8E8E` (light `#6B6B6B`) | Session bullet | Archived | `tools/status-icons/generate.js` |
+| Blue | `#3794FF` (light `#005FB8`) | Dot on the icon of a Familiar chat panel tab | That session needs input | `media/chat-panel-needs-dark.svg` |
 
 ## Chat panel tab
 

@@ -1,6 +1,6 @@
 'use strict';
 // The "needs you" badge of a chat panel tab. Visual Studio Code gives a webview tab no badge, so it is built from what the API allows: the tab's
-// icon (the mascot with a dot in the colour of a needs-input row in the sessions view, `familiar.needsInput`) and its title (a leading dot and the
+// icon (the mascot with a blue dot: the only blue status mark of the extension, owner 2026-12-22; a needs-input row is yellow) and its title (a leading dot and the
 // state in words, since the title is also the tab's accessible name and a glyph alone is not announced reliably). Three sources can need the user:
 //   cards   a request is open (a permission, question or plan card, the key route, the read-only terminal card),
 //   waiting the session's agents row says it waits for an answer (`waitingFor`, `status: "waiting"`, or the blocked kind),

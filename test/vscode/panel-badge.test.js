@@ -190,11 +190,9 @@ test('a restored tab of a session that does not wait shows the plain mark', asyn
 
 // ---- the icons ----
 
-const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
-const needsInput = manifest.contributes.colors.find((c) => c.id === 'familiar.needsInput').defaults;
 
-for (const [name, mascot, dot] of [['dark', '#FF9A1F', needsInput.dark], ['light', '#E86A00', needsInput.light]]) {
-  test(`chat-panel-needs-${name}.svg: small, valid, no script or reference, mascot ${mascot}, dot ${dot} (familiar.needsInput)`, () => {
+for (const [name, mascot, dot] of [['dark', '#FF9A1F', '#3794FF'], ['light', '#E86A00', '#005FB8']]) {
+  test(`chat-panel-needs-${name}.svg: small, valid, no script or reference, mascot ${mascot}, blue dot ${dot}`, () => {
     const svg = fs.readFileSync(media(`chat-panel-needs-${name}.svg`), 'utf8');
     assert.ok(Buffer.byteLength(svg) < 1024, `${Buffer.byteLength(svg)} bytes`);
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24" width="16" height="16">[\s\S]*<\/svg>\n?$/);

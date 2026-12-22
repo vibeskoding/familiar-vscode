@@ -6,6 +6,7 @@ const path = require('path');
 const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
+const { forkParentsIn } = require('./projects');
 const { SingleFlight } = require('./util');
 
 const TAIL_BYTES = 262144;
@@ -71,6 +72,7 @@ class AgentsSource {
     this.last = undefined;
     this.lastLight = undefined;
     this.jobs = new Map();
+    this.forks = new Map();
     this.flight = new SingleFlight();
   }
 
@@ -126,7 +128,8 @@ class AgentsSource {
     const marked = raw.map((s) => (failed ? { ...this.mark(s, table, others), panelUnknown: true } : this.mark(s, table, others)));
     const rows = model.withHiddenJobs(marked, model.dedupeBySession(marked));
     this.forgetJobsNotIn(rows);
-    const result = await Promise.all(rows.map(async (s) => this.withLastActivity(await this.enrich(s))));
+    const result = await Promise.all(rows.map(async (s) => this.withForks(await this.withLastActivity(await this.enrich(s)))));
+    this.forgetForksNotIn(result);
     this.last = { at: this.clock(), startedAt, rows: result };
     return result;
   }
@@ -182,6 +185,30 @@ class AgentsSource {
     } catch (e) {
       return e && (e.code === 'ENOENT' || e.code === 'ENOTDIR') ? { ...s, empty: true } : s;
     }
+  }
+
+  /**
+   * Add `forkedFrom` to a row whose transcript was forked from another conversation (the rows of `claude agents` do not say
+   * so). The marks are copied records at the start of the file, so one bounded head read per session settles it for good.
+   * O(sessions) map lookups; O(HEAD_BYTES) per session seen for the first time.
+   */
+  async withForks(s) {
+    if (s.empty) return s;
+    let parents = this.forks.get(s.sessionId);
+    if (!parents) {
+      const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+      const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
+      if (!head) return s;
+      parents = forkParentsIn(head, s.sessionId);
+      this.forks.set(s.sessionId, parents);
+    }
+    return parents.length ? { ...s, forkedFrom: parents } : s;
+  }
+
+  /** Drop the fork marks of sessions that are no longer listed. */
+  forgetForksNotIn(rows) {
+    const listed = new Set(rows.map((r) => r.sessionId));
+    for (const id of this.forks.keys()) if (!listed.has(id)) this.forks.delete(id);
   }
 
   /** Add `summary` and `updatedAt` from the job's state file, re-parsed only when it changed. */

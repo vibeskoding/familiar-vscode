@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><style>@keyframes t{to{transform:rotate(360deg)}}.a{transform-origin:8px 8px;animation:t 1.5s steps(30) infinite}@media(prefers-reduced-motion:reduce){.a{animation:none}}</style><path class="a" d="M4.05 6.56A4.2 4.2 0 0 1 12.14 8.73" fill="none" stroke="#B85A00" stroke-width="2.6"/></svg>

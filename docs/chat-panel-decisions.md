@@ -677,3 +677,7 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **While it runs.** The transcript shows a "Compacting conversation…" row with a sliding wavy line (the CLI's own wording, spike section 2); the context ring appears even below its threshold and turns; reduced motion stops both (the durations are tokens and go to zero). The footer fact `compacting` is true from the host's send until the boundary, so a compaction the CLI starts by itself cannot be shown before its boundary (no record exists at its start).
 
 **After an automatic compaction.** The failed message is not written into the CLI: it is held at the front of the queue (send now, edit, remove) before `/compact` is typed, and goes out when the compaction's boundary shows. A compaction that fails leaves it held: sending it by itself would fail again and compact again. `/compact` itself is typed as before.
+
+## Status bullets (owner, 2026-12-22)
+
+The owner's sheet replaces the bullet rule of 2026-12-19 and D3 of 2026-12-21. Colour is the status (idle purple, running orange, needs input yellow, done green, killed red, archived grey), shape is where the folder lies (open folder, below one, elsewhere) and whether the conversation was forked (`forkedFrom` in its transcript). "In Claude Code panel" keeps its state key and words but has no colour of its own. Blue is used by one status mark only: the dot on the icon of a Familiar panel tab whose session needs input.

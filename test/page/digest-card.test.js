@@ -257,6 +257,19 @@ test('many items page by 20 with Show more, the page asks the host for the keys 
   }
 });
 
+test('a row that says it changed (a queued click landed after the item changed) keeps its buttons and shows the line', { skip }, async () => {
+  const { page, sent, ids, done } = await open((tr) => [tr.text(fence(BLOCK))]);
+  try {
+    await watch(page, sent);
+    await state(page, rows(ids[0], { 'q:O-4': { stale: true } }));
+    await page.waitFor("document.querySelector('.dgs-card [data-act=opt]')", { what: 'the options' });
+    assert.match(await evaluate(page, "document.querySelector('.dgs-card [data-key=\"q:O-4\"]').textContent"), /This changed\. Review it again\./);
+    assert.equal(await count(page, '.dgs-card [data-key="q:O-4"] [data-act=opt]'), 2);
+  } finally {
+    await done();
+  }
+});
+
 test('keyboard: one tab stop on the option set, arrows move it, Enter activates; the focus ring shows', { skip }, async () => {
   const { page, sent, ids, done } = await open((tr) => [tr.text(fence(BLOCK))]);
   try {

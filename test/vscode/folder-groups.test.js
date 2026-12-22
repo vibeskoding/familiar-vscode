@@ -152,7 +152,9 @@ test('the toggle buttons switch the setting and the context key, and the tree fo
     await t.command('familiar.groupByCustom.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'custom');
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], true);
-    assert.deepEqual((await t.view('background').getChildren()).map((n) => n.label), ['Ungrouped']);
+    const flat = await t.view('background').getChildren();
+    assert.ok(flat.every((n) => n.session), 'no group of the user\'s own: no Ungrouped node');
+    assert.equal(flat.length, 6);
     await t.command('familiar.groupByFolder.background');
     assert.equal(t.run.fake.state.userSettings['familiar.background.groupBy'], 'folder');
     assert.equal(t.run.fake.state.executed.filter((e) => e[0] === 'setContext' && e[1] === GROUPING_CONTEXT).at(-1)[2], false);

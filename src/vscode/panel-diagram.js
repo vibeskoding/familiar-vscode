@@ -29,14 +29,14 @@ class DiagramViewer {
 
   /** Handle the chat page's `diagram.open`; the container disposes this object. */
   register(router) {
-    router.on('diagram.open', (_entry, msg) => this.show(msg));
+    router.on('diagram.open', (entry, msg) => this.show(msg, entry.state.sessionId));
     return this;
   }
 
   /** Show `{ url, source }`. False, and nothing opens or changes, when the drawing is not one the chat page makes. */
-  show({ url, source }) {
+  show({ url, source }, owner) {
     if (!isDiagramUrl(url) || typeof source !== 'string') return false;
-    this.current = { url, source };
+    this.current = { url, source, owner };
     const title = diagramTitle(source, (key) => panelCopy.copy(key));
     if (this.panel) {
       this.panel.title = title;
@@ -64,6 +64,11 @@ class DiagramViewer {
       return false;
     }
     return true;
+  }
+
+  /** Close the viewer when what it shows belongs to session `sessionId`. */
+  closeOf(sessionId) {
+    if (this.current && this.current.owner === sessionId) this.dispose();
   }
 
   html(panel, title) {

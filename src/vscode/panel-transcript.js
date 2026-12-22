@@ -454,7 +454,7 @@ class Transcripts {
     const tx = this.current(entry, msg);
     if (!tx || !this.images) return;
     const count = await tx.session.imageCountOf(msg.item);
-    this.images.open({ n: msg.n, count, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
+    this.images.open({ n: msg.n, count, owner: entry.state.sessionId, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
   }
 
   async onCopy(entry, msg) {

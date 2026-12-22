@@ -1244,7 +1244,7 @@ class PanelComposer {
       const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === attachments.imageExtension(bytes));
       return mime ? { mime, data: bytes.toString('base64') } : undefined;
     };
-    this.images.open({ n, count: listed.length, load, back: () => {
+    this.images.open({ n, count: listed.length, load, owner: entry.state.sessionId, back: () => {
       if (entry.panel) entry.panel.reveal(undefined, false);
       this.panels.post(entry, panelProtocol.message('composer.focus'));
     } });

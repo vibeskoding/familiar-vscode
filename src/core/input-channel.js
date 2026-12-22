@@ -330,7 +330,7 @@ class InputChannel {
     if (!entry || entry.pinned) return;
     const known = this.known.get(sessionId);
     const needed = entry.command || (this.keepWhileWorking && (entry.expectWorking || (known && known.state === 'working')));
-    if (needed && !this.disposed && !entry.terminal.isClosed()) this.watch(sessionId);
+    if (needed && !this.disposed && (entry.command || !entry.terminal.isClosed())) this.watch(sessionId);
     else this.drop(sessionId);
   }
 
@@ -355,15 +355,22 @@ class InputChannel {
     const row = await this.row(sessionId, { maxAgeMs: WATCH_AGE_MS });
     const entry = this.sessions.get(sessionId);
     if (this.disposed || this.holds.get(sessionId) || !entry || entry.pinned) return;
-    if (entry.command && isDialog(row) && !entry.terminal.isClosed()) {
+    if (entry.command && isDialog(row)) {
       // The command the CLI had queued ran when the turn ended and opened its dialog: it is shown now, never left in the hidden terminal.
+      // The reader of the reply being written ends with the turn and takes this attach with it (core/attach-group.js): a new one is opened.
       const { clientId } = entry.command;
+      const { screen } = entry;
       entry.command = undefined;
       if (clientId) {
         this.delivery.seen(clientId);
         this.undrawn.delete(clientId);
       }
-      await this.using(sessionId, () => this.terminalStep(sessionId, entry));
+      await this.using(sessionId, async () => {
+        const got = await this.ensure(sessionId);
+        if (got.error) return;
+        got.entry.screen = screen;
+        await this.terminalStep(sessionId, got.entry);
+      });
       return;
     }
     const busy = row && (row.state === 'working' || isWaiting(row));
@@ -371,7 +378,8 @@ class InputChannel {
       entry.command.looks += 1;
       if (entry.command.looks >= QUEUED_DIALOG_LOOKS) entry.command = undefined;
     }
-    if ((busy || entry.command) && !entry.terminal.isClosed()) {
+    // A queued command is still looked for when its attach was ended: the dialog stays in the session.
+    if (entry.command || (busy && !entry.terminal.isClosed())) {
       entry.expectWorking = false;
       this.watch(sessionId);
     } else this.drop(sessionId);

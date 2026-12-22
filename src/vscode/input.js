@@ -70,7 +70,8 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
     channelTerminal.dispose();
     leave();
   };
-  leave = attachGroup.join(jobId, end);
+  let shown = false;
+  leave = attachGroup.join(jobId, end, () => shown);
   const check = async () => {
     const now = await sizeNow().catch(() => undefined);
     if (ended) return;
@@ -78,7 +79,13 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
     else end();
   };
   (timer = setTimeout(check, everyMs)).unref();
-  return { ...channelTerminal, dispose: end, isClosed: () => ended || channelTerminal.isClosed() };
+  return {
+    ...channelTerminal,
+    show: () => { shown = true; channelTerminal.show(); },
+    hide: () => { shown = false; channelTerminal.hide(); },
+    dispose: end,
+    isClosed: () => ended || channelTerminal.isClosed(),
+  };
 }
 
 class PanelInput {

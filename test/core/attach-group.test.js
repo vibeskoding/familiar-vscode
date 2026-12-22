@@ -19,3 +19,16 @@ test('when one attach of a job ends, the others of that job end once and no othe
   assert.equal(leaves.input(), 0, 'an attach ended with its group cannot end a later one');
   assert.equal(leaves.next(), 0);
 });
+
+test('an attach the user is looking at is not ended with the others, and leaves alone later', () => {
+  const ended = [];
+  let front = true;
+  const shown = join('j3', () => ended.push('shown'), () => front);
+  const reader = join('j3', () => ended.push('reader'));
+  assert.equal(reader(), 0);
+  assert.deepEqual(ended, []);
+  join('j3', () => ended.push('next'));
+  front = false;
+  assert.equal(shown(), 1);
+  assert.deepEqual(ended, ['next']);
+});

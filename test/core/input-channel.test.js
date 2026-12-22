@@ -1349,6 +1349,25 @@ test('a command queued behind a turn opens its screen when the turn ends, and th
   channel.dispose();
 });
 
+test('a queued command whose attach was ended with the reader at the turn end still shows its screen, through a new attach', async () => {
+  const { channel, log, world, timers, terminal } = setup({ state: 'working', registry: new Set(['usage']) });
+  world.dialogNoRecord = true;
+  await channel.send(SID, '/usage');
+  terminal.dispose();
+  world.row.state = 'done';
+  await fire(timers, WATCH);
+  world.row.waitingFor = 'dialog open';
+  world.closeDialogAfterPolls = 5;
+  await fire(timers, WATCH);
+  for (let i = 0; i < 50 && log.steps.length < 2; i += 1) await tick();
+  assert.deepEqual(log.steps, ['shown', 'returned']);
+  assert.equal(log.shown, 1);
+  assert.deepEqual(log.screens, ['/usage'], 'the panel is told which command the screen belongs to');
+  assert.equal(log.opened.length, 2, 'the ended attach is replaced, not written to again');
+  assert.deepEqual(log.writes, [paste('/usage')]);
+  channel.dispose();
+});
+
 test('a queued command that opens no screen lets its terminal go after the turn', async () => {
   const { channel, log, world, timers } = setup({ state: 'working', registry: new Set(['usage']) });
   await channel.send(SID, '/usage');

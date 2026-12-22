@@ -551,13 +551,13 @@ class Handoff {
   /**
    * Default action (click on a row, Open, a notification button, `familiar.open`): the Familiar panel of this window, whatever the
    * session's folder (this project, a folder below it, or one outside every open folder: no window is opened and no question asked).
-   * A session the Claude Code panel holds is not opened a second time (see `heldByClaudePanel`), nor one that runs where Familiar
-   * cannot identify it (`refuseUnidentified`); an empty chat has nothing to open. Never stops, starts or attaches anything itself.
+   * A session the Claude Code panel holds is not opened a second time (see `heldByClaudePanel`); an empty chat has nothing to open.
+   * A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens: its tab is read-only
+   * while the process holds it (FC-SES-06, FC-OPN-04, Q-11), so nothing is typed into it. Never stops, starts or attaches anything itself.
    */
   async open(s) {
     await this.claim(s);
     if (await this.heldByClaudePanel(s)) return;
-    if (await this.refuseUnidentified(s)) return;
     if (s.kind === 'background' && s.empty && !model.hasPid(s)) {
       await this.refuseEmpty(s);
       return;

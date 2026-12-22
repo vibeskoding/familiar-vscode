@@ -105,7 +105,7 @@
 }
 
 .crd-file {
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
 }
 
@@ -181,7 +181,7 @@
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
   border-radius: var(--familiar-crd-option-radius);
   background: var(--familiar-crd-code-bg);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
   white-space: pre-wrap;

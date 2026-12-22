@@ -12,8 +12,16 @@ body {
   overflow: hidden;
   color: var(--familiar-fg);
   background: var(--familiar-bg);
-  font-family: var(--familiar-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-font-size);
+}
+
+/* A control takes the user agent's own font unless told otherwise: every one draws in the stack of the page, at the size its rule sets. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 [hidden] {

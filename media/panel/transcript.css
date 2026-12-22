@@ -58,7 +58,7 @@
   overflow-anchor: none;
   /* Body text follows the host's chat font settings (LC-030). Assumption: these variables may be missing in older hosts (engine 1.94
      minimum, not verified); the editor font is then the fallback. */
-  font-family: var(--familiar-chat-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-chat-font-size);
   color: var(--familiar-text);
   line-height: var(--familiar-tx-body-line);
@@ -285,7 +285,7 @@
 }
 
 .bubble-text.slash {
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
 }
 
@@ -611,7 +611,7 @@
 .diff-row code,
 .kvbox .out,
 .cmd .out {
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1313,7 +1313,7 @@ figure.code:focus-within .code-copy,
 .prompt {
   flex: none;
   color: var(--familiar-muted);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1432,7 +1432,7 @@ figure.code:focus-within .code-copy,
   width: calc(var(--familiar-tx-gutter-pad) + var(--familiar-tx-gutter-number));
   padding-inline-start: var(--familiar-tx-gutter-pad);
   color: var(--familiar-line-number);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1441,7 +1441,7 @@ figure.code:focus-within .code-copy,
   flex: none;
   width: calc(var(--familiar-tx-gutter-marker) - 1ch);
   text-align: center;
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-code-size);
   line-height: var(--familiar-tx-code-line);
 }
@@ -1983,7 +1983,7 @@ figure.diagram .diagram-source {
   padding-inline: var(--familiar-column-margin);
   border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
   background: var(--familiar-bg);
-  font-family: var(--familiar-chat-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-chat-font-size);
 }
 

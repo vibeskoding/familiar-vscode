@@ -150,7 +150,7 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
     };
     const [neutral, warning, danger] = [await colour(50), await colour(85), await colour(97)];
     assert.equal(new Set([neutral, warning, danger]).size, 3);
-    assert.equal(neutral, 'rgb(157, 157, 157)');
+    assert.equal(neutral, 'rgb(0, 120, 212)');
     assert.equal(warning, 'rgb(209, 134, 22)');
     assert.equal(danger, 'rgb(248, 81, 73)');
     const fonts = await page.evaluate(`['#cmp-model-name', '#cmp-model-effort', '#cmp-agents-label'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return [c.fontSize, c.color]; })`);

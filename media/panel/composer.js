@@ -22,8 +22,8 @@
   const PICKER_KINDS = ['mode', 'model'];
   const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
-  /** Circumference of the ring (radius 6): the dash that draws it. */
-  const RING_LENGTH = 37.7;
+  /** Circumference of the ring (radius 7.5): the dash that draws it. */
+  const RING_LENGTH = 47.12;
   const GLYPH = 16;
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;

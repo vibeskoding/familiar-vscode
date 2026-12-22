@@ -331,9 +331,9 @@
 }
 
 .cmp-ring-fill {
-  stroke: var(--familiar-muted);
-  stroke-dasharray: 37.7;
-  stroke-dashoffset: 37.7;
+  stroke: var(--familiar-cmp-activity);
+  stroke-dasharray: 47.12;
+  stroke-dashoffset: 47.12;
 }
 
 .cmp-ring[data-tone="warning"] .cmp-ring-fill {

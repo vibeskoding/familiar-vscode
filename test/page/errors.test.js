@@ -33,6 +33,8 @@ test.after(async () => {
 });
 
 const COLOURS = { '--vscode-descriptionForeground': '#9d9d9d', '--vscode-errorForeground': '#f85149', '--vscode-foreground': '#cccccc', '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px' };
+/** The colour the muted token resolves to on this page (the FIXED table decides it, not the theme variable). */
+const muted = (page) => page.evaluate("(() => { const p = document.createElement('span'); p.style.color = 'var(--familiar-muted)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()");
 const paint = (page) => page.evaluate(`Object.entries(${JSON.stringify(COLOURS)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
 
 test('the waiting strip is muted, 12 px, 12 glyph, with the terminal step; a plain error note keeps the danger colour', { skip }, async () => {
@@ -54,7 +56,7 @@ test('the waiting strip is muted, 12 px, 12 glyph, with the terminal step; a pla
     })())`));
     assert.equal(m.hidden, false);
     assert.equal(m.size, '12px');
-    assert.equal(m.color, 'rgb(157, 157, 157)', 'muted, not the danger colour');
+    assert.equal(m.color, await muted(page), 'muted, not the danger colour');
     assert.deepEqual(m.glyph, [12, 12]);
     assert.equal(m.gap, 6);
     assert.equal(m.action, 'Open terminal');
@@ -88,7 +90,7 @@ test('a stop marker draws a muted Interrupted row, not a prompt bubble', { skip 
     await page.frames();
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.tx-item.note.interrupted .note-text')].map((e) => e.textContent)"), ['Interrupted']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.tx-item.user .bubble-text')].map((e) => e.textContent)"), ['Run the build']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.tx-item.note.interrupted .glyph')).color"), 'rgb(157, 157, 157)', 'muted, not the error colour');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.tx-item.note.interrupted .glyph')).color"), await muted(page), 'muted, not the error colour');
   } finally {
     await page.close();
   }

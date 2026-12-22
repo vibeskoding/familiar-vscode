@@ -7,6 +7,9 @@
 // The running mark is our activity stand-in (`--familiar-activity`), never the reference's brand colour.
 const SIZES = Object.freeze({
   // Frame (LC-320, LC-322, LC-333).
+  // The decision digest dialog on this modal shell (feat/digest-ui): its header height and the padding of its scroll area.
+  'agt-head-height': '40px',
+  'agt-scroll-pad': '8px',
   'agt-width': '520px',
   'agt-width-wide': '1000px',
   'agt-margin': '32px',

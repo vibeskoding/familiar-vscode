@@ -778,7 +778,7 @@
 
 .dgs-id {
   flex: none;
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-dgs-id-size);
   color: var(--familiar-muted);
 }
@@ -902,7 +902,7 @@
   border-radius: var(--familiar-dgs-button-radius);
   background: var(--familiar-dgs-chip-bg);
   color: var(--familiar-dgs-chip-fg);
-  font-family: var(--familiar-code-font);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-dgs-small-size);
 }
 

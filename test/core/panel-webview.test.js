@@ -59,6 +59,7 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
+    'edited-files': new Element(page, 'edited-files'),
     'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     pane: new Element(page, 'pane'),
@@ -81,7 +82,7 @@ function load({ stored, version = V } = {}) {
   });
   vm.runInContext(SOURCE, context);
   const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
-  return { page, el: elements, host, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
+  return { page, el: elements, host, get bridge() { return context.window.familiarPanel; }, state: () => state, types: () => page.posted.map((m) => m.type), clear: () => { page.posted.length = 0; } };
 }
 
 const INIT = (extra = {}) => ({
@@ -146,12 +147,36 @@ test('the pill: hidden without a diff, only the added figure when nothing was re
   assert.equal(t.el.pill.hidden, true);
 });
 
-test('clicks: the pill asks for the changes, History asks for the list', () => {
+test('clicks: the pill asks for the changes, the edited-files button asks for the session\'s edited files (the History button belongs to history.js)', () => {
   const t = load();
   t.clear();
   t.el.pill.emit('click');
-  t.el.history.emit('click');
-  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'history.open' }]);
+  t.el['edited-files'].emit('click');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'diff.open' }, { v: 1, type: 'changes.files' }]);
+});
+
+test('a state message is saved for a reload and shows nothing; one without a title is ignored', () => {
+  const t = load();
+  t.host(INIT());
+  t.clear();
+  const next = { ...INIT().state, jobId: 'aa000001', cwd: '/work/docs' };
+  t.host({ v: V, type: 'state', state: next });
+  assert.deepEqual(t.state(), next);
+  assert.equal(t.el.title.textContent, 'Docs sweep');
+  t.host({ v: V, type: 'state', state: { v: 1 } });
+  t.host({ v: V, type: 'state', state: 'x' });
+  assert.deepEqual(t.state(), next);
+  assert.deepEqual(t.page.posted, []);
+});
+
+test('the page offers the later scripts (history.js, the transcript, the composer) its way to the host: the api, post, remember and the protocol version, nothing else', () => {
+  const t = load();
+  assert.equal(typeof t.bridge.post, 'function');
+  assert.equal(t.bridge.protocol, 1);
+  assert.deepEqual(Object.keys(t.bridge).sort(), ['api', 'post', 'protocol', 'remember']);
+  t.clear();
+  t.bridge.post('history.open');
+  assert.deepEqual(t.page.posted, [{ v: 1, type: 'history.open' }]);
 });
 
 test('the bookmark button toggles the pane, swaps its tooltip, remembers the state and tells the host', () => {

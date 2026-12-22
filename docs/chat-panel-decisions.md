@@ -35,9 +35,175 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** Workspace trust covers the folders open in a window and nothing else; a repository can name commands in its own configuration, attributes and hooks (see [the guide](guide.md#the-changes-count-in-the-familiar-panel)). Reading other repositories needs a consent per folder, which is a product decision for the owner and a security review, not part of E2.
 
+## D-4. The transcript (epic E3, 2026-12-22)
+
+**Decision.** The host indexes the session's jsonl and serves windows; the page draws a virtualised list.
+
+| Part | Decision | Why |
+|---|---|---|
+| Reader | Offset committed at the last line feed; each line classified from its first 2 KiB without `JSON.parse`; a line over 1 MiB keeps its head only and is drawn as a "Large item" (a tool result over the cap stays in its group). The active chain follows `parentUuid`; a user prompt or compaction whose parent is an older record is a rewind (a new branch), an assistant or tool record never is (parallel tool calls share a parent). | The spike measured about 265 MB/s; a rewrite or shrink is detected by size and the first 256 bytes and starts a new epoch. |
+| Entries | A prompt, a reply text, a run of thinking, tool calls and results (one group), a compaction with its summary, an unsupported record, an error. Records the CLI writes for itself (titles, snapshots, queue operations) and sidechains are never drawn. A malformed line is skipped. | Matches FC-TRN-04 and FC-TRN-24. One content block per assistant record is assumed (what the CLI writes); a record with mixed blocks is drawn by its first block. |
+| Messages | `transcript.*`, versioned and schema-checked; every reply carries the epoch and an append a sequence number, a gap makes the page say `ready` again. The page never sends a path or a session id. | The render spike section 4.2. |
+| Links | Only http, https and mailto, with no credentials, no control or bidi characters, at most 2,048 characters; checked in the page and again in the host. | Transcript text is untrusted. |
+| Diagrams | `@mermaid-js/tiny` copied to `dist/webview/mermaid.js`, loaded by a nonce'd script on the first diagram; the result is shown as a `data:` image. Mermaid creates temporary style elements and attributes that the page's policy refuses (the browser logs `style-src` reports from `mermaid.js`); the image is complete and correct, and the policy is not widened. | A widening to `'unsafe-inline'` is refused (O-2). Options if the console noise matters: draw in a sandboxed frame (needs `frame-src`, a new `EXTRA_DIRECTIVES` entry) or filter. |
+| Code colour | highlight.js core plus 24 language files loaded when first needed, coloured from the theme's symbol colours (`--vscode-symbolIcon-*`): the page has no editor token colours (spike risk R7). Colours differ a little from the editor. | The product designer may choose another mapping. |
+| Code size | Calibrated at run time from the x-height of the body and editor fonts (OD-7): 0.875 of body, the line pitch fixed at 16. Proven by `test/webview/glyph-box.test.js` (ratio 0.867 to 0.875 on five fonts at pixel ratios 1 and 2). | A font-size number cannot hold the ratio on every font. |
+| Bookmarks | Three fields per reply in `globalState` (key `familiar.bookmarks`), at most 500; the host accepts only ids on the active chain. The Bookmarks pane list and the picker are epic E7. | FC-BMK-13. |
+
+**Fix round (2026-12-22, after the appsec and tech-lead reviews).**
+
+| Change | Why |
+|---|---|
+| A reply the Markdown parser cannot handle (nesting beyond 32 levels, any exception) draws as escaped text; an item that cannot be drawn becomes an error row | One reply of about 6 KB made the parser overflow the stack and blanked the whole list (appsec F-1) |
+| Records the index skips (system, attachment, progress, `isMeta`) never end a tool group; a group parses its first 200 records and counts the rest from the index; the page draws 100 rows | TL F-1, F-2 and F-10; a long agent turn is one group |
+| Shell mode (`!`): two user records, `<bash-input>` then `<bash-stdout><bash-stderr>`, are one user-initiated row. `shellRecord(content)` is a pure function of the content (for the shared corpus). The command is exact (the CLI strips only the `!`); the display trims one space. Stdout and stderr are two folded parts, an empty one is dropped, no exit status exists | Real CLI 2.1.348 shape from panel-e4 |
+| Text that comes from a transcript and is shown (file names, paths, commands, output, hook text, diff lines) shows escapes and bidi characters as `<U+XXXX>` tokens | Spoofing (appsec F-6) and terminal escapes in shell output |
+| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen, at most 3 per reply without a click; dense diagrams wait behind Show preview | Appsec F-2 and F-3 |
+| Code over 2,000 characters stays plain (the cost of one block grows with the square of its length: 4,000 characters took 400 ms on this machine) | Appsec F-4 |
+| Undo of a bookmark removal lasts 8 seconds; handlers failing tell the page once; a network or device path is never opened; a project folder that is a link is not followed | TL F-11, TL F-6, appsec F-8 and F-9 |
+| Browser tests moved to `test/page/`, run one file at a time, and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1` (CI) | TL F-8 |
+| One E2E test (`test/e2e/suite/panel-loads.e2e.js`) opens a session in the panel in a real VS Code build and reads the page through its frame | Only a real webview host hands out a real `cspSource`; the list `'self' https://*.vscode-cdn.net` was refused by the unit-tested page |
+
+**Caps that stay, and how the whole content stays reachable (owner rule of 2026-12-22: no artificial limits; a presentation cap only where everything remains reachable).**
+
+| Cap | Why it stays | How the rest is reached |
+|---|---|---|
+| A group draws 100 rows and its host window parses 200 records | One message and the DOM must not grow with the group (a 5,000-call turn) | "Show {n} more" adds 100 rows; rows already fetched show at once, the others are read from the file as the next page of 200 records (`transcript.rows`, `transcript.rowsPage`); results of a page's last calls are found in the 60 records after it. Every call, its result, its file and its full command are reachable; the header counts the calls the page holds |
+| Index of records | None. The reader indexes every record (about 100 bytes each: a 180 MB session is about 10 MB). The old stop at 2 million records is gone; `maxRecords` is a test seam only | Not applicable: nothing is cut |
+| A message in a window is cut at 200,000 characters; a command and a tool output at 4,000 | Window size | "Show the full message", "Show the full command" and "Show the full output" ask the host for the whole text (`transcript.full`, no limit; the 64 Mi character bound of a message is a sanity check against corruption) |
+| Code over 2,000 characters is not coloured | The cost of colouring grows with the square of the length | Nothing is hidden: the block shows as plain text |
+| A reply draws 3 diagrams on its own, a dense one (over 200 nodes or 150 connections) waits | One reply must not freeze the page | Every held-back diagram has Show preview; Source is always there |
+| A table draws 50 rows | The DOM | "Show all {n} rows" brings in the rest (kept as text until asked for); Copy as Markdown copies the whole table |
+| Open on a record over 32 MiB reads the first 32 MiB | Memory | The editor tab shows that text and says at which byte of which file the whole record starts |
+| An edit snippet shows 80 rows, a write preview 40 lines | One row of a group | "N more lines" says how many; Show in editor opens the whole change in the diff editor (E6) |
+| A message to another agent and a hook's text show 4,000 characters; a tool description 300 | Row size | "Show the full text" on each asks `transcript.full` with `part` `msg`, `hook` or `desc` (the row's command and output have `cmd` and `out`) |
+
+**Open after this round (deferred by the owner to after E9, 2026-12-22):** appsec F-5 option (b) (a host-side confirmation when the link text is itself a URL with another host), appsec F-7 index memory beyond the record budget as a measured figure, tech-lead F-13 (a tool_use over 1 MiB), F-16 (hidden panels keep their whole index), F-17 (smells: magic numbers, one large page module) and F-20 (wording); the delta review of this round by appsec.
+
+**Closed here.** O-1 (nested keys are stripped at every depth; a test fails if an inbound schema uses the opaque `object`). O-2: no new directive was needed; `img-src` admits `data:` and nothing else, scripts still need the nonce.
+
+**Not in E3 (owner and recommendation).**
+
+| Gap | Owner | Recommendation |
+|---|---|---|
+| Find in conversation (FC-TRN-17), model-change row (FC-TRN-27), idle notice and session-ended divider (FC-TRN-14, 15), message menu with rewind, fork and edit (FC-TRN-20), client tag (FC-TRN-22), Open on a diagram (Enter opens it full size) | E4 and E7 | Build them with the composer and session epochs; none changes the index. |
+| `/clear` gives a new session id: the panel keeps showing the old one | E7 | Offer "open the new session" from the sessions source. |
+| The hook-refusal wording is matched from our own transcripts, not a published contract | E5 | Replace the heuristic with the hook spool's own record when E5 lands. |
+## D-5. The input channel attaches per send burst and keeps no terminal across idle time (2026-12-22)
+
+**Decision.** The panel types into a session through a hidden terminal (`hideFromUser: true`) that runs `claude attach <job id>`. The terminal is created on the first send, waits 1 s, and is disposed 8 s after the session was last used and is not working; a terminal the user asked to see (Open in terminal) is kept until the user closes it. Writes are only the frames of `src/core/input-frames.js`: one bracketed paste plus CR, Esc, Ctrl+U, Enter and Shift+Tab. There is no frame for `/exit`, `/quit`, Left, Ctrl+Z, Ctrl+D or Ctrl+C, and a write that is not a frame throws.
+
+**Why.** Recommendation R1 of the input spike (spikes/io/REPORT.md, 2026-12-22): a terminal that someone detached turns into agent view, and the next paste would start a new background session. A short-lived terminal removes that, and findings S1 (input lost within 150 ms of creation) and S2 (a restored draft glued to the next paste) are handled once, at the start of a burst.
+
+**Consequence.** The first message after an idle period costs about 1 s. A message is confirmed in the transcript within 1.5 s or sent once more after Ctrl+U; a message typed while the agent works is written once and never repeated, because the CLI queues it and a second write would queue it twice. Commands are sent as typed (D-11); the session's own list (read without a model turn, only in a trusted window) feeds the slash menu and refuses nothing.
+
+**Decided by** the brief of E4 (2026-12-22).
+
+## D-6. The composer's rules live in one file that the page and the host both load (2026-12-22)
+
+**Decision.** `media/panel/composer-logic.js` holds the pure rules (sanitising, the 102,400-byte limit, button states, the border rule, the footer overflow order, the menu filter, figure formatting). The page loads it as a plain script; `src/core/composer-logic.js` re-exports it for the host and the tests.
+
+**Why.** The page is not bundled and `src/` is not shipped, so a rule needed on both sides would otherwise exist twice and drift. The host still re-checks the limit and sanitises again: the page's check is a courtesy.
+
+## D-7. The host owns every path; the page names an attachment by an id (2026-12-22)
+
+**Decision.** A file picked with + stays in the host (`AttachmentSet`); the page gets `{ id, kind, name }` and sends the ids. A pasted image is checked by its first bytes against its declared type and written with mode 0600 under the extension's storage, and deleted with its chip or its panel. A saved draft keeps the chips (id, kind, name) but not the paths, so after a window reload the text and the cursor return and the chips do not.
+
+**Why.** The protocol's rule that the webview never sends a path (E2) keeps a compromised page from making the host mention or read a file it did not pick.
+
+## D-8. `state.composer` is an optional field of the saved state; no version bump (2026-12-22)
+
+**Decision.** The composer draft (`text`, `caret`, `attachments` as `{ id, kind, name }`, and up to five `unsent` messages as `{ clientId, text }`) lives under one optional key `composer` of the panel state. It is not part of a state version step: a state without it is valid, a state with a malformed one is restored without it (`parseDraft` returns undefined and the tab still opens), and unknown keys are dropped at every depth. Version 2 (E3's scroll) stays the current version.
+
+**Why.** A required field would close every tab saved before E4 on restore; an optional, cleaned one costs nothing and an older build that reads a newer state ignores the key. The draft may hold text the user typed, so it is bounded (204,800 characters, 10 chips, 5 unsent) and never holds a path.
+
+## D-9. Nothing is written into a session that waits for the user (2026-12-22, orchestrator, from the appsec and tech-lead reviews)
+
+**Decision.** While the agents listing says `status: waiting`, a `waitingFor` value, or state `blocked`, the channel writes no paste, no CR, no Enter, no Ctrl+U and no Shift+Tab; a send is refused with reason `waiting`, the box keeps its text, and the composer says "The session is waiting for an answer" and offers the terminal step. The row is read again after the settle and before the second write of a retry. Esc (Stop) stays allowed. The `/add-dir` trust answer is Enter only when the session was not waiting before the paste and the row then says exactly `dialog open`.
+
+**Why.** Enter in a permission, plan, question or sandbox prompt picks the highlighted option; a message typed while one is open could approve it. Checked on the real CLI (2.1.348, own haiku session with a forced permission prompt, row `blocked` / `waiting` / `permission prompt`): send, Shift+Tab and add-dir wrote 0 bytes.
+
+## D-10. The command-list probe and the mode step are host decisions (2026-12-22)
+
+**Decision.** (1) `claude -p /context` runs only in a trusted window and for a folder that passes the same rule as the diff count (E2, `panel-trust`); otherwise nothing is spawned and only the static text and dialog commands pass. On a timeout the whole process group is ended (`host.run(..., { group: true })`: SIGTERM, then SIGKILL after 2 s; POSIX). A stale list is returned at once and refreshed in the background, so a send never waits for the process. With a list, a name passes when the list or its terminal-only set has it, or the panel itself emits it (`PANEL_COMMANDS`). (2) Every mode step is confirmed by the HOST with a Familiar question (`notify.confirm`, a notification: the project shows no modal dialog at all, owner rule of E1) that names the step and its effect; the page has no confirmation flag, and a `composer.mode` message is only a request. The press is remembered in the editor's global state (`familiar.panel.modePress`, shared by every window, forgotten after 24 h), so a reload, a reopened tab or a second window cannot press again; the mode stays unknown until a prompt written after the press shows it.
+
+**Why.** Appsec F2 and F3, tech-lead F4, F8 and F9.
+
+## D-11. Shell mode (`!`) (2026-12-22, owner request, orchestrator)
+
+**Decision.** A text that starts with `!` (after trimming) is the Shell state of the box: a terminal glyph, the label "Shell", the editor's monospace font smaller than body text, and a note: "Runs as a shell command, without the agent", or "Runs when the turn ends" while the agent works. Backspace on a lone `!` and Esc (when no turn runs) leave it. Send writes the one paste frame and CR, as for any message; the never-send list and the command check apply to slash commands only. A multi-line paste that starts with `!` shows a one-line warning. Nothing but the user's typing, pasting or choosing the menu row can make a text start with `!`: Quote, mentions and slash commands cannot. "Runs outside the sandbox" is **not shown**: the CLI exposes no sandbox state outside its screen (`agents --json` has none), so there is nothing readable to base it on.
+
+**Observed on the real CLI (2.1.348, own haiku sessions, 2026-12-22).** Input `! echo famspike` gives two consecutive `type: "user"` records, then the model's reply (the CLI answers the output unless `respondToBashCommands` is false):
+1. keys `promptId, type, message, rowSource, sessionKind`; `message.content` is the string `<bash-input> echo famspike</bash-input>`;
+2. keys `promptId, type, message, rowSource, turnOrigin, turnPromptId, turnPosition, sessionKind`; `message.content` is the string `<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>` (stdout and stderr in one string, both tags always present).
+No exit status is carried, and no `isMeta`. The CLI strips exactly the `!` and keeps the rest verbatim: `!echo nospace` gives `<bash-input>echo nospace</bash-input>` and `!  echo two` gives `<bash-input>  echo two</bash-input>`, so a space after the tag is the user's own. The shape while the agent works (queued) was not observed. The probe takes `<bash-input>` as the proof that a command arrived.
+
+## D-12. How the edit diffs are rebuilt, and what they may read (2026-12-22)
+
+**Decision.** A click on an Edit, MultiEdit or Write row sends `transcript.openDiff { id }` (the tool call id; the page never sends a path). The host streams the session's transcript, keeping per call only its id, tool, file and byte position (no text), groups the calls by file, and leaves out calls whose result is an error. When a diff is asked for, it reads the text of that one file's calls again from the transcript and rebuilds both sides: a `Write` gives the whole content; edits apply to the content known at that point; when the first call on a file is an edit and the session has no `Write` of it, the file on disk is the end state and the calls are undone from it, trusted only if applying them again gives the disk text back. Otherwise the tool's own `old_string` and `new_string` open, with the title "edit text only". Both sides are `familiar-diff:` documents held in memory until their editor closes; the provider reads no file and has no write side.
+
+**No limit a user can meet (owner rule, 2026-12-22: the context window is the maximum).** Any number of calls, files, calls per file, transcript size, or file size up to the safeguards below. Memory is kept down by computing per file and per click, not by capping.
+
+**Safeguards kept, each only against a crafted or corrupt file (untrusted data), each with its reason.**
+
+| Safeguard | Value | Reason |
+|---|---|---|
+| One transcript line held whole to parse it | 64 MiB | A line is read into memory to be parsed; without a bound, one huge line exhausts memory. A line over it is skipped and the rest is read on. |
+| One string in a rebuild, a disk file read whole | 128 Mi characters | An edit's result length is computed first (`length + matches x (new - old)`) and refused above it, before any allocation: a short `old_string` with many matches and a long `new_string` would otherwise build a string of billions of characters (V8 throws above about 512 Mi). Refusal opens the snippet, not an error. The disk anchor is read whole, so the same bound. |
+| Id of a call | 80 characters | The page protocol's field limit; real ids are about 30. |
+
+A file is read only inside the session folder and its added folders (after `realpath`, so a link cannot leave them) and only in a trusted window. Rebuilding one diff is O(calls of that file x text length); scanning is O(transcript bytes) in constant memory.
+
+**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") await the wording of the copy owner. The list of edited files (`changes.files`) needs a page button next to the diff pill; the folders added to a session (`addedDirs`) are wired at integration.
+
+## D-13. No artificial limits: the context window is the limit (2026-12-22, owner rule)
+
+**Decision (owner, verbatim: "jangan dibatasi, batas maksimal adalah context window").** The composer adds no limit of its own. The CLI and the context window decide what is too much. What changed:
+
+| Removed | Now |
+|---|---|
+| The 10-image and 10-attachment limit, the 5 MiB image limit, the 10 MiB file limit | Any number and any size are attached or pasted. |
+| The 102,400-byte message cap (M-28), its counter strip and its refusal | A message of any size is sent whole. A long one is written in pieces of 32,768 characters inside the one bracketed paste (checked on the real CLI: 162,054 characters, 5 pieces, arrived intact in one user record). |
+| Refusing a path with a space, an @ or a quote | Accepted. The CLI reads `@"path with spaces"` as one mention (checked on the real CLI 2.1.348: it attached the file; `@my docs/a b.txt` unquoted did not). A path with a double quote itself has no quoting and goes as the plain absolute path. |
+| The never-send list, the refusal of names outside the session's list, the refusal of a command with a leading blank | Every command name is sent as typed, trimmed of leading blanks, and the CLI answers. `/exit` and `/quit` (with or without leading blanks) are the one mapping: the panel closes its tab and the session keeps running; nothing is typed. |
+| The cap of 50 tracked messages, the 30-minute forget of a queued message, the cap of 50 pending messages, the cap of 5 unsent messages | No cap; a queued message stays Queued until the transcript shows it. |
+
+| Kept | Technical reason |
+|---|---|
+| Raw keys outside the frames (Ctrl+C, Ctrl+D, Ctrl+Z, Left) are never written, and the sanitiser removes control characters and the Unicode tag block | A control byte inside a paste could end the paste or act as a key; tag characters are invisible text. Not a limit on what the user may say. |
+| Nothing is written into a session that waits for the user (D-8) | Enter would answer the prompt. |
+| Ctrl+U only for an idle session and a prompt older than 2 s | It clears a restored draft that would be glued to the paste; a prompt of an ordinary running turn has no draft, so the rule never blocks a send. |
+| The 15 s Sending timeout, the 1.5 s confirm window and one resend | From the spike's rules and the contract (FC-TRN-21): how long to wait for the transcript, not how much may be sent. |
+| The image type check by first bytes; files the host wrote are deleted after Sent, with the panel, and swept at start | The file is written under an image extension; housekeeping, not a limit. |
+| Schema ceilings (a message up to 64 Mi characters, an image up to 256 Mi characters of base64, 100,000 items in a list) | A schema needs a ceiling so a runaway page cannot exhaust the editor's memory with one message; far above anything a person sends. |
+| Limits of the UI itself: the box grows to 40% of the panel height, 50 mention suggestions, 2,000 command names in the menu, 20 cached folders, 20,000 indexed files | Layout and cache bounds, not limits on what is sent. |
+| The 24 h forgetting of an unanswered mode press, the 60 s wait for a notification question | Staleness rules (the session probably ended; no answer is no decision). |
+
+## D-14. E7: History, New session and following a session (2026-12-22)
+
+**Decisions.**
+- **History** is a popover in the page, not a quick pick. The host owns the list and the session ids: the page sends the words typed and a row number, the host answers with at most 100 rows (`label`, `time`, `folder`) and the real total. A row number means the list the page was last shown; the host forgets the list on `history.close`, on a choice and when the tab is hidden.
+- **All folders** come from a second `ProjectsSource` (`listAll()`, the newest 5,000 transcripts) kept apart from the one the Projects and Search views use, because a source's caches hold only what its last listing saw. The words match the title, the folder name and the messages the search index already holds; a keystroke never reads a transcript.
+- **New session** starts `claude --bg` with no prompt in the chosen folder (checked on 2.1.348, 2026-12-22: the session is listed at once as `blocked`, status `idle`, and waits for its first message). The id comes from the `claude attach <id>` line of the output, the row from `claude agents --json`; the draft tab becomes that session's tab. The folder pick offers this tab's folder first, then the folders open in the window, then the folder picker. Restricted Mode refuses it, as for every command that starts the CLI. The CLI's own folder trust still applies to a folder that is not open in the window (it exits with "Workspace not trusted" in a script).
+- **Following.** A tab keeps the id of its background job (`jobId` in the state, optional, so `STATE_VERSION` stays 1). A `/clear` gives the job a new session id: the tab moves to it (same tab, new key, a new `init`, the event `session.followed`). A `/cd` lists the session under a new job in the new folder: the tab keeps its session, takes the job and folder and raises `session.moved`. `ChatPanels.transcriptOf(entry)` finds the transcript by session id in any project folder, never by a cached path. Where the new session already has a tab the tab stays; the next redraw tries again.
+- **Copy** uses the noun session (copy resolution 0.3): `hdr.new`, `hist.search`, `hist.empty`, `plc.tab.new`.
+
+**Gap.** The secondary side bar view and the side bar variant of the header (FC-HDR-13, P2-014) are not built. A `WebviewView` has no tab, no `onDidChangeViewState` and no serializer, so it needs its own entry kind, the view title bar commands and manifest and menu-baseline changes: more than a slice of this epic.
+
+**Why.** One list source per kind of listing keeps the Projects scan cheap; ids and paths stay on the host because the page is the less trusted side; following the job instead of the session id is what the observed `/clear` and `/cd` behaviour allows.
+
+**Decided by** the build agent of E7 within the brief (2026-12-22); the owner may undo.
+
 ## Open items
 
 | Id | Item | Owner and when |
 |---|---|---|
-| O-1 | `pick` in `src/core/panel-protocol.js` keeps unknown keys inside a nested value: a payload field of kind `object` or `shape` is checked for the keys the schema names and passed on whole. Today no inbound message has such a field and the host sends only its own objects, so nothing reaches the host or the page that the sender did not already control. The first inbound message with a nested payload (E3 entry ids, E4 prompt parts, E5 card answers) must strip unknown nested keys, or its schema must list every key, before it ships. | E3, with the first nested inbound schema; the appsec delta review of that epic checks it |
-| O-2 | The widening of the Content-Security-Policy accepts only `data:`, `blob:`, `'self'` and the page's own source. A directive E3 needs beyond `img-src` and `font-src` is a new entry in `EXTRA_DIRECTIVES`, reviewed by appsec. | E3 |
+| O-1 | **Closed in E3 (2026-12-22).** `pick` now rebuilds every `shape` and `array` from the keys its schema names (`sanitize`), at every depth, and a test fails if any inbound schema uses the opaque `object`. Original text: `pick` in `src/core/panel-protocol.js` kept unknown keys inside a nested value: a payload field of kind `object` or `shape` is checked for the keys the schema names and passed on whole. Today no inbound message has such a field and the host sends only its own objects, so nothing reaches the host or the page that the sender did not already control. The first inbound message with a nested payload (E3 entry ids, E4 prompt parts, E5 card answers) must strip unknown nested keys, or its schema must list every key, before it ships. | E3, with the first nested inbound schema; the appsec delta review of that epic checks it |
+| O-2 | **Closed in E3 (2026-12-22): no new directive.** Original: the widening of the Content-Security-Policy accepts only `data:`, `blob:`, `'self'` and the page's own source. A directive E3 needs beyond `img-src` and `font-src` is a new entry in `EXTRA_DIRECTIVES`, reviewed by appsec. | E3 |
+| O-4 | Real-CLI check of the input channel, 2026-12-22 (CLI 2.1.348, my own haiku sessions `famspike-e4-*`, a tmux pane as the terminal; all stopped and removed). **Confirmed:** one bracketed paste is a message (about 300 ms to the transcript); `/context` leaves `system/local_command` records and no user record; a message typed while the agent works leaves `queue-operation` `enqueue`, then `dequeue`; Esc stops (about 450 ms); `/model sonnet` and `/effort low` run with an argument and no dialog; `/add-dir` ran with no dialog for a sibling folder (the spike saw the trust dialog for another folder, so the Enter path is covered by tests and the spike only). **Not observable from outside the terminal screen: the permission mode.** The transcript shows a mode only with the next prompt (`permissionMode` on user records), `claude agents --json` and `claude logs` show none, and only the screen says it ("bypass permissions on", "auto mode on", "manual mode on", "accept edits on", plan). Observed order of Shift+Tab, from a session started in Bypass: bypass, auto, default, accept edits, plan, bypass; a session without Bypass skips it, and from outside there is no way to tell whether it is enabled. Therefore the picker takes one step to the next mode and no more, only from a mode the transcript showed; afterwards the mode is unknown (the footer says so) and every further click is refused until a prompt shows it, so clicks never stack and nothing is pressed from a stale reading; a step that lands on Bypass, or leaves Plan (whose next mode may be Bypass), asks for a confirmation that names the effect. The mobile spike SPK-28 owns a verified mechanism. | E9 real-CLI leg; SPK-28 |
+| O-5 | Settings that shape the composer (send key, Esc to stop, suggestions, context threshold, attach selection and open file) are not built; the contract's defaults hold. Esc and Shift+Tab are always on in the box. | E8 |
+| O-6 | Shift+Tab in the box cycles the mode (contract P2-082), so it cannot move focus backwards from the box; Esc then Tab leaves it. The accessibility review of E9 decides whether another key is needed. | E9 |
+| O-7 | Shell mode copy, icon and parity rows for the contract (add to `copy-catalogue.md`, `icon-map.md` and `parity-rows.md` once PR #15 merges). Proposed keys: `cmp.shell` "Shell", `cmp.shell.idle` "Runs as a shell command, without the agent", `cmp.shell.queued` "Runs when the turn ends", `cmp.shell.paste` "This text starts with ! and will run as a shell command", `menu.shell` "Shell command", `menu.shell.hint` "Runs without the agent". Icon: `terminal` for the glyph and the menu row. Proposed parity rows (class ours): P2-332 Shell state of the box; P2-333 Shell command menu row; P2-334 shell warning on a multi-line paste. | contract owner, after PR #15 |
+| O-8 | Items of the E4 review rounds not done: tech-lead F19 items 1 to 5 (accessibility of the custom controls, E9), F20 (debounce of the draft save), F21 (split of the two large files, E8), F6 part 3 (`/cd` re-resolution of the transcript inside the 5 s listing window), F18. | E8 and E9 |
+| O-9 | `showQuickPick` of New session names folders by `path.basename` and shows the full path as detail; a folder name with `$(` is escaped, other markup is plain text in a quick pick. The CLI, not Familiar, decides whether a folder outside the window is trusted. The appsec review of E7 checks the second sentence. | E7 review |
+| O-10 | The side bar view of the panel (D-14, Gap). | Owner decision on scope |

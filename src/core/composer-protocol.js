@@ -1,0 +1,113 @@
+'use strict';
+// The composer's part of the panel protocol (no `vscode` import): the payload schemas of its messages, merged into the tables of
+// panel-protocol.js, and the draft the page keeps in its saved state. Every inbound payload is flat (scalars and arrays of strings), so
+// no nested key from the webview reaches the host (decision record O-1). The webview never sends a path: attachments are named by an
+// id that the host gave it, and the host owns the path behind it.
+
+/**
+ * The CLI's permission modes in the order Shift+Tab cycles them. Observed 2026-12-22 (CLI 2.1.348, a session started in Bypass; the screen
+ * said so, nothing else shows it): bypassPermissions, auto, default (the screen says manual), acceptEdits, plan, then bypassPermissions again.
+ * A session without Bypass enabled skips it; whether Bypass is enabled cannot be read from outside the screen.
+ */
+const MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']);
+/** The model aliases of the CLI's documented `/model <alias>` and the effort levels of `/effort <level>`. */
+const MODELS = Object.freeze(['default', 'sonnet', 'opus', 'haiku']);
+const EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+// Owner rule 2026-12-22: no artificial limits; the context window is the limit and the CLI enforces it. The bounds below are not product limits: a
+// schema needs a ceiling, and these sit far above anything a person sends (a message up to 64 Mi characters, an image up to 256 Mi characters of base64,
+// a hundred thousand chips or messages), only so a runaway page cannot exhaust memory with one message.
+const MAX_SEND_CHARS = 2 ** 26;
+const MAX_LIST = 100000;
+const MAX_IMAGE_BASE64_CHARS = 2 ** 28;
+const MAX_ID_CHARS = 32;
+const MAX_CLIENT_ID_CHARS = 64;
+const MAX_QUERY_CHARS = 200;
+const MAX_COMMANDS = 2000;
+const MAX_MENU_SECTIONS = 12;
+const MAX_MENTIONS = 50;
+const MAX_NOTICE_CHARS = 300;
+const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
+const MAX_CARET = MAX_SEND_CHARS;
+
+const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
+const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
+
+/** Webview to host. */
+const INBOUND = Object.freeze({
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
+  'composer.stop': {},
+  'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
+  // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
+  'composer.mode': { mode: { enum: MODES } },
+  'composer.model': { model: { enum: MODELS } },
+  'composer.effort': { effort: { enum: EFFORTS } },
+  'composer.attach': {},
+  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  'composer.unattach': { id: { string: MAX_ID_CHARS } },
+  'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
+  'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
+  'composer.compact': {},
+  'composer.terminal': {},
+});
+
+const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } } };
+const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
+
+/** Host to webview. The `object` entries are built by the host from its own tables. */
+const OUTBOUND = Object.freeze({
+  'composer.session': {
+    live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
+    mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
+    modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
+    model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK },
+    drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
+  },
+  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
+  'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
+  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
+  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
+  'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error'] } },
+  'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
+  'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
+  'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
+  'composer.focus': {},
+});
+
+/** Typed events the host raises for later epics (no webview involved): a menu row or a typed `/btw` whose backend is another epic. */
+const EVENTS = Object.freeze({ menuAction: 'composer.menuAction', sideQuestion: 'composer.sideQuestion' });
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** A message that was not sent, kept in the saved draft so it can go back into the box: `{ clientId, text }` or undefined. */
+function cleanUnsent(raw) {
+  if (!isObject(raw) || typeof raw.clientId !== 'string' || raw.clientId.length > MAX_CLIENT_ID_CHARS || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
+  return { clientId: raw.clientId, text: raw.text };
+}
+
+/** One attachment chip of a saved draft: `{ id, kind, name }` or undefined. The path is not part of it. */
+function cleanChip(raw) {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !ATTACH_ID.test(raw.id) || !ATTACHMENT_KINDS.includes(raw.kind)) return undefined;
+  if (typeof raw.name !== 'string' || !raw.name || raw.name.length > 200) return undefined;
+  return { id: raw.id, kind: raw.kind, name: raw.name };
+}
+
+/**
+ * The draft a panel keeps in its saved state: `{ text, caret, attachments }`, cleaned and bounded (extra keys dropped, a bad chip
+ * skipped, the caret clamped into the text), or undefined when `raw` is not a draft. Nothing here is trusted: it came back from the page. O(size).
+ */
+function parseDraft(raw) {
+  if (!isObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
+  const caret = Number.isInteger(raw.caret) ? Math.min(Math.max(raw.caret, 0), Math.min(raw.text.length, MAX_CARET)) : raw.text.length;
+  const chips = Array.isArray(raw.attachments) ? raw.attachments.slice(0, MAX_LIST).map(cleanChip).filter(Boolean) : [];
+  const unsent = Array.isArray(raw.unsent) ? raw.unsent.slice(0, MAX_LIST).map(cleanUnsent).filter(Boolean) : [];
+  return { text: raw.text, caret, attachments: chips, unsent };
+}
+
+module.exports = {
+  MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_LIST, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
+  ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
+};

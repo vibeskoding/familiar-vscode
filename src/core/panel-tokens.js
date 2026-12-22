@@ -39,6 +39,72 @@ const SIZES = Object.freeze({
   'pane-icon-inset': '17px',
   'pane-title-gap': '6px',
   'pane-body-pad': '12px',
+  // ---- E3 ---- Transcript (LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235). Values the contract measured once
+  // are kept as measured; ours are marked.
+  'tx-body-line': '21px',
+  'tx-small-size': '12px',
+  'tx-tiny-size': '11px',
+  'tx-para-gap': '9px',
+  'tx-leadin-gap': '14px',
+  'tx-list-gap': '4px',
+  'tx-list-indent': '25px',
+  'tx-bubble-pad-x': '12px',
+  'tx-bubble-pad-y': '7px',
+  'tx-bubble-radius': '11px',
+  'tx-reply-gap': '10px',
+  'tx-turn-gap': '38px',
+  'tx-time-gap': '9px',
+  // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
+  'tx-code-size': '11px',
+  'tx-code-line': '16px',
+  'code-font': 'var(--vscode-editor-font-family, monospace)',
+  'tx-block-pad-x': '11px',
+  'tx-block-pad-y': '6px',
+  'tx-block-radius': '5px',
+  'tx-block-radius-lg': '6px',
+  'tx-table-radius': '9px',
+  'tx-cell-pad-y': '4.5px',
+  'tx-cell-pad-x': '11px',
+  'tx-chip-pad-x': '4px',
+  'tx-chip-radius': '3px',
+  'tx-group-height': '29px',
+  'tx-group-mark': '7px',
+  'tx-group-mark-center': '7px',
+  'tx-group-text-start': '20px',
+  'tx-group-chevron': '12px',
+  'tx-chevron-gap': '6px',
+  'tx-row-pitch': '31px',
+  'tx-dot': '8px',
+  'tx-dot-center': '22.6px',
+  'tx-label-start': '36.3px',
+  'tx-desc-gap': '7.5px',
+  'tx-path-line': '20.2px',
+  'tx-meta-gap': '9px',
+  'tx-badge-height': '15.5px',
+  'tx-badge-pad': '6.3px',
+  'tx-gutter-pad': '10.7px',
+  'tx-gutter-number': '4ch',
+  'tx-gutter-marker': '3.1ch',
+  'tx-scroll-button': '29px',
+  'tx-scroll-gap': '9px',
+  'tx-new-dot': '7px',
+  'tx-action-glyph': '16px',
+  'tx-action-pitch': '25px',
+  'tx-divider-gap': '10px',
+  'tx-working-mark': '12.5px',
+  'tx-working-gap': '8px',
+  'tx-pinned-height': '28px',
+  'tx-status-pad': '24px',
+  'tx-diagram-min': '120px',
+  'tx-diagram-max': '320px',
+  // History popover (ours, re-check in E9): under the title row, as wide as the Bookmarks pane, never wider than the panel less the column margins.
+  'history-width': '362px',
+  'history-max-height': '320px',
+  'history-row-height': '28px',
+  'history-pad': '4px',
+  'history-gap': '8px',
+  'history-radius': '6px',
+  'history-shadow': '0 2px 8px',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
@@ -56,13 +122,54 @@ const COLOURS = Object.freeze({
   // Toggled-on glyph (LC-026): the accent colour; contract names no variable, a link colour keeps contrast in every theme.
   accent: 'var(--vscode-textLink-foreground)',
   focus: 'var(--vscode-focusBorder)',
+  // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
+  // (R7 of the render spike: the page has no token colours of the editor, the nearest theme variables are the symbol icon colours).
+  activity: 'var(--vscode-progressBar-background)',
+  green: 'var(--vscode-charts-green)',
+  warning: 'var(--vscode-editorWarning-foreground)',
+  error: 'var(--vscode-errorForeground)',
+  'widget-bg': 'var(--vscode-editorWidget-background)',
+  'widget-border': 'var(--vscode-editorWidget-border)',
+  'code-bg': 'var(--vscode-textCodeBlock-background)',
+  link: 'var(--vscode-textLink-foreground)',
+  'quote-border': 'var(--vscode-textBlockQuote-border)',
+  'line-number': 'var(--vscode-editorLineNumber-foreground)',
+  'diff-add': 'var(--vscode-diffEditor-insertedLineBackground)',
+  'diff-del': 'var(--vscode-diffEditor-removedLineBackground)',
+  'diff-add-word': 'var(--vscode-diffEditor-insertedTextBackground)',
+  'diff-del-word': 'var(--vscode-diffEditor-removedTextBackground)',
+  'badge-bg': 'var(--vscode-badge-background)',
+  'badge-fg': 'var(--vscode-badge-foreground)',
+  'kbd-bg': 'var(--vscode-keybindingLabel-background)',
+  'kbd-border': 'var(--vscode-keybindingLabel-border)',
+  'kbd-fg': 'var(--vscode-keybindingLabel-foreground)',
+  'list-hover': 'var(--vscode-list-hoverBackground)',
+  'hl-keyword': 'var(--vscode-symbolIcon-keywordForeground)',
+  'hl-string': 'var(--vscode-symbolIcon-stringForeground)',
+  'hl-number': 'var(--vscode-symbolIcon-numberForeground)',
+  'hl-function': 'var(--vscode-symbolIcon-functionForeground)',
+  'hl-type': 'var(--vscode-symbolIcon-classForeground)',
+  'hl-variable': 'var(--vscode-symbolIcon-variableForeground)',
+  'hl-property': 'var(--vscode-symbolIcon-propertyForeground)',
+  'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
+  'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
+  // History popover: the editor widget look, the list selection colours and the input colours of the theme.
+  'widget-fg': 'var(--vscode-editorWidget-foreground)',
+  shadow: 'var(--vscode-widget-shadow)',
+  'list-active-bg': 'var(--vscode-list-activeSelectionBackground)',
+  'list-active-fg': 'var(--vscode-list-activeSelectionForeground)',
+  'input-bg': 'var(--vscode-input-background)',
+  'input-fg': 'var(--vscode-input-foreground)',
+  'input-border': 'var(--vscode-input-border)',
 });
 
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
 
 const PREFIX = '--familiar-';
-const ALL = Object.freeze({ ...SIZES, ...COLOURS });
+const composerTokens = require('./composer-tokens');
+
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

@@ -1,0 +1,784 @@
+'use strict';
+// The host side of the composer against the fake editor and a fake input channel: what the footer is told, what each `composer.*` message
+// does (send, stop, mode, model, attach, paste, mention, menu rows), the refusals, and teardown. No terminal, no CLI, no real ~/.claude.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const { waitFor } = require('./harness');
+const { cleanup } = require('../core/helpers');
+const { setup, sid, DOCS } = require('./panel-fixture');
+
+test.after(cleanup);
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const NOW = Date.now();
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+
+/** An input channel on fakes: records every call, answers from `state`. */
+function makeInput() {
+  const calls = { send: [], stop: [], retry: [], press: [], reveal: [], addDir: [], poll: 0 };
+  const state = {
+    row: { jobId: 'aa000001', cwd: DOCS, state: 'done', waitingFor: undefined, row: { id: 'aa000001', kind: 'background', pid: 7, state: 'done', sessionId: sid(1), cwd: DOCS } },
+    records: [], commands: new Set(['compact', 'mcp', 'model', 'effort', 'context']), sendResult: { status: 'sent' }, stopResult: 'stopped', pressResult: 'sent', pressDelay: 0, tracking: false, retryResult: { status: 'sent' },
+  };
+  const input = {
+    available: true, calls, state,
+    get tracking() { return state.tracking; },
+    agentRow: async () => state.row,
+    records: async () => state.records,
+    commands: async () => (state.commands ? { names: state.commands, terminal: new Set() } : undefined),
+    send: async (sessionId, text, options) => { calls.send.push([sessionId, text, options && options.clientId]); return state.sendResult; },
+    stop: async (sessionId) => { calls.stop.push(sessionId); return state.stopResult; },
+    retry: async (clientId) => { calls.retry.push(clientId); return state.retryResult; },
+    pressMode: async (sessionId) => { calls.press.push(sessionId); if (state.pressDelay) await new Promise((r) => setTimeout(r, state.pressDelay)); return state.pressResult; },
+    reveal: async (sessionId) => { calls.reveal.push(sessionId); return 'shown'; },
+    addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return state.addDirResult || { status: 'sent' }; },
+    poll: async () => { calls.poll += 1; },
+  };
+  return input;
+}
+
+const reply = (extra = {}) => ({ type: 'assistant', timestamp: new Date(NOW - 60000).toISOString(), effort: 'high', message: { model: 'claude-haiku-5-5', usage: { input_tokens: 5, cache_read_input_tokens: 120000, cache_creation: { ephemeral_1h_input_tokens: 10 } } }, ...extra });
+const notices = (panel) => panel.got('composer.notice').map((m) => m.text);
+
+async function open(options = {}) {
+  const input = options.input || makeInput();
+  const t = setup({ input, ...options.setup });
+  const panel = await t.open(1);
+  await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+  return { t, input, panel, entry: t.panels.entries.get(sid(1)) };
+}
+
+// ---------- the footer ----------
+
+test('ready: the page gets its chips, the footer facts and the menu; the session list follows without blocking', async () => {
+  const { t, panel, input } = await open();
+  try {
+    assert.equal(panel.got('composer.attachments').length, 1);
+    const facts = panel.got('composer.session')[0];
+    assert.deepEqual([facts.live, facts.working], [true, false]);
+    assert.equal(panel.got('composer.menu')[0].sections.length, 7);
+    await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
+    assert.deepEqual([...panel.got('composer.commands')[0].names].sort(), [...input.state.commands].sort());
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('footer facts come from the transcript tail: mode, model, effort, context and the cache clock; an unchanged read posts nothing more', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'acceptEdits' }, reply()];
+  const { t, panel, entry } = await open({ input });
+  try {
+    const facts = panel.got('composer.session')[0];
+    assert.deepEqual([facts.mode, facts.model, facts.effort, facts.tokens], ['acceptEdits', 'haiku-5-5', 'high', { used: 120015, limit: 200000 }]);
+    assert.deepEqual([facts.clock.visible, facts.clock.state], [true, 'warm']);
+    const before = panel.got('composer.session').length;
+    await t.panels.composer.refresh(entry);
+    assert.equal(panel.got('composer.session').length, before);
+    input.state.records.push({ type: 'permission-mode', permissionMode: 'plan' });
+    await t.panels.composer.refresh(entry);
+    assert.equal(panel.got('composer.session').at(-1).mode, 'plan');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a working session hides the clock and the menu disables Compact with its reason', async () => {
+  const input = makeInput();
+  input.state.records = [reply()];
+  input.state.row.row.state = 'working';
+  input.state.row.state = 'working';
+  const { t, panel } = await open({ input });
+  try {
+    const facts = panel.got('composer.session')[0];
+    assert.deepEqual([facts.working, facts.clock.visible], [true, false]);
+    await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
+    const compact = panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'compact');
+    assert.deepEqual([compact.state, compact.hint], ['disabled', 'Wait for the turn to end']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session with no live job shows not live and the composer asks nothing of the channel; the stub input shows not live too', async () => {
+  const input = makeInput();
+  input.state.row = undefined;
+  const { t, panel } = await open({ input });
+  try {
+    assert.equal(panel.got('composer.session')[0].live, false);
+    assert.equal(input.calls.send.length, 0);
+  } finally {
+    t.cleanup();
+  }
+  const stub = setup({ stubs: true });
+  try {
+    const p = await stub.open(1);
+    await waitFor(() => p.got('composer.session').length > 0, 'facts');
+    assert.equal(p.got('composer.session')[0].live, false);
+    p.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c1', attachments: [] });
+    await waitFor(() => notices(p).length > 0, 'a note');
+    assert.deepEqual(p.got('input.refused').at(-1), { v: 1, type: 'input.refused', clientId: 'c1', reason: 'noLive' });
+  } finally {
+    stub.cleanup();
+  }
+});
+
+test('version drift reaches the footer facts and the menu gets a Support row', async () => {
+  const { t, panel } = await open({ setup: { cli: () => ({ ok: true, version: '9.0.0' }) } });
+  try {
+    assert.equal(panel.got('composer.session')[0].drift, true);
+    const support = panel.got('composer.menu')[0].sections.find((s) => s.id === 'support');
+    assert.equal(support.rows[0].id, 'drift');
+    assert.match(panel.got('composer.menu')[0].version, /agent 9\.0\.0/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- sending ----------
+
+test('send: the text goes through the channel as one message with its client id; attachments are named below it by host-owned paths', async () => {
+  const { t, panel, input } = await open();
+  try {
+    const file = path.join(DOCS, 'notes.md');
+    t.fake.state.openDialog = () => [t.fake.vscode.Uri.file(file)];
+    fs.mkdirSync(DOCS, { recursive: true });
+    fs.writeFileSync(file, 'x');
+    panel.send({ v: 1, type: 'composer.attach' });
+    await waitFor(() => panel.got('composer.attached').length > 0, 'the chip');
+    const chip = panel.got('composer.attached')[0];
+    assert.deepEqual([chip.kind, chip.name], ['file', 'notes.md']);
+    assert.equal(chip.path, undefined, 'the page never gets the path');
+    panel.send({ v: 1, type: 'composer.send', text: 'read this\u0003', clientId: 'c1', attachments: [chip.id, 'unknown-id', chip.id] });
+    await waitFor(() => input.calls.send.length > 0, 'the send');
+    assert.deepEqual(input.calls.send[0], [sid(1), `read this\n@${file}`, 'c1']);
+    await flush();
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'sent chips are gone');
+  } finally {
+    fs.rmSync(path.join(DOCS, 'notes.md'), { force: true });
+    t.cleanup();
+  }
+});
+
+test('send: a refusal (waiting) gives the text back to the box with no Not sent bubble; a channel failure keeps its bubble and its Retry', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.send', text: 'continue', clientId: 'c1', attachments: [] });
+    await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'waiting']]);
+    assert.equal(panel.got('input.delivery').length, 0);
+    input.state.sendResult = { status: 'failed' };
+    panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c3', attachments: [] });
+    await waitFor(() => notices(panel).some((n) => n === 'The message could not be sent'), 'a note');
+    assert.ok(!panel.got('input.delivery').some((m) => m.clientId === 'c3'), 'a failed write is reported by the channel, not twice');
+    assert.ok(!panel.got('input.refused').some((m) => m.clientId === 'c3'), 'a channel failure keeps its bubble and its Retry');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('send: /btw never reaches the session; it raises the side-question event and says it is coming', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.send', text: '/btw why that file?', clientId: 'c1', attachments: [] });
+    await waitFor(() => t.events.some((e) => e.type === 'composer.sideQuestion'), 'the event');
+    assert.deepEqual(t.events.find((e) => e.type === 'composer.sideQuestion'), { type: 'composer.sideQuestion', sessionId: sid(1), text: 'why that file?' });
+    assert.equal(input.calls.send.length, 0);
+    assert.deepEqual(notices(panel), ['Side questions are coming soon']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an unknown mode and a path in a payload are dropped by the protocol before any handler', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.mode', mode: 'yolo' });
+    panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c1', attachments: [{ path: '/etc/passwd' }] });
+    await flush();
+    await flush();
+    assert.equal(input.calls.send.length, 0);
+    assert.equal(input.calls.press.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('retry: asks the channel; an unknown message says so', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.retry', clientId: 'c1' });
+    await waitFor(() => input.calls.retry.length > 0, 'the retry');
+    assert.deepEqual(input.calls.retry, ['c1']);
+    input.state.retryResult = { status: 'unknown' };
+    panel.send({ v: 1, type: 'composer.retry', clientId: 'c9' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('delivery states from the channel reach the page of their session only', async () => {
+  const { t, panel } = await open();
+  try {
+    t.panels.composer.onDelivery(sid(1), 'c1', 'queued');
+    t.panels.composer.onDelivery(sid(2), 'c2', 'sent');
+    await flush();
+    assert.deepEqual(panel.got('input.delivery').map((m) => [m.clientId, m.state]), [['c1', 'queued']]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('while a message waits the host polls once a second, and stops by itself when none waits', async () => {
+  const { t, input } = await open();
+  try {
+    input.state.tracking = true;
+    t.panels.composer.onDelivery(sid(1), 'c1', 'queued');
+    await waitFor(() => input.calls.poll > 0, 'a poll', 3000);
+    input.state.tracking = false;
+    const polls = input.calls.poll;
+    await waitFor(() => t.panels.composer.tracker === undefined, 'the timer to end', 3000);
+    assert.ok(input.calls.poll <= polls + 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- stop, modes, model, commands ----------
+
+test('stop asks the channel; an unconfirmed stop says so', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => input.calls.stop.length > 0, 'the stop');
+    assert.deepEqual(input.calls.stop, [sid(1)]);
+    assert.deepEqual(notices(panel), []);
+    input.state.stopResult = 'unconfirmed';
+    panel.send({ v: 1, type: 'composer.stop' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.equal(notices(panel)[0], 'Stop was not confirmed. Try again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+const prompt = (mode, at) => ({ type: 'user', timestamp: new Date(at).toISOString(), permissionMode: mode, message: { content: 'hi' } });
+const modeOf = (panel) => panel.got('composer.session').at(-1);
+/** A mode click from the page; `answer` is what the user does with the host's question (the label of its button, or nothing). */
+const mode = (t, panel, target, { answer = 'Switch', extra = {} } = {}) => {
+  if (answer) t.fake.state.answers.push(answer);
+  panel.send({ v: 1, type: 'composer.mode', mode: target, ...extra });
+};
+const PRESS = 'familiar.panel.modePress';
+
+test('mode: the host asks the user about every step and presses only after the answer; one press, then the mode is unknown until a prompt shows it', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  const { t, panel } = await open({ input });
+  try {
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], ['default', 'acceptEdits']);
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press');
+    const asked = t.fake.state.messages.find((m) => /Switch this session to Edit freely\?/.test(m.message));
+    assert.ok(asked, 'the question names the step');
+    assert.match(asked.message, /Edits workspace files without asking/, 'and its effect');
+    await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);
+    mode(t, panel, 'plan');
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => notices(panel).length === 3, 'two refusals');
+    assert.equal(notices(panel)[1], 'The mode is not known yet. Send a message and it shows here');
+    assert.equal(input.calls.press.length, 1, 'no second press from a stale reading');
+    input.state.records.push(prompt('acceptEdits', Date.now() + 1000));
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending, modeOf(panel).modeNext], ['acceptEdits', false, 'plan']);
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'a prompt that shows the mode ends the lock');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a forged composer.mode with confirmed:true presses nothing; so does a question that is closed or not answered', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'plan' }];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'auto', { answer: null, extra: { confirmed: true } });
+    await waitFor(() => t.fake.state.messages.some((m) => /Switch this session to Auto\?/.test(m.message)), 'the question');
+    await flush();
+    await flush();
+    assert.equal(input.calls.press.length, 0, 'the flag from the page is not an answer');
+    assert.equal(t.context.globalState.get(PRESS), undefined, 'no lock is left behind');
+    mode(t, panel, 'auto', { answer: 'Switch' });
+    await waitFor(() => input.calls.press.length === 1, 'the real answer');
+    assert.match(t.fake.state.messages.at(-1).message, /Auto/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: an unknown mode presses nothing, and neither does a target that is not the next step or the current mode; no question is asked for them', async () => {
+  const input = makeInput();
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits', { answer: null });
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'The mode is not known yet, so it is not changed');
+    input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    mode(t, panel, 'auto', { answer: null });
+    mode(t, panel, 'plan', { answer: null });
+    mode(t, panel, 'default', { answer: null });
+    await waitFor(() => notices(panel).length === 4, 'three notes');
+    assert.deepEqual(notices(panel).slice(1), ['The mode changes one step at a time', 'The mode changes one step at a time', 'That is the current mode']);
+    assert.equal(input.calls.press.length, 0);
+    assert.equal(t.fake.state.messages.filter((m) => /Switch this session/.test(m.message)).length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: three clicks that arrive together ask once and press once', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  input.state.pressDelay = 50;
+  const { t, panel } = await open({ input });
+  try {
+    t.fake.state.answers.push('Switch', 'Switch', 'Switch');
+    for (let i = 0; i < 3; i += 1) panel.send({ v: 1, type: 'composer.mode', mode: 'acceptEdits' });
+    await waitFor(() => notices(panel).length >= 3, 'one sent and two refused');
+    assert.equal(input.calls.press.length, 1);
+    assert.equal(t.fake.state.messages.filter((m) => /Switch this session/.test(m.message)).length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: the lock is kept in the editor state, so a closed and reopened tab, a reload or another window cannot press a second time', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press');
+    assert.ok(Number.isFinite(t.context.globalState.get(PRESS)[sid(1)]));
+    panel.dispose();
+    const again = await t.open(1);
+    await waitFor(() => again.got('composer.session').length > 0, 'facts');
+    assert.equal(again.got('composer.session').at(-1).modePending, true, 'the new tab reads the lock: the mode is unknown');
+    mode(t, again, 'acceptEdits');
+    await waitFor(() => notices(again).length === 1, 'a refusal');
+    assert.equal(input.calls.press.length, 1);
+    t.context.globalState.update(PRESS, { [sid(1)]: Date.now() - 25 * 60 * 60 * 1000 });
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.equal(again.got('composer.session').at(-1).modePending, false, 'a press nobody answered for a day is forgotten');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: a prompt from before the press does not end the lock; the transcript reading older than the press leaves the mode unknown', async () => {
+  const input = makeInput();
+  input.state.records = [prompt('default', Date.now() - 60000)];
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending], [null, true]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: leaving Plan and Bypass go through the same question; Bypass is never offered unless the session already runs in it; a failed press releases the lock; a waiting session is not pressed', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'plan' }];
+  const { t, panel } = await open({ input });
+  try {
+    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modes.includes('bypassPermissions')], ['auto', false]);
+    mode(t, panel, 'bypassPermissions');
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'The mode changes one step at a time');
+    input.state.pressResult = 'noLive';
+    mode(t, panel, 'auto');
+    await waitFor(() => notices(panel).length === 2, 'a second note');
+    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).message, /may be Bypass/, 'the question for leaving Plan names Bypass');
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'the failed press released the lock');
+    input.state.pressResult = 'waiting';
+    mode(t, panel, 'auto');
+    await waitFor(() => notices(panel).length === 3, 'the waiting note');
+    assert.equal(notices(panel)[2], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined);
+  } finally {
+    t.cleanup();
+  }
+  const bypass = makeInput();
+  bypass.state.records = [{ type: 'permission-mode', permissionMode: 'bypassPermissions' }];
+  const second = await open({ input: bypass });
+  try {
+    assert.deepEqual([modeOf(second.panel).modeNext, modeOf(second.panel).modes], ['auto', ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']]);
+    mode(second.t, second.panel, 'auto');
+    await waitFor(() => bypass.calls.press.length === 1, 'the press');
+  } finally {
+    second.t.cleanup();
+  }
+  const dead = makeInput();
+  dead.state.row = undefined;
+  const third = await open({ input: dead });
+  try {
+    mode(third.t, third.panel, 'acceptEdits', { answer: null });
+    await waitFor(() => notices(third.panel).length === 1, 'a note');
+    assert.equal(dead.calls.press.length, 0);
+  } finally {
+    third.t.cleanup();
+  }
+});
+
+test('model and effort are the CLI\'s own commands sent through the channel; a refusal says so', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.model', model: 'sonnet' });
+    panel.send({ v: 1, type: 'composer.effort', effort: 'high' });
+    await waitFor(() => input.calls.send.length === 2, 'both commands');
+    assert.deepEqual(input.calls.send.map((c) => c[1]), ['/model sonnet', '/effort high']);
+    input.state.sendResult = { status: 'refused', reason: 'unknown' };
+    panel.send({ v: 1, type: 'composer.model', model: 'opus' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('compact: sent when the footer allows it; ignored while working or for a session that is not live', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.compact' });
+    await waitFor(() => input.calls.send.length === 1, 'compact');
+    assert.equal(input.calls.send[0][1], '/compact');
+    input.state.row.row.state = 'working';
+    input.state.row.state = 'working';
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    panel.send({ v: 1, type: 'composer.compact' });
+    await flush();
+    await flush();
+    assert.equal(input.calls.send.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('menu rows: a command row sends its command; an unhandled event row says soon; a handled one raises its event; host rows act; an unknown id does nothing', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.command', id: 'mcp' });
+    await waitFor(() => input.calls.send.length === 1, 'the command');
+    assert.equal(input.calls.send[0][1], '/mcp');
+    panel.send({ v: 1, type: 'composer.command', id: 'export' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.equal(notices(panel)[0], 'This is coming soon');
+    t.panels.composer.handle('export');
+    panel.send({ v: 1, type: 'composer.command', id: 'export' });
+    await waitFor(() => t.events.some((e) => e.type === 'composer.menuAction'), 'the event');
+    assert.deepEqual(t.events.find((e) => e.type === 'composer.menuAction'), { type: 'composer.menuAction', sessionId: sid(1), row: 'export', event: 'export', text: '' });
+    panel.send({ v: 1, type: 'composer.command', id: 'extSettings' });
+    await waitFor(() => t.fake.state.executed.some((c) => c[0] === 'workbench.action.openSettings'), 'the settings');
+    panel.send({ v: 1, type: 'composer.command', id: 'terminal' });
+    await waitFor(() => input.calls.reveal.length === 1, 'the terminal');
+    panel.send({ v: 1, type: 'composer.command', id: 'help' });
+    await waitFor(() => t.fake.state.opened.length === 1, 'the help page');
+    assert.match(t.fake.state.opened[0], /^https:\/\/code\.claude\.com\//);
+    const sent = input.calls.send.length;
+    panel.send({ v: 1, type: 'composer.command', id: 'constructor' });
+    await flush();
+    assert.equal(input.calls.send.length, sent);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('add folder: the note says queued while the agent works, and added when it was sent', async () => {
+  const { t, panel, input } = await open({ setup: { rows: { sessions: [{ sessionId: sid(1), pid: 7, cwd: DOCS, name: 'Session 1' }] } } });
+  try {
+    t.fake.state.openDialog = () => [t.fake.vscode.Uri.file(path.resolve('work-other'))];
+    input.state.addDirResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'addDir.pick' });
+    await waitFor(() => notices(panel).length > 0, 'a note');
+    assert.equal(notices(panel)[0], 'The folder will be added when the current turn ends');
+    input.state.addDirResult = { status: 'sent' };
+    panel.send({ v: 1, type: 'addDir.pick' });
+    await waitFor(() => notices(panel).length > 1, 'a second note');
+    assert.match(notices(panel)[1], /^Folder added: /);
+    assert.equal(input.calls.addDir.length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a terminal step shows a note, and coming back reveals the panel again', async () => {
+  const { t, panel } = await open();
+  try {
+    t.panels.composer.onStep(sid(1), 'shown');
+    await flush();
+    assert.equal(notices(panel).at(-1), 'This step needs the terminal. Come back here when it is done');
+    const before = panel.revealed.length;
+    t.panels.composer.onStep(sid(1), 'returned');
+    assert.equal(panel.revealed.length, before + 1);
+    t.panels.composer.onStep(sid(2), 'returned');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- attachments ----------
+
+test('paste image: a real PNG is stored with mode 0600 under the extension storage and removed with its chip; a mismatch, a fake type or an empty paste is refused', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const chip = panel.got('composer.attached')[0];
+    assert.equal(chip.name, 'Image 1');
+    const stored = entry.composer.attachments.paths([chip.id])[0];
+    assert.ok(stored.startsWith(path.join(t.context.globalStorageUri.fsPath, 'attachments')));
+    assert.match(path.basename(stored), /^paste-[0-9a-f]{16}\.png$/);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(stored).mode & 0o777, 0o600);
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/jpeg', data: PNG.toString('base64') });
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: Buffer.from('<svg/>').toString('base64') });
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: '' });
+    await waitFor(() => notices(panel).length === 3, 'three refusals');
+    assert.equal(panel.got('composer.attached').length, 1);
+    panel.send({ v: 1, type: 'composer.unattach', id: chip.id });
+    await waitFor(() => !fs.existsSync(stored), 'the file to go');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('closing the panel deletes the images the host wrote for it', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const stored = entry.composer.attachments.paths([panel.got('composer.attached')[0].id])[0];
+    panel.dispose();
+    await waitFor(() => !fs.existsSync(stored), 'the file to go');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- mentions ----------
+
+test('mention: the workspace files ranked for the query, as paths relative to the session folder; the answer carries the request number', async () => {
+  const { t, panel } = await open();
+  try {
+    const files = ['src/parser.js', 'docs/notes.md', 'README.md'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
+    t.fake.vscode.workspace.findFiles = async () => files;
+    panel.send({ v: 1, type: 'composer.mention', seq: 7, query: 'pars' });
+    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
+    assert.deepEqual(panel.got('composer.mentions')[0], { v: 1, type: 'composer.mentions', seq: 7, items: [{ path: 'src/parser.js', dir: false }] });
+    panel.send({ v: 1, type: 'composer.mention', seq: 8, query: 'docs' });
+    await waitFor(() => panel.got('composer.mentions').length > 1, 'the second answer');
+    assert.deepEqual(panel.got('composer.mentions')[1].items.map((i) => i.path), ['docs', 'docs/notes.md']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: no workspace search or a failing one gives an empty list, never an error', async () => {
+  const { t, panel } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: 'a' });
+    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
+    assert.deepEqual(panel.got('composer.mentions')[0].items, []);
+    t.fake.vscode.workspace.findFiles = async () => { throw new Error('boom'); };
+    t.panels.composer.indexes.clear();
+    panel.send({ v: 1, type: 'composer.mention', seq: 2, query: 'a' });
+    await waitFor(() => panel.got('composer.mentions').length > 1, 'the second answer');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- teardown ----------
+
+test('dispose: every timer of the composer ends', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    assert.ok(entry.composer.timer, 'the clock timer runs while the tab is visible');
+    panel.hide();
+    assert.equal(entry.composer.timer, undefined, 'a hidden tab stops it');
+    panel.show();
+    assert.ok(entry.composer.timer);
+  } finally {
+    t.cleanup();
+  }
+  assert.equal(t.panels.composer.tracker, undefined);
+  assert.equal(entry.composer.timer, undefined);
+});
+
+// ---------- a session that waits, refusals, pending messages, pasted images ----------
+
+test('a send into a waiting session is refused with a note and an offer of the terminal; the text goes back to the box and the chips stay', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    t.fake.state.answers.push('Open terminal');
+    panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
+    await waitFor(() => notices(panel).length > 0, 'the note');
+    assert.equal(notices(panel)[0], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
+    await waitFor(() => input.calls.reveal.length === 1, 'the terminal');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a message that is not Sent comes back when the page is rebuilt (tab switch): its state and its text; a Sent one does not', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: 'later please', clientId: 'q1', attachments: [] });
+    panel.send({ v: 1, type: 'composer.send', text: 'also this', clientId: 'q2', attachments: [] });
+    await waitFor(() => input.calls.send.length === 2, 'both sends');
+    t.panels.composer.onDelivery(sid(1), 'q1', 'queued');
+    t.panels.composer.onDelivery(sid(1), 'q2', 'failed');
+    t.panels.composer.onDelivery(sid(1), 'q3', 'sent');
+    panel.hide();
+    panel.show();
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => panel.got('input.pending').length >= 2, 'the replay');
+    assert.deepEqual(panel.got('input.pending').at(-1).items, [{ clientId: 'q1', state: 'queued', text: 'later please' }, { clientId: 'q2', state: 'failed', text: 'also this' }]);
+    t.panels.composer.onDelivery(sid(1), 'q1', 'sent');
+    panel.send({ v: 1, type: 'ready' });
+    await waitFor(() => panel.got('input.pending').length >= 3, 'the second replay');
+    assert.deepEqual(panel.got('input.pending').at(-1).items.map((i) => i.clientId), ['q2']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a pasted image is kept until the message is Sent (queued and failed ones keep it for Retry) and deleted then', async () => {
+  const { t, panel, entry, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const id = panel.got('composer.attached')[0].id;
+    const stored = entry.composer.attachments.paths([id])[0];
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'p1', attachments: [id] });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    await flush();
+    assert.ok(fs.existsSync(stored), 'still there while the message is only queued');
+    t.panels.composer.onDelivery(sid(1), 'p1', 'failed');
+    await flush();
+    assert.ok(fs.existsSync(stored), 'still there for Retry');
+    t.panels.composer.onDelivery(sid(1), 'p1', 'sent');
+    await waitFor(() => !fs.existsSync(stored), 'the file to go after Sent');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a refused send does not delete the pasted image: the chip is still there for the next try', async () => {
+  const { t, panel, entry, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const id = panel.got('composer.attached')[0].id;
+    const stored = entry.composer.attachments.paths([id])[0];
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'p2', attachments: [id] });
+    await waitFor(() => panel.got('input.refused').length === 1, 'the refusal');
+    assert.ok(fs.existsSync(stored));
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items.map((i) => i.id), [id]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('images a crash or a reload left behind are swept when the panels register; other files are left alone', async () => {
+  const t = setup({ input: makeInput() });
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    fs.mkdirSync(storage, { recursive: true });
+    fs.writeFileSync(path.join(storage, 'paste-0123456789abcdef.png'), 'x');
+    fs.writeFileSync(path.join(storage, 'keep.txt'), 'x');
+    const { sweepAttachments } = require('../../src/vscode/panel-composer');
+    await sweepAttachments(storage);
+    assert.deepEqual(fs.readdirSync(storage), ['keep.txt']);
+    await sweepAttachments(path.join(storage, 'does-not-exist'));
+    await sweepAttachments(undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
+
+test('/exit and /quit close the panel tab and the session keeps running: nothing is stopped, nothing is typed', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.sendResult = { status: 'detach' };
+    panel.send({ v: 1, type: 'composer.send', text: ' /exit', clientId: 'x1', attachments: [] });
+    await waitFor(() => panel.disposed, 'the tab to close');
+    assert.deepEqual(input.calls.stop, []);
+    assert.equal(t.panels.size, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('attach: any regular file, of any size and any number; a folder and a missing file say they cannot be attached; a path with a space or an @ is kept and quoted when sent', async () => {
+  const { t, panel, input } = await open();
+  try {
+    const dir = path.join(DOCS, 'attach name @x');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ok file.png'), 'x');
+    fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(11 * 1024 * 1024));
+    t.fake.state.openDialog = () => [dir, path.join(dir, 'missing'), path.join(dir, 'big.bin'), ...Array.from({ length: 12 }, () => path.join(dir, 'ok file.png'))].map((p) => t.fake.vscode.Uri.file(p));
+    panel.send({ v: 1, type: 'composer.attach' });
+    await waitFor(() => panel.got('composer.attached').length === 13, 'thirteen chips');
+    assert.deepEqual(notices(panel), ['That file cannot be attached', 'That file cannot be attached']);
+    const ids = panel.got('composer.attached').slice(0, 2).map((m) => m.id);
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'a1', attachments: ids });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    assert.match(input.calls.send[0][1], new RegExp(`^look\\n@"${dir.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}/big\\.bin"\\n@"`));
+  } finally {
+    fs.rmSync(path.join(DOCS, 'attach name @x'), { recursive: true, force: true });
+    t.cleanup();
+  }
+});
+
+test('forty pasted images in one tick are all attached, and every file goes with the panel (housekeeping, not a limit)', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    for (let i = 0; i < 40; i += 1) panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => entry.composer.attachments.size === 40, 'forty chips');
+    assert.equal(fs.readdirSync(storage).length, 40);
+    assert.deepEqual(notices(panel), []);
+    panel.dispose();
+    await waitFor(() => fs.readdirSync(storage).length === 0, 'every file to go with the panel');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: files and folders whose path holds a space or an @ are offered like any other', async () => {
+  const { t, panel } = await open();
+  try {
+    const files = ['src/a.js', 'my docs/b.js', 'x @.env'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
+    t.fake.vscode.workspace.findFiles = async () => files;
+    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
+    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
+    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x @.env']);
+  } finally {
+    t.cleanup();
+  }
+});

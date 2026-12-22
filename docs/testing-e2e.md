@@ -153,6 +153,10 @@ Not covered: the `...` menu of a view title does not open in the headless window
 On a build without a feature, its tests fail by design: that is how they were written (against the agreed behaviour, before
 the feature was merged). All 22 tests and the reload check pass on the integration branch `feat/open-and-background` at `b3339c7`, and on the base commit `efcd900` 10 of the 12 new tests and the reload check fail (the 10 main journeys pass; the two tests that a closed or ignored notification does nothing pass there too, because the base never acted on such a notice either).
 
+### The chat panel loads (`panel-loads.e2e.js`)
+
+One test opens a session in the Familiar chat panel (`familiar.openPanel`) in the real VS Code build and reads the page through its frame (`lib/webview.js`: DevTools lists the webview's frame, and an execution context reaches the inner frame the content is drawn in). It asserts that the header and its buttons are there, the first prompt and the reply are drawn, no raw copy key shows, no "could not load" notice appears and one panel tab is open. It exists because only a real webview host gives the extension a real `cspSource` (a list such as `'self' https://*.vscode-cdn.net`): the unit tests built the page with sources of their own and passed while every tab in VS Code showed "This session could not load". Run it alone with `FAMILIAR_E2E_ONLY=panel-loads` (about 1 s of test, 45 s with the window start). The fixture transcripts are CLI-shaped (a uuid and a parent for every record); a record without them can only be drawn as an unknown item.
+
 ## Runner choice
 
 Need: start a pinned VS Code with Familiar loaded and run our tests in its extension host, on Node 22 (the version CI uses),

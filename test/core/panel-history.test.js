@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyEntries, labelOf, relativeTime, MAX_ENTRIES } = require('../../src/core/panel-history');
+const { historyEntries, labelOf, relativeTime, filterEntries, pageOf, folderOf, isNamed, MAX_ENTRIES } = require('../../src/core/panel-history');
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MIN = 60000;
@@ -78,4 +78,64 @@ test('labelOf: the first name of any row, else the first title, else the folder,
   assert.equal(labelOf([{ name: '\u202e\u0007 ' }, { title: 'x' }]), 'x', 'a name that cleans to nothing is no name');
   const rows = [project(1, 'ai title', 5), { sessionId: sid(1), name: 'Docs sweep', updatedAt: NOW - MIN }];
   assert.equal(historyEntries(rows, NOW)[0].label, labelOf(rows), 'the list shows what the tab shows');
+});
+
+const entry = (n, label, cwd = `/work/p${n}`) => ({ sessionId: sid(n), label, cwd, at: NOW - n * MIN, time: `${n}m` });
+
+test('filterEntries: a blank query keeps everything in order; words match the title and the folder name, all of them, any case', async () => {
+  const list = [entry(1, 'Docs sweep', '/work/site'), entry(2, 'Fix the build', '/work/api'), entry(3, 'Release notes', '/work/site')];
+  assert.equal(await filterEntries(list, ''), list);
+  assert.equal(await filterEntries(list, '   '), list);
+  const ids = async (q) => (await filterEntries(list, q)).map((e) => e.sessionId);
+  assert.deepEqual(await ids('DOCS'), [sid(1)]);
+  assert.deepEqual(await ids('site'), [sid(1), sid(3)], 'the folder name counts, the order stays newest first');
+  assert.deepEqual(await ids('release site'), [sid(3)], 'every word');
+  assert.deepEqual(await ids('docs api'), []);
+  assert.deepEqual(await ids('zzz'), []);
+});
+
+test('filterEntries: Unicode and accents match without regard to case; a regular expression is plain text', async () => {
+  const list = [entry(1, 'Café \u65e5\u672c\u8a9e'), entry(2, 'a.b (c) [d]')];
+  assert.equal((await filterEntries(list, 'CAFÉ')).length, 1);
+  assert.equal((await filterEntries(list, '\u65e5\u672c')).length, 1);
+  assert.equal((await filterEntries(list, '.*')).length, 0);
+  assert.equal((await filterEntries(list, '[d]')).length, 1);
+});
+
+test('filterEntries: a word that is only in the conversation the index holds matches, and a session without indexed text does not', async () => {
+  const list = [entry(1, 'First'), entry(2, 'Second')];
+  const messagesOf = async (e) => (e.sessionId === sid(2) ? [{ role: 'you', text: 'rotate the signing key', lower: 'rotate the signing key' }] : []);
+  assert.deepEqual((await filterEntries(list, 'signing key', { messagesOf })).map((e) => e.label), ['Second']);
+  assert.deepEqual(await filterEntries(list, 'signing key'), [], 'no index: titles only');
+  assert.deepEqual((await filterEntries(list, 'first signing', { messagesOf })).length, 0, 'every word must be covered by the title or a message of that session');
+});
+
+test('filterEntries: resolves undefined when the answer went stale, before or while it works', async () => {
+  const list = Array.from({ length: 600 }, (_, i) => entry(i + 1, `Session ${i}`));
+  assert.equal(await filterEntries(list, 'session', { isCancelled: () => true }), undefined);
+  let polls = 0;
+  assert.equal(await filterEntries(list, 'session', { isCancelled: () => (polls += 1) > 601 }), undefined, 'cancelled in the middle of the match');
+});
+
+test('pageOf: the first 100 entries with their row number, label, age and folder; the number is the place in the shown list', () => {
+  const list = Array.from({ length: 150 }, (_, i) => entry(i + 1, `S${i}`, `/work/f${i}`));
+  const { shown, rows } = pageOf(list);
+  assert.equal(shown.length, 100);
+  assert.deepEqual(rows[0], { n: 0, label: 'S0', time: '1m', folder: 'f0' });
+  assert.deepEqual(rows[99].n, 99);
+  assert.equal(pageOf(list, 3).rows.length, 3);
+  assert.deepEqual(pageOf([]), { shown: [], rows: [] });
+  assert.equal(pageOf([entry(1, 'x'.repeat(500))]).rows[0].label.length, 200, 'a label never exceeds what the protocol allows');
+});
+
+test('folderOf and isNamed: the folder name as one line; a row with a name or a title is named, one with only a folder is not', () => {
+  assert.equal(folderOf('/work/docs'), 'docs');
+  assert.equal(folderOf('/work/docs/'), 'docs');
+  assert.equal(folderOf(undefined), '');
+  assert.equal(folderOf(5), '');
+  assert.equal(isNamed([{ cwd: '/w/x' }]), false);
+  assert.equal(isNamed([{ cwd: '/w/x' }, { title: ' \n ' }]), false);
+  assert.equal(isNamed([{ cwd: '/w/x' }, { title: 'Real' }]), true);
+  assert.equal(isNamed([{ name: 'Named' }]), true);
+  assert.equal(isNamed([]), false);
 });

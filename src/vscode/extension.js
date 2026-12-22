@@ -29,6 +29,8 @@ const { Tabs } = require('./tabs');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const { PanelInput } = require('./input');
+const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
 const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
@@ -46,6 +48,8 @@ const GROUPING_MIGRATED_KEY = 'familiar.groupingMigrated';
 // The views with Expand All and Collapse All commands; every node of every view starts collapsed (views.js: DEFAULT_EXPANDED).
 const EXPAND_VIEWS = ['projects', 'background', 'search'];
 const PROJECTS_POLL_SECONDS = 30;
+/** The History popover scans at most this many newest transcripts of all folders (it shows at most 100 at a time). */
+const HISTORY_MAX_FILES = 5000;
 // Same ceiling as core's search index (HARD_MAX_BYTES), so the setting never promises more than the index keeps.
 const INDEX_MB = { min: 8, max: 1024, fallback: 64 };
 const MAX_POLL_SECONDS = 3600;
@@ -164,7 +168,24 @@ function activate(context) {
     } : undefined,
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and add-folder button follow the views' redraws.
-  const panels = new ChatPanels({ context, life, data, folders });
+  const panelInput = new PanelInput({
+    life, claudePath, agents, folders,
+    onDelivery: (sessionId, clientId, state) => panels.composer.onDelivery(sessionId, clientId, state),
+    onStep: (sessionId, what) => panels.composer.onStep(sessionId, what),
+  });
+  // History lists the saved conversations of every folder, from a source of its own (a source's caches hold only what its last listing saw).
+  const historySource = new projects.ProjectsSource({ configDir: host.configDir(), maxFiles: HISTORY_MAX_FILES });
+  // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
+  const starter = {
+    available: true,
+    start: (cwd, isCancelled) => panelNewchat.startSession({
+      cwd, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
+    }),
+  };
+  const panels = new ChatPanels({
+    context, life, data, folders, input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
+  });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -899,6 +920,7 @@ function activate(context) {
     searching.closeBox();
     terminals.dispose();
     panels.dispose();
+    panelInput.dispose();
     Object.values(providers).forEach((p) => p.dispose());
   };
   teardownCurrent = teardown;

@@ -6,12 +6,17 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const { composerHtml } = require('./composer-html');
+const { sprite } = require('./composer-icons');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /** `value` safe in element text and in a double-quoted attribute. O(length). */
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+
+/** `value` as JSON that is safe inside a script element: `<`, `>` and `&` and the two line separators are written as escapes, so no text can close the element. O(length). */
+const jsonForPage = (value) => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** The directives a later epic may widen (transcript images, fonts), and nothing else: `default-src 'none'` and the script rule stay. */
 const EXTRA_DIRECTIVES = Object.freeze(['img-src', 'font-src']);
@@ -68,16 +73,28 @@ function iconButton({ id, icon, label, extra = '' }) {
   return `<button type="button" class="icon-button" id="${id}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${extra}>${svg(icon)}</button>`;
 }
 
+/** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
+function historyPopover(t) {
+  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
+  return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
+      <input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false" maxlength="200">
+      <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
+      <p class="history-status" id="history-status" role="status"></p>
+    </div>`;
+}
+
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
  * random-looking token, `cspSource` is not a short list of CSP source tokens, or an address holds anything that could leave its attribute.
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, historyUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
-  for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...extraUris, ...(historyUri === undefined ? [] : [historyUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -87,6 +104,9 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webvie
   const addDir = iconButton({
     id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
+  });
+  const history = iconButton({
+    id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
   const newChat = iconButton({
     id: 'new-chat', icon: 'add', label: t('hdr.new.soon'),
@@ -101,24 +121,28 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webvie
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
-<link rel="stylesheet" href="${styleUri}">
-</head>
+<link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}
+${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
+${sprite()}
 <div class="panel" id="panel" data-pane="closed">
   <header class="header">
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
+        ${iconButton({ id: 'edited-files', icon: 'files', label: t('hdr.files') })}
         ${bookmark}
-        ${iconButton({ id: 'history', icon: 'history', label: t('hdr.history') })}
+        ${history}
         ${addDir}
         ${newChat}
       </div>
     </div>
+    ${historyPopover(t)}
   </header>
   <div class="body">
-    <main class="column" id="column"></main>
+    <main class="column" id="column">
+${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     <aside class="pane" id="pane" aria-labelledby="pane-title" hidden>
       <div class="pane-header">
         ${svg('bookmark')}
@@ -131,11 +155,30 @@ ${toCss()}</style>
       </div>
     </aside>
   </div>
+  ${composerHtml(t)}
 </div>
-<script nonce="${nonce}" src="${scriptUri}"></script>
-</body>
+<script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}
+${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;
 }
 
-module.exports = { buildHtml, escapeHtml, policy };
+/**
+ * The mount of the transcript (epic E3): a status line, the scrolling list (a `log` region: new turns are announced politely), the
+ * jump-to-latest button and the working line. The page script fills the rows; every string reaches the page as text. `assetBase`
+ * is the folder of the bundled language and diagram files.
+ */
+function transcriptMarkup(transcript, copy) {
+  return `      <div class="transcript" id="transcript" data-assets="${transcript.assetBase}">
+        <div class="tx-status" id="tx-status" role="status" aria-live="polite" hidden></div>
+        <div class="tx-scroller" id="tx-scroller" tabindex="0" role="log" aria-live="off" aria-relevant="additions" aria-label="${escapeHtml(copy['trn.list.aria'] || '')}">
+          <div class="tx-pinned" id="tx-pinned" hidden></div>
+          <div class="tx-spacer" id="tx-spacer"><div class="tx-rows" id="tx-rows"></div></div>
+        </div>
+        <button type="button" class="tx-latest" id="tx-latest" hidden aria-label="${escapeHtml(copy['trn.scrollEnd'] || '')}" title="${escapeHtml(copy['trn.scrollEnd'] || '')}">${svg('arrow-down')}<span class="tx-dot" id="tx-dot" hidden></span></button>
+      </div>
+`;
+}
+
+module.exports = { buildHtml, escapeHtml, policy, transcriptMarkup };

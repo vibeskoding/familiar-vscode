@@ -1,0 +1,509 @@
+'use strict';
+// Familiar chat panel, webview side: the transcript (epic E3). Talks to the host only through the typed, versioned `transcript.*`
+// messages of src/core/panel-protocol.js, and to the header script through `window.familiarPanel`. Every string reaches the page as
+// text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
+// The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
+// hidden panel's page is destroyed and rebuilt from the host's index.
+const { h, markup } = require('./dom');
+const { VirtualList } = require('./list');
+const { createItemRenderer } = require('./render');
+const { createRenderer: createMarkdown } = require('./markdown');
+const { createColourer } = require('./colour');
+const { createDiagrams } = require('./diagram');
+const { codeSizeFor } = require('./code-size');
+const { safeUrl } = require('../core/panel-links');
+const format = require('../core/panel-format');
+const { MAX_DOM_ROWS } = require('../core/tool-summary');
+const { MORE_ROWS } = require('./render');
+/** Records of a long group asked for in one page (about 100 calls). */
+const ROWS_PAGE_RECORDS = 200;
+
+const COPIED_MS = 1500;
+const FLASH_MS = 1500;
+const VERB_MS = 9000;
+const ANNOUNCE_CHARS = 200;
+const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
+
+(function transcript() {
+  const panel = window.familiarPanel;
+  if (!panel) return;
+  const { post, remember } = panel;
+  const nonce = document.currentScript ? document.currentScript.nonce : '';
+  const byId = (id) => document.getElementById(id);
+  const root = byId('transcript');
+  const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
+  const assets = root.dataset.assets;
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+  let copy = FALLBACK_COPY;
+  const t = (key, vars) => {
+    const template = Object.prototype.hasOwnProperty.call(copy.strings, key) ? copy.strings[key] : key;
+    return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
+  };
+
+  // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
+  const ui = {
+    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, lastIndex: -1, delivery: new Map(),
+    workingLast(index) {
+      return this.working !== null && index === this.lastIndex;
+    },
+    /**
+     * The rows of a tools item as the page holds them: the full rows of the window plus the pages fetched since (`drawable`), the calls
+     * still only counted (`stubs`), how many of them no page has brought yet, and how many full rows are drawn now (`limit`).
+     */
+    groupRows(item) {
+      const fetched = this.more.get(item.i);
+      const loaded = fetched ? fetched.rows : [];
+      const loadedCalls = loaded.filter((r) => r.kind !== 'think').length;
+      const stubs = item.rows.filter((r) => r.stub);
+      const rest = stubs.slice(loadedCalls);
+      const extra = Math.max(0, (item.more || 0) - Math.max(0, loadedCalls - stubs.length));
+      return { drawable: [...item.rows.filter((r) => !r.stub), ...loaded], stubs: rest, remainingCalls: rest.length + extra, limit: this.limit.get(item.i) || MAX_DOM_ROWS };
+    },
+  };
+  let epoch = 0;
+  let seq = 0;
+  let list;
+  let colourer;
+  let diagrams;
+  let itemRenderer;
+  let tick;
+  let verbTimer;
+  const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+  root.append(live);
+
+  const markdown = createMarkdown(t);
+  const renderMarkdown = (source) => markdown(source);
+
+  function build() {
+    colourer = createColourer({ assets, nonce });
+    diagrams = createDiagrams({ assets, nonce, t });
+    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined });
+    list = new VirtualList({
+      scroller: el.scroller, spacer: el.spacer, rows: el.rows,
+      render: safeRender,
+      want: (from, to) => post('transcript.want', { epoch, from, to }),
+      onScroll: (scroll) => {
+        remember({ scroll });
+        post('transcript.scroll', { scroll });
+      },
+      onPin: showPinned,
+      onStick: (stick) => {
+        el.latest.hidden = stick;
+        if (stick) el.dot.hidden = true;
+      },
+    });
+  }
+
+  /**
+   * Draw one item; an item that cannot be drawn (any exception while building it) becomes a muted error row, never an empty list: the
+   * items around it still draw.
+   */
+  function safeRender(item) {
+    try {
+      return enhance(itemRenderer.render(item), item);
+    } catch {
+      return itemRenderer.render({ i: item.i, k: 'error', text: t('err.render') });
+    }
+  }
+
+  /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
+  function enhance(node, item) {
+    let ordinal = 0;
+    for (const figure of node.querySelectorAll('figure.code')) {
+      const code = figure.querySelector('code');
+      if (code) colourer.colour(code, figure.dataset.lang);
+    }
+    for (const figure of node.querySelectorAll('figure.diagram')) {
+      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
+      ordinal += 1;
+    }
+    return node;
+  }
+
+  // ---------- status, pinned prompt, working line ----------
+
+  function showStatus(status, count) {
+    el.status.replaceChildren();
+    el.status.hidden = status === 'ready' && count > 0;
+    if (status === 'empty') el.status.append(h('div', { class: 'status-title', text: t('st.empty.title') }), h('div', { class: 'status-body', text: t('st.empty.body') }));
+    else if (status === 'loading') el.status.append(h('div', { class: 'status-body', text: t('st.loading') }));
+    else if (status === 'missing') el.status.append(h('div', { class: 'status-body', text: t('st.missing') }));
+    else if (status === 'error') el.status.append(h('div', { class: 'status-body', text: t('st.error') }));
+    else if (count === 0) el.status.hidden = true;
+  }
+
+  function showPinned(item) {
+    if (!item) {
+      el.pinned.hidden = true;
+      el.pinned.replaceChildren();
+      return;
+    }
+    if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
+    el.pinned.dataset.i = String(item.i);
+    el.pinned.replaceChildren(h('div', { class: 'pinned-bar', role: 'note', 'aria-label': t('trn.pinned.aria'), text: item.text.replace(/\s+/g, ' ').slice(0, 300) }));
+    el.pinned.hidden = false;
+  }
+
+  const tail = h('div', { class: 'tx-tail' });
+  el.scroller.append(tail);
+
+  function renderWorking() {
+    tail.querySelector('.working')?.remove();
+    stopTimers();
+    if (!ui.working) return;
+    const startedAt = ui.working.since || Date.now();
+    const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
+    let verb = ui.working.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
+    const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
+      h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+      h('span', { class: 'verb' }),
+      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: ` ${t('work.stopHint')}` })));
+    const text = line.querySelector('.verb');
+    const paint = () => { text.textContent = t('work.verb.line', { verb, elapsed: format.duration(Date.now() - startedAt, t) }); };
+    paint();
+    tail.append(line);
+    tick = setInterval(paint, 1000);
+    if (ui.working.phase !== 'compact') verbTimer = setInterval(() => { verb = verbs[Math.floor(Math.random() * verbs.length)]; paint(); }, VERB_MS);
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  }
+
+  function stopTimers() {
+    if (tick !== undefined) clearInterval(tick);
+    if (verbTimer !== undefined) clearInterval(verbTimer);
+    tick = undefined;
+    verbTimer = undefined;
+  }
+
+  /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
+  function setDelivery(clientId, state, text) {
+    let bubble = ui.delivery.get(clientId);
+    if (state === 'sent' || state === 'gone') {
+      if (bubble) bubble.remove();
+      ui.delivery.delete(clientId);
+      return;
+    }
+    if (!bubble) {
+      bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
+      ui.delivery.set(clientId, bubble);
+      tail.prepend(bubble);
+    }
+    if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
+    const line = bubble.querySelector('.delivery');
+    line.replaceChildren();
+    line.dataset.state = state;
+    if (state === 'sending') line.textContent = t('trn.send.sending');
+    else if (state === 'queued') line.textContent = t('trn.send.queued');
+    else if (state === 'failed') {
+      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
+    }
+    if (list.stick) list.scrollToEnd();
+  }
+
+  /** Remove the pending bubble of `clientId` (a send that was refused and whose text went back into the box). */
+  function removeDelivery(clientId) {
+    const bubble = ui.delivery.get(clientId);
+    if (bubble) bubble.remove();
+    ui.delivery.delete(clientId);
+  }
+
+  /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
+  function reveal(index) {
+    list.scrollToIndex(index);
+    let frames = 0;
+    const flash = () => {
+      const node = list.elementAt(index);
+      if (node && node.dataset.filled) {
+        node.classList.add('tx-flash');
+        setTimeout(() => node.classList.remove('tx-flash'), FLASH_MS);
+      } else if ((frames += 1) < 60) {
+        requestAnimationFrame(flash);
+      }
+    };
+    requestAnimationFrame(flash);
+  }
+
+  // ---------- messages from the host ----------
+
+  const handlers = {
+    'transcript.init'(msg) {
+      if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
+      epoch = msg.epoch;
+      quoteButton.textContent = t('trn.quote');
+      seq = 0;
+      ui.full.clear();
+      ui.more.clear();
+      ui.limit.clear();
+      ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
+      ui.working = isObject(msg.working) ? msg.working : null;
+      ui.lastIndex = msg.n - 1;
+      showStatus(msg.status, msg.n);
+      list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
+      renderWorking();
+    },
+    'transcript.items'(msg) {
+      if (msg.epoch !== epoch) return;
+      list.setItems(msg.from, msg.items);
+    },
+    'transcript.append'(msg) {
+      if (msg.epoch !== epoch) return;
+      if (msg.seq !== seq + 1) {
+        post('ready');
+        return;
+      }
+      seq = msg.seq;
+      ui.lastIndex = msg.n - 1;
+      const stuck = list.append(msg);
+      showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
+      if (!stuck) el.dot.hidden = false;
+      const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
+      if (reply && stuck) announceReply(reply.md);
+      if (ui.working) renderWorking();
+    },
+    'transcript.full'(msg) {
+      if (msg.epoch !== epoch) return;
+      const item = list.itemAt(msg.item);
+      const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
+      ui.full.set(key, msg.text);
+      list.refresh(msg.item);
+    },
+    'transcript.rowsPage'(msg) {
+      if (msg.epoch !== epoch) return;
+      const fetched = ui.more.get(msg.item) || { rows: [], next: msg.from };
+      if (fetched.next !== msg.from) return;
+      fetched.rows.push(...msg.rows);
+      fetched.next = msg.next;
+      ui.more.set(msg.item, fetched);
+      list.refresh(msg.item);
+    },
+    'transcript.status'(msg) {
+      if (msg.epoch === epoch) showStatus(msg.status, list.n);
+    },
+    'transcript.working'(msg) {
+      ui.working = isObject(msg.working) ? msg.working : null;
+      list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      renderWorking();
+    },
+    'transcript.reveal'(msg) {
+      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item);
+    },
+    'transcript.bookmarks'(msg) {
+      ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
+      for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) {
+        const on = ui.bookmarks.has(node.dataset.id);
+        node.classList.toggle('on', on);
+        node.setAttribute('aria-pressed', String(on));
+        const label = t(on ? 'trn.bookmark.off' : 'trn.bookmark');
+        node.setAttribute('aria-label', label);
+        node.title = label;
+      }
+    },
+  };
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
+    handlers[msg.type](msg);
+  });
+
+  /** A new reply is announced once, politely, while the view follows the end: its first words. */
+  function announceReply(text) {
+    live.textContent = text.replace(/\s+/g, ' ').slice(0, ANNOUNCE_CHARS);
+  }
+
+  // ---------- clicks (delegated) ----------
+
+  const itemOf = (node) => {
+    const item = node.closest('.tx-item');
+    return item && item.dataset.i !== undefined ? Number(item.dataset.i) : -1;
+  };
+
+  function toggleGroup(index) {
+    if (ui.openGroups.has(index)) ui.openGroups.delete(index);
+    else ui.openGroups.add(index);
+    list.refresh(index);
+  }
+
+  function toggleRow(index, row) {
+    const item = list.itemAt(index);
+    const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
+    if (!found) return;
+    const key = `${index}:${row}`;
+    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
+    ui.openRows.set(key, !open);
+    list.refresh(index);
+  }
+
+  function flash(button, key) {
+    const label = t(key);
+    const previous = button.getAttribute('aria-label');
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    setTimeout(() => {
+      button.setAttribute('aria-label', previous);
+      button.title = previous;
+    }, COPIED_MS);
+  }
+
+  const actions = {
+    group: (target) => toggleGroup(itemOf(target)),
+    row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
+    compact: (target) => {
+      const key = `c${itemOf(target)}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
+    bubble: (target) => {
+      const bubble = target.closest('.bubble');
+      const open = bubble.classList.toggle('expanded');
+      target.setAttribute('aria-expanded', String(open));
+      target.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+      list.schedule();
+    },
+    copy: (target) => {
+      post('transcript.copy', { epoch, item: itemOf(target) });
+      flash(target, 'trn.copied');
+    },
+    bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
+    file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
+    full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
+    'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
+    'more-rows': (target) => {
+      const index = itemOf(target);
+      const item = list.itemAt(index);
+      if (!item) return;
+      const view = ui.groupRows(item);
+      ui.limit.set(index, view.limit + MORE_ROWS);
+      const fetched = ui.more.get(index);
+      const next = fetched ? fetched.next : item.parsed;
+      // Rows already fetched are shown at once; when they run out, the next page is read from the file.
+      if (view.drawable.length < view.limit + MORE_ROWS && next !== undefined && next < item.recs) post('transcript.rows', { epoch, item: index, from: next, to: next + ROWS_PAGE_RECORDS });
+      list.refresh(index);
+    },
+    open: (target) => post('transcript.open', { epoch, item: itemOf(target) }),
+    'more-out': (target) => {
+      target.previousElementSibling.classList.remove('clipped');
+      target.remove();
+      list.schedule();
+    },
+    'code-copy': (target) => {
+      post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent });
+      flash(target, 'trn.copied');
+    },
+    'table-copy': (target) => {
+      post('transcript.clip', { text: target.closest('.table').dataset.md });
+      const label = target.querySelector('span');
+      const before = label.textContent;
+      label.textContent = t('trn.copied');
+      setTimeout(() => { label.textContent = before; }, COPIED_MS);
+    },
+    'table-more': (target) => {
+      const open = target.getAttribute('aria-expanded') !== 'true';
+      const body = target.closest('.table').querySelector('tbody');
+      // The rows past the first 50 are kept as text until asked for, so a huge table costs no DOM at rest.
+      if (open && !body.querySelector('tr.extra') && target.dataset.more) {
+        const holder = document.createElement('tbody');
+        markup(holder, target.dataset.more);
+        body.append(...holder.children);
+      }
+      target.setAttribute('aria-expanded', String(open));
+      target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
+      body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      list.schedule();
+    },
+    diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
+    'diagram-copy': (target) => {
+      post('transcript.clip', { text: target.closest('figure').source || '' });
+      flash(target, 'trn.copied');
+    },
+    retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
+  };
+
+  el.scroller.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-url]');
+    if (link) {
+      event.preventDefault();
+      const url = safeUrl(link.dataset.url);
+      if (url) post('transcript.link', { url });
+      return;
+    }
+    const target = event.target.closest('[data-act]');
+    if (!target || !el.scroller.contains(target)) return;
+    const act = actions[target.dataset.act];
+    if (act) act(target);
+  });
+
+  el.latest.addEventListener('click', () => {
+    list.scrollToEnd();
+    el.scroller.focus({ preventScroll: true });
+  });
+
+  // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
+
+  // The label is set when the copy arrives (`transcript.init`): until then there is no string to show, and a raw key must never reach the page.
+  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true });
+  root.append(quoteButton);
+  let quoteText = '';
+  let quotePending = false;
+
+  function updateQuote() {
+    quotePending = false;
+    const selection = window.getSelection();
+    const composer = window.familiarComposer;
+    const inside = selection && !selection.isCollapsed && el.rows.contains(selection.anchorNode) && el.rows.contains(selection.focusNode);
+    quoteText = inside ? selection.toString().trim() : '';
+    if (!quoteText || !composer || typeof composer.insertQuote !== 'function') {
+      quoteButton.hidden = true;
+      return;
+    }
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    quoteButton.textContent = t('trn.quote');
+    quoteButton.hidden = false;
+    quoteButton.style.top = `${Math.max(0, rect.bottom - box.top + 4)}px`;
+    quoteButton.style.left = `${Math.max(0, Math.min(rect.right - box.left, box.width - quoteButton.offsetWidth))}px`;
+  }
+
+  document.addEventListener('selectionchange', () => {
+    if (quotePending) return;
+    quotePending = true;
+    requestAnimationFrame(updateQuote);
+  });
+  // The selection is read before the click moves focus, so a click on the button never loses what was selected.
+  quoteButton.addEventListener('mousedown', (event) => event.preventDefault());
+  quoteButton.addEventListener('click', () => {
+    if (quoteText) window.familiarComposer.insertQuote(quoteText);
+    window.getSelection().removeAllRanges();
+    quoteButton.hidden = true;
+  });
+
+  // ---------- code size (OD-7), theme, lifecycle ----------
+
+  /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */
+  function calibrate() {
+    const style = getComputedStyle(document.body);
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
+    const canvas = document.createElement('canvas');
+    const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
+    if (size) document.documentElement.style.setProperty('--familiar-tx-code-size', `${size}px`);
+  }
+
+  build();
+  calibrate();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(calibrate);
+  const themeWatcher = new MutationObserver(() => {
+    calibrate();
+    diagrams.themeChanged();
+  });
+  themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('pagehide', () => {
+    stopTimers();
+    themeWatcher.disconnect();
+    list.dispose();
+    colourer.clear();
+  });
+
+  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
+}());

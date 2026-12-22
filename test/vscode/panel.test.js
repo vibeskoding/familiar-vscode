@@ -29,7 +29,8 @@ test('open: one webview tab in the editor area, titled with the session label, w
     assert.equal(panel.webview.options.enableScripts, true);
     assert.equal(panel.creationOptions.retainContextWhenHidden, false, 'nothing is kept while the tab is hidden');
     const roots = panel.webview.options.localResourceRoots.map((u) => u.fsPath);
-    assert.deepEqual(roots, [path.join(path.resolve(__dirname, '..', '..'), 'media', 'panel')], 'only media/panel');
+    const repo = path.resolve(__dirname, '..', '..');
+    assert.deepEqual(roots, [path.join(repo, 'media', 'panel'), path.join(repo, 'dist', 'webview')], 'only media/panel and the built page files');
     const html = panel.webview.html;
     const nonce = /script-src 'nonce-([0-9a-f]+)'/.exec(html)[1];
     assert.match(html, new RegExp(`<script nonce="${nonce}" src="https://fake\\.vscode-cdn\\.net/[^"]*media/panel/panel\\.js">`));
@@ -106,7 +107,7 @@ test('ready: the host answers with init (state, diff, add-folder state); message
     const panel = await t.open(1);
     const init = panel.got('init')[0];
     assert.equal(init.v, protocol.PROTOCOL_VERSION);
-    assert.deepEqual(init.state, { v: 1, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
+    assert.deepEqual(init.state, { v: 2, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
     assert.deepEqual(init.controls, { addDir: 'noLive', newChat: 'enabled' });
     const before = t.calls.readDiff.length;
     for (const bad of [undefined, null, 'ready', 7, { type: 'history.open' }, { v: 2, type: 'chat.new' }, { v: 1, type: 'nope' }, { v: 1, type: 'bookmarks.toggle', open: 'yes' }]) {
@@ -165,53 +166,6 @@ test('bookmarks: the toggle is remembered by the host, so a page that comes back
   }
 });
 
-test('history: a quick pick of the known sessions, newest first with their age; the choice opens in the panel', async () => {
-  const rows = {
-    projects: [
-      { sessionId: sid(10), title: 'Old one', lastActivity: NOW - 3 * 24 * 60 * MIN, cwd: DOCS },
-      { sessionId: sid(11), title: 'Fresh $(sparkle) one', lastActivity: NOW - 2 * MIN, cwd: DOCS },
-    ],
-    sessions: [{ sessionId: sid(12), name: 'Background job', kind: 'background', updatedAt: NOW - 90 * MIN, cwd: OTHER }],
-  };
-  const t = setup({ rows });
-  try {
-    t.fake.state.quickPick = (items) => items[1];
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => t.fake.state.quickPicks.length === 1, 'the quick pick');
-    const { items, options } = t.fake.state.quickPicks[0];
-    assert.deepEqual(items.map((i) => [i.label, i.description]), [['Fresh \\$(sparkle) one', '2m'], ['Background job', '1h'], ['Old one', '3d']]);
-    assert.equal(options.placeHolder, 'Search past chats');
-    await waitFor(() => t.all.length === 2, 'the chosen session in a panel');
-    assert.equal(t.all[1].title, 'Background job');
-    assert.equal(t.panels.entries.has(sid(12)), true);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: no past chat says so; a second click while the list is open adds nothing; cancelling opens nothing', async () => {
-  const t = setup();
-  try {
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => t.fake.state.messages.some((m) => m.message === 'No past chats yet'), 'the empty notice');
-    t.data.projects.push({ sessionId: sid(10), title: 'One', lastActivity: NOW, cwd: DOCS });
-    let release;
-    t.fake.state.quickPick = () => new Promise((resolve) => { release = resolve; });
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => t.fake.state.quickPicks.length === 1, 'the quick pick');
-    panel.send({ v: 1, type: 'history.open' });
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(t.fake.state.quickPicks.length, 1);
-    release(undefined);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(t.all.length, 1);
-  } finally {
-    t.cleanup();
-  }
-});
-
 test('add folder: only for a live session, through the folder picker starting at the session folder; a pick raises a typed event and calls the input stub', async () => {
   const picked = path.resolve('work-extra');
   const t = setup({ rows: { sessions: [{ sessionId: sid(1), name: 'live', pid: 4242, cwd: DOCS }] } });
@@ -235,7 +189,7 @@ test('add folder: the dialog asks with our copy and starts at the session folder
     t.fake.state.openDialog = (o) => { options = o; return undefined; };
     (await t.open(1)).send({ v: 1, type: 'addDir.pick' });
     await waitFor(() => options, 'the dialog');
-    assert.equal(options.title, 'Choose a folder to add to this chat');
+    assert.equal(options.title, 'Choose a folder to add to this session');
     assert.equal(options.openLabel, 'Add folder');
     assert.deepEqual([options.canSelectFolders, options.canSelectFiles, options.canSelectMany], [true, false, false]);
     assert.equal(options.defaultUri.fsPath, DOCS);
@@ -267,35 +221,6 @@ test('add folder: refused for a session that is not live (the host checks, whate
   }
 });
 
-test('new chat: a new tab titled "New chat" each time, the starter and a typed event; the current tab stays; a double click is one', async () => {
-  const t = setup();
-  try {
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'chat.new' });
-    panel.send({ v: 1, type: 'chat.new' });
-    await waitFor(() => t.all.length === 2, 'a new tab');
-    await flush();
-    assert.equal(t.all.length, 2, 'the second click of a double click is ignored');
-    await new Promise((resolve) => setTimeout(resolve, 320));
-    panel.send({ v: 1, type: 'chat.new' });
-    await waitFor(() => t.all.length === 3, 'a third tab');
-    assert.deepEqual(t.all.slice(1).map((p) => p.title), ['New chat', 'New chat']);
-    assert.equal(panel.disposed, false);
-    assert.equal(t.calls.start.length, 2);
-    assert.equal(new Set(t.calls.start).size, 2, 'each chat has its own draft id');
-    assert.deepEqual(t.events.map((e) => e.type), ['chat.newRequested', 'chat.newRequested']);
-    const draft = t.all[1];
-    draft.send({ v: 1, type: 'ready' });
-    await waitFor(() => draft.got('init').length, 'init');
-    assert.equal(draft.got('init')[0].state.draftId, t.calls.start[0]);
-    assert.equal(draft.got('init')[0].state.sessionId, undefined);
-    assert.equal(draft.got('init')[0].controls.addDir, 'noLive');
-    assert.equal(t.calls.readDiff.filter((c) => c.cwd === undefined).length, 0, 'a draft has no folder to read');
-  } finally {
-    t.cleanup();
-  }
-});
-
 test('stubs: while the backends of Add folder and New chat are stubs both stay disabled with the coming-soon tooltip, and the host ignores their messages', async () => {
   const t = setup({ stubs: true, rows: { sessions: [{ sessionId: sid(1), name: 'live', pid: 4242, cwd: DOCS }] } });
   try {
@@ -315,15 +240,15 @@ test('stubs: while the backends of Add folder and New chat are stubs both stay d
   }
 });
 
-test('limits: at most 30 panel tabs, then one notice and no tab; a New chat from code counts too', async () => {
+test('limits: at most 30 panel tabs, then one notice and no tab; a draft tab from code counts too', async () => {
   const t = setup();
   try {
     for (let i = 1; i <= 30; i += 1) await t.panels.open({ sessionId: sid(i), name: `s${i}`, cwd: DOCS });
     assert.equal(t.panels.size, 30);
     assert.equal(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), undefined);
-    assert.equal(await t.panels.openNew(), undefined);
+    assert.equal(t.panels.openDraft(DOCS), undefined);
     assert.equal(t.all.length, 30);
-    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['Too many chats are open here. Close one to open another', 'Too many chats are open here. Close one to open another']);
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'warning').map((m) => m.message), ['Too many sessions are open here. Close one to open another', 'Too many sessions are open here. Close one to open another']);
     assert.deepEqual(t.calls.start, [], 'no session started for a tab that was not opened');
     t.all[0].dispose();
     assert.ok(await t.panels.open({ sessionId: sid(31), name: 's31', cwd: DOCS }), 'room again');
@@ -341,7 +266,7 @@ test('a page that cannot be built opens no blank tab and registers nothing: the 
     const restored = await t.fake.restorePanel('familiar.panel', { v: 1, sessionId: sid(2), title: 't', bookmarksOpen: false });
     assert.equal(restored.disposed, true);
     assert.equal(t.panels.size, 0);
-    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message), ['This chat could not load', 'This chat could not load']);
+    assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message), ['This session could not load', 'This session could not load']);
   } finally {
     t.cleanup();
   }
@@ -352,8 +277,7 @@ test('a handler that fails shows one fixed sentence and nothing of the error', a
   try {
     const panel = await t.open(1);
     t.fake.state.quickPick = () => { throw new Error(`secret path ${DOCS}`); };
-    t.data.projects.push({ sessionId: sid(10), title: 'One', lastActivity: NOW, cwd: DOCS });
-    panel.send({ v: 1, type: 'history.open' });
+    panel.send({ v: 1, type: 'chat.new' });
     await waitFor(() => t.fake.state.messages.some((m) => m.level === 'error'), 'the notice');
     assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error').map((m) => m.message), ['The panel could not do that']);
   } finally {
@@ -385,9 +309,10 @@ test('one label rule: a session opened from History keeps its tab title when the
   };
   const t = setup({ rows });
   try {
-    t.fake.state.quickPick = (items) => items[0];
     const panel = await t.open(1);
     panel.send({ v: 1, type: 'history.open' });
+    await waitFor(() => panel.got('history').some((m) => m.state === 'ready'), 'the list');
+    panel.send({ v: 1, type: 'history.choose', n: 0 });
     await waitFor(() => t.all.length === 2, 'the chosen session');
     const opened = t.all[1];
     assert.equal(opened.title, 'Docs sweep');
@@ -440,7 +365,7 @@ test('reload: the serializer gives the saved state back, validated; the tab come
     assert.equal(t.panels.size, 1);
     panel.send({ v: 1, type: 'ready' });
     await waitFor(() => panel.got('init').length, 'init');
-    assert.deepEqual(panel.got('init')[0].state, { v: 1, sessionId: sid(5), title: 'Docs sweep', cwd: DOCS, bookmarksOpen: true });
+    assert.deepEqual(panel.got('init')[0].state, { v: 2, sessionId: sid(5), title: 'Docs sweep', cwd: DOCS, bookmarksOpen: true, scroll: null }, 'a tab saved by version 1 is migrated, not closed');
     await t.panels.open({ sessionId: sid(5), name: 'x', cwd: DOCS });
     assert.equal(t.all.length, 1, 'opening the restored session reveals the restored tab');
   } finally {
@@ -451,7 +376,7 @@ test('reload: the serializer gives the saved state back, validated; the tab come
 test('reload: a draft chat comes back as a draft', async () => {
   const t = setup();
   try {
-    const panel = await t.fake.restorePanel('familiar.panel', { v: 1, draftId: 'n1abc', title: 'New chat', bookmarksOpen: false });
+    const panel = await t.fake.restorePanel('familiar.panel', { v: 1, draftId: 'n1abc', title: 'New session', bookmarksOpen: false });
     assert.equal(panel.disposed, false);
     assert.equal(t.panels.entries.has('draft:n1abc'), true);
   } finally {
@@ -462,7 +387,7 @@ test('reload: a draft chat comes back as a draft', async () => {
 test('reload: a state that cannot be trusted closes the tab (another version, no identity, a bad id or folder, a duplicate)', async () => {
   const t = setup();
   try {
-    const bad = [undefined, null, 'x', { v: 2, sessionId: sid(1), title: 't' }, { v: 1, title: 't' }, { v: 1, sessionId: 'nope', title: 't' },
+    const bad = [undefined, null, 'x', { v: 3, sessionId: sid(1), title: 't' }, { v: 1, title: 't' }, { v: 1, sessionId: 'nope', title: 't' },
       { v: 1, sessionId: sid(1), title: 't', cwd: 'relative' }, { v: 1, sessionId: sid(1), draftId: 'd', title: 't' }];
     for (const state of bad) {
       const panel = await t.fake.restorePanel('familiar.panel', state);

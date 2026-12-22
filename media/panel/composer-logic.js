@@ -1,0 +1,167 @@
+'use strict';
+// Pure rules of the Familiar chat panel composer, shared by the page (loaded as a plain script before composer.js: it sets
+// `window.familiarComposerLogic`) and by the extension host and the tests (`require`, through src/core/composer-logic.js). No DOM, no
+// `vscode`, no dependency. Contract rows are named in the comments (FC-SND, FC-CMP, FC-MNU, LC-).
+(function define(root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.familiarComposerLogic = api;
+}(typeof globalThis === 'object' ? globalThis : this, function factory() {
+  /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
+  const WARN_PERCENT = 80;
+  const DANGER_PERCENT = 95;
+  /** FC-CMP-07: the ring shows once usage passes this share (the setting's default is half). */
+  const RING_DEFAULT_THRESHOLD = 50;
+
+  // C0 controls except TAB (09) and LF (0A), DEL, and the C1 controls (80 to 9F). A lone CR is a control; CR LF is first made LF.
+  const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
+  const NEWLINES = /\r\n?/g;
+  // Unicode tag characters (U+E0000 to U+E007F) draw nothing and are read by models: text smuggled in them is removed.
+  const TAGS = /[\u{E0000}-\u{E007F}]/gu;
+  // Characters that change how text reads or hide it: bidi controls and zero-width characters. They are kept and shown to the user.
+  const HIDDEN = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+
+  /** The text as it will be sent: line breaks as LF, every control character except LF and TAB removed (ESC too, so a paste cannot close itself). O(length). */
+  function sanitize(text) {
+    return String(text === undefined || text === null ? '' : text).replace(NEWLINES, '\n').replace(CONTROLS, '').replace(TAGS, '');
+  }
+
+  /**
+   * How a path is named in a message: `@path`; a path with a space, an @ or a double quote is `@"path"`, which the CLI reads as one mention (checked on
+   * the real CLI 2.1.348: `@"my docs/a b.txt"` attached the file, `@my docs/a b.txt` did not); a path that holds a double quote itself has no quoting,
+   * so it is sent as the plain absolute path and the model still gets it. Never refused.
+   */
+  function mentionToken(path) {
+    if (!/[@\s"]/.test(path)) return `@${path}`;
+    return path.includes('"') ? path : `@"${path}"`;
+  }
+
+  /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
+  function hiddenChars(text) {
+    const found = new Set();
+    for (const ch of String(text).match(HIDDEN) || []) {
+      found.add(`U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+      if (found.size === 5) break;
+    }
+    return [...found];
+  }
+
+  /**
+   * FC-SND-02, 03, 07, 08: what the right end of the footer shows. `hasText` is true when the box holds anything to send (text or an
+   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one.
+   * Returns `{ send, stop, queue }`, each `'off'` (not drawn), `'disabled'` or `'enabled'`.
+   */
+  function buttons({ hasText, working, sendable }) {
+    const ok = sendable;
+    if (!working) return { send: hasText && ok ? 'enabled' : 'disabled', stop: 'off', queue: 'off' };
+    // Working: an empty box shows only Stop; text shows Stop and Queue (Send is replaced).
+    return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
+  }
+
+  /** FC-CMP-10 (0.3, LC-217): in bypass the border is danger-coloured while the box has focus, auto the same with the accent; neutral otherwise. */
+  function borderOf(mode, focused) {
+    if (!focused) return 'neutral';
+    if (mode === 'bypassPermissions') return 'danger';
+    return mode === 'auto' ? 'accent' : 'neutral';
+  }
+
+  /** FC-CMP-14: the colour role of the ring and of the popover bar for `percent` (0 to 100). */
+  function ringTone(percent) {
+    if (percent >= DANGER_PERCENT) return 'danger';
+    return percent >= WARN_PERCENT ? 'warning' : 'neutral';
+  }
+
+  /** FC-CMP-07: `percent` of context used (a whole number, 0 to 100) or undefined when the figures are not known. */
+  function percentUsed(used, limit) {
+    if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0 || used < 0) return undefined;
+    return Math.min(100, Math.floor((used * 100) / limit));
+  }
+
+  /** FC-CMP-07: the ring shows once usage passes `threshold` percent. */
+  const ringVisible = (percent, threshold = RING_DEFAULT_THRESHOLD) => percent !== undefined && percent >= threshold;
+
+  /**
+   * FC-CMP-14: why Compact now is disabled: `'busy'` while the agent works, `'off'` for an ended or read-only session, else undefined.
+   * The same reasons disable the Compact conversation row of the menu (FC-MNU-08).
+   */
+  function compactBlocked({ working, live, readOnly }) {
+    if (!live || readOnly) return 'off';
+    return working ? 'busy' : undefined;
+  }
+
+  /**
+   * FC-CMP-11: which footer items overflow into the More options menu. `widths` are the natural widths in px of each item, `available`
+   * the width of the footer row, `gap` the space between items. Order of overflow, first to last: clock text, model and effort text,
+   * context ring, commands button. Items that never overflow (add, mode, send or stop, agents chip) always count. Returns the overflowed
+   * names in that order; the menu button itself counts once anything overflowed. O(items).
+   */
+  const OVERFLOW_ORDER = Object.freeze(['clock', 'model', 'ring', 'commands']);
+  function overflow({ available, widths, gap = 8, menuWidth = 26 }) {
+    const present = Object.keys(widths).filter((name) => widths[name] > 0);
+    const widthOf = (names) => names.reduce((sum, name) => sum + widths[name], 0) + Math.max(0, names.length - 1) * gap;
+    let shown = present;
+    const moved = [];
+    for (const name of OVERFLOW_ORDER) {
+      const needed = widthOf(shown) + (moved.length ? gap + menuWidth : 0);
+      if (needed <= available) break;
+      if (!shown.includes(name)) continue;
+      shown = shown.filter((n) => n !== name);
+      moved.push(name);
+    }
+    return moved;
+  }
+
+  /** Lower-case letters and digits of `value`, for matching words anywhere in a name and ignoring separators (FC-MNU-06). */
+  const squash = (value) => String(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+  /**
+   * FC-MNU-06: true when every word of `query` is found, ignoring separators and case, somewhere in `haystack` (labels, hints and
+   * command names joined). An empty query matches everything. O(query words * haystack).
+   */
+  function matches(query, haystack) {
+    const words = String(query).toLowerCase().split(/\s+/).map(squash).filter(Boolean);
+    if (!words.length) return true;
+    const hay = squash(haystack);
+    return words.every((word) => hay.includes(word));
+  }
+
+  /**
+   * The `@` mention being typed at `caret`: `{ start, query }` when the text before the caret ends with `@` followed by non-space
+   * characters and the `@` starts the text or follows whitespace, else undefined. `@terminal:` and `@browser` are left to the caller.
+   */
+  function mentionAt(text, caret) {
+    const head = String(text).slice(0, caret);
+    const found = /(^|\s)@([^\s@]*)$/.exec(head);
+    return found ? { start: head.length - found[2].length - 1, query: found[2] } : undefined;
+  }
+
+  /** True when the text starts with a slash and has no space yet, so the commands menu opens (FC-CMP-03). */
+  const isSlashStart = (text) => /^\/[^\s/]*$/.test(String(text));
+
+  /** The command token of `text` that starts with a slash: `{ name, rest }`, or undefined for any other text. */
+  function slashParts(text) {
+    const found = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(String(text));
+    return found ? { name: found[1], rest: found[2] || '' } : undefined;
+  }
+
+  const THOUSAND = 1000;
+  const ROUND_UP_TO_TEN_THOUSAND = 9950;
+  const ROUND_UP_TO_MILLION = 999500;
+
+  /**
+   * A token figure as in FC-HDR-03 and FC-TRN-23: below 1,000 exact; thousands with one decimal (6.7k), without a trailing zero; from 9,950 whole
+   * thousands (10k), rounded half up; from 999,500 millions with one decimal and no trailing zero (1M, 1.2M). A figure that is not a number gives '0'.
+   */
+  function formatCount(value) {
+    const n = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    if (n < THOUSAND) return String(n);
+    if (n < ROUND_UP_TO_TEN_THOUSAND) return `${Math.round(n / 100) / 10}k`;
+    if (n < ROUND_UP_TO_MILLION) return `${Math.round(n / THOUSAND)}k`;
+    return `${Math.round(n / 100000) / 10}M`;
+  }
+
+  return Object.freeze({
+    WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
+    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
+  });
+}));

@@ -2,7 +2,7 @@
 'use strict';
 // A fake `claude` CLI for the end-to-end tests. It never talks to a network or a real session: every answer comes from
 // the JSON state file named by FAKE_CLAUDE_STATE, and every call is appended to FAKE_CLAUDE_LOG (one JSON line each).
-// Supported: agents --json --all | --resume <session> --bg [-- <prompt>] | stop <id> | rm <id> | attach <id> | --version.
+// Supported: agents --json --all | --bg [--name <name>] [-- <prompt>] | --resume <session> --bg [-- <prompt>] | stop <id> | rm <id> | attach <id> | --version.
 // `attach <id>` stays attached until its input ends or it is told to stop: it records the bytes written to it and writes the transcript
 // records the real CLI would (see fake-attach.js).
 // The prompts it understands are `/rename <name>` and `/cd <folder>` (see `cd`); any other prompt just marks the session running.
@@ -46,6 +46,7 @@ function main() {
   // A version Familiar was tested with, so the startup probe shows no "untested version" notice over the screens under test.
   if (verb === '--version') return process.stdout.write('2.1.353 (Claude Code)\n');
   if (verb === 'agents' && rest.includes('--json')) return process.stdout.write(`${JSON.stringify(read().sessions)}\n`);
+  if (verb === '--bg') return startNew(rest);
   if (verb === '--resume') return resume(rest);
   if (!['stop', 'rm', 'attach'].includes(verb)) return fail(`unsupported command: ${args.join(' ')}`);
   const state = read();
@@ -96,6 +97,24 @@ function cd(state, target, folder) {
   state.sessions.push({
     kind: 'background', id, sessionId: target.sessionId, cwd: folder, name: target.name, state: 'working', status: 'idle', startedAt: Date.now(),
   });
+}
+
+/**
+ * `--bg [--name <name>] [-- <prompt>]`: a new background session in the current folder, listed at once. Without a prompt it waits for one
+ * (state `blocked`, status `idle`) and the output says so, as the CLI 2.1.348 does (checked 2026-12-22); the id is 8 hex digits.
+ */
+function startNew(flags) {
+  const state = read();
+  const nameAt = flags.indexOf('--name');
+  const name = nameAt >= 0 ? flags[nameAt + 1] : undefined;
+  const promptAt = flags.indexOf('--');
+  const prompt = promptAt >= 0 ? flags.slice(promptAt + 1).join(' ') : '';
+  const id = crypto.randomBytes(4).toString('hex');
+  state.sessions.push({
+    kind: 'background', id, sessionId: crypto.randomUUID(), cwd: process.cwd(), ...(name ? { name } : {}), state: prompt ? 'working' : 'blocked', status: 'idle', startedAt: Date.now(),
+  });
+  write(state);
+  return process.stdout.write(`backgrounded \u00b7 ${id}${name ? ` \u00b7 ${name}` : ''}${prompt ? '' : ' (idle \u2014 send a prompt to start)'}\n  claude attach ${id}    open in this terminal\n`);
 }
 
 /** `--resume <session> --bg [-- <prompt>]`: marks the session as running again, renames it for `/rename`, moves it for `/cd`. */

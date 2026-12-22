@@ -19,6 +19,13 @@ const MORE_ROWS = 100;
 /** A message that is one slash command with its arguments (LC-033: drawn in monospace). */
 const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
 
+/** A file mention in a sent message (LC-272): `@path`, or `@"path with spaces"`, at the start or after white space; trailing punctuation stays outside it. */
+const MENTION = /(^|\s)(@(?:"[^"\n]+"|[^\s"]*[^\s".,;:!?)\]]))/g;
+/** The two lines our own paste wrapper adds around pasted text (`<pasted_content id="ac2e">` and its closing line, same id) and the blank lines around the message: not drawn (LC-273). */
+const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
+const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
+const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
+
 /** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
 const CLAMP_MIN_CHARS = 90;
 
@@ -88,17 +95,31 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('span', { class: `chip${inline ? ' inline' : ''}` }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
   }
 
+  /** `text` as strings and `mention` spans: each file mention is its own chip, the rest stays text. O(length). */
+  function mentions(text) {
+    const out = [];
+    let at = 0;
+    for (const match of text.matchAll(MENTION)) {
+      const start = match.index + match[1].length;
+      if (start > at) out.push(text.slice(at, start));
+      out.push(h('span', { class: 'mention', text: match[2] }));
+      at = start + match[2].length;
+    }
+    if (at < text.length) out.push(text.slice(at));
+    return out;
+  }
+
   /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
   function textParts(text, item, used) {
-    return messageImages.segments(text, item.images || 0).map((part) => {
-      if (part.image === undefined) return part.text;
+    return messageImages.segments(text, item.images || 0).flatMap((part) => {
+      if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
-      return attachChip(item, part.image, true);
+      return [attachChip(item, part.image, true)];
     });
   }
 
   function user(item) {
-    const text = messageImages.splitImageMentions(messageText(item, 'text')).text;
+    const text = viewText(messageImages.splitImageMentions(messageText(item, 'text')).text);
     const used = new Set();
     const parts = textParts(text, item, used);
     const shown = text.trim() !== '';

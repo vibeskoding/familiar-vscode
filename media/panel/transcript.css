@@ -241,7 +241,7 @@
   margin-inline-start: auto;
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
-  background: var(--familiar-widget-bg);
+  background: var(--familiar-bubble-bg);
   color: var(--familiar-text);
 }
 
@@ -267,6 +267,15 @@
 .bubble-chev svg {
   width: var(--familiar-tx-chev-size);
   height: var(--familiar-tx-chev-size);
+}
+
+.mention {
+  padding-inline: var(--familiar-tx-mention-pad-x);
+  border-radius: var(--familiar-tx-mention-radius);
+  background: var(--familiar-mention-bg);
+  color: var(--familiar-mention-text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .bubble-text.slash {

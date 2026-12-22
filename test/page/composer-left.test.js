@@ -52,6 +52,8 @@ test('LC-075, LC-076, LC-087: add and commands glyph centres sit 19 and 47 from 
     const mark = await geometry(page, 'cmp-agents');
     const dots = await page.evaluate("(() => { const r = document.querySelector('#cmp-agents .cmp-dots').getBoundingClientRect(); return r.left + r.width / 2 - document.getElementById('cmp-box').getBoundingClientRect().left; })()");
     assert.ok(Math.abs(dots - 75) <= 1.5, `agents mark centre ${dots} (chip at ${mark.left})`);
+    const name = await page.evaluate("document.getElementById('cmp-model-name').getBoundingClientRect().left - document.getElementById('cmp-box').getBoundingClientRect().left");
+    assert.ok(Math.abs(name - 147) <= 1.5, `model text starts ${name} from the box left (LC-078)`);
     assert.equal(await page.evaluate("document.querySelector('#cmp-cmds use').getAttribute('href')"), '#ci-slash-box');
     assert.equal(await page.evaluate("document.querySelectorAll('#ci-slash-box').length"), 1);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
@@ -60,7 +62,7 @@ test('LC-075, LC-076, LC-087: add and commands glyph centres sit 19 and 47 from 
   }
 });
 
-test('FC-CMP-06, LC-078: the agents chip shows only while agents run: two pulsing dots in the activity colour and the label, never a spinner', { skip }, async () => {
+test('FC-CMP-06, LC-078: the agents chip shows only while agents run: three pulsing dots in the activity colour and the label, never a spinner', { skip }, async () => {
   const page = await open(900, {});
   try {
     assert.equal((await geometry(page, 'cmp-agents')).hidden, true);
@@ -73,10 +75,10 @@ test('FC-CMP-06, LC-078: the agents chip shows only while agents run: two pulsin
     })()`);
     assert.equal(chip.hidden, false);
     assert.equal(chip.label, '3 agents');
-    assert.equal(chip.dots, 2);
-    assert.deepEqual(chip.names, ['cmp-pulse', 'cmp-pulse']);
-    assert.notEqual(chip.delays[0], chip.delays[1]);
-    assert.deepEqual(chip.running, ['running', 'running']);
+    assert.equal(chip.dots, 3);
+    assert.deepEqual(chip.names, ['cmp-pulse', 'cmp-pulse', 'cmp-pulse']);
+    assert.equal(new Set(chip.delays).size, 3);
+    assert.deepEqual(chip.running, ['running', 'running', 'running']);
     assert.equal(chip.svg, 0);
     assert.equal(chip.labelColor, chip.chipColor);
     await page.post(SESSION({ agents: 1 }));

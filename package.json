@@ -1037,6 +1037,26 @@
           "default": true,
           "markdownDescription": "Show the text selected in the editor as a chip (the number of lines) above the message box of Familiar's panel, and name that line range in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
         },
+        "familiar.digest.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the decision digest in the Familiar panel: the buttons under an assistant reply that ends with a `familiar-digest` block, and the **Decisions** chip and list of everything waiting for you. Off: such a block is drawn as an ordinary code block and the chip is hidden. Read on every use."
+        },
+        "familiar.digest.answerMode": {
+          "type": "string",
+          "default": "send",
+          "scope": "machine",
+          "enum": [
+            "send",
+            "draft"
+          ],
+          "enumDescriptions": [
+            "A click on an answer sends it at once, as your own message with the text shown under the button (`O-4: yes`, `undo #3`).",
+            "A click on an answer puts the text in the message box and leaves the sending to you."
+          ],
+          "markdownDescription": "What a click on an answer button of the decision digest does. Shift+Click (or Shift+Enter) does the other one for that click. The text is always built by Familiar from what the button shows (`{id}: {label}` or `undo #{n}`), never by the assistant, and Undo always takes two steps. Read on every use."
+        },
         "familiar.officialPanel.enabled": {
           "type": "boolean",
           "default": false,

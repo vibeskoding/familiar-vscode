@@ -123,6 +123,18 @@
     "familiar.continueOnClose": {
       "type": "boolean"
     },
+    "familiar.digest.answerMode": {
+      "type": "string",
+      "scope": "machine",
+      "enum": [
+        "send",
+        "draft"
+      ]
+    },
+    "familiar.digest.enabled": {
+      "type": "boolean",
+      "scope": "machine"
+    },
     "familiar.hiddenPollSeconds": {
       "type": "number",
       "minimum": 10

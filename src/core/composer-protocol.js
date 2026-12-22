@@ -97,6 +97,10 @@ const OUTBOUND = Object.freeze({
   'composer.takenBack': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
+  // Text for the box that the user did not type but chose (a digest button with Shift, Undo, Something else): inserted at the caret, after a blank line when the box holds a draft, never replacing it.
+  'composer.insert': { text: { string: MAX_SEND_CHARS }, focus: 'boolean' },
+  // A message that was shown as Sending and is not going out (the digest's send was refused): its bubble goes and nothing returns to the box.
+  'input.dropped': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   'composer.focus': {},
 });
 

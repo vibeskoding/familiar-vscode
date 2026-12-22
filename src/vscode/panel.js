@@ -31,6 +31,7 @@ const { PanelCards } = require('./panel-cards');
 const { loadKeys } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
+const { PanelDigest } = require('./panel-digest');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
@@ -112,9 +113,13 @@ class ChatPanels {
       configDir,
       store: context.globalState,
       bookmarks: this.bookmarks,
-      onInit: (entry) => this.bookmarkPanes.flushReveal(entry),
+      onInit: (entry) => {
+        this.bookmarkPanes.flushReveal(entry);
+        this.digest.onInit(entry);
+      },
       onGrow: (entry) => {
         entry.poller.trigger().catch(NOOP);
+        this.digest.onGrow(entry);
         this.composer.onGrow(entry);
       },
     });
@@ -178,6 +183,13 @@ class ChatPanels {
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
+    }).register(this.router);
+    // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
+    this.digest = new PanelDigest({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), onEmit: (listener) => this.onDidEmit(listener) },
+      composer: this.composer,
+      enabled: () => vscode.workspace.getConfiguration('familiar.digest').get('enabled') !== false,
+      answerMode: () => (vscode.workspace.getConfiguration('familiar.digest').get('answerMode') === 'draft' ? 'draft' : 'send'),
     }).register(this.router);
     // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
     this.sideQuestions = new PanelSideQuestion({
@@ -410,6 +422,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
+    this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
   }
 
@@ -429,6 +442,7 @@ class ChatPanels {
 
   drop(entry) {
     this.composer.drop(entry);
+    this.digest.drop(entry);
     this.agentsPanes.drop(entry);
     this.cards.drop(entry);
     this.detach(entry);
@@ -644,6 +658,7 @@ class ChatPanels {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
     this.diagrams.dispose();
+    this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();
     this.cards.dispose();

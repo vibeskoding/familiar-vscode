@@ -444,6 +444,26 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 Kept, each a technical safeguard that refuses nothing: syntax colouring of blocks up to 2,000 characters only (appsec F-4: one synchronous highlight call, cost grows with the square of the length; the contract says 4,000, the measured 400 ms at that size is why the code keeps 2,000; a longer block draws as plain code in the same box, and colouring in idle slices is not possible because highlight.js 11 has no incremental call and cutting a block would colour a multi-line comment or string wrongly), the one-line display cut of titles and labels in the trees and dialogs (`text.cleanDisplay`, 200 characters, a hygiene rule for untrusted text), and the wire ceilings of the protocol (64 Mi characters, 100,000 items) that only stop a corrupt message.
 
+## D-digest-ui. The decision digest's chip, dialog and settings (wave 3, 2026-12-22, `feat/digest-ui`)
+
+**Decision.** The digest's footer chip sits in the composer's status row (`#cmp-digest`, after the background tasks), not in the footer's left group as spec 5.2 says: the footer is full at 320 px and the status row has room. The row is 20 high and grows to 26 only while the chip shows. The dialog is the Agents popup's own layer, dialog, head and scroll classes with its content classes added (`dgs-*`, in `media/panel/agents.css`; the chip's rules are in `media/panel/composer.css`), built on the first open. The modal rules (inert, Tab wrap, Esc, backdrop, focus return) are in `src/webview/modal.js`; `agents.js` still holds its own copy of them (follow-up: make it use `modal.js`).
+
+| Part | Decision | Why |
+|---|---|---|
+| Rows never move | A row that arrives while the dialog is open waits behind the "N new. Show" bar, which sits in the header row (not in the list) so showing it shifts nothing; a state change patches the row where it is; a row whose revision was replaced freezes as "Replaced by a newer version" (no button; the host refuses a click on it anyway). An empty dialog draws arrivals at once. | AC-9, R-D9; a button for a question that changed under the pointer is a wrong answer |
+| Paging | 50 rows per section and 12 options per question are drawn; "Show N more" adds a page. Nothing is dropped. | Owner rule: no artificial limits; render cost only |
+| Click | The page posts `digest.answer { key, option }` (plus `mode: 'draft'` for Shift) and never a text. A second click on a row inside 400 ms is ignored (AC-17; the host also single-flights). Keyboard: one tab stop per option set, arrows, Home, End; after a keyboard answer the focus moves to the next open question. | Spec 8.2 |
+| Undo (Q-D2) | Undo posts `digest.undo`; the host puts `undo #n` in the composer; the dialog closes when the host's `composer.insert` arrives (the composer is inert behind it). No armed state. | Owner decision Q-D2 |
+| Names | An option is named `label, recommended`; a disabled option (`aria-disabled`, still focusable) points at its reason; an item's name is `id, text` cut to 160 characters (the visible text is never cut); hidden characters are chips (`U+XXXX`) built from the host's own `UNSAFE_RE`, so an option the host refuses always shows with a chip. | Spec 8.3, 9.2 |
+| Announcements | One polite region, only when the waiting count rises (not on the first value, not on a fall), at most once per second; one assertive "Not sent". | Spec 8.3 |
+| Motion | The dialog fades in with the shared 120 ms token (instant under reduced motion); a row collapses at once (the spec's 80 ms height animation is not built: no layout property is animated, per `motion.css`). | The motion layer's own rule |
+| Colour | Only theme variables through the token table (`digest-tokens.js`); no new FIXED value. Measured against the installed Visual Studio Code theme files (Dark Modern, Light Modern, 2026 Dark and Light): text 4.5:1 or more everywhere, recommended button 4.53:1 at the lowest (Dark Modern); the secondary button is transparent in the dark themes, so every button has a 1 px border. | Spec 8.4 |
+| Settings | `familiar.digest.enabled` (default true) and `familiar.digest.answerMode` (`send` or `draft`, machine scope). Counts: 56 commands, 20 settings. | Q-D1, plan 3 |
+
+**Interpretation to confirm.** An option that is not clickable (hidden characters) is never marked recommended, even when the assistant marked it (vectors: "an unclickable option is never marked recommended"); the spec says only that the first recommended option is marked.
+
+**Undo.** `git revert` the digest-ui commits; the two settings and the Commands menu row go with them.
+
 ## D-9c. Approval cards for terminal sessions: environment plugin, read-only notice, no global write (2026-12-22, owner order, orchestrator decisions O-4a to O-4d)
 
 **Owner order (2026-12-22, translated).** A write to the global settings file is allowed in principle, but it should be possible inside the extension, the way the vendor's extension does it. Spike: `docs/chat-panel/spikes/hook-in-extension.md`.

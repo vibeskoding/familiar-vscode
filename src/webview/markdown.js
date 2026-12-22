@@ -13,6 +13,8 @@ const { footnotes } = require('./footnotes');
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
+/** The info string of a decision digest block (src/core/digest-schema.js `FENCE_TAG`). */
+const DIGEST_TAG = 'familiar-digest';
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
@@ -59,7 +61,9 @@ function createRenderer(t, { parse } = {}) {
       return `<figure class="diagram"${fenceClosed(raw) ? '' : ' data-open'}><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
     }
     const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
-    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}><figcaption class="code-head">${label}`
+    // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
+    const digest = String(lang || '').trim() === DIGEST_TAG && fenceClosed(raw);
+    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
       + `<button type="button" class="icon-button code-copy" data-act="code-copy" aria-label="${escapeHtml(t('code.copy'))}" title="${escapeHtml(t('code.copy'))}">${copyIcon}</button></figcaption>`
       + `<pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;
   };

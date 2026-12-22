@@ -142,6 +142,8 @@ const COPY = Object.freeze({
   'menu.compact.hint': 'Frees up context',
   'menu.agents': 'Agents',
   'menu.agents.hint': 'Helpers and background tasks',
+  'menu.digest': 'Decisions',
+  'menu.digest.hint': 'Questions and decisions waiting for you',
   'menu.runs': 'Workflow runs',
   'menu.runs.hint': 'Multi-agent runs',
   'menu.runs.none': 'No workflow runs in this session',

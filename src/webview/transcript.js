@@ -10,6 +10,8 @@ const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
 const { mountAgents } = require('./agents');
+const { mountDigest } = require('./digest');
+const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
@@ -93,6 +95,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let list;
   let colourer;
   let diagrams;
+  let digestCards;
   let itemRenderer;
   let agentSub;
   let tick;
@@ -166,6 +169,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
   function enhance(node, item) {
     let ordinal = 0;
+    // A decision block of a reply of this session becomes a card (the Bookmarks pane and the side question draw replies of other sessions: plain code there).
+    if (item.k === 'assistant' && digestCards) for (const figure of node.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
     for (const figure of node.querySelectorAll('figure.code')) {
       const code = figure.querySelector('code');
       if (code) colourer.colour(code, figure.dataset.lang);
@@ -733,4 +738,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
     },
   });
+  // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
+  const digest = mountDigest({ panel, t });
+  if (digest) {
+    // The inline cards: the host's rows (`digest.state`) and whether the digest is on (`digest.counts`). They send keys and indexes only.
+    const cardText = (key, vars) => {
+      const text = t(key, vars);
+      return text === key ? '' : text;
+    };
+    digestCards = createDigestCards({ post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
+    const cardHandlers = { 'digest.state': (msg) => digestCards.onState(msg.rows), 'digest.counts': (msg) => digestCards.onCounts(msg) };
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object' || msg.v !== panel.protocol || !Object.prototype.hasOwnProperty.call(cardHandlers, msg.type)) return;
+      cardHandlers[msg.type](msg);
+    });
+  }
 }());

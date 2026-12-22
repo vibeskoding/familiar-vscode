@@ -111,7 +111,7 @@ test('detector: a changed scope is reported in both directions, and an explicit 
 
 test('the snapshot pins the scope of the settings that are not window-scoped, and only those', () => {
   const scoped = Object.entries(snapshot.settings).filter(([, shape]) => shape.scope).map(([key, shape]) => [key, shape.scope]);
-  assert.deepEqual(scoped, [['familiar.cards.keyAnswers', 'machine'], ['familiar.cards.terminalSessions', 'machine'], ['familiar.claudePath', 'machine'], ['familiar.move.addPreviousFolder', 'application']]);
+  assert.deepEqual(scoped, [['familiar.cards.keyAnswers', 'machine'], ['familiar.cards.terminalSessions', 'machine'], ['familiar.claudePath', 'machine'], ['familiar.digest.answerMode', 'machine'], ['familiar.digest.enabled', 'machine'], ['familiar.move.addPreviousFolder', 'application']]);
   for (const [key, shape] of Object.entries(snapshot.settings)) assert.notEqual(shape.scope, 'window', `${key}: the default scope is not stored`);
 });
 

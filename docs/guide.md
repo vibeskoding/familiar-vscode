@@ -180,6 +180,13 @@ The **⋯** button at the end of the panel header opens the session's menu: **Op
 - **Report Issue** (Command Palette or a view's `…` menu) prepares a GitHub issue that you read and submit. Credentials, email and IP addresses, and user, host and home folder names are removed from the text; images are not redacted, so black out private areas before you attach them. Turn it off with `familiar.reportIssue.enabled`.
 <!-- /UNMERGED feat/report-issue -->
 
+### More in the Familiar panel
+
+- **Attach.** Files and pictures; the file open in the editor and your selection show as chips.
+- **Choose.** Model and effort from the message box; the task list and the changes count in the header.
+- **Act on text.** Select it for **Copy**, **Quote** or **Side question**. Bookmark replies to find them later.
+- **Follow along.** The transcript updates as the session writes, file paths are clickable, and the tab shows a badge when the session needs you. A plan from a session started in the panel arrives as a card with **Approve plan** and **Keep planning**.
+
 ### The changes count in the Familiar panel
 
 The panel header shows `+n −m` for the edits the session itself made: the lines its Edit, MultiEdit and Write calls added and removed, counted from the session's transcript. Nothing is read from your folders and no `git` runs, so it works in any folder, with or without a repository, and needs no workspace trust.

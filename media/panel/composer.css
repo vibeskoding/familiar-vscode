@@ -50,17 +50,20 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--familiar-cmp-pop-gap);
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
+  padding: var(--familiar-cmp-chips-top) var(--familiar-cmp-pad-x) var(--familiar-cmp-chips-bottom);
+  /* No limit on the number of chips: past half the box's own height cap the row scrolls, so the text stays in view. */
+  max-height: calc(var(--familiar-cmp-max-height) / 2);
+  overflow-y: auto;
 }
 
 .cmp-chip-item {
   display: inline-flex;
   align-items: center;
-  gap: var(--familiar-cmp-pop-gap);
+  gap: var(--familiar-cmp-chip-pad);
   box-sizing: border-box;
   max-width: 100%;
   height: var(--familiar-cmp-chip-height);
-  padding: 0 var(--familiar-cmp-pop-gap);
+  padding: 0 var(--familiar-cmp-chip-pad);
   border-radius: var(--familiar-cmp-chip-radius);
   background: var(--familiar-cmp-chip-bg);
   font-size: var(--familiar-cmp-small-size);
@@ -71,6 +74,71 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* An image chip shows a thumbnail in place of the glyph; the cross of every chip appears on hover or focus and keeps its room, so a chip never changes width. */
+.cmp-chip-item .cmp-thumb {
+  flex: none;
+  width: var(--familiar-cmp-thumb-width);
+  height: var(--familiar-cmp-thumb-height);
+  border-radius: var(--familiar-cmp-thumb-radius);
+  object-fit: cover;
+}
+
+.cmp-chip-item .cmp-btn {
+  flex: none;
+  width: var(--familiar-cmp-chip-cross);
+  height: var(--familiar-cmp-chip-cross);
+  padding: 0;
+  opacity: 0;
+}
+
+.cmp-chip-item .cmp-btn .icon {
+  width: var(--familiar-cmp-chip-cross);
+  height: var(--familiar-cmp-chip-cross);
+}
+
+.cmp-chip-item:hover .cmp-btn,
+.cmp-chip-item:focus-within .cmp-btn {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .cmp-chip-item .cmp-btn {
+    opacity: 1;
+  }
+}
+
+/* A drag over the box: the border and the fill say it takes the drop. */
+.cmp-box[data-drop="true"] {
+  border-color: var(--familiar-cmp-drop-border);
+  background: var(--familiar-cmp-drop-bg);
+}
+
+/* The Quote offer next to a selection in the transcript. */
+.cmp-quote {
+  position: fixed;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-quote-gap);
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  border: 1px solid var(--familiar-cmp-separator);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: var(--familiar-cmp-chip-bg);
+  color: inherit;
+  font: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  cursor: pointer;
+}
+
+.cmp-quote:hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-quote:focus-visible {
+  outline: 1px solid var(--familiar-cmp-focus);
 }
 
 .cmp-shell {

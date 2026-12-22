@@ -14,6 +14,7 @@ module.exports = {
   'card-tokens': require('./card-tokens'),
   cliversion: require('./cliversion'),
   'composer-attachments': require('./composer-attachments'),
+  'composer-context': require('./composer-context'),
   'composer-copy': require('./composer-copy'),
   'composer-html': require('./composer-html'),
   'composer-icons': require('./composer-icons'),

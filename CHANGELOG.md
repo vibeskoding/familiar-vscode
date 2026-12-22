@@ -14,9 +14,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
 
-54 commands and 15 settings in total (1 command and 2 settings added).
+54 commands and 17 settings in total (1 command and 4 settings added).
 
 ### Added
+- Message box of Familiar's panel: the file open in the editor and the text selected in it show as chips above the text (a file name, "N lines selected"), each with a cross that leaves it out of that message; on send they are named as `@path` and `@path#Lstart-end` mentions. The new settings `familiar.composer.attachOpenFile` and `familiar.composer.attachSelection` (both on) turn them off.
+- Image chips show a thumbnail; the cross of every chip appears on hover or focus. Pictures and files can be pasted, or dropped on the box from the editor, the explorer or the file manager, in any number and size.
+- Selecting text in the transcript offers a **Quote** button that puts the lines into the box with a `> ` prefix.
 - The Bookmarks pane of Familiar's panel: the bookmarked replies of this session (oldest first, the first words and the time), the whole reply of the selected one in the transcript's own styles, **Show in session** to scroll to it and highlight it, and a solid bookmark button that removes it. A removal can be undone for 8 seconds. An **All sessions** switch lists every bookmark, newest first, with the session's title; opening a bookmark of another session opens that session's tab and scrolls to the reply. A reply or a session that no longer exists says so and can still be removed.
 - **Bookmarks** (`familiar.bookmarks`): a picker of the bookmarks of every session, from the Command Palette and the `…` menu of Projects.
 

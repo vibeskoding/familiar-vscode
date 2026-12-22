@@ -37,6 +37,8 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 |---|---|---|
 | `familiar.archiveAfterDays` | number | any number from 0 (0 = never archive by age) |
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
+| `familiar.composer.attachOpenFile` | boolean | true or false |
+| `familiar.composer.attachSelection` | boolean | true or false |
 | `familiar.officialPanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
 | `familiar.continueOnClose` | boolean | true or false |

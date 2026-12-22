@@ -1118,6 +1118,26 @@
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
     'composer.focus': () => el.text.focus(),
+    // Text the user chose with a click (a digest button with Shift, Undo, Something else): after the draft and a blank line, never replacing it; the caret goes after it.
+    'composer.insert': (msg) => {
+      const added = typeof msg.text === 'string' ? msg.text : '';
+      if (!added) return;
+      const current = el.text.value;
+      const gap = !current.trim() ? '' : current.endsWith('\n\n') ? '' : current.endsWith('\n') ? '\n' : '\n\n';
+      el.text.value = !current.trim() ? plain(added) : `${current}${gap}${added}`;
+      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+      renderAll();
+      saveDraft();
+      if (msg.focus) el.text.focus();
+    },
+    // A bubble that is not going out (a digest send refused): it goes, and the box keeps what the user typed.
+    'input.dropped': (msg) => {
+      pending.delete(msg.clientId);
+      queued.delete(msg.clientId);
+      unsent = unsent.filter((u) => u.clientId !== msg.clientId);
+      if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
+      saveDraft();
+    },
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;

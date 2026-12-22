@@ -93,6 +93,8 @@ class PanelComposer {
     this.ringAt = ringAt;
     this.clock = clock;
     this.handled = new Set();
+    /** Listeners of other panel parts (the digest): `delivery(sessionId, clientId, state)` for every delivery state, `session(entry)` after the footer facts were read. */
+    this.observers = { delivery: new Set(), session: new Set() };
     this.indexes = new Map();
     this.tracker = undefined;
     this.disposed = false;
@@ -273,6 +275,7 @@ class PanelComposer {
       this.panels.post(entry, panelProtocol.message('composer.session', payload));
     }
     this.postMenu(entry);
+    for (const observer of this.observers.session) observer(entry);
     if (payload.live) this.loadCommands(entry).catch(NOOP);
   }
 
@@ -334,6 +337,7 @@ class PanelComposer {
       }
       this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }
+    for (const observer of this.observers.delivery) observer(sessionId, clientId, state);
     this.track();
   }
 

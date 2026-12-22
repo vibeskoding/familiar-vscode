@@ -7,10 +7,11 @@ const protocol = require('../../src/core/panel-protocol');
 const { TranscriptSession } = require('../../src/core/transcript-session');
 
 class StandIn {
-  constructor({ file, cwd = '/w/repo', scroll = null, working = null, bookmarks = [] }) {
+  constructor({ file, cwd = '/w/repo', scroll = null, working = null, live = working !== null, bookmarks = [] }) {
     this.session = new TranscriptSession({ file, cwd });
     this.scroll = scroll;
     this.working = working;
+    this.live = live;
     this.bookmarks = new Set(bookmarks);
     this.seq = 0;
     this.received = [];
@@ -70,7 +71,7 @@ class StandIn {
     const body = await session.initPayload(this.scroll);
     this.seq = 0;
     await this.page.post(protocol.message('transcript.init', {
-      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working,
+      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live,
     }));
   }
 

@@ -102,6 +102,20 @@ test('a notification that arrives after later turns re-sends the group that laun
   assert.equal((await groupRows(session, group))[1].state, 'done');
 });
 
+test('a rewrite of the file drops the tasks of the old one', async () => {
+  const t = launches();
+  t.user(note('b1', 'completed'));
+  const { session, file } = await open(t);
+  assert.equal(session.index.taskNotes.size, 1);
+  const fresh = new Transcript({ start: Date.parse('2027-01-01T00:00:00Z') });
+  fresh.user('a new session, longer than the old head so the file does not shrink '.repeat(40));
+  fresh.text('ok');
+  fs.writeFileSync(file, fresh.text_());
+  const result = await session.refresh();
+  assert.equal(result.reset, true);
+  assert.deepEqual([session.index.taskNotes.size, session.index.taskLaunch.size], [0, 0]);
+});
+
 test('a notification for a task that was never launched here changes nothing in the list start', async () => {
   const t = launches();
   const { session, file } = await open(t);

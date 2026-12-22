@@ -51,10 +51,7 @@ async function open(transcript) {
 
 const q = (page, expression) => page.evaluate(`(() => { try { return ${expression}; } catch (e) { return 'ERR ' + e.message; } })()`);
 
-// Fails on feat/panel-int 66cf794 (an empty .bubble-text box is drawn); passes on origin/fix/image-preview (e4f7914), so it is skipped until that merges.
-const IMAGE_PREVIEW_PENDING = 'OB-05 needs fix/image-preview (e4f7914), not yet merged into feat/panel-int; turn on when it lands';
-
-test('OB-05 an image-only message: its picture chip shows and no bubble text box holds a bare ellipsis or blank line', { skip: skip || IMAGE_PREVIEW_PENDING }, async () => {
+test('OB-05 an image-only message: its picture chip shows and no bubble text box holds a bare ellipsis or blank line', { skip }, async () => {
   const t = new Transcript();
   t.add('user', { message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] } });
   t.text('I see it');

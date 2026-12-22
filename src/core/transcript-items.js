@@ -12,6 +12,7 @@ const { E } = require('./transcript-index');
 const { shellRecord } = require('./shell-record');
 const { taskIdOf, END_STATE } = require('./task-notes');
 const notice = require('./notice');
+const { splitImageMentions } = require('./message-images');
 const { visibleText, visibleLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
 
@@ -445,9 +446,11 @@ function capped(key, text) {
   return { [key]: c.text, cut: c.cut };
 }
 
+/** A prompt: the text without the `@path` lines that name its pictures, and the picture count (image blocks, then those lines). Never the bytes. */
 function userText(doc) {
   const { text, images } = contentText(isObject(doc.message) ? doc.message.content : undefined);
-  return { ...capped('text', text), images };
+  const split = splitImageMentions(text);
+  return { ...capped('text', split.text), images: images + split.names.length };
 }
 
 /** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */

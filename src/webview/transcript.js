@@ -4,6 +4,7 @@
 // text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
+const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
@@ -18,6 +19,7 @@ const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
 const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
+const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
@@ -55,7 +57,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    /**
+     * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
+     * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
+     * Held by item and number; cleared when the list is rebuilt.
+     */
+    picture(item, n) {
+      const key = `${item}:${n}`;
+      const known = this.pics.get(key);
+      if (known) return known.url;
+      this.pics.set(key, { url: undefined });
+      post('transcript.image', { epoch, item, n });
+      return undefined;
+    },
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -170,6 +185,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
+    const label = bar.querySelector('.pinned-text');
+    if (label.scrollHeight > label.clientHeight) {
+      bar.classList.add('clamped');
+      bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
+    }
   }
 
   // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).
@@ -214,18 +234,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (verbTimer !== undefined) clearInterval(verbTimer);
     tick = undefined;
     verbTimer = undefined;
-  }
-
-  let editWaiting = -1;
-
-  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
-  function startEdit(item) {
-    editWaiting = -1;
-    const composer = window.familiarComposer;
-    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
-    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
-    composer.beginEdit(text);
-    post('transcript.rewind', { epoch, item });
   }
 
   /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
@@ -309,6 +317,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
+      ui.pics.clear();
       ui.more.clear();
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
@@ -350,7 +359,19 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
-      if (editWaiting === msg.item) startEdit(msg.item);
+    },
+    // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
+    'transcript.imageData'(msg) {
+      if (msg.epoch !== epoch || typeof msg.mime !== 'string' || typeof msg.data !== 'string') return;
+      const key = `${msg.item}:${msg.n}`;
+      thumbnailOfBase64(msg.mime, msg.data).then((url) => {
+        if (!url || msg.epoch !== epoch) return;
+        ui.pics.set(key, { url });
+        for (const box of el.rows.querySelectorAll(`[data-pic="${key}"]`)) {
+          box.classList.add('has-img');
+          box.replaceChildren(h('img', { class: 'thumb-img', src: url, alt: '' }));
+        }
+      });
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -372,7 +393,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
-      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+      list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
         if (off) node.setAttribute('aria-disabled', 'true');
@@ -483,19 +504,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
     },
-    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
-    // A message the window cut is read whole first, so the box never gets half of it.
-    edit: (target) => {
-      if (target.getAttribute('aria-disabled') === 'true') return;
-      const item = itemOf(target);
-      const entry = list.itemAt(item);
-      if (!entry) return;
-      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
-      else {
-        editWaiting = item;
-        post('transcript.full', { epoch, item, row: 0 });
-      }
-    },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
@@ -575,6 +583,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const act = actions[target.dataset.act];
     if (act) act(target);
   });
+
+  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
+  const reachBubble = (event) => {
+    const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
+    if (!bubble || bubble.closest('.pending')) return;
+    itemRenderer.reachUser(bubble, list.itemAt(Number(bubble.parentElement.dataset.i)));
+  };
+  el.scroller.addEventListener('mouseover', reachBubble);
+  el.scroller.addEventListener('focusin', reachBubble);
 
   el.latest.addEventListener('click', () => {
     list.scrollToEnd();

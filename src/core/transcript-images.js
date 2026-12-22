@@ -1,0 +1,121 @@
+'use strict';
+// Reading the pictures of one user message out of the session's jsonl, on demand (no `vscode` import). The transcript index and the items
+// never hold picture bytes: an item carries a count, and the page asks for picture N of item I when it draws it. Two places hold bytes:
+// an image block of the user record itself (`source.data`, base64), and an `attachment` record that follows the user record when the
+// CLI read an `@path` image file (`attachment.type` "file", `attachment.filename`, `attachment.content.file.base64`).
+// Complexity: a read is O(bytes of the record, or of the records scanned after it); the scan stops at the next prompt or reply and
+// after MAX_SCAN_LINES lines. Space is O(one line).
+const { openRegular } = require('./util');
+const { splitImageMentions } = require('./message-images');
+
+/** The media types the page can draw (and the host protocol accepts). */
+const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+/** Records after the user record that are looked at for its attachment records (the CLI writes them straight after). */
+const MAX_SCAN_LINES = 400;
+const READ_STEP = 1048576;
+const LF = 0x0a;
+const FILE_MARK = Buffer.from('"attachment":{"type":"file"');
+const ATTACHMENT_MARK = Buffer.from('"type":"attachment"');
+const PROMPT_MARKS = [Buffer.from('"type":"user"'), Buffer.from('"type":"assistant"')];
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The image blocks of a parsed record's message content, in order. */
+const imageBlocks = (doc) => {
+  const content = isObject(doc) && isObject(doc.message) ? doc.message.content : undefined;
+  return Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'image') : [];
+};
+
+/** `doc` with the base64 of each image block dropped (the page never gets it), so a record of many MiB can be drawn as a prompt. Mutates and returns `doc`. */
+function stripImages(doc) {
+  for (const block of imageBlocks(doc)) if (isObject(block.source)) block.source = { type: block.source.type, media_type: block.source.media_type };
+  return doc;
+}
+
+/** `{ mime, data }` for a base64 payload of an allowed type, else undefined. */
+const picture = (mime, data) => (IMAGE_MIMES.includes(mime) && typeof data === 'string' && data ? { mime, data } : undefined);
+
+/** Picture `n` (1-based) of the user record `doc`, as `{ mime, data }` from its image blocks, or undefined. */
+function inlinePicture(doc, n) {
+  const block = imageBlocks(doc)[n - 1];
+  return block && isObject(block.source) && block.source.type === 'base64' ? picture(block.source.media_type, block.source.data) : undefined;
+}
+
+/** The lines of `handle` from byte `from` to `size`, one Buffer each, as an async generator. */
+async function* linesFrom(handle, from, size) {
+  let pos = from;
+  let rest = Buffer.alloc(0);
+  while (pos < size) {
+    const buf = Buffer.alloc(Math.min(READ_STEP, size - pos));
+    const { bytesRead } = await handle.read(buf, 0, buf.length, pos);
+    if (!bytesRead) return;
+    pos += bytesRead;
+    let chunk = Buffer.concat([rest, buf.subarray(0, bytesRead)]);
+    let at = chunk.indexOf(LF);
+    while (at >= 0) {
+      yield chunk.subarray(0, at);
+      chunk = chunk.subarray(at + 1);
+      at = chunk.indexOf(LF);
+    }
+    rest = chunk;
+  }
+}
+
+/**
+ * The picture that the `@path` line number `k` (0-based, among the image lines) of a prompt named, from the `attachment` records after byte `after`:
+ * the record whose filename is `name`, else the k-th image attachment seen. Resolves `{ mime, data }` or undefined. O(bytes scanned).
+ */
+async function attachmentPicture(handle, after, size, name, k) {
+  let seen = 0;
+  let lines = 0;
+  let fallback;
+  for await (const line of linesFrom(handle, after, size)) {
+    lines += 1;
+    if (lines > MAX_SCAN_LINES) break;
+    if (!line.includes(ATTACHMENT_MARK)) {
+      if (PROMPT_MARKS.some((m) => line.includes(m))) break;
+      continue;
+    }
+    if (!line.includes(FILE_MARK)) continue;
+    let doc;
+    try {
+      doc = JSON.parse(line.toString('utf8'));
+    } catch {
+      continue;
+    }
+    const a = doc && doc.attachment;
+    const file = isObject(a) && isObject(a.content) && a.content.type === 'image' && isObject(a.content.file) ? a.content.file : undefined;
+    const found = file && picture(file.type, file.base64);
+    if (!found) continue;
+    if (a.filename === name) return found;
+    if (seen === k) fallback = found;
+    seen += 1;
+  }
+  return fallback;
+}
+
+/**
+ * Picture `n` (1-based) of the prompt stored at `off`, `len` in `file`: its image blocks first, then the image `@path` lines of its text.
+ * Resolves `{ mime, data }` or undefined (no such picture, or its bytes are not in the transcript). Never reads a path the transcript names.
+ */
+async function pictureOf(file, off, len, n) {
+  const handle = await openRegular(file);
+  try {
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await handle.read(buf, 0, len, off);
+    const doc = JSON.parse(buf.toString('utf8', 0, bytesRead));
+    const inline = imageBlocks(doc).length;
+    if (n <= inline) return inlinePicture(doc, n);
+    const content = isObject(doc.message) ? doc.message.content : undefined;
+    const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)).join('\n\n') : '';
+    const k = n - inline - 1;
+    const name = splitImageMentions(text).names[k];
+    if (name === undefined) return undefined;
+    const st = await handle.stat();
+    return await attachmentPicture(handle, off + len + 1, st.size, name, k);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
+module.exports = { IMAGE_MIMES, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };

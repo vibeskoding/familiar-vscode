@@ -50,10 +50,11 @@ const INBOUND = Object.freeze({
   'composer.model': { model: { enum: MODELS } },
   'composer.effort': { effort: { enum: EFFORTS } },
   'composer.attach': {},
-  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  // `ref` is the page's own name for a picture it already shows (chip and token); the host gives it back in `composer.attached`.
+  'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   // A drop: the `file:` URIs of what the editor handed over (the host checks each one), or the bytes of a file the page could only read.
   'composer.dropUris': { uris: { array: { string: MAX_URI_CHARS }, max: MAX_LIST } },
-  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
@@ -71,18 +72,16 @@ const OUTBOUND = Object.freeze({
   'composer.session': {
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
-    modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
+    waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
-  // The running agents for the list above the text: `ms` is the elapsed time when the host read it (the page counts on from there), `tally` the formatted token count.
-  'composer.agents': { rows: { array: { shape: { name: { string: 300 }, task: { string: 600 }, ms: { optional: { int: [0, 9007199254740991] } }, tally: { optional: { string: 20 } } } }, max: MAX_LIST } },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
-  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
+  'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 }, ref: { optional: { string: MAX_ID_CHARS } } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
   'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: 200 } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.

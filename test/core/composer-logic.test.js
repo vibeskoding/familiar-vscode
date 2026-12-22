@@ -132,6 +132,18 @@ test('formatCount follows the figure rules: exact below 1,000, one decimal to 9,
   for (const [n, text] of cases) assert.equal(logic.formatCount(n), text, String(n));
 });
 
+test('picture tokens: the CLI form, the numbers in order, and insertion with a space only where a word touches the token', () => {
+  assert.equal(logic.imageToken(3), '[Image #3]');
+  assert.deepEqual(logic.tokenNumbers('a [Image #2] b [Image #1] [Image #2] [Image #x] [image #4]'), [2, 1, 2]);
+  assert.deepEqual(logic.tokenNumbers(''), []);
+  assert.deepEqual(logic.insertToken('', 0, 0, 1), { text: '[Image #1]', caret: 10 });
+  assert.deepEqual(logic.insertToken('ab', 2, 2, 1), { text: 'ab [Image #1]', caret: 13 });
+  assert.deepEqual(logic.insertToken('ab cd', 3, 3, 2), { text: 'ab [Image #2] cd', caret: 14 });
+  assert.deepEqual(logic.insertToken('ab cd', 2, 2, 2), { text: 'ab [Image #2] cd', caret: 13 }, 'a space before is kept, none doubled');
+  assert.deepEqual(logic.insertToken('ab\ncd', 3, 3, 2), { text: 'ab\n[Image #2] cd', caret: 14 });
+  assert.deepEqual(logic.insertToken('abcd', 1, 3, 1), { text: 'a [Image #1] d', caret: 13 }, 'a selection is replaced');
+});
+
 test('escapeAction: a popover closes first, then a running turn stops; a held key, composing, another overlay and a handled key do nothing', () => {
   const base = { popOpen: false, working: true, canStop: true, repeat: false, composing: false, overlay: false, handled: false };
   assert.equal(logic.escapeAction(base), 'stop');

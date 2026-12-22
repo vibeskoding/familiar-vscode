@@ -104,6 +104,8 @@ const HISTORY_ROW = Object.freeze({
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
 const MAX_CLIP_CHARS = 67108864;
+/** A picture to the page: base64 characters (the ceiling of one message, not a product limit; composer-protocol holds the same bound for a pasted image). */
+const MAX_PICTURE_CHARS = 2 ** 28;
 const MAX_URL_CHARS = 2048;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
@@ -135,6 +137,8 @@ const INBOUND = Object.freeze({
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
   'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
   'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
+  // A picture of a prompt, numbered from 1 (see message-images.js; the host answers a 0 with no bytes): read from the session file on demand, never part of an item.
+  'transcript.image': { ...ITEM, n: { int: [0, MAX_INDEX] } },
   'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
@@ -178,6 +182,7 @@ const OUTBOUND = Object.freeze({
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
   },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+- Pictures in the chat panel: a sent message shows its pictures as thumbnails (an image-only message no longer shows an empty "…" bubble with a chevron), and a pasted, dropped or picked picture shows a thumbnail in its chip at once, without waiting for the extension. The composer puts an `[Image #N]` token in the text at the caret, linked to the chip; deleting the token hides the chip, and a sent message shows the picture in place of its token. The page asks for the bytes only when it draws a picture, and keeps only a small thumbnail.
+- Pasted and dropped files are no longer deleted when their message is sent, when the tab closes or when the extension starts: they stay for as long as their session exists, and files of sessions that are gone are removed after 30 days.
+
 ### Changed
 - Familiar never injects a prompt into a session. The "Familiar (VS Code extension): ..." texts (the continue prompt of a closed chat tab and the pre-filled prompt of a stop-and-open hand-off) are sent only while `familiar.officialPanel.enabled` is on; the Familiar panel sends only what you type or pick.
 - **Open** goes to the Familiar panel, and so does a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open`. A session opens in a tab of this window whatever its folder: this project, a folder below it or a folder outside every open folder. No other window opens and no question is asked. The tab of a session of a folder outside this window's folders names that folder.

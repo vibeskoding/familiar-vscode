@@ -123,7 +123,6 @@ const COPY = Object.freeze({
   'trn.reply.aria': 'Reply',
   'trn.message.aria': 'Your message',
   'trn.rewind': 'Rewind to here',
-  'trn.edit': 'Edit and resend',
   'trn.act.off': 'Stop the turn first',
   'trn.newContent': 'New messages below',
   'trn.compact': 'Conversation compacted · {before} → {after} tokens',
@@ -257,8 +256,6 @@ const WEBVIEW_KEYS = Object.freeze([
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
-  // The running agents' elapsed time, counted on by the composer page.
-  'fmt.time.s', 'fmt.time.ms', 'fmt.time.hm',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */

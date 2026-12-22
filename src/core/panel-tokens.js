@@ -13,6 +13,8 @@ const SIZES = Object.freeze({
   'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
   'divider-width': '1px',
   'focus-width': '1px',
+  // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
+  'target-min': '24px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // Transcript column (LC-002, LC-004): capped near 775, the area minus about 25 on each side below the cap.
@@ -89,13 +91,16 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '9px',
-  'tx-cell-pad-y': '4.5px',
-  'tx-cell-pad-x': '11px',
+  'tx-table-radius': '8px',
+  'tx-cell-pad-y': '3.4px',
+  'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
   'tx-chip-radius': '4px',
-  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
+  'tx-mention-radius': '4px',
+  'tx-mention-pad-x': '4px',
+  // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3px',
   'tx-bubble-max': '85%',
@@ -108,7 +113,6 @@ const SIZES = Object.freeze({
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
   'tx-table-after-gap': '12px',
-  'tx-pinned-clear': '6px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
@@ -177,10 +181,14 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): two lines at most, 11.7 below the header divider, a chevron
+  // 17.3 from the right edge (centre); the text under it is hidden for 3.9, then ramps in linearly to full at 20.6 (sampled, LC-265).
   'tx-pinned-lines': '2',
-  'tx-pinned-top': '8px',
-  'tx-pinned-fade': '10px',
+  'tx-pinned-top': '11.7px',
+  'tx-pinned-hold': '3.9px',
+  'tx-pinned-fade': '20.6px',
+  'tx-pinned-chev-end': '10.3px',
+  'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',
@@ -212,6 +220,10 @@ const COLOURS = Object.freeze({
   'code-text': 'var(--vscode-foreground)',
   'table-fill': 'var(--vscode-sideBar-background)',
   'table-border': 'var(--vscode-editorWidget-border)',
+  'table-divider': 'var(--vscode-editorWidget-border)',
+  'table-head-divider': 'var(--vscode-editorWidget-border)',
+  'table-text': 'var(--vscode-foreground)',
+  'table-head-text': 'var(--vscode-foreground)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -239,6 +251,10 @@ const COLOURS = Object.freeze({
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
+  // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
+  'bubble-bg': 'var(--vscode-editorWidget-background)',
+  'mention-bg': 'var(--vscode-textPreformat-background)',
+  'mention-text': 'var(--vscode-textLink-foreground)',
   'widget-border': 'var(--vscode-editorWidget-border)',
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
@@ -293,6 +309,9 @@ const PANE_OVERLAY_BELOW_PX = 640;
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
     text: '#D6D6D6',
+    'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
+    'mention-bg': '#27343A', // LC-272, LC-286
+    'mention-text': '#73CAF3', // LC-286 (fixed)
     'text-strong': '#E9E9E9',
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
@@ -303,6 +322,10 @@ const FIXED = Object.freeze({
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',
     'table-border': '#323334',
+    'table-divider': '#333334', // LC-286: row dividers
+    'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
+    'table-text': '#C9C9C9',
+    'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
     'cmp-bypass-border': '#F75C66',
@@ -321,18 +344,18 @@ const FIXED = Object.freeze({
     'hl-variable': '#9CDCFE',
     'hl-property': '#9CDCFE',
     'hl-meta': '#4EC9B0',
-    'hl-comment': '#6A9955',
+    'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
     'hl-keyword': '#0000FF',
     'hl-string': '#A31515',
-    'hl-number': '#098658',
+    'hl-number': '#087B51',
     'hl-function': '#795E26',
-    'hl-type': '#267F99',
+    'hl-type': '#23758D',
     'hl-variable': '#001080',
     'hl-property': '#001080',
-    'hl-meta': '#267F99',
+    'hl-meta': '#23758D',
     'hl-comment': '#008000',
   }),
 });

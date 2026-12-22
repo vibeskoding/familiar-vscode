@@ -10,17 +10,6 @@
   /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
   const WARN_PERCENT = 80;
   const DANGER_PERCENT = 95;
-  const SECONDS_PER_MINUTE = 60;
-  const SECONDS_PER_HOUR = 3600;
-
-  /** Elapsed time: `42s`, `3m 5s`, `2h 7m` (the catalogue's fmt.time keys; one rule for the transcript page and the running agents' list). `ms` is a number; fractions of a second are dropped. */
-  function duration(ms, t) {
-    const total = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-    if (total < SECONDS_PER_MINUTE) return t('fmt.time.s', { s: total });
-    if (total < SECONDS_PER_HOUR) return t('fmt.time.ms', { m: Math.floor(total / SECONDS_PER_MINUTE), s: total % SECONDS_PER_MINUTE });
-    return t('fmt.time.hm', { h: Math.floor(total / SECONDS_PER_HOUR), m: Math.floor((total % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE) });
-  }
-
   /** FC-CMP-07: the ring shows once usage passes this share (the setting's default is half). */
   const RING_DEFAULT_THRESHOLD = 50;
 
@@ -47,6 +36,27 @@
     return path.includes('"') ? path : `@"${path}"`;
   }
 
+  /** The token that stands for picture `n` of a message in its text: the CLI's own form. */
+  const imageToken = (n) => `[Image #${n}]`;
+
+  /** The numbers of the picture tokens in `text`, in the order they appear (a number may repeat). O(length). */
+  function tokenNumbers(text) {
+    return [...String(text).matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1]));
+  }
+
+  /**
+   * `text` with the token of picture `n` put at the selection `start`..`end` (replacing it), a space on a side where a word touches it. Resolves
+   * `{ text, caret }`, the caret just after the token (and its trailing space). O(length).
+   */
+  function insertToken(text, start, end, n) {
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const lead = before && !/\s$/.test(before) ? ' ' : '';
+    const trail = after && !/^\s/.test(after) ? ' ' : '';
+    const token = `${lead}${imageToken(n)}${trail}`;
+    return { text: before + token + after, caret: before.length + lead.length + imageToken(n).length + trail.length };
+  }
+
   /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
   function hiddenChars(text) {
     const found = new Set();
@@ -59,11 +69,12 @@
 
   /**
    * FC-SND-02, 03, 07, 08: what the right end of the footer shows. `hasText` is true when the box holds anything to send (text or an
-   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one.
+   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one; `held` is true while the
+   * session waits for an answer (FC-SND-09: Send and Queue are held back, Stop is not).
    * Returns `{ send, stop, queue }`, each `'off'` (not drawn), `'disabled'` or `'enabled'`.
    */
-  function buttons({ hasText, working, sendable }) {
-    const ok = sendable;
+  function buttons({ hasText, working, sendable, held = false }) {
+    const ok = sendable && !held;
     if (!working) return { send: hasText && ok ? 'enabled' : 'disabled', stop: 'off', queue: 'off' };
     // Working: an empty box shows only Stop; text shows Stop and Queue (Send is replaced).
     return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
@@ -205,6 +216,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, duration, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
+    sanitize, hiddenChars, mentionToken, imageToken, tokenNumbers, insertToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, modelLabel,
   });
 }));

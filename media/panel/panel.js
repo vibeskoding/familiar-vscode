@@ -22,8 +22,32 @@
     api.setState(state);
   }
 
+  // The sprite holds the icons the page's markup uses; the others are data in the sprite's `data-spare` attribute and get their symbol the first time a script draws them.
+  let spare;
+  function ensureIcon(name) {
+    if (byId(`ci-${name}`)) return;
+    const sprite = document.querySelector('svg.sprite');
+    if (!sprite) return;
+    if (!spare) spare = JSON.parse(sprite.getAttribute('data-spare') || '{}');
+    const icon = Object.prototype.hasOwnProperty.call(spare, name) ? spare[name] : null;
+    if (!icon) return;
+    const SVG = 'http://www.w3.org/2000/svg';
+    const symbol = document.createElementNS(SVG, 'symbol');
+    symbol.id = `ci-${name}`;
+    symbol.setAttribute('viewBox', '0 0 16 16');
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('fill', 'currentColor');
+    if (icon.evenodd) {
+      path.setAttribute('fill-rule', 'evenodd');
+      path.setAttribute('clip-rule', 'evenodd');
+    }
+    path.setAttribute('d', icon.d);
+    symbol.append(path);
+    sprite.append(symbol);
+  }
+
   // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
-  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember });
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon });
 
   function setLabel(button, text) {
     button.setAttribute('aria-label', text);
@@ -107,7 +131,11 @@
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
   // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
-  el.bookmark.addEventListener('click', () => togglePane(el.pane.hidden));
+  // A keyboard user (a click with no pointer: detail 0) lands in the pane, which is after the whole transcript in the tab order; Escape comes back here.
+  el.bookmark.addEventListener('click', (event) => {
+    togglePane(el.pane.hidden);
+    if (!el.pane.hidden && event.detail === 0) el.pane.focus();
+  });
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');
   });

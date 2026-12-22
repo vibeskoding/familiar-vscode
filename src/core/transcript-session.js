@@ -9,6 +9,7 @@ const { openRegular } = require('./util');
 const { TranscriptIndex, K, E, RENDER_CAP } = require('./transcript-index');
 const { foldTodos } = require('./todo-list');
 const items = require('./transcript-items');
+const images = require('./transcript-images');
 
 /** Items of one window at most (render spike: a window of 200 held the shared extension host 10 to 25 ms, so a few dozen). */
 const MAX_WINDOW = 60;
@@ -24,6 +25,8 @@ const TRANSCRIPT_EXT = '.jsonl';
 const MAX_PROJECT_DIRS = 2000;
 /** The most of one record that "Open" reads into memory (a record over this opens cut, with a notice). */
 const MAX_RAW_BYTES = 32 * 1024 * 1024;
+/** The longest prompt record `imageOf` reads whole: the host-to-page message ceiling for a picture (a quarter of a Gi of base64 characters). */
+const MAX_IMAGE_RECORD_BYTES = 2 ** 28;
 /** Records read after a page of a group, to find the results of its last calls. */
 const RESULT_LOOKAHEAD = 60;
 
@@ -138,6 +141,7 @@ class TranscriptSession {
     const wanted = new Set();
     for (let i = start; i < end; i += 1) for (const r of this.readable(i)) if (!ix.big[r]) wanted.add(r);
     const docs = await this.readDocs([...wanted]);
+    for (let i = start; i < end; i += 1) await this.readBigPrompt(i, docs);
     const out = [];
     for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
     return { from: start, items: out };
@@ -192,7 +196,8 @@ class TranscriptSession {
     return recs.map((r) => {
       const at = ix.chainPos[r];
       const next = at >= 0 && at + 1 < ix.chain.length ? ix.time[ix.chain[at + 1]] : 0;
-      return { doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1, time: ix.time[r], nextTime: next };
+      const whole = docs.has(r);
+      return { doc: ix.big[r] && !whole ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 && !whole, time: ix.time[r], nextTime: next };
     });
   }
 
@@ -264,12 +269,47 @@ class TranscriptSession {
     return out;
   }
 
+  /**
+   * A prompt record over the render cap (a pasted picture makes one) is drawn as a prompt, not as a large item: it is parsed here, its picture
+   * bytes dropped, and put into `docs`. Up to MAX_RAW_BYTES; a larger line stays a large item. Other entries are left alone.
+   */
+  async readBigPrompt(i, docs) {
+    const ix = this.index;
+    if (ix.entries[i].kind !== E.USER) return;
+    for (const r of this.readable(i)) {
+      if (!ix.big[r] || ix.len[r] > MAX_RAW_BYTES) continue;
+      const handle = await openRegular(this.file);
+      try {
+        const buf = Buffer.alloc(ix.len[r]);
+        const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
+        docs.set(r, images.stripImages(JSON.parse(buf.toString('utf8', 0, bytesRead))));
+      } catch {
+        // A line that is not JSON stays a large item.
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
+    }
+  }
+
+  /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are not in the transcript. */
+  imageOf(i, n) {
+    return this.locked(async () => {
+      const ix = this.index;
+      const entry = ix.entries[i];
+      if (!entry || entry.kind !== E.USER || !Number.isInteger(n) || n < 1) return undefined;
+      const r = ix.recordsOf(i)[0];
+      if (ix.len[r] > MAX_IMAGE_RECORD_BYTES) return undefined;
+      return images.pictureOf(this.file, ix.off[r], ix.len[r], n);
+    });
+  }
+
   /** The records of entry `i` as `{ doc, size, big }`, read now. */
   async docsOf(i) {
     const ix = this.index;
     const recs = this.readable(i);
     const docs = await this.readDocs(recs.filter((r) => !ix.big[r]));
-    return recs.map((r) => ({ doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 }));
+    await this.readBigPrompt(i, docs);
+    return recs.map((r) => ({ doc: ix.big[r] && !docs.has(r) ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 && !docs.has(r) }));
   }
 
   /** The whole text of the user message or reply at entry `i` (for Copy), or undefined. */

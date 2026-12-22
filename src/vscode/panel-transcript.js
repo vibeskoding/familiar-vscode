@@ -91,6 +91,7 @@ class Transcripts {
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('transcript.image', (entry, msg) => this.onImage(entry, msg))
       .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
       .on('transcript.open', guarded((entry, msg) => this.onOpen(entry, msg)))
@@ -111,13 +112,13 @@ class Transcripts {
   /** The runtime of one panel (created on first use). */
   runtime(entry) {
     if (entry.tx) return entry.tx;
-    const { sessionId, cwd } = entry.state;
+    const { cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
     const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
     tx.tail = new Tail({
       session,
-      resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
+      resolve: () => resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: session.file }),
       onUpdate: (result) => {
         tx.errored = false;
         this.pushUpdate(entry, tx, result).catch(() => this.fail(entry));
@@ -145,6 +146,21 @@ class Transcripts {
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
     if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     await tx.tail.start();
+    if (entry.disposed || !entry.ready) return;
+    await this.sendInit(entry, tx);
+  }
+
+  /**
+   * The tab's session changed under it (`/clear`: a new session id, a new transcript file, or the same file rewritten): read the new
+   * conversation, never the old one. The old position means nothing there, so the page starts at the end. Time: one lookup and one read.
+   */
+  async follow(entry) {
+    const tx = entry.tx;
+    if (!tx) return;
+    const { scroll, ...state } = entry.state;
+    entry.state = state;
+    tx.inited = false;
+    await tx.tail.retarget();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);
   }
@@ -272,6 +288,19 @@ class Transcripts {
     if (!file || !ids.isAbsolutePath(file.path) || NETWORK_PATH.test(file.path)) return;
     const st = await fs.promises.stat(file.path).catch(() => undefined);
     if (st && st.isFile()) await this.open.file(file.path, file.line);
+  }
+
+  /**
+   * A picture of a prompt for the page's thumbnail: read from the session file now, sent as base64 with its type, or `{ n }` alone when the
+   * transcript does not hold it (the page keeps a placeholder). Never throws: a read that fails is the same answer. The page's id is a plain
+   * number; no path or file name comes from the page.
+   */
+  async onImage(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx) return;
+    const found = await tx.session.imageOf(msg.item, msg.n).catch(() => undefined);
+    if (entry.disposed || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
   }
 
   /** "Open in editor" on a plan: the whole plan text of the row as an untitled Markdown document (FC-CRD-04). */

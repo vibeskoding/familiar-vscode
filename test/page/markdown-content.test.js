@@ -96,10 +96,10 @@ const REPLY = [
   '[^1]: The note.',
 ].join('\n');
 
-async function open(width = 900, theme = 'vscode-light') {
+async function open(width = 900, theme = 'vscode-light', reply = REPLY) {
   const t = new Transcript();
   t.user('ok');
-  t.text(REPLY);
+  t.text(reply);
   t.user('y');
   const file = path.join(tempDir('test-md-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
@@ -178,6 +178,94 @@ test('screenshots of the reply content per width and theme kind (only when FAMIL
       const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
       fs.mkdirSync(process.env.FAMILIAR_SHOTS_DIR, { recursive: true });
       fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `markdown-${theme.slice(7)}-${width}.png`), Buffer.from(data, 'base64'));
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+const TABLES = [
+  '| Id | Task | Status | Count |',
+  '|:--|:--|:-:|--:|',
+  '| 1 | Perbaiki tabel supaya lebar kolom mengikuti isi dan tidak terlalu sempit sama sekali | `merged` | 1.204 |',
+  '| 22 | Dokumentasi `src/webview/render.js` | ok | 9 |',
+  '',
+  '| A | B | C | D |',
+  '|---|---|---|---|',
+  '| `averyveryverylongidentifier_number_one` | `another_extremely_long_identifier_two` | `third_long_identifier_goes_here_3` | 400000 |',
+].join('\n');
+
+const TABLE_MEASURE = `(() => {
+  const tables = [...document.querySelectorAll('.md')].pop().querySelectorAll('.table');
+  const w = (el) => el.getBoundingClientRect().width;
+  const probe = (prop, token) => { const d = document.createElement('div'); d.style[prop] = 'var(' + token + ')'; document.body.append(d); const v = getComputedStyle(d)[prop]; d.remove(); return v; };
+  const col = document.getElementById('tx-scroller');
+  const info = (t) => {
+    const box = t.querySelector('.table-scroll');
+    const table = t.querySelector('table');
+    const cells = [...table.querySelectorAll('th, td')];
+    const cs = getComputedStyle(table);
+    const th = getComputedStyle(table.querySelector('th'));
+    return {
+      boxOverflowX: getComputedStyle(box).overflowX,
+      boxScroll: box.scrollWidth, boxClient: box.clientWidth,
+      widths: [...table.rows[0].cells].map(w),
+      cellOverflow: cells.filter((c) => c.scrollWidth > c.clientWidth + 1).length,
+      aligns: [...table.rows[1].cells].map((c) => getComputedStyle(c).textAlign),
+      border: cs.borderTopColor, fill: cs.backgroundColor, thWeight: th.fontWeight, thFill: th.backgroundColor,
+    };
+  };
+  return {
+    page: { scroll: col.scrollWidth, client: col.clientWidth },
+    probes: { border: probe('borderTopColor', '--familiar-table-border'), fill: probe('backgroundColor', '--familiar-table-fill') },
+    tables: [...tables].map(info),
+  };
+})()`;
+
+test('tables: columns follow their content, no column is narrower than its longest word, alignment from the Markdown is kept', { skip }, async () => {
+  for (const width of [900, 400, 320]) {
+    const page = await open(width, 'vscode-light', TABLES);
+    try {
+      const { tables: [t] } = await page.evaluate(TABLE_MEASURE);
+      assert.equal(t.cellOverflow, 0, `no cell content is cut or overflows at ${width}`);
+      const [id, task, status, count] = t.widths;
+      assert.ok(task > id * 2, `the text column (${task}) is wider than the id column (${id}) at ${width}`);
+      assert.ok(id < 60, `the id column keeps its natural width (${id}) at ${width}`);
+      assert.ok(count < task, `the number column (${count}) is narrower than the text column at ${width}`);
+      assert.ok(status > 50, `the chip column is not squeezed to a letter (${status}) at ${width}`);
+      assert.deepEqual(t.aligns, ['start', 'start', 'center', 'end']);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('tables: a table wider than the column scrolls inside its own box and the transcript never scrolls sideways', { skip }, async () => {
+  for (const width of [900, 400, 320]) {
+    const page = await open(width, 'vscode-light', TABLES);
+    try {
+      const m = await page.evaluate(TABLE_MEASURE);
+      const wide = m.tables[1];
+      assert.equal(wide.boxOverflowX, 'auto');
+      if (width <= 400) assert.ok(wide.boxScroll > wide.boxClient + 20, `the wide table scrolls in its box (${wide.boxScroll} > ${wide.boxClient}) at ${width}`);
+      assert.equal(wide.cellOverflow, 0, 'a chip is never broken or cut: the box scrolls instead');
+      assert.ok(m.page.scroll <= m.page.client, `the transcript has no sideways scroll at ${width} (${m.page.scroll} > ${m.page.client})`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test('tables: border, fill and header weight come from the tokens, in dark and light themes', { skip }, async () => {
+  for (const theme of ['vscode-dark', 'vscode-light']) {
+    const page = await open(600, theme, TABLES);
+    try {
+      const m = await page.evaluate(TABLE_MEASURE);
+      const t = m.tables[0];
+      assert.equal(t.border, m.probes.border, `border is --familiar-table-border in ${theme}`);
+      assert.equal(t.fill, m.probes.fill, `fill is --familiar-table-fill in ${theme}`);
+      assert.equal(t.thFill, 'rgba(0, 0, 0, 0)', 'the header row has the table fill, no separate one');
+      assert.ok(Number(t.thWeight) >= 600);
     } finally {
       await page.close();
     }

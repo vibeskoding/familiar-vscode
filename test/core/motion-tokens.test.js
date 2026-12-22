@@ -55,7 +55,7 @@ test('the other panel stylesheets hold no animation or transition: motion.css is
 
 test('the animated parts of the page each have a rule in motion.css', () => {
   const css = strip(read('motion.css'));
-  for (const selector of ['.dots i', '.cmp-dots i', '.cmp-pop', '.history:not([hidden])', '.pane.mo-slide', '.tx-latest:not([hidden])', '.mo-enter', '.mo-expand', '.mo-chev-open', '.mo-chev-close', '.tx-flash', '.actions-row', '.code-copy', '.msg-acts', '.crd-fold-glyph', '.icon-button', '.cmp-box', '.mark[data-state="running"]']) {
+  for (const selector of ['.dots i', '.cmp-dots i', '.cmp-pop', '.history:not([hidden])', '.pane.mo-slide', '.tx-latest:not([hidden])', '.mo-enter', '.mo-expand', '.mo-chev-open', '.mo-chev-close', '.tx-flash', '.actions-row', '.code-copy', '.rewind', '.crd-fold-glyph', '.icon-button', '.cmp-box', '.mark[data-state="running"]']) {
     assert.ok(css.includes(selector), selector);
   }
 });

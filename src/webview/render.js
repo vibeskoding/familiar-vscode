@@ -303,8 +303,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
 
-  /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
-  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
+  /** Focus view closes every default of the transcript; `aside` marks a group drawn elsewhere (the Agents pane), which it leaves alone. */
+  const collapsing = (item) => ui.focus && !item.aside;
+
+  /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30), closed in focus view. */
+  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true && !collapsing(item));
 
   function row(item, r, index) {
     if (r.kind === 'think') {
@@ -383,7 +386,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const isRunning = live > 0;
     const sum = summarize(rows, t);
     // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
-    const open = ui.openGroups.has(item.i) || (isRunning && !ui.closedGroups.has(item.i));
+    const open = ui.openGroups.has(item.i) || (isRunning && !collapsing(item) && !ui.closedGroups.has(item.i));
     const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });

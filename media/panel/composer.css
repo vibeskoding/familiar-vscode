@@ -1107,11 +1107,6 @@
   padding: 0 var(--familiar-cmp-pad-x) 0 var(--familiar-cmp-pop-gap);
 }
 
-/* Focus view (FC-TRN-10): the tool-call groups fold away; the to-do list and the plan stay. */
-body[data-focus="true"] .tx-item.group {
-  display: none;
-}
-
 /* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;

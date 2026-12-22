@@ -31,8 +31,18 @@ function makeSpool({ lease = 30 } = {}) {
   return dir;
 }
 
-/** The extension's side of `spool` for a test: signs with the test keys (a spool that was not started, so no lease and no timers). */
+/**
+ * The extension's side of `spool` for a test: a HookSpool that signs with the test keys and was not started (no lease, no timers). Use
+ * `readRequest(id)` then `answer(id, json, digest, stamp)`, as the host does, or `answerOf` for both.
+ */
 const writerOf = (spool, signer = SIGNER) => new HookSpool(spool, { signer, windowId: 'writer' });
+
+/** Read the request file once and answer it with `json`, as the host does (digest and stamp of what it read). Resolves 'written' or 'lost'. */
+async function answerOf(spool, id, json, signer = SIGNER) {
+  const writer = writerOf(spool, signer);
+  const found = await writer.readRequest(id);
+  return writer.answer(id, json, found.digest, found.stamp);
+}
 
 /** The JSON a PermissionRequest hook gets on stdin. */
 const payload = (extra = {}) => JSON.stringify({
@@ -84,4 +94,4 @@ function events(spool) {
   }
 }
 
-module.exports = { HOOK_DIR, SESSION, NODE, SH, PROGRAMS, KEYS, SIGNER, makeSpool, writerOf, payload, runHook, until, requests, events };
+module.exports = { HOOK_DIR, SESSION, NODE, SH, PROGRAMS, KEYS, SIGNER, makeSpool, writerOf, answerOf, payload, runHook, until, requests, events };

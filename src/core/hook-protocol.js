@@ -25,8 +25,6 @@ const LIMITS = Object.freeze({
   EVENTS_SCAN_BYTES: 1024 * 1024,
   /** Characters of a free text typed in a card (the note of a refusal, an "other" answer). */
   NOTE_CHARS: 2000,
-  /** Most requests one scan looks at (a flood of files cannot make a scan unbounded). */
-  MAX_REQUESTS: 200,
 });
 const CARD_ID = /^\d{10,20}-\d{1,10}$/;
 const TOOL_NAME_CHARS = 200;

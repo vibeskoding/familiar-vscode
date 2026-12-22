@@ -44,6 +44,7 @@ module.exports = {
   'hook-protocol': require('./hook-protocol'),
   'hook-settings': require('./hook-settings'),
   'hook-spool': require('./hook-spool'),
+  'spool-auth': require('./spool-auth'),
   host: require('./host'),
   ids: require('./ids'),
   'input-channel': require('./input-channel'),

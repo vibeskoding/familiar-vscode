@@ -24,7 +24,7 @@ const RECENT_S = 120;
 /** While no window listens, the wait ends after this long (the window may come back: a reload, a reopened tab). */
 const DEFAULT_PATIENCE_S = 600;
 const DECISION_PREFIX = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"';
-const DOMAIN = 'familiar-decision-v1';
+const DOMAIN = 'familiar-decision-v2';
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SIGNATURE_B64 = /^[A-Za-z0-9+/]{86}==$/;
 const KEY_B64 = /^[A-Za-z0-9+/]{40,120}={0,2}$/;
@@ -38,6 +38,8 @@ const patienceS = seconds(process.argv[6], DEFAULT_PATIENCE_S);
 const t0 = `${Date.now()}000000`;
 const parent = process.ppid;
 let id = '-';
+/** SHA-256 of the exact bytes written as the request file; the signed decision must name it. */
+let digest = '';
 
 /** Read all of stdin (at most `max` bytes are kept; the rest is drained), then call `done(buffer, truncated)`. */
 function readStdin(max, done) {
@@ -111,7 +113,7 @@ function state(buffer) {
   }
   const extra = {};
   if (typeof payload.session_id === 'string' && SESSION_ID.test(payload.session_id)) extra.session = payload.session_id;
-  if (typeof payload.tool_name === 'string' && payload.tool_name.length <= 200) extra.tool = payload.tool_name;
+  if (typeof payload.tool_name === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(payload.tool_name)) extra.tool = payload.tool_name;
   if (typeof payload.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(payload.permission_mode)) extra.mode = payload.permission_mode;
   log('state', extra);
   quit();
@@ -125,7 +127,8 @@ function wait(buffer) {
   const cancel = path.join(spool, 'cancel', id);
   try {
     for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(spool, sub), { recursive: true });
-    fs.writeFileSync(tmp, buffer, { mode: 0o600 });
+    digest = crypto.createHash('sha256').update(buffer).digest('hex');
+    fs.writeFileSync(tmp, buffer, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmp, req);
   } catch {
     try {
@@ -175,12 +178,12 @@ function wait(buffer) {
   }, POLL_MS);
 }
 
-/** True when `signature` is a valid signature of `text` for this request under the public key argument. Same message as src/core/spool-auth.js. */
+/** True when `signature` is a valid signature of `text` for this request (its id and the digest of the bytes written) under the public key argument. Same message as src/core/spool-auth.js. */
 function verified(text, signature) {
   if (!KEY_B64.test(publicKey) || !SIGNATURE_B64.test(signature)) return false;
   try {
     const key = crypto.createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
-    return crypto.verify(null, Buffer.from(`${DOMAIN}\n${id}\n${text}`, 'utf8'), key, Buffer.from(signature, 'base64'));
+    return crypto.verify(null, Buffer.from(`${DOMAIN}\n${id}\n${digest}\n${text}`, 'utf8'), key, Buffer.from(signature, 'base64'));
   } catch {
     return false;
   }
@@ -193,7 +196,9 @@ function verified(text, signature) {
 function takeDecision(file) {
   let content;
   try {
-    if (fs.statSync(file).size <= MAX_DECISION) content = fs.readFileSync(file, 'utf8');
+    const st = fs.lstatSync(file);
+    const mine = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    if (st.isFile() && mine && st.size <= MAX_DECISION) content = fs.readFileSync(file, 'utf8');
     fs.unlinkSync(file);
     if (!content) return undefined;
     const at = content.indexOf('\n');
@@ -212,7 +217,8 @@ process.on('uncaughtException', quit);
 if (!spool || !folderOk()) {
   readStdin(0, quit);
 } else if (kind !== 'PermissionRequest') {
-  readStdin(MAX_REQUEST, (buffer) => state(buffer));
+  // Log only while a window listens (or listened a moment ago): with no window the log would only grow.
+  readStdin(MAX_REQUEST, (buffer) => (leaseFresh() || leaseRecent() ? state(buffer) : quit()));
 } else if (!KEY_B64.test(publicKey) || !(leaseFresh() || leaseRecent())) {
   readStdin(0, quit);
 } else {

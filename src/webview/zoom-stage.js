@@ -41,13 +41,12 @@ function createZoomStage({ stage, level, format }) {
     return { width: Math.max(1, content.scrollWidth), height: Math.max(1, content.scrollHeight) };
   }
 
-  /** A picture fills the stage; a node is only made smaller, to its width (a long table is read by scrolling). */
+  /** Fit only makes smaller, never larger than the natural size: a picture to the stage, a node to its width (a long table is read by scrolling). */
   function fitNow() {
     if (!content || !visible()) return;
     const room = { width: stage.clientWidth, height: isPicture() ? stage.clientHeight : Infinity };
     if (!isPicture()) natural = measure();
-    const whole = fitZoom(natural, room);
-    setZoom(isPicture() ? whole : Math.min(1, whole), true);
+    setZoom(Math.min(1, fitZoom(natural, room)), true);
     stage.scrollLeft = 0;
     stage.scrollTop = 0;
   }

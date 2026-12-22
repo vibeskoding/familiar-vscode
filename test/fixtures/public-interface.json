@@ -49,6 +49,7 @@
     "familiar.rename",
     "familiar.renameAlias",
     "familiar.renameGroup",
+    "familiar.reportIssue",
     "familiar.resetAlias",
     "familiar.respawn",
     "familiar.restoreDeleted",
@@ -57,9 +58,11 @@
     "familiar.sort",
     "familiar.stop",
     "familiar.stopTerminalCards",
+    "familiar.stopWatchingAll",
     "familiar.switchSession",
     "familiar.unarchive",
-    "familiar.ungroup"
+    "familiar.ungroup",
+    "familiar.watchAll"
   ],
   "views": [
     "familiar.archived",
@@ -109,6 +112,10 @@
       "scope": "machine"
     },
     "familiar.cards.terminalSessions": {
+      "type": "boolean",
+      "scope": "machine"
+    },
+    "familiar.cards.watchAll": {
       "type": "boolean",
       "scope": "machine"
     },
@@ -171,6 +178,10 @@
     "familiar.pollSeconds": {
       "type": "number",
       "minimum": 2
+    },
+    "familiar.reportIssue.enabled": {
+      "type": "boolean",
+      "scope": "machine"
     },
     "familiar.searchIndexMaxMB": {
       "type": "number",

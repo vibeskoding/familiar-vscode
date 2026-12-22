@@ -137,12 +137,13 @@ for (let round = 1; round <= REPEAT; round += 1) describe(REPEAT > 1 ? `Familiar
     assert.ok(!has(rows.map((r) => r.text), SPIKE.name), 'an archived session is not in Background');
 
     await session.familiar().update('background.groupBy', 'custom', GLOBAL);
+    // No group of the user's own yet: the live sessions are listed directly, with no Ungrouped row and no folder groups.
     const custom = await waitFor('the custom grouping', async () => {
-      const found = byGroup(await session.rows('Background'));
-      return groupNamed(found, 'Ungrouped') ? found : undefined;
+      const found = (await session.rows('Background')).filter((r) => r.level === 1).map((r) => r.text);
+      return found.some((t) => t.startsWith('beta')) ? undefined : found;
     });
-    assert.equal(groupNamed(custom, 'Ungrouped').count, 3, 'all three live sessions are ungrouped');
-    assert.equal(groupNamed(custom, 'beta'), undefined, 'the folder groups are gone');
+    assert.equal(custom.length, 3, `three live sessions, got ${JSON.stringify(custom)}`);
+    assert.ok(!custom.some((t) => t.startsWith('Ungrouped')));
   });
 
   it('sorts from the sort picker and keeps the choice in settings', async () => {

@@ -181,7 +181,7 @@ test('only panel or terminal sessions: one warning in the session\'s own words a
     await drop(t, [t.rows.at(-1)], { folder: { path: a } });
     assert.equal(warnings(t).length, 1);
     assert.match(warnings(t)[0].message, /"In panel" is open in a chat panel of this window\. Close it there first/);
-    assert.equal(warnings(t)[0].items.length, 0, 'a message, not the question');
+    assert.deepEqual(warnings(t)[0].items, ['Report'], 'a message, not the question');
   } finally {
     t.cleanup();
   }

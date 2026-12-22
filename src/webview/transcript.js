@@ -6,15 +6,18 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
-const { flatQuoteNodes } = require('./quote');
+const { fitQuotes, toggleQuote, repaintQuotes, flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { watchTables } = require('./table-fit');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { mountSessionMenu } = require('./session-menu');
+const { mountReport } = require('./report-dialog');
+const { COPY: REPORT } = require('../core/report-copy');
 const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
@@ -39,6 +42,8 @@ const ROWS_PAGE_RECORDS = 200;
 const COPIED_MS = 1500;
 /** Characters of a prompt that the pinned bar holds. */
 const PINNED_CHARS = 300;
+/** Parts (quote, reply) the pinned bar draws, one line each: the stylesheet hides any further one. */
+const PINNED_PARTS = 2;
 /** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
 const SENT_HOLD_MS = 10000;
 const COMMAND_HOLD_MS = 1500;
@@ -182,9 +187,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    * O(1) per bubble: one style read and one height read.
    */
   function fitBubble(node) {
+    fitQuotes(node);
     const bubble = node.querySelector('.bubble');
     const text = bubble && bubble.querySelector('.bubble-text');
     if (!text) return;
+    // Measured as if expanded: a collapsed bubble cuts its quote shorter, and a count taken then would answer differently the next time.
+    bubble.classList.remove('clampable');
     const style = getComputedStyle(text);
     const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
     const many = Math.round(text.scrollHeight / line) > COLLAPSE_ABOVE_LINES;
@@ -251,7 +259,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
-    if (label.scrollHeight > label.clientHeight || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
+    if (label.scrollHeight > label.clientHeight || label.children.length > PINNED_PARTS || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
       bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
     }
@@ -412,13 +420,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** The text of each waiting bubble, kept so it can be drawn again when the strings arrive (a chip's label is a string). */
   const pendingText = new Map();
 
+  /** The text of a quote's button: "Show more" while cut, "Show less" while open. */
+  const quoteLabel = (open) => t(open ? 'trn.collapseMsg' : 'trn.quote.more');
+
   /** The message text of a waiting bubble: the same view as a sent one, each picture token a chip (with its thumbnail when the box held one, without it otherwise). */
   function paintText(bubble, clientId) {
     const text = pendingText.get(clientId);
     if (text === undefined) return;
     const box = bubble.querySelector('.bubble-text');
     if (!copyReady()) box.replaceChildren();
-    else if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+    else if (itemRenderer) repaintQuotes(box, quoteLabel, () => box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId))));
     else box.textContent = text;
   }
 
@@ -434,7 +445,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
-      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
+      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
+        h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
     }
   }
 
@@ -898,6 +910,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    'quote-more': (target) => {
+      toggleQuote(target, quoteLabel);
+      list.schedule();
+    },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
       const open = bubble.classList.toggle('expanded');
@@ -1078,6 +1094,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   build();
   fitCodeSize();
+  const unwatchTables = watchTables(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
@@ -1093,6 +1110,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     filesAbort.abort();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
+    unwatchTables();
     list.dispose();
     agentSub.dispose();
     formats.dispose();
@@ -1115,6 +1133,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   });
   // The session menu of the header and the Manage Directory dialog.
   mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
+  // Report Issue: the dialog, the "Report" buttons next to errors and the page's own error reports.
+  mountReport({ root: document.getElementById('panel'), post, protocol: panel.protocol });
   // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
   queueView = mountQueue({ panel, t, ready: copyReady, onChange: () => {
     queueList.setAttribute('aria-label', t('queue.aria'));

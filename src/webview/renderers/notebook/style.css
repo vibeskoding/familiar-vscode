@@ -1,6 +1,6 @@
 /* Notebook preview (WP7). */
 
-.nb {
+.nbk {
   padding-inline: var(--familiar-dg-side-pad);
   text-align: start;
 }

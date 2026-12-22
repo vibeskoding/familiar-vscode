@@ -541,6 +541,12 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 
 **Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.
 
+## D-9d. No key without the dialog on the screen (2026-12-23, condition B5 of the security review)
+
+**Decision.** Right before a key, Familiar reads the session's screen through a second, read-only `claude attach` at the terminal's current size and requires the bottom of the screen to be the dialog of the one unresolved call: its title, command or target, question, option numbers and footer (`src/core/dialog-signatures.js`). It applies to every key, Esc included. The versions listed there are those the real-CLI contract test passed on (`node tools/release/dialog-contract.js`, recorded in `tools/release/dialog-contract.json`); the release preflight requires that record, made with the present code, while `familiar.cards.keyAnswers` defaults to true.
+
+**Consequences.** A new CLI release turns the card buttons into Open terminal until it is driven and listed. Cards of MCP and other tools, which could be denied before, now offer Open terminal only.
+
 ## D-W3-no-previous-design. The "Use the previous design" row of the command menu is removed (2026-12-22, owner rule: every row must work)
 
 **Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work. Focus view (FC-TRN-10) never hides tool calls, thoughts or thinking (owner, 2026-12-22): it collapses every tool-call group and row to its header line, new ones arrive closed (a running group too), each still opens, and turning it off restores what was open or closed before.
@@ -694,6 +700,12 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **Report.** "trigger compaction tidak ada". **Cause.** The only visible trigger was the context ring, hidden below `familiar.contextRing.threshold` (50 %), whose popover holds Compact now; the header figure was not clickable; the three-dot menu had no compact item. The command menu ("/", Session section) did have "Compact conversation", two clicks deep. **Now.** Three-dot menu: Compact Conversation (off, with its reason, for a session that is not a running background job). The header context figure is a button that opens the popover (it is hidden at 480 px and narrower, where the menu item remains). A "Prompt is too long" row has Compact now, so an error Familiar does not answer (setting off, another window already answered it, an older error) has its action beside it. A blocked Compact now shows a note instead of doing nothing.
 
+## D-context-pie. The context ring is a purple pie, shown at every level (2026-12-23, owner, `fix/context-pie`)
+
+**Decision.** A purple ring with a translucent purple wedge (opacity 0.4) clockwise from 12 o'clock, the share of the context in use; same size and hit target. Between 0 and 100 % the drawn wedge stays within 4 to 96 %, so 1 % and 97 % are told from empty and full; the name and popover give the exact figure. The purple is the idle colour of `docs/status-icons.md`, fixed in dark, light and both high-contrast kinds. Warning (80 %) and danger (95 %) still recolour ring and wedge (FC-CMP-14). The popover's bar and the header figure (text, no ring) are unchanged. `familiar.contextRing.threshold` defaults to 0 (was 50): a default, so a minor change (`docs/stability.md`).
+
+**Undo.** Revert `fix/context-pie`.
+
 ## D-inline-code-size. Inline code is fitted smaller than the body text (2026-12-22, owner, `fix/inline-code-size`)
 
 **Decision.** Inline code gets an x-height of 0.92 of the body text's, at most 0.92em, measured at run time against the editor's font (`src/webview/code-size.js`). The size is in em, so headings, popovers and notes follow. The chip has a line of 1, no vertical padding, 2 px at the sides and a 1 px border: it stays within the text box of its line. The rule applies to `code.inline` in every surface and to the file name of a card title. Block, diff and shell code are unchanged. This replaces the "inline code in running text 13 px" part of the Code size row.
@@ -723,6 +735,10 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign).
 
 **The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It reads every file whole (a shell can run for hours), once and then only what was added, asynchronously; the first check of a very large session takes a few seconds.
+
+## D-agents-modal. The Agents window is centred and bounded (2026-12-23, owner, `fix/agents-modal`)
+
+**Decision.** Replaces the top-anchored frame of the measured reference (8.3 under the header, growing to the bottom). The dialog is centred horizontally and vertically in the panel, `min(560px, panel - 32px)` wide (the agent's transcript view stays 1000) and at most 70 % of the panel's height; the header and footer stay, the list scrolls.
 
 ## D-decisions-compact. The Decisions popover: icon actions, inline Show more, search and Explain (2026-12-23, owner, `fix/decisions-compact`)
 

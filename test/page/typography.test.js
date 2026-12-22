@@ -321,7 +321,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   try {
     const m = await page.evaluate(MEASURE);
     near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
-    assert.equal(m.afterTable.copyPos, 'absolute', 'the copy button takes no room');
+    assert.equal(m.afterTable.copyPos, 'static', 'the copy button has its own strip above the table, off the cells');
     await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
     await page.frames();
     const end = await page.evaluate(`(() => {

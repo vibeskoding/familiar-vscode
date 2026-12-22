@@ -168,13 +168,13 @@ test('the list: one line a row, the running agents as a tree, the running backgr
     assert.equal(await page.evaluate("document.querySelector('.agt-row').getAttribute('aria-label')"), 'Session, Working');
     const geometry = await page.evaluate(`(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect();
-      const d = box('.agt-dialog'); const head = box('.header'); const l = box('.agt-layer');
+      const d = box('.agt-dialog'); const l = box('.agt-layer');
       const tick = getComputedStyle(document.querySelectorAll('.agt-item[data-kind="agent"]')[0], '::before');
       const divider = getComputedStyle(document.querySelector('.agt-section'));
-      return [Math.round(d.width), Math.abs(d.top - (head.bottom + 8.3)) < 1.5, Math.abs((d.left + d.width / 2) - (l.left + l.width / 2)) < 1, d.height < l.height, tick.borderInlineStartWidth, divider.borderTopWidth,
+      return [Math.round(d.width), Math.abs((d.top + d.height / 2) - (l.top + l.height / 2)) < 1, Math.abs((d.left + d.width / 2) - (l.left + l.width / 2)) < 1, d.height < l.height, tick.borderInlineStartWidth, divider.borderTopWidth,
         Math.round(parseFloat(getComputedStyle(document.querySelector('.agt-title')).fontSize)), getComputedStyle(document.querySelector('.agt-title')).fontWeight, getComputedStyle(document.querySelector('.agt-layer')).backgroundColor !== 'rgba(0, 0, 0, 0)'];
     })()`);
-    assert.deepEqual(geometry, [520, true, true, true, '1px', '1px', 16, '600', true], 'width 520, 8.3 under the header, centred, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
+    assert.deepEqual(geometry, [560, true, true, true, '1px', '1px', 16, '600', true], 'width 560, centred both ways, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
     const pitch = await page.evaluate("(() => { const r = [...document.querySelectorAll('.agt-item[data-kind=\"agent\"]')].map((e) => e.getBoundingClientRect()); return Math.round((r[1].top - r[0].top) * 10) / 10; })()");
     assert.ok(pitch >= 27 && pitch <= 29, `the pitch of two agent rows is 28, got ${pitch}`);
     // Measures of the references (spec comparison N-74 to N-81), from the dialog's outer left or right edge, within 1.5 px.
@@ -252,7 +252,7 @@ test('every state is its colour, with the word in the tooltip and the spoken nam
   }
 });
 
-test('the empty state shows only its words; at 320 px the dialog fills the panel with a 16 margin and cuts no figure', { skip }, async () => {
+test('the empty state shows only its words; at 320 px the dialog is the panel minus 32 and cuts no figure', { skip }, async () => {
   const { page, done } = await open(plain(), { width: 320, height: 600 });
   try {
     await openDialog(page, [ROWS[0]]);
@@ -268,7 +268,7 @@ test('the empty state shows only its words; at 320 px the dialog fills the panel
       const names = [...document.querySelectorAll('.agt-name')].filter((e) => e.scrollWidth > e.clientWidth).length;
       return [Math.round(d.left), Math.round(d.width), document.documentElement.scrollWidth <= 320, document.getElementById('panel').getBoundingClientRect().bottom - d.bottom >= 8, s.scrollHeight > s.clientHeight, cut, names > 0];
     })()`);
-    assert.deepEqual(box, [8, 304, true, true, true, 0, true], 'the panel minus 16, above the bottom limit, an inner scroll, no figure cut, the long task cut');
+    assert.deepEqual(box, [16, 288, true, true, true, 0, true], 'the panel minus 32, above the bottom edge, an inner scroll, no figure cut, the long task cut');
     await shot(page, 'dialog-320');
     await clean(page);
   } finally {
@@ -445,7 +445,7 @@ test('Open transcript widens the dialog to the trace view: the prompt clamped to
     await shot(page, 'trace-1600');
     await click(page, '.agt-back');
     assert.equal(await page.evaluate("document.querySelector('.agt-dialog').dataset.view"), 'detail');
-    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-dialog').getBoundingClientRect().width)"), 520);
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-dialog').getBoundingClientRect().width)"), 560);
     await clean(page);
   } finally {
     await done();
@@ -734,6 +734,37 @@ test('at 320, 600 and 900 px every row is one line: nothing overflows the dialog
       assert.deepEqual(found, [[28], 0, 0], `${width} px`);
       assert.equal(await page.evaluate("document.querySelector('.agt-row[data-ref=f1]').title.endsWith('Failed · exit code 3')"), true);
       await shot(page, `agents-open-${width}`);
+      await clean(page);
+    } finally {
+      await done();
+    }
+  }
+});
+
+test('the dialog is a modal centred both ways, at most 560 wide and 70 % of the panel high; the header stays and the list scrolls, also in a short panel', { skip }, async () => {
+  const rows = [ROWS[0], ...Array.from({ length: 40 }, (_, i) => ({ ref: `g${i}`, kind: 'agent', depth: 1, label: 'w', task: `agent ${i}`, state: i < 30 ? 'running' : 'done', ms: 1000 }))];
+  for (const [width, height, wide] of [[320, 640, 288], [600, 640, 560], [900, 640, 560], [600, 300, 560]]) {
+    const { page, done } = await open(plain(), { width, height });
+    try {
+      await page.evaluate("document.body.classList.replace('vscode-light', 'vscode-dark'), true");
+      await openDialog(page, rows);
+      await showFinished(page);
+      const measure = () => page.evaluate(`(() => { const d = document.querySelector('.agt-dialog').getBoundingClientRect(); const p = document.querySelector('.agt-layer').getBoundingClientRect(); const s = document.querySelector('.agt-scroll'); const h = document.querySelector('.agt-head-list').getBoundingClientRect();
+        return { width: Math.round(d.width), dx: Math.abs((d.left + d.width / 2) - (p.left + p.width / 2)), dy: Math.abs((d.top + d.height / 2) - (p.top + p.height / 2)), share: d.height / p.height, scrolls: s.scrollHeight > s.clientHeight, head: Math.round(h.top - d.top), inside: d.top >= p.top && d.bottom <= p.bottom }; })()`);
+      const before = await measure();
+      assert.equal(before.width, wide, `${width}x${height}: width`);
+      assert.ok(before.dx < 1 && before.dy < 1, `${width}x${height}: centred ${before.dx} ${before.dy}`);
+      assert.ok(before.share <= 0.701 && before.share > 0.69, `${width}x${height}: 70 % of the panel at most (${before.share})`);
+      assert.deepEqual([before.scrolls, before.inside], [true, true]);
+      await page.evaluate("document.querySelector('.agt-scroll').scrollTop = 9999, true");
+      assert.equal((await measure()).head, before.head, 'the header stays while the list scrolls');
+      await page.evaluate("document.querySelector('.agt-scroll').scrollTop = 0, true");
+      await shot(page, `modal-${width}x${height}`);
+      await post(page, 'agents.rows', { rev: 2, rows: rows.slice(0, 3), running: 2 });
+      await page.waitFor("document.querySelectorAll('.agt-row').length === 3", { what: 'a short list' });
+      const short = await measure();
+      assert.ok(short.dy < 1 && !(short.share > 0.7), `${width}x${height}: a short list stays centred`);
+      await shot(page, `modal-short-${width}x${height}`);
       await clean(page);
     } finally {
       await done();

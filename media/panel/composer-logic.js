@@ -10,8 +10,10 @@
   /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
   const WARN_PERCENT = 80;
   const DANGER_PERCENT = 95;
-  /** FC-CMP-07: the ring shows once usage passes this share (the setting's default is half). */
-  const RING_DEFAULT_THRESHOLD = 50;
+  /** FC-CMP-07: the ring shows once usage reaches this share (the setting's default: at every level). */
+  const RING_DEFAULT_THRESHOLD = 0;
+  /** The smallest wedge, and the smallest gap, in percent, that can still be seen in a 17 px pie. */
+  const PIE_MIN_SLICE = 4;
 
   // C0 controls except TAB (09) and LF (0A), DEL, and the C1 controls (80 to 9F). A lone CR is a control; CR LF is first made LF.
   const CONTROLS = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
@@ -158,8 +160,14 @@
     return Math.min(100, Math.floor((used * 100) / limit));
   }
 
-  /** FC-CMP-07: the ring shows once usage passes `threshold` percent. */
+  /** FC-CMP-07: the ring shows once usage reaches `threshold` percent. */
   const ringVisible = (percent, threshold = RING_DEFAULT_THRESHOLD) => percent !== undefined && percent >= threshold;
+
+  /** The share the pie draws for `percent`: exact at 0 and 100, else kept far enough from both to be told from them. */
+  function pieShare(percent) {
+    if (percent <= 0 || percent >= 100) return percent;
+    return Math.min(100 - PIE_MIN_SLICE, Math.max(PIE_MIN_SLICE, percent));
+  }
 
   /**
    * FC-CMP-14: why Compact now is disabled: `'off'` for an ended or read-only session, else undefined. While the agent works it is NOT blocked: the command waits in the queue and runs when the turn ends (owner rule, 2026-12-22).
@@ -277,6 +285,6 @@
 
   return Object.freeze({
     WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
+    sanitize, hiddenChars, mentionToken, carriesMention, imageToken, tokenNumbers, insertToken, tokenSpans, growOverTokens, atomicRange, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, pieShare, compactBlocked, overflow, matches, escapeAction, isCommandChord, mentionAt, isSlashStart, slashParts, startsTurn, modelLabel,
   });
 }));

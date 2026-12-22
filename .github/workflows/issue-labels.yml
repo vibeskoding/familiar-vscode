@@ -1,0 +1,26 @@
+name: Issue labels
+# Adds feature:<id> to a bug report from the Feature field of the form. The issue's text is untrusted: it is read from the
+# event file by tools/issues/feature-label.js, never put into a shell command.
+on:
+  issues:
+    types: [opened, edited]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Label the feature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          label="$(node tools/issues/feature-label.js "$GITHUB_EVENT_PATH")"
+          if [ -n "$label" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/labels" -f "labels[]=$label"
+          fi

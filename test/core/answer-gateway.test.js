@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { InputChannel, SETTLE_MS, ANSWER_CONFIRM_MS } = require('../../src/core/input-channel');
 const { AnswerGateway } = require('../../src/core/answer-gateway');
+const { shownDialog } = require('../support/dialog-screen');
 const { fingerprint } = require('../../src/core/pending-call');
 
 const SID = '00000000-0000-4000-8000-000000000001';
@@ -21,7 +22,7 @@ const BASH = { command: 'echo famspike-hello > out1.txt' };
 const NEEDS_BASH = 'approve Bash: echo famspike-hello > out1.txt';
 
 /** The pretend CLI. `onKey(key, world)` reacts to a written key; `rowReads` counts listings so a scenario can change the world between reads. */
-function setup({ raw = WAITING, records = [use('t1', 'Bash', BASH)], onKey, needs = async () => NEEDS_BASH, signature, enabled, jobId = 'aa000001', version = '2.1.348' } = {}) {
+function setup({ raw = WAITING, records = [use('t1', 'Bash', BASH)], onKey, needs = async () => NEEDS_BASH, signature = shownDialog, enabled, jobId = 'aa000001', version = '2.1.348' } = {}) {
   const clock = { t: T0 };
   const world = { raw: { ...raw }, records: [...records], jobId, rowReads: 0, onRow: undefined, rowFails: false };
   const log = { writes: [], opened: 0, disposed: 0, at: [] };
@@ -436,4 +437,39 @@ test('identity by signature: a layout that quotes another request, or another to
   const none = setup({ records: planRecords, signature: async () => ({ options: AUTO_FIRST.options }) });
   assert.equal((await none.gateway.answer(SID, cardOf('p1', 'ExitPlanMode', PLAN, 'plan'), { choice: 'approve', label: 'Yes, manually approve edits' })).reason, 'identity');
   for (const w of [wrongRequest, wrongTool, none]) assert.deepEqual(w.log.writes, []);
+});
+
+test('B5: no key, Allow or Deny, without the dialog of this call on the screen; nothing is written', async () => {
+  const card = cardOf('t1', 'Bash', BASH);
+  const screens = {
+    'no dialog': async () => undefined,
+    'unreadable': async () => { throw new Error('no script'); },
+    'another tool': async () => ({ tool: 'Write', request: '', options: [{ n: 1, label: 'Yes' }] }),
+  };
+  for (const [name, signature] of Object.entries(screens)) {
+    for (const choice of ['once', 'no']) {
+      const { gateway, log } = setup({ signature });
+      assert.deepEqual(await gateway.answer(SID, card, { choice }), { status: 'refused', reason: 'screen' }, `${name} ${choice}`);
+      assert.deepEqual(log.writes, []);
+    }
+  }
+});
+
+test('B5: Allow needs option 1 of the screen to be the plain Yes; Deny does not', async () => {
+  const signature = async (sessionId, call) => ({ tool: call.name, request: '', options: [{ n: 1, label: 'Yes, and always' }] });
+  const refused = setup({ signature });
+  assert.deepEqual(await refused.gateway.answer(SID, cardOf('t1', 'Bash', BASH), ONCE), { status: 'refused', reason: 'screen' });
+  assert.deepEqual(refused.log.writes, []);
+  const denied = setup({ signature, onKey: takes('t1') });
+  assert.equal((await denied.gateway.answer(SID, cardOf('t1', 'Bash', BASH), { choice: 'no' })).status, 'answered');
+});
+
+test('B5: the screen is read once per key, after the attach, and never by the check that enables the buttons', async () => {
+  const seen = [];
+  const { gateway, log } = setup({ onKey: takes('t1'), signature: async (sessionId, call) => { seen.push(log.opened); return shownDialog(sessionId, call); } });
+  const card = cardOf('t1', 'Bash', BASH);
+  await gateway.check(SID, card);
+  assert.equal(seen.length, 0);
+  await gateway.answer(SID, card, ONCE);
+  assert.deepEqual(seen, [1]);
 });

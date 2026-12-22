@@ -181,7 +181,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
     live: true, compacting: false, ownCompactions: [], working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
-    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58, ttl: '1h' }, ttlSetting: null, ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+    tokens: { used: 150050, limit: 200000 }, ringAt: 0, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58, ttl: '1h' }, ttlSetting: null, ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
 });
@@ -431,10 +431,10 @@ test('menu switches are tri-state: a state that was read is true or false, anyth
   assert.equal(find(menu.build({ facts: {} }), 'attach').switch, undefined, 'a plain row has no switch');
 });
 
-test('ringThreshold: a whole percent from 0 to 100, else the default of 50 (FC-CMP-07)', () => {
-  assert.equal(sessionInfo.ringThreshold(undefined), 50);
-  assert.equal(sessionInfo.ringThreshold('30'), 50);
-  assert.equal(sessionInfo.ringThreshold(NaN), 50);
+test('ringThreshold: a whole percent from 0 to 100, else the default of 0 (FC-CMP-07)', () => {
+  assert.equal(sessionInfo.ringThreshold(undefined), 0);
+  assert.equal(sessionInfo.ringThreshold('30'), 0);
+  assert.equal(sessionInfo.ringThreshold(NaN), 0);
   assert.equal(sessionInfo.ringThreshold(0), 0);
   assert.equal(sessionInfo.ringThreshold(99.6), 100);
   assert.equal(sessionInfo.ringThreshold(101), 100);

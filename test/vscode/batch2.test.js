@@ -439,7 +439,7 @@ test('Projects folder nodes are described "· <count>" of every session in them 
 });
 
 test('custom groups of Background are described "· <count>" too', async () => {
-  const t = window({ settings: { 'familiar.background.groupBy': 'custom' } });
+  const t = window({ settings: { 'familiar.background.groupBy': 'custom' }, globalState: { 'familiar.groups': ['mine'] } });
   try {
     t.rows.push(running(1, FOLDER), running(2, FOLDER));
     const ungrouped = await waitFor(async () => (await roots(t, 'background')).find((n) => n.contextValue === 'background.ungrouped.running'), 'the Ungrouped group (its jobs run)');

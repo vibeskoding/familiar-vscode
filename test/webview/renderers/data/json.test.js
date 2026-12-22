@@ -38,7 +38,7 @@ test('createTree: a small document is open, a large one shows the root; toggle c
 });
 
 test('a complete JSON object or array fence is a preview box; broken, open, bare or other JSON stays code', () => {
-  assert.match(fence('json', '{"a":1}'), /figure class="rnd" data-format="data" data-kind="json"/);
+  assert.match(fence('json', '{"a":1}'), /figure class="rnd"[^>]* data-format="data" data-kind="json"/);
   for (const [text, end] of [['{"a":', '\n```'], ['42', '\n```'], ['{"a":1}', '']]) assert.match(fence('json', text, end), /<figure class="code"/, text);
   assert.match(fence('csv', 'a,b'), /data-kind="csv"/);
   assert.match(fence('tsv', 'a\tb', ''), /data-kind="tsv" data-open/);

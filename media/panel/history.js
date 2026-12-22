@@ -146,11 +146,21 @@
     el.list.scrollTop = fresh ? 0 : top;
     el.list.hidden = rows.length === 0;
     el.status.textContent = statusOf(msg);
+    if (msg.state === 'error') el.status.append(reportButton());
     shownQuery = msg.query;
     if (fresh) asked = 0;
     const kept = keep < 0 ? -1 : rows.findIndex((row) => row.i === keep);
     setActive(fresh ? 0 : kept >= 0 ? kept : Math.min(Math.max(wasAt, 0), rows.length - 1), { scroll: fresh || kept < 0 });
     wantMore();
+  }
+
+  function reportButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'mini-button report-link';
+    button.setAttribute('data-report', 'history');
+    button.setAttribute('aria-label', 'Report this problem');
+    return button;
   }
 
   function open() {

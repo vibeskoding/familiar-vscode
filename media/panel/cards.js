@@ -368,7 +368,7 @@
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
     node.append(...body(card, node, busy));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
-      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }
     return node;
   }
@@ -505,13 +505,14 @@
     if (isOpen) fillPop();
   }
 
-  /** The popover's paragraphs and its buttons (at most two); text only. */
+  /** The popover's paragraphs and its buttons (this session's next step, then "watch all sessions"); text only. */
   function fillPop() {
     const view = logic.approvalsView(approvals);
     const hadFocus = pop.contains(document.activeElement);
     refilling = true;
     popText.replaceChildren(...view.lines.map((key) => h('p', { cls: 'appr-line', text: t(key) })));
-    popActions.replaceChildren(...view.actions.map((action) => {
+    const buttons = [...view.actions, ...(view.watch || [])];
+    popActions.replaceChildren(...buttons.map((action) => {
       const control = h('button', { cls: 'crd-btn', text: t(action.label), attrs: { type: 'button' } });
       control.addEventListener('click', () => {
         closePop(true);
@@ -519,7 +520,7 @@
       });
       return control;
     }));
-    popActions.hidden = view.actions.length === 0;
+    popActions.hidden = buttons.length === 0;
     refilling = false;
     if (hadFocus && !pop.contains(document.activeElement)) focusPop();
   }

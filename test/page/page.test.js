@@ -829,10 +829,10 @@ test('shell mode: the output is untrusted: markup stays text, terminal escapes a
     assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     const shown = (await text(page, '.shell-part:not(.err) .out'))[0];
-    assert.ok(shown.startsWith('<U+001B>[31m<img src=x onerror="window.__pwned=1"><script>'), 'escapes visible, markup as text');
+    assert.ok(shown.startsWith('<img src=x onerror="window.__pwned=1"><script>'), 'the colour code is drawn, not shown, and markup stays text');
     assert.match(shown, /<U\+001B>\]0;title<U\+0007>/);
     assert.match((await text(page, '.shell-box code'))[0], /^echo <U\+202E>evil$/);
-    assert.match((await text(page, '.shell-part.err .out'))[0], /^<U\+001B>\[0m$/);
+    assert.equal((await text(page, '.shell-part.err .out'))[0], '', 'a lone reset code draws nothing');
     assert.equal(await page.evaluate("/[\\u001b\\u202e\\u0007]/.test(document.getElementById('tx-rows').textContent)"), false);
     assert.deepEqual(await text(page, '[data-act="full"]'), ['Show the full output']);
     await click(page, '[data-act="full"]');

@@ -3,11 +3,12 @@
 // its requests into ONE spool folder shared by all windows (E5b B7); this class listens to it for its window, routes each request to the tab of
 // the request's session by the session id inside it, and writes the signed decision the hook prints. A request whose session has no tab here
 // is kept until a tab for that session opens (the hook waits for a window, see media/hook), so a request that arrived while the tab was closed
-// or the page was rebuilt becomes a card when the tab is ready. The hook is installed per session (`sessionSettings`, Familiar's own file) or,
-// with the owner's consent, once for every session (src/core/hook-install.js). The panel owns no decision: it builds each one from the request
+// or the page was rebuilt becomes a card when the tab is ready. The hook is installed per session (`sessionSettings`, Familiar's own file) and,
+// with the user's consent, also once for every session (src/core/watch-all.js). The panel owns no decision: it builds each one from the request
 // the hook stored, and the page only sends a choice. The state of a session (watched, not watched, a request waits) goes to the header's approvals button (src/core/approvals.js).
 // Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab, and the
 // requests of sessions with no tab (each is a live hook that waits; none is dropped).
+const notify = require('./notify');
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
@@ -22,7 +23,7 @@ const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
 const approvals = require('../core/approvals');
-const { WaitingCards } = require('./panel-waiting');
+const { WaitingCards, jobRow } = require('./panel-waiting');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
 const SEND_TIMEOUT_MS = 10000;
@@ -85,8 +86,11 @@ class PanelCards {
     this.ready = Promise.resolve();
     /** Requests whose session has no tab in this window (yet), by card id: `{ id, request, digest, stamp }`. */
     this.unclaimed = new Map();
-    /** True when the owner consented to the hook in the user settings: every session has it, so none needs its own settings file. */
-    this.userHook = false;
+    /** How "watch all sessions" stands (src/core/watch-all.js `inspect`): `on` means every session has the hook. */
+    this.watchAll = 'off';
+    /** The two buttons of the popover (watch-all.js wires them; each asks or only removes). */
+    this.onWatchAll = undefined;
+    this.onStopAll = undefined;
     this.subscription = undefined;
     /** Called once the signing key is known and the spool listens (the terminal environment waits for it). */
     this.onKeys = undefined;
@@ -162,9 +166,9 @@ class PanelCards {
     return { spoolDir: this.sharedDir, hookDir: this.binDir, publicKey: this.signer.publicKey };
   }
 
-  /** The user-scope hook is (or is no longer) installed: new sessions then start without their own settings file, and every tab is covered. */
-  setUserHook(installed) {
-    this.userHook = installed === true;
+  /** The user-level hook changed: every tab recomputes what it says. A session Familiar starts keeps its own settings file too (it waits for a tab that reopens; the two hooks of one prompt give one card). */
+  setWatchAll(state) {
+    this.watchAll = state;
     for (const entry of this.panels.entries.values()) this.refresh(entry);
   }
 
@@ -189,7 +193,10 @@ class PanelCards {
       .on('card.terminal', (entry, msg) => this.terminal(entry, msg))
       .on('card.open', (entry, msg) => this.open(entry, msg))
       .on('approvals.turnOn', () => this.turnOn())
-      .on('approvals.settings', () => this.openApprovalSettings());
+      .on('approvals.settings', () => this.openApprovalSettings())
+      .on('approvals.watchAll', () => (this.onWatchAll ? this.onWatchAll() : undefined))
+      .on('approvals.stopAll', () => (this.onStopAll ? this.onStopAll() : undefined))
+      .on('approvals.openTerminal', (entry) => this.approvalsTerminal(entry));
     if (this.panels.onEmit) {
       this.subscription = this.panels.onEmit((event) => {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
@@ -212,15 +219,13 @@ class PanelCards {
 
   /**
    * The settings file that puts the approval hook into the one session `key` (its session id when known, else its draft id), and the CLI
-   * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched. When the hook
-   * is installed for every session (`setUserHook`), the session already has it and gets no file: `{ file: undefined, args: [], spoolDir }`.
+   * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched.
    */
   async sessionSettings(key) {
     if (!this.storageDir || !this.signer) throw new Error('the approval cards are not available');
     if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the session key must be letters, digits, underscore and dash');
     const spoolDir = this.sharedDir;
     for (const dir of [this.root, this.spoolRoot, spoolDir]) await ensureFolder(dir);
-    if (this.userHook) return { file: undefined, args: [], spoolDir };
     const file = await hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.binDir, publicKey: this.signer.publicKey });
     for (const entry of this.panels.entries.values()) {
       if (entry.state.sessionId !== key && entry.state.draftId !== key) continue;
@@ -393,10 +398,12 @@ class PanelCards {
     return approvals.describe({
       pending: rec.store.pendingCount(),
       bypass: rec.mode === BYPASS,
-      covered: this.userHook || rec.covered === true,
+      covered: this.watchAll === 'on' || rec.covered === true,
+      all: this.watchAll,
       unavailable: this.unavailable(),
       terminals: approvals.terminalsOf(this.terminals.enabled(), this.terminals.state()),
       keys: this.keyAnswers(),
+      attachable: rec.attachable,
     });
   }
 
@@ -422,6 +429,12 @@ class PanelCards {
     if (this.onTurnOn) await this.onTurnOn();
   }
 
+  /** The approvals popover's Open terminal: the session's own, as the card's button does. */
+  approvalsTerminal(entry) {
+    const rec = this.recOf(entry);
+    return rec && rec.sessionId ? this.showTerminal(rec.sessionId) : undefined;
+  }
+
   openApprovalSettings() {
     return Promise.resolve(this.openSettings()).catch(() => undefined);
   }
@@ -440,6 +453,7 @@ class PanelCards {
   /** The views redrew (a session id or a folder may be known now): claim the session's kept requests, refresh the notice, and give the key route the session's rows. */
   refresh(entry, rows) {
     const rec = this.attach(entry);
+    if (rows) rec.attachable = Boolean((jobRow(rows) || {}).pid);
     this.syncNotice(rec);
     if (!rec.covered && !rec.checking) {
       rec.checking = this.hasSettingsFile(entry).then((found) => {
@@ -711,6 +725,7 @@ class PanelCards {
 
   notSent(rec, id) {
     const moved = rec.store.move(id, 'notSent');
+    if (moved) notify.record('card.failed');
     if (moved) this.push(rec, moved);
   }
 
@@ -733,8 +748,12 @@ class PanelCards {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(msg.id);
     if (!item || !rec.sessionId) return;
-    this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.openTerminal, { sessionId: rec.sessionId }));
-    return this.openTerminal(rec.sessionId);
+    return this.showTerminal(rec.sessionId);
+  }
+
+  showTerminal(sessionId) {
+    this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.openTerminal, { sessionId }));
+    return this.openTerminal(sessionId);
   }
 
   /**

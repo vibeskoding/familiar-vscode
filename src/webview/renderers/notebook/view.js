@@ -54,7 +54,7 @@ function cellNode(cell, n, language, env, renderMarkdown) {
 
 /** The element of a parsed notebook (model.js). O(size). */
 async function notebookNode({ cells, language }, env, renderMarkdown) {
-  const root = h('div', { class: 'nb' });
+  const root = h('div', { class: 'nbk' });
   if (cells.some((cell) => cell.outputs && cell.outputs.some((item) => item.type === 'latex'))) await load(env);
   await inSlices(cells.length, (i) => root.append(cellNode(cells[i], i + 1, language, env, renderMarkdown)));
   if (!cells.length) root.append(h('p', { class: 'muted', text: env.t('render.notebook.empty') }));

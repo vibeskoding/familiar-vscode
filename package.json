@@ -353,6 +353,11 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.reportIssue",
+        "title": "Report Issue",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.openAgentView",
         "title": "Open Agent View in Terminal",
         "category": "Familiar",
@@ -361,6 +366,16 @@
       {
         "command": "familiar.stopTerminalCards",
         "title": "Stop Approval Cards in Terminals",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.watchAll",
+        "title": "Watch All Sessions",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.stopWatchingAll",
+        "title": "Stop Watching All Sessions",
         "category": "Familiar"
       },
       {
@@ -639,6 +654,26 @@
           "submenu": "familiar.archived.thisProject",
           "when": "view == familiar.archived && !familiar.grouping.custom && workspaceFolderCount == 1",
           "group": "8_project@1"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.projects && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.background && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.archived && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "view == familiar.search && config.familiar.reportIssue.enabled",
+          "group": "2_settings@2"
         }
       ],
       "view/item/context": [
@@ -1008,6 +1043,10 @@
         {
           "command": "familiar.manageDirectory",
           "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.reportIssue",
+          "when": "config.familiar.reportIssue.enabled"
         }
       ],
       "familiar.background.thisProject": [
@@ -1152,6 +1191,12 @@
           "scope": "machine",
           "markdownDescription": "Let approval requests of Claude Code sessions started in a terminal of this editor be answered in the Familiar chat panel (on by default; a one-time notice says so). Familiar adds one environment variable (`CLAUDE_CODE_PLUGIN_DIRS`) to the terminals it opens after you turn this on, pointing at a small plugin folder in Familiar's own storage. It never decides by itself: the terminal dialog stays in charge when no answer arrives. Terminals that are already open need a restart. Needs Claude Code CLI 2.1.280 or later. Read from your user settings only (a workspace cannot set it). The command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable."
         },
+        "familiar.cards.watchAll": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Watch all sessions: let permission requests of every Claude Code session on this computer (all projects; with Remote-SSH, the remote computer) be answered in the Familiar chat panel. Turning it on asks first, then adds one hook to your user-level Claude Code settings (`settings.json` in the Claude Code config folder, never a project's `.claude`), after saving a copy. Turning it off removes exactly that hook. A request shows while the session is open in Familiar; otherwise the session asks as usual. Commands: **Familiar: Watch All Sessions** and **Familiar: Stop Watching All Sessions**. Not available on Windows. Not synced by Settings Sync and ignored in workspace settings."
+        },
         "familiar.otherFolderOpen": {
           "type": "string",
           "enum": [
@@ -1184,7 +1229,7 @@
           "default": "folder",
           "enumDescriptions": [
             "One group per project folder, like Projects: the folder of this window first, then the others. Archived is grouped the same way.",
-            "Your own groups, made with New Group and Move to Group, with Ungrouped last. Archived stays one flat list."
+            "Your own groups, made with New Group and Move to Group, with Ungrouped last (a flat list while you have no group). Archived stays one flat list."
           ],
           "description": "How the Background section groups its sessions. The toggle button in the section title switches between the two."
         },
@@ -1217,10 +1262,10 @@
         },
         "familiar.contextRing.threshold": {
           "type": "number",
-          "default": 50,
+          "default": 0,
           "minimum": 0,
           "maximum": 100,
-          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. The default, 0, always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",
@@ -1228,6 +1273,12 @@
           "minimum": 8,
           "maximum": 1024,
           "description": "Most memory, in MB, that the search index of session transcripts may use. A lower value uses less memory; searches then read transcripts from disk more often."
+        },
+        "familiar.reportIssue.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Keep a short local list of the problems Familiar saw (cause and effect only, no message text, titles or paths) and offer **Report Issue**. Nothing is sent: a report opens as a prefilled GitHub issue that you submit yourself. Off deletes the list and hides every report button and command."
         }
       }
     },

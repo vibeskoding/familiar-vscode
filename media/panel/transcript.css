@@ -197,6 +197,8 @@
 
 .tx-item {
   box-sizing: border-box;
+  /* A block of its own: a margin of the last child stays inside the item, so the height the list measures is the height the item takes. */
+  display: flow-root;
 }
 
 .tx-item.placeholder {
@@ -1506,13 +1508,27 @@ figure.code:focus-within .code-copy,
   padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
 }
 
-.working .verb {
-  margin-inline-start: var(--familiar-tx-working-gap);
+/* The last reply's action row sits right above the line: the line keeps its own distance from the icons. */
+.tx-spacer:has(.actions-row.always) ~ .tx-tail .working {
+  padding-block-start: var(--familiar-tx-working-after-actions);
 }
 
+.working .verb {
+  min-width: 0;
+  margin-inline-start: var(--familiar-tx-working-gap);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The seconds tick in a slot of fixed width with equal-width digits, so nothing beside it moves. */
 .working .elapsed {
+  flex: none;
+  min-width: var(--familiar-tx-working-elapsed-slot);
   margin-inline-start: var(--familiar-tx-working-elapsed-gap);
   color: var(--familiar-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .dots {
@@ -1524,26 +1540,34 @@ figure.code:focus-within .code-copy,
 
 .dots i {
   /* The pulse is in motion.css. */
-  width: 3px;
-  height: 3px;
+  width: var(--familiar-tx-working-dot);
+  height: var(--familiar-tx-working-dot);
   border-radius: 50%;
   background: var(--familiar-activity);
 }
 
 .stop-hint {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--familiar-tx-working-elapsed-gap);
   margin-inline-start: auto;
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-kbd-height);
+  white-space: nowrap;
 }
 
 .stop-hint kbd {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   width: var(--familiar-tx-kbd-width);
   padding-inline: 0;
   height: var(--familiar-tx-kbd-height);
-  text-align: center;
-  line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
+  font-size: var(--familiar-tx-small-size);
+  line-height: 1;
 }
 
 kbd {

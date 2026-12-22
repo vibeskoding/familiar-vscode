@@ -194,7 +194,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
       h('span', { class: 'elapsed' }),
-      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: ` ${t('work.stopHint')}` })));
+      h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: t('work.stopHint') })));
     const verbText = line.querySelector('.verb');
     const elapsedText = line.querySelector('.elapsed');
     const paint = () => {

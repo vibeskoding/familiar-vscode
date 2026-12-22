@@ -20,6 +20,8 @@ const SIZES = Object.freeze({
   'crd-small-glyph-size': '12px',
   'crd-pad': '12px',
   'crd-gap': '8px',
+  'crd-notice-pad-y': '4px',
+  'crd-notice-line': '16px',
   'crd-option-height': '25px',
   'crd-small-size': '12px',
   'crd-chip-pad': '4px',

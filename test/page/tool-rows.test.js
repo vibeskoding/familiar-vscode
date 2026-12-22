@@ -64,6 +64,8 @@ function transcript() {
   t.result(a.id, lines(47));
   const b = t.tool('Bash', { command: `${LONG_COMMAND} && ${LONG_COMMAND} && npm run build` });
   t.result(b.id, lines(41));
+  const blocked = t.tool('Bash', { command: `rm -rf build && ${LONG_COMMAND}`, description: `Clean the build folder first. ${LONG_COMMAND} && ${LONG_COMMAND}` });
+  t.result(blocked.id, `PreToolUse:Bash hook error: ${'Commands that delete files need a ticket id in the message. '.repeat(120)}`, { isError: true });
   const r = t.tool('Read', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js' });
   t.result(r.id, '1\tx\n2\ty\n');
   const e = t.tool('Edit', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js', old_string: 'a', new_string: 'b\nc' });
@@ -102,6 +104,7 @@ const MEASURE = `(() => {
     docScrollW: document.documentElement.scrollWidth,
     lines: [...document.querySelectorAll('.row-line')].map((l) => ({ ...part(l), row: l.parentElement.className, kind: l.parentElement.dataset.kind || '' })),
     heads: [...document.querySelectorAll('.group-head')].map((h) => ({ ...part(h), text: h.textContent.replace(/\\s+/g, ' ').trim() })),
+    hooks: [...document.querySelectorAll('.hook')].map((b) => { const l = b.querySelector('.link-button'); return { box: box(b), link: l ? { ...box(l), rects: l.getClientRects().length, lh: lineHeight(l) } : { height: 0, rects: 0, lh: 21, left: 0, right: 0 } }; }),
     bubble: bubble ? { ...box(bubble), col: box(col) } : null,
     marks: [...document.querySelectorAll('.group-rows .row .dot')].map((d) => ({ kind: d.parentElement.parentElement.dataset.kind || 'think', state: d.dataset.state, ...box(d) })),
     gap: (() => {
@@ -129,6 +132,18 @@ for (const width of WIDTHS) {
       const m = await page.evaluate(MEASURE);
       assert.ok(m.lines.length >= 5, 'the rows are drawn');
       assert.ok(m.lines.some((l) => l.kids.some((k) => /link-button/.test(k.cls))), 'a row carries the full-text link');
+      const blocked = m.lines.filter((l) => l.kids.some((k) => k.text === 'Blocked'));
+      assert.ok(blocked.length >= 1, 'a blocked Bash row is drawn with its Blocked badge');
+      for (const l of blocked) {
+        const badge = l.kids.find((k) => k.text === 'Blocked');
+        assert.ok(badge.rects <= 1 && badge.box.height <= badge.lh * 1.5, `the Blocked badge is ${badge.box.height} high, it wrapped`);
+      }
+      const hook = m.hooks;
+      assert.ok(hook.length >= 1, 'the hook band of the blocked row is drawn with its full-text link');
+      for (const h of hook) {
+        assert.ok(h.link.height <= h.link.lh * 1.5 && h.link.rects <= 1, `the "Show the full text" link of the blocked row wraps: ${h.link.height} high`);
+        assert.ok(h.link.rects === 1 && h.link.right <= h.box.right + SLACK && h.link.left >= h.box.left - SLACK, 'the link stays inside the hook band');
+      }
       assert.ok(m.docScrollW <= m.viewport, `the page does not scroll sideways: ${m.docScrollW} against ${m.viewport}`);
       for (const host of [...m.lines, ...m.heads]) {
         const label = `${host.cls} ${host.row || ''} ${host.kind || ''} ${host.text || ''}`.trim();
@@ -154,6 +169,8 @@ for (const width of WIDTHS) {
   test(`tool rows at ${width} px: the user bubble stays inside the column`, { skip }, async () => {
     const page = await open(width);
     try {
+      await page.evaluate("document.getElementById('tx-scroller').scrollTop = 0, true");
+      await page.waitFor("document.querySelector('.tx-item.user .bubble')", { what: 'the user bubble' });
       const m = await page.evaluate(MEASURE);
       assert.ok(m.bubble.right <= m.viewport + SLACK, `the bubble ends at ${m.bubble.right}, past the viewport ${m.viewport}`);
       assert.ok(m.bubble.right <= m.bubble.col.right + SLACK, 'the bubble stays inside its item');

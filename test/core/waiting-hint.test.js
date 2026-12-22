@@ -60,10 +60,9 @@ const V = '2.1.348';
 
 test('needs: the observed shapes parse with their request, anything else is empty, none is undefined', () => {
   assert.deepEqual(parseNeeds('approve Bash: echo famspike-hello > out1.txt'), { label: 'Bash', rest: 'echo famspike-hello > out1.txt' });
-  assert.deepEqual(parseNeeds('approve Update: /w/e1.txt'), { label: 'Update', rest: '/w/e1.txt' });
   assert.deepEqual(parseNeeds('approve Fetch: https://example.com'), { label: 'Fetch', rest: 'https://example.com' });
   // observed on 2.1.348 but with no request in the line, or with another verb: not confirmable shapes
-  for (const needs of ['approve Web Search', 'approve famspike - famecho (MCP)', 'approve plan', 'answer: Which letter do you prefer? (A · B)', 'approve Edit: /w/e1.txt', 'approve bash: ls', 'approve Bash', 'approve Bash:', 'approve Bash: ', 'approveBash: x', 'something']) {
+  for (const needs of ['approve Web Search', 'approve famspike - famecho (MCP)', 'approve plan', 'answer: Which letter do you prefer? (A · B)', 'approve Edit: /w/e1.txt', 'approve Update: /w/e1.txt', 'approve Write: /w/e1.txt', 'approve bash: ls', 'approve Bash', 'approve Bash:', 'approve Bash: ', 'approveBash: x', 'something']) {
     assert.deepEqual(parseNeeds(needs), {}, needs);
   }
   for (const none of ['', '   ', undefined, null, 5]) assert.equal(parseNeeds(none), undefined, String(none));
@@ -75,8 +74,9 @@ const W = '/work/app/src/a.js';
 
 test('needsConfirms, observed lines of 2.1.348: each tool needs its own label and its own request, exactly', () => {
   assert.equal(needsConfirms('approve Bash: echo famspike-hello > out1.txt', bash('echo famspike-hello > out1.txt'), V), true);
-  assert.equal(needsConfirms(`approve Write: ${W}`, call('Write', { file_path: W, content: 'x' }), V), true);
-  assert.equal(needsConfirms(`approve Update: ${W}`, call('Edit', { file_path: W, old_string: 'a', new_string: 'b' }), V), true);
+  // F-8: the line of a Write or an Edit names only the path, while Allow grants the whole content: never confirmed
+  assert.equal(needsConfirms(`approve Write: ${W}`, call('Write', { file_path: W, content: 'x' }), V), false);
+  assert.equal(needsConfirms(`approve Update: ${W}`, call('Edit', { file_path: W, old_string: 'a', new_string: 'b' }), V), false);
   assert.equal(needsConfirms('approve Read: /etc/hostname', call('Read', { file_path: '/etc/hostname' }), V), true);
   assert.equal(needsConfirms('approve Fetch: https://example.com', call('WebFetch', { url: 'https://example.com', prompt: 'x' }), V), true);
 });
@@ -91,6 +91,14 @@ test('needsConfirms, F-2: a multi-line command is never confirmed (the CLI shows
   assert.equal(needsConfirms(`approve Bash: ${long.slice(0, 200)}`, bash(long), V), false, 'a cut line is not the command');
   assert.equal(needsConfirms('approve Bash: echo "héllo ☃" \'$HOME\' > u.txt', bash('echo "héllo ☃" \'$HOME\' > u.txt'), V), true);
   assert.equal(needsConfirms('approve Bash: ls  -la', bash('ls -la'), V), false, 'whitespace inside the command is part of it');
+});
+
+test('needsConfirms: a control or line-separator character in the command, path or URL is never confirmed', () => {
+  for (const ch of ['\t', '\u000b', '\u000c', '\u0085', '\u2028', '\u2029', '\u0000', '\u001b']) {
+    assert.equal(needsConfirms(`approve Bash: a${ch}b`, bash(`a${ch}b`), V), false, JSON.stringify(ch));
+    assert.equal(needsConfirms(`approve Read: /a${ch}b`, call('Read', { file_path: `/a${ch}b` }), V), false, JSON.stringify(ch));
+    assert.equal(needsConfirms(`approve Fetch: https://a${ch}b`, call('WebFetch', { url: `https://a${ch}b` }), V), false, JSON.stringify(ch));
+  }
 });
 
 test('needsConfirms: look-alikes and hostile text are not the request', () => {
@@ -124,11 +132,11 @@ test('needsConfirms: a line with no request, a Task or Agent call and every tool
     const kind = name === 'AskUserQuestion' ? 'question' : name === 'ExitPlanMode' ? 'plan' : 'permission';
     assert.equal(needsConfirms(needs, { kind, name, input: { query: 'x', text: 'hi', plan: 'p', questions: [{ question: 'Which letter do you prefer?' }] } }, V), false, name);
   }
-  for (const name of ['Task', 'Agent', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'Skill']) {
+  for (const name of ['Task', 'Agent', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'Skill']) {
     assert.equal(needsConfirms('approve Bash: ls', call(name, { command: 'ls', prompt: 'ls', file_path: 'ls' }), V), false, `${name}: the sub-agent's Bash prompt`);
     assert.equal(needsConfirms(`approve ${name}: ls`, call(name, { command: 'ls', prompt: 'ls', file_path: 'ls' }), V), false, name);
   }
-  assert.deepEqual(Object.keys(CONFIRMABLE), ['Bash', 'Write', 'Edit', 'Read', 'WebFetch']);
+  assert.deepEqual(Object.keys(CONFIRMABLE), ['Bash', 'Read', 'WebFetch']);
 });
 
 test('needsConfirms: only a CLI version whose lines were observed confirms (2.1.348 up to, not including, 2.2.0); an update that changes the shape fails closed', () => {

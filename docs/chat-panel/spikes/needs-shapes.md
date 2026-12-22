@@ -49,3 +49,7 @@ Row for every kind above: `state: blocked`, `status: waiting`, `waitingFor: perm
 
 MultiEdit, NotebookEdit, Glob and Grep outside the project, an MCP tool with a long argument, a `needs` line for a Bash command with a heredoc, the line when two
 prompts are queued, and whether a `PreToolUse` hook that rewrites a command changes the line. Each of them stays unconfirmed until observed.
+
+## 5. Decision after the security re-review (F-8)
+
+The lines of Write (`approve Write: <path>`) and Edit (`approve Update: <path>`) name only the path, while Allow grants the whole content, so a prompt for other content at the same path would be confirmed. Only Bash (one line), Read and WebFetch are confirmed by the key route; Write and Edit are Deny only and are answered by the hook route. A control or line-separator character in a command, path or URL (tab, VT, FF, U+0085, U+2028, U+2029, NUL, ESC) is never confirmed.

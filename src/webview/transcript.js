@@ -373,9 +373,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
-  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  /** The pending bubbles in the order they were sent: the oldest first, after the reply being written and ahead of the working line. */
   function placePending(bubble) {
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble) || tail.querySelector('.tx-live');
     if (last) last.after(bubble);
     else tail.prepend(bubble);
   }
@@ -383,6 +383,28 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** Draw item `index` again for a change the host made: the reader did nothing, so a view at the end stays there. */
   function redraw(index) {
     list.refresh(index, undefined, { host: true });
+  }
+
+  /**
+   * The reply being written, as plain text above the held messages and the working line. It is drawn from the session's screen until the
+   * transcript holds it; an empty text removes it. A growing text is appended, so a selection in it stays.
+   */
+  function setPreview(text) {
+    let node = tail.querySelector('.tx-live');
+    if (!text) {
+      if (!node) return;
+      node.remove();
+    } else {
+      if (!node) {
+        node = h('div', { class: 'tx-live', role: 'group', 'aria-label': t('trn.live') }, document.createTextNode(''));
+        tail.prepend(node);
+      }
+      const written = node.firstChild;
+      if (text.startsWith(written.data)) written.appendData(text.slice(written.data.length));
+      else written.data = text;
+    }
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
   }
 
   /** The pending removal of each bubble that is Sent and waits for its transcript message. */
@@ -637,6 +659,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
       settleDeliveries(msg.settled);
+      setPreview(msg.preview || '');
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -656,12 +679,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
+      // In the same task as the records are drawn: the preview never stands beside its record, nor goes before it.
+      if (typeof msg.preview === 'string') {
+        list.syncNow();
+        setPreview(msg.preview);
+      }
       settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
       if (workingNow()) renderWorking();
+    },
+    'transcript.preview'(msg) {
+      if (typeof msg.text === 'string') setPreview(msg.text);
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;

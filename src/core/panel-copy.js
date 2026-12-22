@@ -211,6 +211,7 @@ const COPY = Object.freeze({
   'trn.compact.tip.time': '{when} ({utc})',
   'trn.compactNow': 'Compact now',
   'trn.compacting': 'Compacting conversation…',
+  'trn.live': 'Reply being written',
   'trn.compact.show': 'Show the summary',
   'trn.compact.hide': 'Hide the summary',
   'trn.unsupported': 'Unsupported item: {kind}',

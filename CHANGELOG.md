@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-59 commands and 23 settings in total.
+60 commands and 24 settings in total.
+
+### Added
+- Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Security
 - On Windows, a path in the text such as `~///host/share`, a share written as `\??\UNC\host\share`, or a folder the session moved to on a network share, could make the extension look at that share without a click, sending the user's credentials to its host. Every path is now checked again after it is resolved, and a network path is touched only when it lies inside one of your own folders on that share. The same holds for a repository's `.git` or `gitdir:`, for a symbolic link or junction, for `additionalDirectories` in a project's settings, and for a project's `.claude` folder or settings files that link to a share.

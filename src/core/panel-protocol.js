@@ -236,13 +236,16 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
-    settled: { optional: SETTLED },
+    settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
+    preview: { optional: { string: MAX_TEXT_CHARS } },
   },
+  // The reply being written, read from the session's screen (empty: none). `transcript.init` and `transcript.append` carry it too, so record and preview swap in one step.
+  'transcript.preview': { text: { string: MAX_TEXT_CHARS } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },

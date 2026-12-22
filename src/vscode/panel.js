@@ -40,6 +40,7 @@ const { PanelChat } = require('./panel-chat');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
+const { PanelStream } = require('./panel-stream');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
@@ -126,7 +127,20 @@ class ChatPanels {
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
+    // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
+    this.stream = new PanelStream({
+      post: (entry, message) => this.post(entry, message),
+      entries: this.entries,
+      claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      pidOf: (entry) => {
+        const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
+        return row && row.pid;
+      },
+    });
     this.transcripts = new Transcripts({
+      stream: this.stream,
       images: this.images,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
@@ -270,6 +284,8 @@ class ChatPanels {
       ...this.diffs.register(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       this.events,
+      this.stream,
+      vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
       // ---- E3 ----
     ];
   }

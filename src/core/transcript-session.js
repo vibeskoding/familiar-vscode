@@ -527,6 +527,18 @@ class TranscriptSession {
     });
   }
 
+  /** The whole text of the assistant entries from `from` on, in order (what a preview of the reply being written is compared with). */
+  replyTexts(from) {
+    return this.locked(async () => {
+      const texts = [];
+      for (let i = Math.max(0, from); i < this.index.entries.length; i += 1) {
+        const { kind } = this.index.entries[i];
+        if (kind === E.ASSISTANT) texts.push(items.fullText(kind, await this.docsOf(i)) || '');
+      }
+      return texts;
+    });
+  }
+
   /** The full result text of row `row` of the tools entry `i` (up to the cap), or undefined. */
   resultOf(i, row, part) {
     return this.locked(async () => {

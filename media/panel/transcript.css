@@ -471,6 +471,13 @@
   padding-top: var(--familiar-tx-reply-gap);
 }
 
+/* The reply being written: the screen's text as it is, set like the reply that replaces it. */
+.tx-live {
+  padding-top: var(--familiar-tx-reply-gap);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .md > :first-child {
   margin-top: 0;
 }

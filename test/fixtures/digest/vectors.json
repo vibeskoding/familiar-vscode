@@ -20,7 +20,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -40,7 +40,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 7",
      "undoText": "undo #7"
     },
@@ -49,7 +49,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-9?",
      "safe": [
       true,
@@ -98,7 +98,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -145,7 +145,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "elsewhere",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -192,7 +192,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -239,7 +239,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -285,7 +285,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -331,7 +331,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -377,7 +377,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -423,7 +423,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -469,7 +469,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -515,7 +515,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -561,7 +561,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question A:1?",
      "safe": [
       true,
@@ -608,7 +608,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -628,7 +628,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-44?",
      "safe": [
       true,
@@ -675,7 +675,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "undone",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3",
      "answer": "undo #3"
@@ -711,7 +711,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "undone",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3",
      "answer": "Undo 3"
@@ -747,7 +747,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "undone",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3",
      "answer": "UNDO   #3"
@@ -783,7 +783,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "undone",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3",
      "answer": "undo #3, #5"
@@ -793,7 +793,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 5",
      "undoText": "undo #5"
     }
@@ -828,7 +828,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -863,7 +863,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -898,7 +898,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -933,7 +933,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -968,7 +968,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -1003,7 +1003,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3"
     }
@@ -1031,7 +1031,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": ""
     }
@@ -1065,7 +1065,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a2",
+     "msg": "a2",
      "text": "Changed?",
      "safe": [
       true,
@@ -1085,7 +1085,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "superseded",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1137,7 +1137,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a2",
+     "msg": "a2",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1157,7 +1157,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1210,7 +1210,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a2",
+     "msg": "a2",
      "text": "Decision 3",
      "undoText": "undo #3"
     },
@@ -1219,7 +1219,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "undone",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 3",
      "undoText": "undo #3",
      "answer": "undo #3"
@@ -1255,7 +1255,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1294,7 +1294,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Second?",
      "safe": [
       true,
@@ -1339,7 +1339,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a2",
+     "msg": "a2",
      "text": "Question B-1?",
      "safe": [
       true,
@@ -1359,7 +1359,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question A-1?",
      "safe": [
       true,
@@ -1398,7 +1398,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1437,7 +1437,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       false,
@@ -1482,7 +1482,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1527,7 +1527,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,
@@ -1566,7 +1566,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [],
      "rec": [],
@@ -1614,7 +1614,7 @@
      "kind": "question",
      "section": "waiting",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "<img src=x onerror=\"alert(1)\"> **bold**",
      "safe": [
       true,
@@ -1653,7 +1653,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Use Mermaid",
      "undoText": "undo #1",
      "tag": "text"
@@ -1663,7 +1663,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Keep the table",
      "undoText": "undo #2",
      "tag": "text"
@@ -1673,7 +1673,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Skip the demo",
      "undoText": "undo #3",
      "tag": "text"
@@ -1720,7 +1720,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 7",
      "undoText": "undo #7"
     }
@@ -1756,7 +1756,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "seen",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 7",
      "undoText": "undo #7"
     }
@@ -1798,7 +1798,7 @@
      "kind": "decision",
      "section": "decided",
      "state": "open",
-     "rev": "a2",
+     "msg": "a2",
      "text": "Decision 7",
      "undoText": "undo #7"
     },
@@ -1807,7 +1807,7 @@
      "kind": "decision",
      "section": "earlier",
      "state": "superseded",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Decision 7",
      "undoText": "undo #7"
     }
@@ -1842,7 +1842,7 @@
      "kind": "question",
      "section": "earlier",
      "state": "answered",
-     "rev": "a1",
+     "msg": "a1",
      "text": "Question O-4?",
      "safe": [
       true,

@@ -2,7 +2,7 @@
 // The shared vectors of the decision digest (test/fixtures/digest/vectors.json): replies and prompts in, the rows out (state, section, order,
 // counts, the texts a click would send). The mobile app runs the same file against its own implementation, so every expectation is written from the
 // spec (sections 4, 6 and 9), not read back from this code. Each case is a list of events in transcript order: an assistant reply, a user prompt
-// (`own` is true when this client sent it), or `{ seen: [{ key, rev }] }` for the decisions the user marked Seen.
+// (`own` is true when this client sent it), or `{ seen: [{ key, rev }] }` (`rev` is the id of the reply of the revision) for the decisions the user marked Seen.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -14,7 +14,7 @@ const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures'
 
 /** The fields a vector pins for one wire row. */
 function project(row) {
-  const out = { key: row.key, kind: row.kind, section: row.section, state: row.state, rev: row.rev, text: row.text };
+  const out = { key: row.key, kind: row.kind, section: row.section, state: row.state, msg: row.msg, text: row.text };
   if (row.answer !== undefined) out.answer = row.answer;
   if (row.tag !== undefined) out.tag = row.tag;
   if (row.kind === 'question') Object.assign(out, { safe: row.options.map((o) => o.safe), rec: row.options.map((o) => o.rec), sends: row.sends });

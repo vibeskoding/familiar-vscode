@@ -244,7 +244,7 @@ function createRowKit(env) {
   /**
    * Delegated events of the rows inside `root`. `ctx`: `{ post(type, payload), resolve(node) -> { row, entry } | {}, rerender(row), onOther() }`;
    * `resolve` finds the row of the `.dgs-item` that holds `node`, `rerender` redraws it after a local change (a section expanded, an option page),
-   * `onOther` runs after "Something else..." (the dialog closes). Posts only a key and an option index, never a text. Returns a function that
+   * `onOther` runs after "Something else..." (the dialog closes). Posts only the key and the revision of the row as drawn (`row.rev`: the host acts only when it is still the latest) and an option index, never a text. Returns a function that
    * removes the listeners.
    */
   function bind(root, ctx) {
@@ -257,7 +257,7 @@ function createRowKit(env) {
       ui.picks.set(row.key, index);
       ui.rove.set(row.key, index);
       if (event.detail === 0) ui.advance = row.key;
-      post('digest.answer', { key: row.key, option: index, ...(event.shiftKey ? { mode: 'draft' } : {}) });
+      post('digest.answer', { key: row.key, rev: row.rev, option: index, ...(event.shiftKey ? { mode: 'draft' } : {}) });
     }
 
     const toggle = (set, id) => (set.has(id) ? set.delete(id) : set.add(id));
@@ -279,14 +279,14 @@ function createRowKit(env) {
         return;
       } else if (act === 'draft') {
         const option = view.draftOption(row);
-        if (option !== undefined) post('digest.answer', { key: row.key, option, mode: 'draft' });
+        if (option !== undefined) post('digest.answer', { key: row.key, rev: row.rev, option, mode: 'draft' });
         return;
       } else if (act === 'other') {
-        post('digest.other', { key: row.key });
+        post('digest.other', { key: row.key, rev: row.rev });
         if (ctx.onOther) ctx.onOther();
         return;
       } else if (['undo', 'seen', 'retry'].includes(act)) {
-        post(`digest.${act}`, { key: row.key });
+        post(`digest.${act}`, { key: row.key, rev: row.rev });
         return;
       } else return;
       rerender(row);

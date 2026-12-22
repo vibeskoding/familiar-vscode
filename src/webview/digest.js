@@ -31,7 +31,7 @@ function mountDigest({ panel, t: lookup }) {
 
   const chip = document.getElementById('cmp-digest');
   const ui = {
-    ...newRowUi(), open: false, loaded: false, scanning: false, counts: { waiting: 0, decided: 0 }, announced: undefined, announceTimer: undefined, ageTimer: undefined,
+    ...newRowUi(), open: false, enabled: true, loaded: false, scanning: false, counts: { waiting: 0, decided: 0 }, announced: undefined, announceTimer: undefined, ageTimer: undefined,
     sections: { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE }, wantFocus: false,
   };
   const model = new view.DialogModel();
@@ -319,7 +319,8 @@ function mountDigest({ panel, t: lookup }) {
 
   function onCounts(msg) {
     const previous = ui.announced;
-    ui.counts = { waiting: msg.waiting, decided: msg.decided };
+    ui.enabled = msg.enabled !== false;
+    ui.counts = ui.enabled ? { waiting: msg.waiting, decided: msg.decided } : { waiting: 0, decided: 0 };
     ui.announced = msg.waiting;
     if (ui.open && dom) {
       ui.scanning = msg.scanning === true;
@@ -327,7 +328,8 @@ function mountDigest({ panel, t: lookup }) {
       renderStatus();
     }
     renderChip();
-    if (view.shouldAnnounce(previous, msg.waiting)) scheduleAnnounce();
+    if (!ui.enabled) closeDialog();
+    else if (view.shouldAnnounce(previous, msg.waiting)) scheduleAnnounce();
   }
 
   // The host inserts text into the composer for a Shift answer, an Undo and "Something else...": the dialog must be closed for the box to take the focus.

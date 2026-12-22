@@ -182,6 +182,13 @@ const SIZES = Object.freeze({
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
+  // Transcript text and table colours. In a dark theme the measured values of FIXED below replace these; in every other theme (light, high contrast)
+  // these theme variables stand in as the nearest roles (colour pass, 2026-12-22).
+  text: 'var(--vscode-foreground)',
+  'text-strong': 'var(--vscode-foreground)',
+  'code-text': 'var(--vscode-foreground)',
+  'table-fill': 'var(--vscode-sideBar-background)',
+  'table-border': 'var(--vscode-editorWidget-border)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -268,6 +275,14 @@ const prop = (name) => `${PREFIX}${name}`;
 const FIXED = Object.freeze({
   'ref-muted': '#989899', // F5, 24: action glyphs and the reply time; descriptionForeground and icon.foreground #8C8C8C are dE 4.1 away
   meta: '#989899', // 19-meta: meta text of a tool row
+  // Transcript text, table and scrollbar roles (SR-03, 04, 06, 08, 09, 21), the 2026 Dark capture against the reference.
+  text: '#D6D6D6',
+  'text-strong': '#E9E9E9',
+  'code-text': '#DEDEDE',
+  muted: '#989899',
+  'table-fill': '#1C1D1E',
+  'table-border': '#323334',
+  'scrollbar-thumb': '#737373',
   // Bypass and clock roles of the composer (SR-11 to SR-15): no 2026 Dark variable is within dE 3.
   'cmp-bypass-border': '#F75C66',
   'cmp-bypass-ink': '#FFB1B0',

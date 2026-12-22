@@ -3,7 +3,7 @@
 // inline event handler and no style attribute. The host passes the webview's own `cspSource` and the two resource addresses; the
 // design tokens go into one nonce'd style element, the rest of the look is `media/panel/panel.css`, the behaviour `panel.js`.
 const { PROTOCOL_VERSION } = require('./panel-protocol');
-const { toCss, fixedCss } = require('./panel-tokens');
+const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
 const cardCopy = require('./card-copy');

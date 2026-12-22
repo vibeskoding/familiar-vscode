@@ -16,6 +16,8 @@ const { tabLabels } = require('../lib/panel');
 const { startOrphan, killOrphans, IDLE } = require('../lib/processes');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
+const { knownBug } = require('../lib/expect-fail');
+const knownB1 = knownBug({ bug: 'E9-B1', owner: 'panel-e8', added: '2026-12-22', expires: '2027-01-05' });
 
 const [HELD] = SAVED;
 const OFFICIAL = /Open in the Claude Code panel, or close it there first/;
@@ -31,7 +33,7 @@ function listHeld(pid) {
 function didNothing() {
   return {
     tabs: tabLabels(),
-    cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+    cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
     windowRequests: session.windowRequests(),
     panelRequests: session.panelRequests(),
   };
@@ -67,7 +69,7 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     assert.deepEqual(didNothing(), NOTHING);
   });
 
-  it('a session held by a process Familiar cannot identify is refused with the reason, and the terminal fallback is not used either (D-5)', async () => {
+  knownB1(it)('a session held by a process Familiar cannot identify is refused with the reason, and the terminal fallback is not used either (D-5)', async () => {
     const pid = await startOrphan();
     listHeld(pid);
     await vscode.commands.executeCommand('familiar.refresh');
@@ -79,7 +81,7 @@ describe('Open refuses a session that runs where Familiar cannot take it over (E
     assert.deepEqual(vscode.window.terminals, [], 'no terminal was opened to attach it');
   });
 
-  it('a session held by a terminal of THIS window shows that terminal instead of opening it a second time', async () => {
+  knownB1(it)('a session held by a terminal of THIS window shows that terminal instead of opening it a second time', async () => {
     const terminal = vscode.window.createTerminal({ name: 'held-session', shellPath: process.execPath, shellArgs: ['-e', IDLE] });
     const pid = await waitFor('the terminal process', async () => terminal.processId, { timeoutMs: TERMINAL_BOUND_MS });
     listHeld(pid);

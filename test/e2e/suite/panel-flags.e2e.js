@@ -44,11 +44,20 @@ const menuEntries = () => session.cdp().evaluate(() => [...document.querySelecto
 async function rowMenu() {
   const cdp = session.cdp();
   await vscode.commands.executeCommand('familiar.background.focus');
+  // An earlier test that opened a Projects row leaves that list as the focused one, and the focus command alone then keeps the keys on Projects
+  // (seen with open-flow before this file): put the focus on the Background list itself.
+  await cdp.evaluate(() => {
+    const header = [...document.querySelectorAll('.part.sidebar .pane-header')].find((h) => /background/i.test(h.textContent));
+    const list = header && header.parentElement.querySelector('.monaco-list');
+    if (list) list.focus();
+  });
   await waitFor('the Background list to hold the focus', () => cdp.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.part.sidebar .monaco-list'))));
   await waitFor('the first row to take the focus', async () => {
     await cdp.press('Home', HOME);
     return cdp.evaluate((name) => {
-      const row = document.querySelector('.part.sidebar .monaco-list-row.focused');
+      // Each list keeps its own focused row (Projects too, after a test opened one of its rows): read the Background list's.
+      const header = [...document.querySelectorAll('.part.sidebar .pane-header')].find((h) => /background/i.test(h.textContent));
+      const row = header && header.parentElement.querySelector('.monaco-list-row.focused');
       return Boolean(row && row.textContent.includes(name));
     }, LOGIN_ROW);
   });
@@ -61,7 +70,7 @@ async function rowMenu() {
 
 /** What a refused command must not have done. */
 const nothingHappened = () => ({
-  cliOtherThanListing: session.callsSinceReset().filter((c) => c.args[0] !== 'agents').map((c) => c.args),
+  cliOtherThanListing: session.actionCallsSinceReset().map((c) => c.args),
   terminals: vscode.window.terminals.map((t) => t.name),
   tabs: tabLabels(),
   windowRequests: session.windowRequests(),

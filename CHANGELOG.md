@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A read-only session is refused by the extension itself, not only by the chat page.
 
 ### Fixed
+- After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 

@@ -198,6 +198,8 @@ const INBOUND = Object.freeze({
   'session.goSessions': {},
   // Retry of the one error a load or a start shows.
   'transcript.retry': {},
+  // Reload panel on the page that could not load its files (panel-boot.js).
+  'panel.reload': {},
   'session.takeover': {},
   'session.showTab': {},
   // ---- E7b (Bookmarks pane) ----

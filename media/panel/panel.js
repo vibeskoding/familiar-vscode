@@ -3,7 +3,8 @@
 // messages of src/core/panel-protocol.js; the version comes from the page (`data-protocol`). It never builds markup from a
 // message: every string reaches the page as text (textContent, title, aria-label), and a message of the wrong shape is ignored.
 (function panel() {
-  const api = acquireVsCodeApi();
+  // The boot script in the head takes the api first (panel-boot.js).
+  const api = window.familiarApi || acquireVsCodeApi();
   const PROTOCOL = Number(document.body.dataset.protocol);
   const byId = (id) => document.getElementById(id);
   const el = {

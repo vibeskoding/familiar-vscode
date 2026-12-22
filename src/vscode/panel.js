@@ -172,6 +172,7 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
@@ -377,7 +378,7 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
-    this.composer.queue.attached(entry);
+    this.composer.queue.attached(entry, draftId);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -417,12 +418,21 @@ class ChatPanels {
     }
     try {
       panel.title = state.title;
-      this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      // The start of a new session ran in the window that was reloaded: nothing will attach it, so the tab offers Retry.
+      if (state.draftId && !state.sessionId) entry.startError = panelCopy.copy('new.err.interrupted');
     } catch (e) {
       panel.dispose();
       console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
+  }
+
+  /** The page again, with fresh addresses of its files: the Reload panel button of a page that could not load them. */
+  reloadPage(entry) {
+    entry.ready = false;
+    entry.panel.webview.options = this.webviewOptions();
+    entry.panel.webview.html = this.html(entry.panel, entry.state);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
@@ -498,6 +508,7 @@ class ChatPanels {
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
+      starting: Boolean(state.draftId && !state.sessionId),
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });

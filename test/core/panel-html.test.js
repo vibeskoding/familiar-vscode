@@ -22,23 +22,25 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
+test('every script and style element carries the nonce; one script is from a file, one is the boot script in the head, and the copy is a data block', () => {
   const page = html();
   const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
   for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
   const scripts = all.filter((s) => !/type="application\/json"/.test(s));
-  assert.equal(scripts.length, 1);
-  assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
+  assert.equal(scripts.length, 2);
+  assert.doesNotMatch(scripts[0], /src=/, 'the boot script is inline');
+  assert.ok(page.indexOf(scripts[0]) < page.indexOf('<link'), 'before the stylesheets');
+  assert.match(scripts[1], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
-  assert.equal([...page.matchAll(/<style\b/g)].length, 1);
+  assert.equal([...page.matchAll(/<style\b/g)].length, 2, 'the tokens and the critical boot rules');
 });
 
 test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
   const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
   const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(scripts.length, 4, 'the copy, the cards\' copy, the page script and history.js');
-  assert.match(scripts[3], new RegExp(`nonce="${NONCE}"`));
-  assert.match(scripts[3], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.equal(scripts.length, 5, 'the boot script, the copy, the cards\' copy, the page script and history.js');
+  assert.match(scripts[4], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[4], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
   assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
   assert.match(page, /id="history-pop" role="dialog" aria-label="Chat history" hidden/);
   assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search this chat…"/);
@@ -173,7 +175,7 @@ test('the webview scripts read the version from the page, build no markup from m
   const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
   const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
   const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
-  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts, read('src', 'core', 'panel-boot.js')].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);

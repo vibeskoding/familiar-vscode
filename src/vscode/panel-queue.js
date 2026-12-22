@@ -68,13 +68,18 @@ class PanelQueue {
 
   // ---------- keeping it ----------
 
+  /** Where the items of this tab are kept: its session, else its draft (a new session that is still starting survives a reload). */
+  keyOf(entry) {
+    return entry.state.sessionId || (entry.state.draftId ? `draft:${entry.state.draftId}` : undefined);
+  }
+
   /** The page is ready: read what was held for this session (once), and draw it. */
   onReady(entry) {
     const held = this.of(entry);
-    const sessionId = entry.state.sessionId;
-    if (!held.loaded && sessionId && this.memento) {
+    const key = this.keyOf(entry);
+    if (!held.loaded && key && this.memento) {
       held.loaded = true;
-      const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
+      const saved = (this.memento.get(QUEUE_KEY) || {})[key];
       if (Array.isArray(saved)) this.load(entry, new SendQueue(saved).list()).catch(NOOP);
     }
     this.post(entry);
@@ -87,13 +92,15 @@ class PanelQueue {
   }
 
   async save(entry) {
-    const sessionId = entry.state.sessionId;
-    if (!this.memento || !sessionId) return;
+    const key = this.keyOf(entry);
+    if (!this.memento || !key) return;
     const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
     const { queue, outbox } = this.of(entry);
     const items = [...queue.toJSON(), ...outbox.values()];
-    if (items.length) map[sessionId] = items;
-    else delete map[sessionId];
+    if (items.length) map[key] = items;
+    else delete map[key];
+    // Once the draft is a session, what was kept for the draft is dropped.
+    if (entry.state.sessionId && entry.draftKey) delete map[entry.draftKey];
     await this.memento.update(QUEUE_KEY, map);
   }
 
@@ -104,7 +111,8 @@ class PanelQueue {
   }
 
   /** The draft of this tab became a session: what was held is now kept under its id and goes out when it is free. */
-  attached(entry) {
+  attached(entry, draftId) {
+    entry.draftKey = `draft:${draftId}`;
     this.of(entry).loaded = true;
     this.changed(entry);
   }

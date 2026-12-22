@@ -128,7 +128,8 @@ class Transcripts {
     tx.inited = false;
     tx.errored = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
-    if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
+    // A session that was just started keeps saying "starting": its start and its first read are one wait.
+    if (tx.session.size === 0 && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     const late = setTimeout(() => this.failLoad(entry, tx), this.loadTimeoutMs);
     try {
       await this.load(entry, tx);

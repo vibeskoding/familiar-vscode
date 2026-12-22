@@ -275,7 +275,7 @@ test('argv builders never let text become a flag', () => {
   assert.deepEqual(m.newSessionArgs('-x', ' n '), ['--bg', '--name=n', '--', '-x']);
   assert.deepEqual(m.newSessionArgs('--dangerously-skip-permissions'), ['--bg', '--', '--dangerously-skip-permissions']);
   assert.deepEqual(m.newSessionArgs(), ['--bg'], 'no prompt: the session starts idle and waits for its first message');
-  assert.deepEqual(m.newSessionArgs('', 'n'), ['--bg', '--name=n']);
+  assert.deepEqual(m.newSessionArgs('', 'n'), ['--bg', '--name=n', '--', ''], 'an empty text keeps the separator (corpus empty-prompt-keeps-separator)');
   assert.deepEqual(m.newSessionArgs(undefined, undefined), ['--bg']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID, name: 'n' }), ['--resume', SID, '--bg', '--name=n']);
   assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SID }, 'go'), ['--resume', SID, '--bg', '--', 'go']);

@@ -4,14 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const model = require('../../src/core/model');
 const shellRecord = require('../../src/core/shell-record');
+const cacheClock = require('../../src/core/cache-clock');
 const { PINNED, loadCorpus, observe } = require('./conformance-corpus');
 
-// Every function an area can map to: the model, and the shell-record parser (its own module, `src/core/shell-record.js`).
-const IMPLEMENTATIONS = { ...model, ...shellRecord };
+// Every function an area can map to: the model, the shell-record parser (`src/core/shell-record.js`) and the cache clock (`src/core/cache-clock.js`).
+const IMPLEMENTATIONS = { ...model, ...shellRecord, cacheClock: cacheClock.cacheClock };
 
 // Areas whose module is not on this branch yet: reported as `todo`, never as a pass. The guard test of each fails as soon as
 // the function exists, so a stale entry can never hide real cases.
-const PENDING = { cacheClock: 'cacheClock module is owned by branch panel-e4' };
+const PENDING = {};
 
 const suites = loadCorpus();
 

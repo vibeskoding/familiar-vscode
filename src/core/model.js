@@ -418,7 +418,8 @@ function newSessionArgs(prompt, name) {
   const args = ['--bg'];
   const clean = cleanName(name);
   if (clean) args.push(nameFlag(clean));
-  if (prompt) args.push('--', prompt);
+  // No prompt at all starts an idle session that waits for its first message; an empty text still keeps the separator (conformance corpus).
+  if (prompt !== undefined && prompt !== null) args.push('--', String(prompt));
   return args;
 }
 

@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ids = require('./ids');
+const { mayReach } = require('./safe-path');
 const sources = require('./sources');
 const { readSettings } = require('./settings');
 
@@ -119,7 +120,9 @@ async function settingsDirs(cwd, { configDir, fsApi = fs, p = path, home = os.ho
   return read.flatMap(({ settings }) => {
     const listed = settings.permissions && settings.permissions.additionalDirectories;
     return (Array.isArray(listed) ? listed : []).filter((dir) => typeof dir === 'string' && dir)
-      .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir));
+      .map((dir) => p.resolve(ids.isAbsolutePath(cwd, p) ? cwd : home, dir === '~' || dir.startsWith(`~${p.sep}`) || dir.startsWith('~/') ? p.join(home, dir.slice(1)) : dir))
+      // A project's settings come with the repository: a folder on a share is not one of the session's unless the user's own folders are there.
+      .filter((dir) => mayReach(dir, [cwd, home], p));
   });
 }
 

@@ -70,7 +70,7 @@ const OUTBOUND = Object.freeze({
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
-  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error'] } },
+  'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },

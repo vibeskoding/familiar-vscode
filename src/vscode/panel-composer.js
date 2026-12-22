@@ -45,6 +45,8 @@ class ComposerState {
     this.lastCommands = '';
     this.facts = undefined;
     this.timer = undefined;
+    /** The hidden-panel notification of this wait was raised (G-12: once per wait). */
+    this.waitNotified = false;
     this.commandsAt = 0;
     this.loadingCommands = false;
     this.registry = undefined;
@@ -113,7 +115,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(tone === 'wait' ? { action: 'terminal' } : {}) }));
   }
 
   // ---------- keeping the footer current ----------
@@ -147,8 +149,10 @@ class PanelComposer {
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
   onVisible(entry, visible) {
-    if (visible) this.startTimer(entry);
-    else this.stopTimer(entry);
+    if (visible) {
+      this.state(entry).waitNotified = false;
+      this.startTimer(entry);
+    } else this.stopTimer(entry);
   }
 
   /** A panel closed: stop its timer and delete the images the host wrote for it. */
@@ -276,7 +280,7 @@ class PanelComposer {
    */
   report(entry, clientId, result) {
     const refusal = result.status === 'refused' || result.status === 'noLive';
-    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed');
+    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
@@ -284,8 +288,14 @@ class PanelComposer {
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
-  /** The session waits for an answer: say so, and offer the terminal step. */
+  /**
+   * The session waits for an answer. The panel's own strip says so and offers the terminal step (FC-SND-10); a host notification is raised only
+   * when the panel is hidden, so the user is told, and at most once per wait (cleared when the panel is shown again).
+   */
   offerTerminal(entry) {
+    const composer = this.state(entry);
+    if (entry.panel.visible || composer.waitNotified) return;
+    composer.waitNotified = true;
     notify.choose(copy('cmp.note.waiting'), [copy('cmp.note.waiting.open')], { severity: 'info', life: this.life })
       .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
@@ -390,7 +400,7 @@ class PanelComposer {
       if (result !== 'sent') {
         await this.setPress(sessionId, undefined);
         if (result === 'waiting') {
-          this.note(entry, 'cmp.note.waiting');
+          this.note(entry, 'cmp.note.waiting', 'wait');
           return this.offerTerminal(entry);
         }
         return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
@@ -410,7 +420,10 @@ class PanelComposer {
       return;
     }
     const result = await this.input.send(sessionId, `/${line}`);
-    if (result.status === 'refused' || result.status === 'failed') this.note(entry, result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey);
+    if (result.status === 'refused' || result.status === 'failed') {
+      const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
+      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error');
+    }
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     this.refresh(entry).catch(NOOP);
   }
@@ -436,7 +449,7 @@ class PanelComposer {
     const result = await this.input.rewind(sessionId);
     if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
     else if (result === 'waiting') {
-      this.note(entry, 'cmp.note.waiting');
+      this.note(entry, 'cmp.note.waiting', 'wait');
       this.offerTerminal(entry);
     } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');

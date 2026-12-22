@@ -161,6 +161,19 @@ test('an API error record is an error row', async () => {
   assert.deepEqual((await all(s))[1], { i: 1, id: s.index.idOf(1), k: 'error', text: 'API Error: 529 overloaded' });
 });
 
+test('a stop marker is an interrupted item; the same words inside a longer prompt, or with an image, stay a prompt', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.user('[Request interrupted by user]');
+  t.user('[Request interrupted by user for tool use]');
+  t.user('[Request interrupted by user] and then what');
+  t.user('Why does it say [Request interrupted by user]?');
+  const { s } = await sessionOf(t);
+  const items = await all(s);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'interrupted', 'interrupted', 'user', 'user']);
+  assert.equal(items[1].text, undefined);
+});
+
 test('window: at most MAX_WINDOW items, clamped to the list, and a start past the end is empty', async () => {
   const t = new Transcript();
   for (let i = 0; i < MAX_WINDOW + 5; i += 1) t.user(`m${i}`);

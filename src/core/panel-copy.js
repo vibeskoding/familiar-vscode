@@ -95,6 +95,7 @@ const COPY = Object.freeze({
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Queued',
   'trn.send.failed': 'Not sent',
+  'trn.interrupted': 'Interrupted',
   'trn.retry': 'Retry',
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',

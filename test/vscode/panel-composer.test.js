@@ -626,16 +626,29 @@ test('dispose: every timer of the composer ends', async () => {
 
 // ---------- a session that waits, refusals, pending messages, pasted images ----------
 
-test('a send into a waiting session is refused with a note and an offer of the terminal; the text goes back to the box and the chips stay', async () => {
+test('a send into a waiting session: the panel shows the waiting strip with the terminal step and raises no host notification; hidden, one notification per wait', async () => {
   const { t, panel, input } = await open();
   try {
     input.state.sendResult = { status: 'refused', reason: 'waiting' };
     t.fake.state.answers.push('Open terminal');
     panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
     await waitFor(() => notices(panel).length > 0, 'the note');
-    assert.equal(notices(panel)[0], 'The session is waiting for an answer. Answer it in the terminal first');
+    const strip = panel.got('composer.notice')[0];
+    assert.deepEqual([strip.text, strip.tone, strip.action], ['The session is waiting for an answer. Answer it in the terminal first', 'wait', 'terminal']);
     assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
-    await waitFor(() => input.calls.reveal.length === 1, 'the terminal');
+    assert.equal(t.fake.state.messages.length, 0, 'visible panel: no host notification');
+    assert.equal(input.calls.reveal.length, 0);
+    panel.hide();
+    panel.send({ v: 1, type: 'composer.send', text: 'again', clientId: 'w2', attachments: [] });
+    await waitFor(() => input.calls.reveal.length === 1, 'the terminal from the notification');
+    panel.send({ v: 1, type: 'composer.send', text: 'and again', clientId: 'w3', attachments: [] });
+    await waitFor(() => input.calls.send.length === 3, 'the third send');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(t.fake.state.messages.length, 1, 'hidden panel: once per wait');
+    panel.show();
+    panel.hide();
+    panel.send({ v: 1, type: 'composer.send', text: 'next wait', clientId: 'w4', attachments: [] });
+    await waitFor(() => t.fake.state.messages.length === 2, 'a new wait is announced again');
   } finally {
     t.cleanup();
   }

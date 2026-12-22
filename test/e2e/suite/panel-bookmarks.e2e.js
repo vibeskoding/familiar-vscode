@@ -33,19 +33,23 @@ describe('Chat panel: the Bookmarks pane (E7b)', needs('e2', 'e3', 'e7b'), () =>
   });
   after(() => session.close());
 
-  const open = async (row = LOGIN) => {
-    seed(row, basicConversation);
+  // Bookmarks live in the extension's own storage, which a test cannot clear: each test writes a reply of its own (`tag`) and reads only the
+  // rows that hold it, so what an earlier test saved never counts. `reseed: false` opens the same transcript again (a bookmark names its
+  // record by id, and a rewritten transcript has new ids).
+  const open = async (row = LOGIN, { tag, reseed = true } = {}) => {
+    if (reseed) seed(row, (t) => { t.user('Why does the login fail?'); t.text(`${REPLY} (${tag})`); });
     page = await PanelPage.open(row);
-    await page.wait('the reply', (d) => d.getElementById('tx-rows').innerText.includes('SameSite'));
+    await page.wait('the reply', (d, w, text) => d.getElementById('tx-rows').innerText.includes(text), tag);
     return page;
   };
+  const mine = async (tag) => (await rows(page)).filter((r) => r.includes(tag));
   const bookmarkReply = async () => {
     assert.equal(await page.click(BOOKMARK_BUTTON), true, 'the reply has a bookmark icon');
     await waitFor('the icon to be pressed', async () => (await pressed(page, BOOKMARK_BUTTON)) === 'true');
   };
 
   it('the header button opens the pane with an empty state and closes it again (FC-BMK-01, 02)', async () => {
-    await open();
+    await open(LOGIN, { tag: 'T1' });
     assert.equal(await paneOpen(page), false, 'closed at first');
     assert.equal(await pressed(page, '#bookmark'), 'false');
     await page.click('#bookmark');
@@ -58,26 +62,26 @@ describe('Chat panel: the Bookmarks pane (E7b)', needs('e2', 'e3', 'e7b'), () =>
   });
 
   it('the icon under a reply saves it: the pane lists it with the start of the reply, and it survives closing the tab (FC-BMK-08, 13)', async () => {
-    await open();
+    await open(LOGIN, { tag: 'T2' });
     await bookmarkReply();
     await page.click('#bookmark');
-    await waitFor('one row', async () => (await rows(page)).length === 1);
-    assert.ok((await rows(page))[0].includes('The session cookie'), `the row holds the reply: ${(await rows(page))[0]}`);
+    await waitFor('one row', async () => (await mine('T2')).length === 1);
+    assert.ok((await mine('T2'))[0].includes('The session cookie'), `the row holds the reply: ${(await mine('T2'))[0]}`);
     page.close();
     page = undefined;
     await closePanels();
     await waitFor('the tab to be gone', () => panelTabs().length === 0);
-    await open();
+    await open(LOGIN, { tag: 'T2', reseed: false });
     assert.equal(await pressed(page, BOOKMARK_BUTTON), 'true', 'the reply is still bookmarked after reopening');
   });
 
   it('selecting a row shows the whole reply; removing it offers Undo, and Undo brings it back (FC-BMK-04, 05, 07)', async () => {
-    await open();
+    await open(LOGIN, { tag: 'T3' });
     await bookmarkReply();
     await page.click('#bookmark');
-    await waitFor('one row', async () => (await rows(page)).length === 1);
-    await page.click('#pane .bm-row');
-    await page.wait('the reply in the detail', (d, w, text) => d.querySelector('#pane .bm-detail') && d.querySelector('#pane .bm-detail').innerText.includes(text), REPLY);
+    await waitFor('one row', async () => (await mine('T3')).length === 1);
+    await page.inner((d, w, text) => { [...d.querySelectorAll('#pane .bm-row')].find((r) => r.innerText.includes(text)).click(); }, 'T3');
+    await page.wait('the reply in the detail', (d, w, text) => d.querySelector('#pane .bm-detail') && d.querySelector('#pane .bm-detail').innerText.includes(text), 'T3');
     assert.equal(await page.click('#pane .bm-toggle'), true, 'the detail has a button that removes the bookmark');
     await page.wait('the undo bar', (d) => { const bar = d.querySelector('#pane .bm-undo'); return bar && !bar.hidden; });
     assert.equal(await pressed(page, BOOKMARK_BUTTON), 'false', 'the reply is no longer marked');
@@ -86,15 +90,15 @@ describe('Chat panel: the Bookmarks pane (E7b)', needs('e2', 'e3', 'e7b'), () =>
   });
 
   it('"This session" shows only this session\'s bookmarks and "All sessions" shows the others with their session titles (FC-BMK-03)', async () => {
-    await open(LOGIN);
+    await open(LOGIN, { tag: 'T4' });
     await bookmarkReply();
     page.close();
     page = undefined;
     await closePanels();
-    await open(BILLING);
+    await open(BILLING, { tag: 'T4b' });
     await page.click('#bookmark');
     await waitFor('the empty state of this session', async () => /No bookmarks in this session/.test((await emptyTitle(page)) || ''));
     await page.click('#pane .bm-seg[data-scope="all"]');
-    await waitFor('the bookmark of the other session', async () => (await rows(page)).some((r) => r.includes(LOGIN.name)));
+    await waitFor('the bookmark of the other session', async () => (await rows(page)).some((r) => r.includes(LOGIN.name) && r.includes('T4')));
   });
 });

@@ -134,7 +134,11 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
       const [row] = newRows();
       assert.equal(row.cwd, path.join(session.fixture.work, 'alpha'), 'started in the folder picked');
       const calls = session.actionCallsSinceReset().map((c) => c.args);
-      assert.deepEqual(calls, [['--bg']], 'one `claude --bg`, no prompt, no name, nothing attached, stopped or resumed');
+      // The panel starts the job with its approval-hook settings file (`--settings <file in Familiar's storage>`, epic E5); nothing else may follow.
+      assert.equal(calls.length, 1, 'one call: no attach, stop or resume');
+      const [bg, ...rest] = calls[0];
+      assert.equal(bg, '--bg', 'a background start');
+      assert.ok(rest.length === 0 || (rest.length === 2 && rest[0] === '--settings' && /vibeskoding\.familiar[\\/]hook[\\/]settings[\\/]/.test(rest[1])), `no prompt, no name: ${JSON.stringify(rest)}`);
       await waitFor('the tab of the new session next to the first', () => panelTabs().length === 2 || undefined);
       await waitPast(SETTLE_MS, 'a second start would be issued within the host\'s next tick');
       assert.equal(newRows().length, 1, 'one session, not two');

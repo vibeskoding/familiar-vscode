@@ -34,7 +34,10 @@ const TRACK_POLL_MS = 1000;
 
 const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
 /** A session that waits for the user (permission, question, plan, sandbox, dialog): nothing is typed into it, because Enter would answer. */
-const isWaiting = (row) => Boolean(row) && (row.state === 'waiting' || Boolean(row.waitingFor));
+// A session waits for an ANSWER only when the CLI names what it waits for (`waitingFor`: a permission prompt, a question, a
+// dialog) or reports `status: "waiting"`. `state: "blocked"` with `status: "idle"` and no `waitingFor` is the normal idle
+// session waiting for its next message (seen on CLI 2.1.348): typing into it is the whole point, so it is not "waiting".
+const isWaiting = (row) => Boolean(row) && (Boolean(row.waitingFor) || (Boolean(row.row) && row.row.status === 'waiting'));
 /** Ctrl+U is sent only for a prompt at least this old: a normal turn or a quick second send never gets it. */
 const DRAFT_MIN_AGE_MS = 2000;
 /** Polls inside a step or a stop may use a listing this old. */

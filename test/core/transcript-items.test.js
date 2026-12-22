@@ -162,7 +162,7 @@ test('an API error record is an error row', async () => {
   t.user('a');
   t.add('assistant', { message: { role: 'assistant', content: [{ type: 'text', text: 'API Error: 529 overloaded' }] } }, { flags: { isApiErrorMessage: true } });
   const { s } = await sessionOf(t);
-  assert.deepEqual((await all(s))[1], { i: 1, id: s.index.idOf(1), k: 'error', text: 'API Error: 529 overloaded' });
+  assert.deepEqual((await all(s))[1], { i: 1, id: s.index.idOf(1), from: s.index.idOf(1), k: 'error', text: 'API Error: 529 overloaded' });
 });
 
 test('a stop marker is an interrupted item; the same words inside a longer prompt, or with an image, stay a prompt', async () => {

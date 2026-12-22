@@ -296,6 +296,9 @@ class TranscriptSession {
     // A message right after a reply with an action row: the page counts that row's room toward the turn gap. Said here because the page may
     // draw the message before it has the reply.
     if (item.k === 'user' && ix.entries[i - 1] && ix.entries[i - 1].last) item.afterActions = true;
+    // What the reader opened is kept by this: the first record of the entry. A group gains records as results arrive, so its `id` (its last) moves.
+    const from = ix.uuid[ix.recordsOf(i)[0]];
+    if (from) item.from = from;
     return item;
   }
 

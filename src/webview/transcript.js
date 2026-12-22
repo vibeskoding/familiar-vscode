@@ -290,10 +290,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    */
   function claim(item) {
     const owner = ui.owners.get(item.i);
-    if (owner !== undefined && item.id !== undefined && owner !== item.id) {
+    if (owner !== undefined && item.from !== undefined && owner !== item.from) {
       for (const state of [ui, beforeFocus]) if (state) forgetIndex(state, item.i);
     }
-    if (item.id !== undefined) ui.owners.set(item.i, item.id);
+    if (item.from !== undefined) ui.owners.set(item.i, item.from);
   }
 
   /** What the formats do to a drawn item (Markdown made them as plain blocks): renderers/registry.js. */

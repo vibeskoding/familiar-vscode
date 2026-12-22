@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { drawScene } = require('../../../../src/webview/renderers/excalidraw/svg');
+const { drawScene, BUDGET } = require('../../../../src/webview/renderers/excalidraw/svg');
 const { detect } = require('../../../../src/webview/renderers/detect');
 const s = require('./sample');
 
@@ -110,4 +110,18 @@ test('guard: many filled shapes and a many-cornered one share a bounded number o
 
 test('guard: values that name object members are ignored', () => {
   bounded([s.base('a', 'arrow', 0, 0, 100, 0, { points: [[0, 0], [100, 0]], endArrowhead: 'constructor' }), s.words('t', 'x', 0, 20, 50, { fontFamily: 'constructor', textAlign: 'toString' })]);
+});
+
+test('guard: thousands of huge dashed cross-hatched ellipses trip the output budget quickly (K-5)', () => {
+  const ellipses = Array.from({ length: 2000 }, (_, i) => s.base(`e${i}`, 'ellipse', 0, 0, 1e6, 1e6, { strokeStyle: 'dashed', fillStyle: 'cross-hatch', backgroundColor: '#eee' }));
+  const started = Date.now();
+  assert.throws(() => drawScene(scene(ellipses)), { code: 'TOO_LARGE' });
+  assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
+});
+
+test('the output budget leaves a big normal drawing and long pictures alone', () => {
+  const shapes = Array.from({ length: 2000 }, (_, i) => s.base(`n${i}`, ['rectangle', 'ellipse', 'diamond'][i % 3], (i % 50) * 250, Math.floor(i / 50) * 150, 200, 100, { backgroundColor: '#eee', fillStyle: 'solid' }));
+  assert.match(drawScene(scene(shapes)).svg, /<svg/);
+  const big = `data:image/png;base64,${'A'.repeat(BUDGET.chars + 1)}`;
+  assert.match(drawScene(scene([s.base('i', 'image', 0, 0, 10, 10, { fileId: 'f' })], { files: { f: { dataURL: big } } })).svg, /<image/);
 });

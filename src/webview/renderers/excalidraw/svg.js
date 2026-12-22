@@ -5,6 +5,7 @@ const { readScene, finite } = require('./scene');
 const rough = require('./rough');
 const { familyOf } = require('./metrics');
 const { escapeXml, colour, tag, round, DARK_FILTER } = require('../drawio/paint');
+const { tooLarge } = require('../drawio/xml');
 
 const PAPER = '#ffffff';
 const INK = '#1e1e1e';
@@ -12,6 +13,12 @@ const PADDING = 16;
 const FRAME_COLOUR = '#bbbbbb';
 const FRAME_NAME_COLOUR = '#999999';
 const FRAME_LABEL = 14;
+/**
+ * A rough outline grows with its size, so a small file can ask for hundreds of megabytes of path. What the shapes may write (pictures and
+ * text are as long as the file made them, and are not counted) and how long drawing may take; past either the source is shown.
+ */
+const BUDGET = Object.freeze({ chars: 24e6, ms: 5000 });
+const OWN_CONTENT = new Set(['image', 'text']);
 const RTL = /^[֐-ࣿ]/;
 
 const hasPoints = (el) => (el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw') && el.points.length > 0;
@@ -115,6 +122,20 @@ function placed(el, ctx) {
 const fontFaces = (families, fonts) => [...families].flatMap((family) => fonts.filter((f) => f.family === family.file)
   .map((f) => `@font-face{font-family:"${family.name}";src:url(${f.url}) format("woff2")${f.range ? `;unicode-range:${f.range}` : ''}}`)).join('');
 
+/** The elements in paint order, within BUDGET. */
+function body(elements, ctx) {
+  const deadline = Date.now() + BUDGET.ms;
+  const parts = [];
+  let chars = 0;
+  for (const el of elements) {
+    const part = placed(el, ctx);
+    if (!OWN_CONTENT.has(el.type)) chars += part.length;
+    if (chars > BUDGET.chars || Date.now() > deadline) throw tooLarge();
+    parts.push(part);
+  }
+  return parts.join('');
+}
+
 function extent(elements) {
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const el of elements) {
@@ -153,8 +174,7 @@ function drawScene(source, { dark = false, fonts = [] } = {}) {
   const y = Math.floor(minY - PADDING);
   const width = Math.ceil(maxX + PADDING) - x;
   const height = Math.ceil(maxY + PADDING) - y;
-  const body = elements.map((el) => placed(el, ctx)).join('');
-  const content = tag('rect', { x, y, width, height, fill: colour(background, PAPER) }) + body;
+  const content = tag('rect', { x, y, width, height, fill: colour(background, PAPER) }) + body(elements, ctx);
   if (dark) ctx.defs.push(DARK_FILTER);
   const faces = fontFaces(ctx.families, fonts);
   const style = faces ? `<style>${faces}</style>` : '';
@@ -163,4 +183,4 @@ function drawScene(source, { dark = false, fonts = [] } = {}) {
   return { svg, width, height };
 }
 
-module.exports = { drawScene };
+module.exports = { drawScene, BUDGET };

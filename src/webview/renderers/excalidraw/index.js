@@ -11,6 +11,7 @@ async function render(source, { env }) {
     drawn = globalThis.__familiarExcalidraw.drawScene(source, { dark: isDark(document.body) });
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof TypeError) throw new Error(env.t('render.excalidraw.notScene'));
+    if (error.code === 'TOO_LARGE') throw new Error(env.t('render.excalidraw.tooLarge'));
     throw error;
   }
   return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawn.svg)}` };

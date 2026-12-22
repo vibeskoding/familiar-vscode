@@ -145,6 +145,8 @@ const SIZES = Object.freeze({
   'tx-action-pitch': '25px',
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
+  // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
+  'tx-action-end-extra': '3.5px',
   // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
   'tx-fade': '150ms ease-out',
   'tx-rewind-start': '28.5px',

@@ -297,6 +297,16 @@
   margin-bottom: var(--familiar-tx-chips-gap);
 }
 
+/* The attachment chip is a button (it opens the picture larger): reset the button look, only on a button, so the inline-code chip of a table cell keeps its own padding. */
+/* (:where keeps the specificity of a bare class, so the rules of `.chip` below win.) */
+:where(button).chip {
+  padding-block: 0;
+  padding-inline-start: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -326,6 +336,14 @@
 }
 
 /* A chip inside the text sits on the text line like a word. */
+.chip:is(button):hover {
+  background: var(--familiar-hover);
+}
+
+.chip:is(button):focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .chip.inline {
   vertical-align: middle;
   margin-inline: 1px;

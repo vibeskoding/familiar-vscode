@@ -94,7 +94,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const url = ui.picture ? ui.picture(item.i, n) : undefined;
     const thumb = h('span', { class: `thumb${url ? ' has-img' : ''}`, 'aria-hidden': 'true', 'data-pic': `${item.i}:${n}` });
     if (url) thumb.append(h('img', { class: 'thumb-img', src: url, alt: '' }));
-    return h('span', { class: `chip${inline ? ' inline' : ''}` }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
+    // A button: a click or Enter opens the picture larger in the image viewer (the host reads the bytes; the picture may be gone, the viewer says so).
+    return h('button', { type: 'button', class: `chip${inline ? ' inline' : ''}`, 'data-act': 'view-image', 'data-n': String(n), 'aria-label': t('trn.attach.open', { n }), title: t('trn.attach.open', { n }) }, thumb, h('span', { text: t('trn.attach.n', { n }) }));
   }
 
   /** `text` as strings and `mention` spans: each file mention is its own chip, the rest stays text. O(length). */

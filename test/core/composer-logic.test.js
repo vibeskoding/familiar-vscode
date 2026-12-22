@@ -132,16 +132,16 @@ test('formatCount follows the figure rules: exact below 1,000, one decimal to 9,
   for (const [n, text] of cases) assert.equal(logic.formatCount(n), text, String(n));
 });
 
-test('picture tokens: the CLI form, the numbers in order, and insertion with a space only where a word touches the token', () => {
+test('picture tokens: the CLI form, the numbers in order, and insertion with a space before it only where a word touches it and always one after', () => {
   assert.equal(logic.imageToken(3), '[Image #3]');
   assert.deepEqual(logic.tokenNumbers('a [Image #2] b [Image #1] [Image #2] [Image #x] [image #4]'), [2, 1, 2]);
   assert.deepEqual(logic.tokenNumbers(''), []);
-  assert.deepEqual(logic.insertToken('', 0, 0, 1), { text: '[Image #1]', caret: 10 });
-  assert.deepEqual(logic.insertToken('ab', 2, 2, 1), { text: 'ab [Image #1]', caret: 13 });
-  assert.deepEqual(logic.insertToken('ab cd', 3, 3, 2), { text: 'ab [Image #2] cd', caret: 14 });
-  assert.deepEqual(logic.insertToken('ab cd', 2, 2, 2), { text: 'ab [Image #2] cd', caret: 13 }, 'a space before is kept, none doubled');
-  assert.deepEqual(logic.insertToken('ab\ncd', 3, 3, 2), { text: 'ab\n[Image #2] cd', caret: 14 });
-  assert.deepEqual(logic.insertToken('abcd', 1, 3, 1), { text: 'a [Image #1] d', caret: 13 }, 'a selection is replaced');
+  assert.deepEqual(logic.insertToken('', 0, 0, 1), { text: '[Image #1] ', caret: 11, replaceEnd: 0 }, 'a space after it always');
+  assert.deepEqual(logic.insertToken('ab', 2, 2, 1), { text: 'ab [Image #1] ', caret: 14, replaceEnd: 2 });
+  assert.deepEqual(logic.insertToken('ab cd', 3, 3, 2), { text: 'ab [Image #2] cd', caret: 14, replaceEnd: 3 });
+  assert.deepEqual(logic.insertToken('ab cd', 2, 2, 2), { text: 'ab [Image #2] cd', caret: 14, replaceEnd: 3 }, 'a space before is added where a word touches it; the plain space after the caret is the one after the token');
+  assert.deepEqual(logic.insertToken('ab\ncd', 3, 3, 2), { text: 'ab\n[Image #2] cd', caret: 14, replaceEnd: 3 });
+  assert.deepEqual(logic.insertToken('abcd', 1, 3, 1), { text: 'a [Image #1] d', caret: 13, replaceEnd: 3 }, 'a selection is replaced');
 });
 
 test('escapeAction: a popover closes first, then a running turn stops; a held key, composing, another overlay and a handled key do nothing', () => {
@@ -163,4 +163,30 @@ test('isCommandChord: Ctrl+K or Cmd+K only, either case, no other modifier', () 
   for (const init of [{ key: 'k' }, { key: 'k', ctrlKey: true, metaKey: true }, { key: 'k', ctrlKey: true, shiftKey: true }, { key: 'k', metaKey: true, altKey: true }, { key: 'l', ctrlKey: true }]) {
     assert.equal(logic.isCommandChord(init), false, JSON.stringify(init));
   }
+});
+
+test('picture tokens are atomic for the delete keys: a key that reaches into a token takes the whole token; a selection that touches one grows over it; other keys are left to the browser', () => {
+  const text = 'see [Image #2] and [Image #10] x';
+  // Backspace and Delete, caret at the end, at the start and inside a token.
+  assert.deepEqual(logic.atomicRange(text, 14, 14, 'Backspace', false), { start: 4, end: 15 }, 'at the end: the token and the space before and after meet, so one goes');
+  assert.deepEqual(logic.atomicRange(text, 4, 4, 'Delete', false), { start: 4, end: 15 });
+  assert.deepEqual(logic.atomicRange(text, 9, 9, 'Backspace', false), { start: 4, end: 15 }, 'inside');
+  assert.deepEqual(logic.atomicRange(text, 9, 9, 'Delete', true), { start: 4, end: 15 }, 'Ctrl+Delete inside');
+  assert.equal(logic.atomicRange(text, 15, 15, 'Backspace', false), null, 'after the space that follows a token: the space goes first, as usual');
+  assert.equal(logic.atomicRange(text, 3, 3, 'Backspace', false), null, 'a plain letter');
+  assert.equal(logic.atomicRange(text, 0, 0, 'Backspace', false), null);
+  assert.equal(logic.atomicRange(text, text.length, text.length, 'Delete', false), null);
+  assert.deepEqual(logic.atomicRange('[Image #1]', 10, 10, 'Backspace', false), { start: 0, end: 10 });
+  assert.deepEqual(logic.atomicRange('a[Image #1]b', 11, 11, 'Backspace', false), { start: 1, end: 11 }, 'no spaces beside it: nothing extra goes');
+  // Ctrl+Backspace: the word before the caret reaches into the token.
+  assert.deepEqual(logic.atomicRange('hi [Image #2] ', 14, 14, 'Backspace', true), { start: 3, end: 14 }, 'caret after the space after the token');
+  assert.deepEqual(logic.atomicRange('hi there ', 9, 9, 'Backspace', true), null, 'a word with no token');
+  assert.deepEqual(logic.atomicRange('[Image #1] [Image #2] ', 22, 22, 'Backspace', true), { start: 11, end: 22 }, 'only the nearest token');
+  // A selection: grown over every token it touches, any key.
+  assert.deepEqual(logic.atomicRange(text, 6, 12, 'Backspace', false), { start: 4, end: 14 });
+  assert.equal(logic.atomicRange(text, 0, 3, 'Delete', false), null, 'a selection with no token');
+  assert.deepEqual(logic.growOverTokens(text, 6, 7), { start: 4, end: 14, touched: true });
+  assert.deepEqual(logic.growOverTokens(text, 14, 19), { start: 14, end: 19, touched: false }, 'a selection that only meets the edge of a token');
+  assert.deepEqual(logic.growOverTokens(text, 10, 22), { start: 4, end: 30, touched: true }, 'from inside one token to inside another');
+  assert.deepEqual(logic.tokenSpans('[Image #1] [Image #22]').map((s) => [s.start, s.end, s.n]), [[0, 10, 1], [11, 22, 22]]);
 });

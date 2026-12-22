@@ -28,7 +28,8 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS, images }) {
+    this.images = images;
     this.undoMs = undoMs;
     this.post = post;
     this.update = update;
@@ -57,6 +58,7 @@ class Transcripts {
       .on('transcript.full', guarded((entry, msg) => this.onFull(entry, msg)))
       .on('transcript.rows', guarded((entry, msg) => this.onRows(entry, msg)))
       .on('transcript.file', guarded((entry, msg) => this.onFile(entry, msg)))
+      .on('transcript.view', guarded((entry, msg) => this.onView(entry, msg)))
       .on('transcript.image', (entry, msg) => this.onImage(entry, msg))
       .on('transcript.plan', guarded((entry, msg) => this.onPlan(entry, msg)))
       .on('transcript.copy', guarded((entry, msg) => this.onCopy(entry, msg)))
@@ -275,6 +277,17 @@ class Transcripts {
     const tx = this.current(entry, msg);
     const text = tx ? await tx.session.resultOf(msg.item, msg.row, 'plan') : undefined;
     if (text) await this.open.plan(text);
+  }
+
+  /**
+   * A click on a picture of a sent message: open it in the separate image viewer, with Previous and Next over the message's pictures. The viewer
+   * asks this host for each picture (`imageOf`, any size); the page sent two numbers only. Nothing opens for a position the message does not have.
+   */
+  async onView(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx || !this.images) return;
+    const count = await tx.session.imageCountOf(msg.item);
+    this.images.open({ n: msg.n, count, load: (n) => tx.session.imageOf(msg.item, n), back: () => entry.panel && entry.panel.reveal(undefined, false) });
   }
 
   async onCopy(entry, msg) {

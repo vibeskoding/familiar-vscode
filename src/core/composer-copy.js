@@ -44,6 +44,7 @@ const COPY = Object.freeze({
   'cmp.queue': 'Queue',
   'cmp.more': 'More options',
   'cmp.chip.remove': 'Remove attachment',
+  'cmp.chip.view': 'View image',
   'cmp.sel.chip': '{n} lines selected',
   'cmp.sel.chip.one': '1 line selected',
   'cmp.sel.drop': 'Leave out the selection',

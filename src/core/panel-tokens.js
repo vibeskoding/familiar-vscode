@@ -118,6 +118,8 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
+  // N-63 (LC-040): the chip is 17 high with its 1 px border (13 + 2 + 2); the font's own line (15.3 at 13 px) made it 19.3.
+  'tx-chip-line': '13px',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',

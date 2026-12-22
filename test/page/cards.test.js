@@ -316,3 +316,30 @@ test('a card read from the session: buttons off while it checks, one button per 
     await shot(page, 'waiting');
   } finally { await page.close(); }
 });
+
+test('N-54: a pending permission, question and plan card has a 1 px border in the amber accent; the terminal-waiting card, the read-only original and the Needs you bar have none; a resolved card is a line', { skip }, async () => {
+  const AMBER = 'rgb(255, 154, 31)';
+  const NEUTRAL = 'rgb(69, 69, 69)';
+  const edge = (page, selector) => page.evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return { colour: s.borderTopColor, width: s.borderTopWidth }; })()`);
+  const page = await open([CARDS.edit, CARDS.question, CARDS.plan], { height: 700 });
+  try {
+    assert.equal(await page.evaluate("getComputedStyle(document.body).getPropertyValue('--familiar-crd-accent').trim().toUpperCase()"), '#FF9A1F');
+    for (const kind of ['permission', 'question', 'plan']) assert.deepEqual(await edge(page, `.crd-card[data-kind="${kind}"]`), { colour: AMBER, width: '1px' }, kind);
+    const buttonBg = await page.evaluate("getComputedStyle(document.querySelector('.crd-option')).backgroundColor");
+    assert.equal(buttonBg, 'rgb(0, 120, 212)', 'the primary choice keeps the button colour');
+  } finally { await page.close(); }
+  const terminal = await open([{ ...CARDS.command, source: 'terminal', srcLine: 'Waiting in the terminal', keys: [], options: undefined }]);
+  try {
+    assert.deepEqual(await edge(terminal, '.crd-card'), { colour: NEUTRAL, width: '1px' }, 'terminal-waiting: no accent');
+  } finally { await terminal.close(); }
+  const resolved = await open([{ ...CARDS.command, id: ID(20), state: 'answered', outcome: 'Allowed once', resolvedAt: 1766000060000 }]);
+  try {
+    assert.equal(await resolved.evaluate("document.querySelectorAll('.crd-card').length"), 0, 'a resolved card is one line with no border');
+    await resolved.evaluate("document.querySelector('.crd-line').click(), true");
+    assert.deepEqual(await edge(resolved, '.crd-readonly'), { colour: NEUTRAL, width: '1px' }, 'the read-only original: no accent');
+  } finally { await resolved.close(); }
+  const bar = await open([CARDS.edit, CARDS.command, CARDS.question, CARDS.plan], { height: 500 });
+  try {
+    assert.equal((await edge(bar, '#crd-bar')).colour, NEUTRAL, 'the Needs you bar keeps its widget border');
+  } finally { await bar.close(); }
+});

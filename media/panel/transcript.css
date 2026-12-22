@@ -1987,7 +1987,7 @@ figure.diagram .diagram-source {
 }
 
 .plan-block[data-outcome="waiting"] {
-  border-color: var(--familiar-crd-border);
+  border-color: var(--familiar-crd-accent);
 }
 
 .plan-head {

@@ -94,9 +94,14 @@
 .crd-card {
   box-sizing: border-box;
   padding: var(--familiar-crd-pad);
-  border: var(--familiar-crd-border-width) solid var(--familiar-crd-border);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
   border-radius: var(--familiar-crd-radius);
   background: var(--familiar-crd-bg);
+}
+
+/* A request the user can answer (permission, question, plan; pending or being sent) carries the accent; the read-only original and the terminal-waiting card do not (N-54). */
+.crd-card:not(.crd-readonly, .crd-terminal-card) {
+  border-color: var(--familiar-crd-accent);
 }
 
 .crd-card:focus-visible,

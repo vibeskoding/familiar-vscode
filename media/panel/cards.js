@@ -354,7 +354,7 @@
   /** The card as the user answers it (pending, sending, or not sent). */
   function openCard(card) {
     const busy = card.state !== 'pending';
-    const node = h('article', { cls: 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
+    const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
     node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));

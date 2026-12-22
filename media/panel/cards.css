@@ -197,7 +197,7 @@
   border-color: var(--familiar-crd-primary-bg);
   background: var(--familiar-crd-primary-bg);
   color: var(--familiar-crd-primary-fg);
-  outline: none;
+  outline: var(--familiar-focus-width) solid transparent;
 }
 
 .crd-option:focus-visible .crd-num {

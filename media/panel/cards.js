@@ -139,7 +139,7 @@
 
   /** One header line: the tool glyph and the title, and at the right the "Sending…" mark while a choice is on its way (LC-176). */
   function head(card) {
-    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), h('h3', { cls: 'crd-title', text: card.title })]);
+    const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), h('h3', { cls: 'crd-title', text: card.title, attrs: { title: card.title } })]);
     if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
     return row;
   }

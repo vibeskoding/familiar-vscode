@@ -23,8 +23,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The hand-off to the Claude Code panel is off by default and behind the new setting `familiar.officialPanel.enabled`: **Retry in Chat Panel**, **Send to Background**, the stop-and-continue flow with its pre-filled continue prompt, and what Familiar does when a Claude Code chat tab opens or closes (`familiar.keepOnClose`, `familiar.continueOnClose`, `familiar.autoHandoff`, `familiar.otherFolderOpen`). While a setting is off its commands leave the Command Palette and the menus, and anything that still runs one is refused with a note. Both settings are read on every use.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
+- A card in the chat panel can answer a permission, question or plan prompt that no hook reported (the session was already waiting): the new setting `familiar.cards.keyAnswers` (user settings only, off by default) lets a click write one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
 
-56 commands and 18 settings in total (4 commands and 5 settings added).
+56 commands and 19 settings in total (4 commands and 6 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).

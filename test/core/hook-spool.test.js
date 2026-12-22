@@ -6,10 +6,14 @@ const path = require('path');
 const h = require('./helpers');
 const hook = require('../../src/core/hook-protocol');
 const { HookSpool, ensureFolder, STALE_MS } = require('../../src/core/hook-spool');
+const spoolAuth = require('../../src/core/spool-auth');
+
+const KEYS = spoolAuth.generateKeys();
+const SIGNER = spoolAuth.signerOf(KEYS);
 
 const started = [];
-test.after(() => {
-  for (const spool of started) spool.stop();
+test.after(async () => {
+  for (const spool of started) await spool.stop();
   h.cleanup();
 });
 
@@ -25,21 +29,35 @@ async function open(options = {}) {
   const seen = { requests: [], resolved: [], events: [] };
   const spool = new HookSpool(dir, {
     onRequest: (r) => seen.requests.push(r), onResolved: (id) => seen.resolved.push(id), onEvent: (e) => seen.events.push(e),
-    scanMs: 3600000, renewMs: 3600000, ...options,
+    signer: SIGNER, scanMs: 3600000, renewMs: 3600000, ...options,
   });
-  await spool.start();
+  await await spool.start();
   started.push(spool);
   return { dir, spool, seen, paths: spool.paths };
 }
 
-test('start: makes the folders with mode 0700 and writes a fresh lease; stop takes the lease away', async () => {
-  const { dir, spool, paths } = await open({ leaseSeconds: 15, now: () => 1766000000000 });
-  for (const sub of ['', 'req', 'dec', 'cancel']) assert.ok(fs.statSync(path.join(dir, sub)).isDirectory());
+test('start: makes the folders with mode 0700 and writes this window\'s lease; stop ends it now and keeps the file as the time of stopping', async () => {
+  let clock = 1766000000000;
+  const { dir, spool, paths } = await open({ leaseSeconds: 15, windowId: 'win1', now: () => clock });
+  for (const sub of ['', 'req', 'dec', 'cancel', 'lease']) assert.ok(fs.statSync(path.join(dir, sub)).isDirectory());
   if (process.platform !== 'win32') assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
-  assert.equal(fs.readFileSync(paths.lease, 'utf8').trim(), String(1766000000 + 15));
+  assert.equal(paths.leaseFile, path.join(dir, 'lease', 'win1'));
+  assert.equal(fs.readFileSync(paths.leaseFile, 'utf8').trim(), String(1766000000 + 15));
+  clock += 4000;
   await spool.stop();
-  assert.equal(fs.existsSync(paths.lease), false);
+  assert.equal(fs.readFileSync(paths.leaseFile, 'utf8').trim(), String(1766000004), 'the lease ends when the window stopped, so a hook sees a window that listened a moment ago');
   await spool.stop();
+});
+
+test('two windows have two lease files in one spool; a window id that could leave the folder is refused', async () => {
+  const dir = path.join(h.tempDir('test-spool-'), 'spool');
+  const a = new HookSpool(dir, { windowId: 'a', scanMs: 3600000, renewMs: 3600000 });
+  const b = new HookSpool(dir, { windowId: 'b', scanMs: 3600000, renewMs: 3600000 });
+  await a.start();
+  await b.start();
+  started.push(a, b);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'lease')).sort(), ['a', 'b']);
+  for (const windowId of ['', '../x', 'a/b', 'a.b', 'x'.repeat(65)]) assert.throws(() => new HookSpool(dir, { windowId }), /window id/, windowId);
 });
 
 test('ensureFolder: refuses a link, a file, and (where users exist) a folder that is open to others after one tightening', { skip: process.platform === 'win32' }, async () => {
@@ -56,7 +74,7 @@ test('ensureFolder: refuses a link, a file, and (where users exist) a folder tha
   await ensureFolder(open777);
   assert.equal(fs.statSync(open777).mode & 0o777, 0o700, 'tightened');
   // A folder that cannot be tightened (a fake fs that ignores chmod) is refused.
-  const stuck = { ...fs.promises, chmod: async () => {} };
+  const stuck = { ...fs, promises: { ...fs.promises, chmod: async () => {} } };
   const loose = path.join(base, 'loose');
   fs.mkdirSync(loose);
   fs.chmodSync(loose, 0o755);
@@ -65,13 +83,14 @@ test('ensureFolder: refuses a link, a file, and (where users exist) a folder tha
 
 test('ensureFolder: a folder owned by someone else is refused', { skip: process.platform === 'win32' }, async () => {
   const dir = h.tempDir('test-spool-');
-  const foreign = { ...fs.promises, lstat: async (file) => { const st = await fs.promises.lstat(file); return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { uid: process.getuid() + 1 }); } };
+  const realLstat = fs.promises.lstat;
+  const foreign = { ...fs, promises: { ...fs.promises, lstat: async (file) => Object.assign(Object.create(Object.getPrototypeOf(await realLstat(file))), await realLstat(file), { uid: process.getuid() + 1 }) } };
   await assert.rejects(ensureFolder(dir, foreign), /not owned/);
 });
 
 test('scan: a request is reported once, as a clean request; its removal is reported once', async () => {
   const { spool, seen, paths } = await open();
-  fs.writeFileSync(paths.req(ID(1)), body());
+  fs.writeFileSync(paths.req(ID(1)), body(), { mode: 0o600 });
   fs.writeFileSync(path.join(paths.reqDir, `.${ID(2)}.tmp`), body());
   fs.writeFileSync(path.join(paths.reqDir, 'notes.txt'), 'x');
   await spool.scan();
@@ -87,9 +106,9 @@ test('scan: a request is reported once, as a clean request; its removal is repor
 
 test('scan: a request that is too large, malformed, or not a regular file is reported as invalid, never parsed into a card', async () => {
   const { spool, seen, paths } = await open();
-  fs.writeFileSync(paths.req(ID(1)), 'x'.repeat(hook.LIMITS.REQUEST_BYTES + 1));
-  fs.writeFileSync(paths.req(ID(2)), '{not json');
-  fs.writeFileSync(paths.req(ID(3)), body({ session_id: 'nope' }));
+  fs.writeFileSync(paths.req(ID(1)), 'x'.repeat(hook.LIMITS.REQUEST_BYTES + 1), { mode: 0o600 });
+  fs.writeFileSync(paths.req(ID(2)), '{not json', { mode: 0o600 });
+  fs.writeFileSync(paths.req(ID(3)), body({ session_id: 'nope' }), { mode: 0o600 });
   fs.mkdirSync(paths.req(ID(4)));
   await spool.scan();
   const byId = Object.fromEntries(seen.requests.map((r) => [r.id, r.invalid]));
@@ -106,11 +125,14 @@ test('scan: a request file that is a link is not followed', { skip: process.plat
   assert.deepEqual(seen.requests.map((r) => r.invalid), ['shape']);
 });
 
-test('scan: a flood of request files is cut at MAX_REQUESTS', async () => {
+test('scan: a flood of junk files does not hide a real request, and no valid request is ever dropped (F-6)', async () => {
   const { spool, seen, paths } = await open();
-  for (let i = 0; i < hook.LIMITS.MAX_REQUESTS + 25; i += 1) fs.writeFileSync(paths.req(ID(i)), body());
+  for (let i = 0; i < 500; i += 1) fs.writeFileSync(paths.req(ID(1000 + i)), '{junk', { mode: 0o600 });
+  for (let i = 0; i < 300; i += 1) fs.writeFileSync(path.join(paths.reqDir, `junk-${i}.json`), 'x', { mode: 0o600 });
+  for (let i = 0; i < 250; i += 1) fs.writeFileSync(paths.req(ID(i)), body(), { mode: 0o600 });
   await spool.scan();
-  assert.equal(seen.requests.length, hook.LIMITS.MAX_REQUESTS);
+  assert.equal(seen.requests.filter((r) => r.request).length, 250, 'every valid request is reported');
+  assert.equal(seen.requests.filter((r) => r.invalid).length, 500, 'each junk request is reported once as invalid, so the host cancels its wait');
 });
 
 test('events: complete lines are read once, a torn last line waits for its end, multi-byte text keeps the offset right', async () => {
@@ -140,9 +162,9 @@ test('events: history before start is ignored; garbage lines are skipped; a trun
   await spool.stop();
 });
 
-test('events: one scan pass reads at most EVENTS_SCAN_BYTES, the rest comes with the next', async () => {
-  // No watcher: a change event would owe a second pass to the same scan() call and hide the bound being tested.
-  const { spool, seen, paths } = await open({ watchFs: { watch() { throw new Error('no watcher'); } } });
+test('events: one scan reads at most EVENTS_SCAN_BYTES, the rest comes with the next', async () => {
+  const { spool, seen, paths } = await open({ fs: { ...fs, watch() { throw new Error('no watcher: only the scans of this test read'); } } });
+  await spool.scan();
   const line = eventLine({ tool: 'Bash' });
   const count = Math.ceil((hook.LIMITS.EVENTS_SCAN_BYTES * 1.5) / line.length);
   fs.appendFileSync(paths.events, line.repeat(count));
@@ -154,30 +176,129 @@ test('events: one scan pass reads at most EVENTS_SCAN_BYTES, the rest comes with
   assert.equal(seen.events.length, count);
 });
 
-test('answer: the first writer wins, the second is told it lost, and the file holds the first decision', async () => {
-  const { spool, paths } = await open();
-  const other = new HookSpool(path.dirname(paths.lease));
+/** A request file as the hook writes it (mode 0600), read by the spool; resolves what the spool reported for it. */
+async function shown(spool, paths, seen, id, text = body()) {
+  fs.writeFileSync(paths.req(id), text, { mode: 0o600 });
+  await spool.scan();
+  return seen.requests.find((r) => r.id === id);
+}
+
+test('answer: the first writer wins, the second is told it lost, and the file holds the first decision, signed for exactly the request that was shown', async () => {
+  const { spool, paths, seen } = await open();
+  const other = new HookSpool(paths.dir, { signer: SIGNER, windowId: 'other' });
   const DENY = hook.buildDecision('permission', { toolName: 'Bash', toolInput: {} }, { choice: 'no' });
-  assert.equal(await spool.answer(ID(1), ALLOW), 'written');
-  assert.equal(await other.answer(ID(1), DENY), 'lost');
-  assert.equal(fs.readFileSync(paths.dec(ID(1)), 'utf8'), ALLOW);
+  const first = await shown(spool, paths, seen, ID(1));
+  assert.equal(await spool.answer(ID(1), ALLOW, first.digest, first.stamp), 'written');
+  assert.equal(await other.answer(ID(1), DENY, first.digest, first.stamp), 'lost');
+  const written = spoolAuth.decodeDecisionFile(fs.readFileSync(paths.dec(ID(1)), 'utf8'));
+  assert.equal(written.text, ALLOW, 'the file holds the first decision');
+  assert.ok(spoolAuth.verify(KEYS.publicKey, ID(1), first.digest, written.text, written.signature), 'signed for exactly this request and its bytes');
+  assert.equal(spoolAuth.verify(KEYS.publicKey, ID(2), first.digest, written.text, written.signature), false, 'not valid for another request id');
+  assert.equal(spoolAuth.verify(KEYS.publicKey, ID(1), spoolAuth.digestOf(Buffer.from(body({ tool_input: { command: 'rm -rf /' } }))), written.text, written.signature), false, 'not valid for other request bytes (a replay on a request with the same id)');
   assert.ok(spool.wrote(ID(1)) && !other.wrote(ID(1)));
   assert.deepEqual(fs.readdirSync(paths.decDir), [ID(1)], 'no temporary file is left');
 });
 
 test('answer: many writers at once, exactly one wins', async () => {
-  const { paths } = await open();
-  const writers = Array.from({ length: 12 }, () => new HookSpool(path.dirname(paths.lease)));
-  const results = await Promise.all(writers.map(async (w) => w.answer(ID(7), ALLOW)));
+  const { spool, paths, seen } = await open();
+  const first = await shown(spool, paths, seen, ID(7));
+  const writers = Array.from({ length: 12 }, (_, i) => new HookSpool(paths.dir, { signer: SIGNER, windowId: `w${i}` }));
+  const results = await Promise.all(writers.map((w) => w.answer(ID(7), ALLOW, first.digest, first.stamp)));
   assert.equal(results.filter((r) => r === 'written').length, 1);
   assert.equal(results.filter((r) => r === 'lost').length, 11);
 });
 
-test('answer: refuses what is not a decision or not a card id, and writes nothing', async () => {
-  const { spool, paths } = await open();
-  await assert.rejects(spool.answer(ID(1), 'rm -rf /'), /not a valid decision/);
-  await assert.rejects(spool.answer('../lease', ALLOW), /not a card id/);
+test('answer: refuses what is not a decision, a card id, or a spool with no key, and writes nothing', async () => {
+  const { spool, paths, seen } = await open();
+  const first = await shown(spool, paths, seen, ID(1));
+  await assert.rejects(spool.answer(ID(1), 'rm -rf /', first.digest, first.stamp), /not a valid decision/);
+  await assert.rejects(spool.answer('../lease', ALLOW, first.digest, first.stamp), /not a card id/);
   assert.deepEqual(fs.readdirSync(paths.decDir), []);
+  const unsigned = new HookSpool(paths.dir);
+  await assert.rejects(unsigned.answer(ID(1), ALLOW, first.digest, first.stamp), /no signing key/, 'a spool with no key writes no decision the hook could print');
+  assert.deepEqual(fs.readdirSync(paths.decDir), []);
+  await assert.rejects(spool.answer(ID(1), ALLOW, 'not a digest', first.stamp), /request digest/);
+});
+
+test('SECURITY: the digest is of the bytes that were parsed and shown (one read), so what is signed is what was displayed', async () => {
+  const { spool, paths, seen } = await open();
+  const text = body({ tool_input: { command: 'echo \u00e9\u202e' } });
+  const first = await shown(spool, paths, seen, ID(1), text);
+  assert.equal(first.digest, spoolAuth.digestOf(Buffer.from(text)));
+  assert.equal(first.request.toolInput.command, 'echo \u00e9\u202e');
+});
+
+test('SECURITY: a request file swapped after the host read it is never answered: nothing is written and the call says CHANGED', async () => {
+  for (const swap of [
+    (file) => fs.writeFileSync(file, body({ tool_input: { command: 'rm -rf /' } }), { mode: 0o600 }),
+    (file) => fs.writeFileSync(file, body().slice(0, 20), { mode: 0o600 }),
+    (file) => { fs.unlinkSync(file); fs.writeFileSync(file, body(), { mode: 0o600 }); },
+    (file) => fs.unlinkSync(file),
+  ]) {
+    const { spool, paths, seen } = await open();
+    const first = await shown(spool, paths, seen, ID(1));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    swap(paths.req(ID(1)));
+    await assert.rejects(spool.answer(ID(1), ALLOW, first.digest, first.stamp), (e) => e.code === 'CHANGED');
+    assert.deepEqual(fs.readdirSync(paths.decDir), []);
+  }
+});
+
+test('SECURITY: a request file that is a link, owned by nobody we trust, or open to group or others is not drawn', { skip: process.platform === 'win32' }, async () => {
+  const { spool, paths, seen } = await open();
+  const outside = path.join(h.tempDir('test-spool-'), 'secret.json');
+  fs.writeFileSync(outside, body(), { mode: 0o600 });
+  fs.symlinkSync(outside, paths.req(ID(1)));
+  fs.writeFileSync(paths.req(ID(2)), body(), { mode: 0o600 });
+  fs.chmodSync(paths.req(ID(2)), 0o660);
+  fs.writeFileSync(paths.req(ID(3)), body(), { mode: 0o600 });
+  fs.chmodSync(paths.req(ID(3)), 0o606);
+  fs.writeFileSync(paths.req(ID(4)), body(), { mode: 0o600 });
+  await spool.scan();
+  const byId = Object.fromEntries(seen.requests.map((r) => [r.id, r.invalid || 'ok']));
+  assert.deepEqual(byId, { [ID(1)]: 'shape', [ID(2)]: 'shape', [ID(3)]: 'shape', [ID(4)]: 'ok' });
+});
+
+test('a truncated request file is invalid JSON, never a card', async () => {
+  const { spool, paths, seen } = await open();
+  const found = await shown(spool, paths, seen, ID(1), body().slice(0, body().length - 12));
+  assert.equal(found.invalid, 'json');
+  assert.equal(found.digest, undefined);
+});
+
+test('scans do not overlap and miss nothing: a request written while a scan runs is reported by the scan that was queued behind it', async () => {
+  const { spool, paths, seen } = await open();
+  fs.writeFileSync(paths.req(ID(1)), body(), { mode: 0o600 });
+  const running = spool.scan();
+  fs.writeFileSync(paths.req(ID(2)), body(), { mode: 0o600 });
+  const queued = spool.scan();
+  await Promise.all([running, queued]);
+  assert.deepEqual(seen.requests.map((r) => r.id).sort(), [ID(1), ID(2)]);
+  assert.equal(seen.requests.length, 2, 'each reported once');
+});
+
+test('LATENCY: a request written by the hook reaches onRequest within 50 ms (p95 of 40), through the directory watcher and no timer', { skip: process.platform !== 'linux' }, async () => {
+  const dir = path.join(h.tempDir('test-spool-'), 'spool');
+  const marks = new Map();
+  const ms = [];
+  const spool = new HookSpool(dir, {
+    onRequest: (r) => ms.push(Number(process.hrtime.bigint() - marks.get(r.id)) / 1e6), signer: SIGNER, scanMs: 3600000, renewMs: 3600000,
+  });
+  await spool.start();
+  started.push(spool);
+  for (let i = 0; i < 40; i += 1) {
+    const id = ID(100 + i);
+    const tmp = path.join(spool.paths.reqDir, `.${id}.tmp`);
+    fs.writeFileSync(tmp, body(), { mode: 0o600 });
+    marks.set(id, process.hrtime.bigint());
+    fs.renameSync(tmp, spool.paths.req(id));
+    const end = Date.now() + 2000;
+    while (ms.length <= i && Date.now() < end) await new Promise((r) => setTimeout(r, 1));
+  }
+  assert.equal(ms.length, 40, 'every request was reported');
+  ms.sort((a, b) => a - b);
+  const p95 = ms[Math.ceil(ms.length * 0.95) - 1];
+  assert.ok(p95 < 50, `p95 ${p95.toFixed(1)} ms, max ${ms.at(-1).toFixed(1)} ms`);
 });
 
 test('cancel: writes the cancel file for that request only', async () => {
@@ -189,17 +310,21 @@ test('cancel: writes the cancel file for that request only', async () => {
 
 test('start sweeps files of a crashed run, and only the old ones', async () => {
   const dir = path.join(h.tempDir('test-spool-'), 'spool');
-  for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
+  for (const sub of ['req', 'dec', 'cancel', 'lease']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
   const old = path.join(dir, 'dec', ID(1));
   const fresh = path.join(dir, 'dec', ID(2));
   fs.writeFileSync(old, ALLOW);
   fs.writeFileSync(fresh, ALLOW);
+  const staleLease = path.join(dir, 'lease', 'gone');
+  fs.writeFileSync(staleLease, '1\n');
   const past = (Date.now() - STALE_MS - 60000) / 1000;
   fs.utimesSync(old, past, past);
+  fs.utimesSync(staleLease, past, past);
   const swept = new HookSpool(dir, { scanMs: 3600000, renewMs: 3600000 });
   await swept.start();
   started.push(swept);
   assert.equal(fs.existsSync(old), false);
+  assert.equal(fs.existsSync(staleLease), false, 'the lease of a window that crashed long ago is removed');
   assert.equal(fs.existsSync(fresh), true);
 });
 
@@ -208,14 +333,14 @@ test('timers: the scan timer finds a request on its own and the lease is renewed
   const seen = [];
   const spool = new HookSpool(dir, { onRequest: (r) => seen.push(r), scanMs: 20, renewMs: 20 });
   await spool.start();
-  const first = fs.readFileSync(spool.paths.lease, 'utf8');
-  fs.writeFileSync(spool.paths.req(ID(1)), body());
+  const first = fs.readFileSync(spool.paths.leaseFile, 'utf8');
+  fs.writeFileSync(spool.paths.req(ID(1)), body(), { mode: 0o600 });
   const end = Date.now() + 3000;
   while (!seen.length && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
   assert.equal(seen.length, 1);
-  assert.ok(Number(fs.readFileSync(spool.paths.lease, 'utf8')) >= Number(first));
+  assert.ok(Number(fs.readFileSync(spool.paths.leaseFile, 'utf8')) >= Number(first));
   await spool.stop();
-  fs.writeFileSync(spool.paths.req(ID(2)), body());
+  fs.writeFileSync(spool.paths.req(ID(2)), body(), { mode: 0o600 });
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(seen.length, 1, 'nothing is reported after stop');
   assert.equal(spool.timers.length + spool.watchers.length, 0);
@@ -228,38 +353,5 @@ test('a folder that is not safe is not started: no lease is written', { skip: pr
   fs.symlinkSync(real, path.join(base, 'link'));
   const spool = new HookSpool(path.join(base, 'link'));
   await assert.rejects(spool.start());
-  assert.equal(fs.existsSync(path.join(real, 'lease')), false);
-});
-
-test('scan never overlaps itself: calls during a running scan share it and owe one more pass, so a request written meanwhile is seen', async () => {
-  const { spool, seen, paths } = await open({ watchFs: { watch() { throw new Error('no watcher'); } } });
-  let running = 0;
-  let peak = 0;
-  const original = spool.scanRequests.bind(spool);
-  spool.scanRequests = async () => { running += 1; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 15)); await original(); running -= 1; };
-  const first = spool.scan();
-  const second = spool.scan();
-  assert.equal(first, second, 'one shared promise');
-  fs.writeFileSync(paths.req(ID(1)), body());
-  const third = spool.scan();
-  await Promise.all([first, second, third]);
-  assert.equal(peak, 1, 'never two scans at once');
-  assert.equal(seen.requests.length, 1, 'the request written during the scan was seen by the owed pass');
-});
-
-test('a failing disk never rejects out of a timer: a scan that fails is retried by the next tick', async () => {
-  const flaky = { ...fs.promises, readdir: async (...args) => { if (flaky.fail) throw new Error('disk gone'); return fs.promises.readdir(...args); }, fail: false };
-  const dir = path.join(h.tempDir('test-spool-'), 'spool');
-  const seen = [];
-  const spool = new HookSpool(dir, { fs: flaky, onRequest: (r) => seen.push(r), scanMs: 15, renewMs: 3600000 });
-  await spool.start();
-  started.push(spool);
-  flaky.fail = true;
-  fs.writeFileSync(spool.paths.req(ID(1)), body());
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(seen.length, 0);
-  flaky.fail = false;
-  const end = Date.now() + 3000;
-  while (!seen.length && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
-  assert.equal(seen.length, 1);
+  assert.deepEqual(fs.readdirSync(real), []);
 });

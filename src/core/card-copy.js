@@ -22,7 +22,7 @@ const COPY = Object.freeze({
   'card.plan.steps': '{n} steps',
   'card.plan.open': 'Open plan',
   'card.edit.open': 'Open in editor', // ours
-  'card.partial': 'Part of this change is cut in this view. Open it in the editor to read all of it, or answer in the terminal', // ours
+  'card.partial': 'Part of this change is cut in this view. Open it in the editor to read all of it', // ours
   'card.field.label': 'Also sent:', // ours
   'card.plan.approve': 'Approve plan',
   'card.plan.revise': 'Keep planning',
@@ -44,7 +44,6 @@ const COPY = Object.freeze({
   'card.state.expired': 'Expired',
   'card.state.failed': 'Not sent',
   'card.state.show': 'Show this request',
-  'card.term.only': 'This question can only be answered in the terminal',
   'card.error.retry': 'Retry',
   'act.openTerminal': 'Open terminal',
   'need.bar': 'Needs you',
@@ -54,17 +53,28 @@ const COPY = Object.freeze({
   'card.note.send': 'Send', // ours
   'card.client.terminal': 'terminal', // ours
   'card.client.window': 'another window', // ours
-  'card.notice.terminal': 'Approvals for this session appear in the terminal', // ours
+  'card.notice.hookoff': 'Approvals appear here once you allow Familiar to watch this session', // ours
   'card.notice.bypass': 'No approvals needed in this mode', // ours
   'card.region.aria': 'Requests waiting for you', // ours
-  'card.too.large': 'This request is too large to show here. Answer it in the terminal', // ours
+  'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
+  'card.src.unverified': 'Familiar cannot confirm which request is open, so it offers only Deny. Deny stops the request that is open now', // ours
+  'card.opt.deny.stop': 'Deny and stop this turn', // ours
+  'card.state.stale': 'This request is no longer open', // ours
+  'card.state.gone': 'Answered elsewhere', // ours
+  'card.state.unconfirmed': 'Not confirmed. The request may still be open', // ours
+  'card.state.checking': 'Checking the session', // ours
+  'card.large.title': 'This request is long. Open it in the editor to allow it', // ours
+  'card.large.open': 'Open full text', // ours
+  'card.large.hidden': '{n} characters not shown here', // ours
+  'card.raw.title': 'This request could not be drawn as a form. This is what it sent', // ours
 });
 
 /** The keys the page needs. The titles, option labels and outcome lines come from the host already filled in. */
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
-  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.terminal', 'card.notice.bypass',
+  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.hookoff', 'card.notice.bypass', 'card.large.title', 'card.large.open',
+  'card.src.waiting', 'card.src.unverified', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
 ]);
 
 /** The string of card key `key` with `vars` filled in; an unknown key is a programming error. */

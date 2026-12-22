@@ -161,6 +161,14 @@
   overflow-wrap: anywhere;
 }
 
+.crd-options-read {
+  margin: 0 0 var(--familiar-crd-chip-pad);
+  padding-inline-start: var(--familiar-crd-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-crd-small-size);
+  overflow-wrap: anywhere;
+}
+
 .crd-added {
   color: var(--familiar-crd-added);
 }

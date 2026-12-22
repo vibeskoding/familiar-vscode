@@ -8,6 +8,7 @@
 // is the DiffPoller's business.
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -27,6 +28,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
+const { loadKeys } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelStatus } = require('./panel-status');
@@ -185,7 +187,13 @@ class ChatPanels {
       storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
       life,
+      answers: input.answers,
     }).register(this.router);
+    // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
+    if (context.secrets && context.globalStorageUri) {
+      const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
+      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeys(context.secrets, { lockFile })).then((keys) => this.cards.setKeys(keys), () => undefined);
+    }
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
@@ -550,7 +558,7 @@ class ChatPanels {
       }
       this.updateLive(entry, rows);
       this.composer.refresh(entry).catch(NOOP);
-      this.cards.refresh(entry);
+      this.cards.refresh(entry, rows);
     }
   }
 

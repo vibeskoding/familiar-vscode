@@ -1,5 +1,5 @@
 'use strict';
-// The card model (no `vscode` import): what a request becomes (a permission, question, plan or needs-terminal card), the lifecycle of
+// The card model (no `vscode` import): what a request becomes (a permission, question, plan or raw card), the lifecycle of
 // FC-CRD-09 as a small state machine, and the page's view of a card. Everything here is data in, data out; the host (src/vscode/
 // panel-cards.js) wires it to the spool and the page. Complexity: O(size of the request) to build a card, O(cards) for a lookup in a
 // store, and a store keeps at most `maxHistory` resolved cards besides the pending ones.
@@ -10,8 +10,16 @@ const risk = require('./card-risk');
 const logic = require('./card-logic');
 const { copy } = require('./card-copy');
 
-/** A request whose input text is longer than this is not drawn (it would never be cut): the terminal dialog answers it instead. */
+/**
+ * A request whose input text is longer than this is drawn as a large card: the head and the tail of the text, how many characters are
+ * not shown, and Deny at once; Allow waits until the whole text was opened in the editor (AR-6). The bound is the page's drawing cost, not
+ * a limit on the request: the whole request stays on the host and in the editor.
+ */
 const MAX_INPUT_CHARS = 200000;
+const LARGE_HEAD_CHARS = 6000;
+const LARGE_TAIL_CHARS = 2000;
+/** The answers that grant something; a large card keeps them off until its full text was opened. */
+const GRANTS = Object.freeze(['once', 'session', 'approve', 'answer']);
 const MAX_HISTORY = 20;
 const SUBJECT_CHARS = 80;
 const TITLE_CHARS = 120;
@@ -27,7 +35,7 @@ const HEADER_CHARS = 100;
 const MAX_MULTI_EDITS = 50;
 const STEP = /^\s*(?:\d{1,3}[.)])\s+\S/;
 
-const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent']);
+const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent', 'checking', 'unconfirmed']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lines = (value) => value.split(/\r\n|\r|\n/);
 
@@ -126,16 +134,36 @@ function editDocument(toolName, toolInput) {
   return out.join('\n');
 }
 
-/** `{ title, input, fields, preview?, meta?, partial?, risks, edit }` of a permission request, or undefined when it is too large to draw. */
+/** The head and the tail of `value` with the count of characters between them, when it is longer than the display budget. O(budget). */
+function headTail(value) {
+  if (value.length <= LARGE_HEAD_CHARS + LARGE_TAIL_CHARS) return { shown: value, hidden: 0 };
+  const hidden = value.length - LARGE_HEAD_CHARS - LARGE_TAIL_CHARS;
+  return { shown: `${value.slice(0, LARGE_HEAD_CHARS)}\n…\n${value.slice(-LARGE_TAIL_CHARS)}`, hidden };
+}
+
+/** The characters of a request's input, counted without building a second copy for the common small case. */
+const inputChars = (toolInput) => JSON.stringify(toolInput).length;
+
+/**
+ * `{ title, input, fields, preview?, meta?, partial?, risks, edit, large? }` of a permission request. A request longer than MAX_INPUT_CHARS is
+ * drawn as its head and tail (`large: { hidden }`), with the hidden fields left to the editor.
+ */
 function permissionBody(request, folders) {
   const { toolName, toolInput } = request;
   const target = risk.targetOf(toolName, toolInput);
   const command = risk.rawCommand(toolName, toolInput);
   const edit = hook.EDIT_TOOLS.includes(toolName) && target !== undefined;
-  const input = command !== undefined ? command : target !== undefined ? target : JSON.stringify(toolInput, null, 2);
-  const fields = command !== undefined || target !== undefined ? hiddenFields(toolName, toolInput) : [];
-  if (input.length + fields.reduce((n, f) => n + f.name.length + f.value.length, 0) > MAX_INPUT_CHARS) return undefined;
-  const body = { input, fields };
+  let input = command !== undefined ? command : target !== undefined ? target : JSON.stringify(toolInput, null, 2);
+  let fields = command !== undefined || target !== undefined ? hiddenFields(toolName, toolInput) : [];
+  const total = inputChars(toolInput);
+  let large;
+  if (total > MAX_INPUT_CHARS) {
+    const cutInput = headTail(input);
+    input = cutInput.shown;
+    fields = fields.map((f) => ({ name: f.name, value: headTail(f.value).shown }));
+    large = { hidden: 0 };
+  }
+  const body = { input, fields, large };
   if (command !== undefined) body.title = copy('card.cmd.title');
   else if (edit) {
     const preview = editPreview(toolName, toolInput);
@@ -146,7 +174,21 @@ function permissionBody(request, folders) {
   } else body.title = copy('card.tool.title', { tool: text.cleanDisplay(toolName, 60) });
   body.risks = risk.risks({ toolName, toolInput, cwd: request.cwd, folders });
   body.edit = edit;
+  if (large) {
+    const previewChars = body.preview ? body.preview.rows.reduce((n, r) => n + r.text.length, 0) : 0;
+    large.hidden = Math.max(1, total - input.length - fields.reduce((n, f) => n + f.value.length, 0) - previewChars);
+  }
   return body;
+}
+
+/**
+ * The whole request as plain text for an editor tab: the tool, then every field of its input in full (a string as it is, anything else as
+ * indented JSON). Hidden and control characters are written out (`visibleText`). O(size of the input).
+ */
+function requestDocument(toolName, toolInput) {
+  const out = [visibleText(toolName), ''];
+  for (const [name, value] of Object.entries(toolInput)) out.push(`--- ${visibleText(name)}\n${visibleText(typeof value === 'string' ? value : JSON.stringify(value, null, 2))}\n`);
+  return out.join('\n');
 }
 
 const optionsOf = (edit) => [
@@ -156,41 +198,53 @@ const optionsOf = (edit) => [
   { key: 'tell', label: copy('card.opt.tell') },
 ];
 
+const RAW_OPTIONS = Object.freeze([{ key: 'no', label: copy('card.opt.no') }, { key: 'tell', label: copy('card.opt.tell') }]);
+
 /**
- * A card from a request: `{ id, sessionId, kind, toolName, request, state: 'pending', terminalOnly, t, subject, view }`. `view` is the part
- * of the card that never changes (what the page draws while the card is open); `folders` are the session's folders, for the risk hints.
- * A request that cannot be drawn (too large, a malformed question) becomes a `terminalOnly` card: the host cancels the wait and the
- * terminal dialog answers it.
+ * A card from a request: `{ id, sessionId, kind, toolName, request, state: 'pending', large, t, subject, view }`. `view` is the part of the
+ * card that never changes (what the page draws while the card is open); `folders` are the session's folders, for the risk hints. A long
+ * request is a large card (`large: { hidden }`): head and tail, Deny at once, and no grant until the full text was opened (`item.opened`).
+ * A request that does not fit its form (a malformed question or plan) is a raw card: the text it sent, and only Deny.
  */
 function build({ id, request, folders = [] }) {
   const kind = hook.kindOf(request.toolName);
-  const card = { id, sessionId: request.sessionId, kind, toolName: request.toolName, request, state: 'pending', outcome: undefined, client: undefined, t: idMs(id), terminalOnly: false, view: undefined, subject: '' };
-  const fallback = (why = 'card.term.only') => ({ ...card, terminalOnly: true, view: { title: copy(why) }, subject: text.cleanDisplay(request.toolName, SUBJECT_CHARS) });
+  const card = { id, sessionId: request.sessionId, kind, toolName: request.toolName, request, state: 'pending', outcome: undefined, client: undefined, t: idMs(id), large: undefined, opened: false, view: undefined, subject: '' };
+  const raw = () => {
+    const shown = headTail(JSON.stringify(request.toolInput, null, 2));
+    card.kind = 'permission';
+    card.subject = text.cleanDisplay(request.toolName, SUBJECT_CHARS);
+    card.large = shown.hidden ? { hidden: shown.hidden } : undefined;
+    card.view = { title: copy('card.raw.title'), input: shown.shown, fields: [], partial: false, canOpen: true, risks: [], options: RAW_OPTIONS };
+    return card;
+  };
   if (kind === 'permission') {
     const body = permissionBody(request, folders);
-    if (!body) return fallback('card.too.large');
+    card.large = body.large;
     card.subject = text.cleanDisplay(body.input, SUBJECT_CHARS);
-    card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };
+    card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit || body.large !== undefined, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };
     return card;
   }
   if (kind === 'question') {
     const questions = normalizeQuestions(request.toolInput);
-    if (!questions) return fallback();
+    if (!questions) return raw();
     card.questions = questions;
     card.subject = text.cleanDisplay(questions[0].question, SUBJECT_CHARS);
     card.view = { title: text.cleanDisplay(questions[0].header || questions[0].question, TITLE_CHARS), questions };
     return card;
   }
   const plan = typeof request.toolInput.plan === 'string' ? request.toolInput.plan : '';
-  if (!plan) return fallback();
-  if (plan.length > MAX_INPUT_CHARS) return fallback('card.too.large');
+  if (!plan) return raw();
   const steps = countSteps(plan);
   const all = lines(plan);
+  if (plan.length > MAX_INPUT_CHARS) card.large = { hidden: Math.max(1, plan.length - all.slice(0, PLAN_LINES).reduce((n, l) => n + l.length, 0)) };
   const title = steps === undefined ? copy('card.plan.title') : `${copy('card.plan.title')} · ${copy('card.plan.steps', { n: steps })}`;
   card.subject = text.cleanDisplay(all.find((l) => l.trim()) || '', SUBJECT_CHARS);
   card.view = { title, plan: { rows: all.slice(0, PLAN_LINES), more: Math.max(0, all.length - PLAN_LINES) } };
   return card;
 }
+
+/** True when `choice` of `card` grants something that the user could not read in full: a large card whose full text was not opened yet. */
+const grantLocked = (card, choice) => card.large !== undefined && !card.opened && GRANTS.includes(choice);
 
 const OUTCOME_COPY = Object.freeze({
   once: 'card.state.once', session: 'card.state.session', no: 'card.state.no', tell: 'card.state.tell', skip: 'card.state.no',
@@ -202,12 +256,18 @@ function outcomeText(card) {
   if (card.state === 'answered') return copy(OUTCOME_COPY[card.outcome] || 'card.state.answer');
   if (card.state === 'elsewhere') return copy('card.state.elsewhere', { client: card.client });
   if (card.state === 'expired') return copy('card.state.expired');
+  if (card.state === 'stale') return copy('card.state.stale');
+  if (card.state === 'gone') return copy('card.state.gone');
   return undefined;
 }
 
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
-  const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, terminalOnly: card.terminalOnly, ...card.view };
+  const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
+  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
+  if (card.large) {
+    out.large = { hidden: card.large.hidden, text: copy('card.large.hidden', { n: card.large.hidden }), locked: !card.opened };
+  }
   const line = outcomeText(card);
   if (line) out.outcome = line;
   if (card.resolvedAt) out.resolvedAt = card.resolvedAt;
@@ -248,11 +308,17 @@ function parsePicks(picks, others) {
 const outcomeOf = (kind, answer) => (kind === 'question' ? (answer.skip === true ? 'skip' : 'answer') : answer.choice);
 
 const MOVES = Object.freeze({
-  sending: ['pending', 'notSent'],
+  sending: ['pending', 'notSent', 'unconfirmed'],
   notSent: ['sending'],
-  answered: ['pending', 'sending', 'notSent'],
+  pending: ['checking'],
+  checking: ['pending', 'unconfirmed', 'sending'],
+  unconfirmed: ['sending', 'checking'],
+  answered: ['pending', 'sending', 'notSent', 'unconfirmed'],
   elsewhere: ['pending', 'sending', 'notSent'],
-  expired: ['pending', 'sending', 'notSent'],
+  expired: ['pending', 'sending', 'notSent', 'unconfirmed'],
+  // A card of the key route (source 'waiting') whose prompt is no longer open: `stale` (gone, nobody's answer seen) or `gone` (its call has a result).
+  stale: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
+  gone: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
 });
 
 /** The cards of one session. A resolved card never becomes pending again (FC-CRD-09). */
@@ -280,7 +346,7 @@ class CardStore {
     return [...this.cards.values()].sort((a, b) => a.t - b.t);
   }
 
-  /** Cards waiting for an answer here (pending, sending or not sent), oldest first; a terminal-only card counts too. */
+  /** Cards waiting for an answer here (pending, sending or not sent), oldest first. */
   pending() {
     return this.all().filter((c) => PENDING_STATES.includes(c.state));
   }
@@ -306,6 +372,14 @@ class CardStore {
     return this.move(id, 'expired');
   }
 
+  stale(id) {
+    return this.move(id, 'stale');
+  }
+
+  gone(id) {
+    return this.move(id, 'gone');
+  }
+
   /** The oldest card still pending (not sending) for `tool` that began before `beforeMs`. */
   oldestOpen(tool, beforeMs) {
     return this.all().find((c) => c.state === 'pending' && c.toolName === tool && c.t <= beforeMs);
@@ -313,5 +387,5 @@ class CardStore {
 }
 
 module.exports = {
-  MAX_INPUT_CHARS, PENDING_STATES, idMs, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
+  MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

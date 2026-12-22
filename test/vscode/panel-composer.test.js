@@ -728,7 +728,7 @@ test('a send into a waiting session: the panel shows the waiting strip with the 
     panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
     await waitFor(() => notices(panel).length > 0, 'the note');
     const strip = panel.got('composer.notice')[0];
-    assert.deepEqual([strip.text, strip.tone, strip.action], ['Answer the request first', 'wait', 'terminal']);
+    assert.deepEqual([strip.text, strip.tone, strip.action], ['Answer the request first', 'wait', undefined]);
     assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
     assert.equal(t.fake.state.messages.length, 0, 'visible panel: no host notification');
     assert.equal(input.calls.reveal.length, 0);

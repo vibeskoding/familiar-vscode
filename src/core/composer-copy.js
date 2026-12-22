@@ -99,7 +99,6 @@ const COPY = Object.freeze({
   'cmp.mention.aria': 'Project files',
   'cmp.image': 'Image {n}',
   'addDir.queued': 'The folder will be added when the current turn ends',
-  'addDir.wait': 'Waiting for you to trust this folder in the terminal',
   'addDir.done': 'Folder added: {path}',
 
   'mode.default': 'Ask first',

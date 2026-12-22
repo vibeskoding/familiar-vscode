@@ -1,16 +1,14 @@
 'use strict';
-// The cards of the Familiar chat panel (epic E5): approval, question and plan cards for the sessions the panel starts. A session started
-// with the settings file of `sessionSettings` runs the approval hook (media/hook); the hook waits for the answer this class writes into
-// the session's spool folder. The panel owns no decision: it builds each one from the request the hook stored, and the page only sends
-// a choice. Two rules keep the terminal usable: a request nobody here can answer is cancelled at once (the CLI's own dialog stays), and a
-// folder with no fresh lease is never waited on (the hook is fail-open). Cards of a session that was not started through the panel do not
-// exist; the page says "approvals appear in the terminal" for those, and "no approvals needed" in bypassPermissions.
-// Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab.
-// No synchronous disk call (audit B4, 2026-12-22): folders, the bind files and the spool are read and written with `fs.promises`; a tab whose
-// spool is still being found or started shows the terminal notice until it runs (`Rec.ready()` resolves then).
-const fsp = require('fs').promises;
-// A one-shot that is cleared the moment it is no longer needed and holds nothing open (not one of the panel's clocks).
-const nodeTimers = require('timers');
+// The cards of the Familiar chat panel (epic E5): approval, question and plan cards. Every session that runs the approval hook (media/hook) writes
+// its requests into ONE spool folder shared by all windows (E5b B7); this class listens to it for its window, routes each request to the tab of
+// the request's session by the session id inside it, and writes the signed decision the hook prints. A request whose session has no tab here
+// is kept until a tab for that session opens (the hook waits for a window, see media/hook), so a request that arrived while the tab was closed
+// or the page was rebuilt becomes a card when the tab is ready. The hook is installed per session (`sessionSettings`, Familiar's own file) or,
+// with the owner's consent, once for every session (src/core/hook-install.js). The panel owns no decision: it builds each one from the request
+// the hook stored, and the page only sends a choice. A session that no hook covers shows the notice "approvals appear once you allow Familiar".
+// Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab, and the
+// requests of sessions with no tab (each is a live hook that waits; none is dropped).
+const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const card = require('../core/card-model');
@@ -18,8 +16,10 @@ const cardProtocol = require('../core/card-protocol');
 const hook = require('../core/hook-protocol');
 const { HookSpool, ensureFolder } = require('../core/hook-spool');
 const hookSettings = require('../core/hook-settings');
+const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
+const { WaitingCards } = require('./panel-waiting');
 
 /** A decision that is not consumed by the hook within this time leaves the card "Not sent" with Retry (FC-CRD-09). */
 const SEND_TIMEOUT_MS = 10000;
@@ -28,48 +28,41 @@ const GONE_GRACE_MS = 1000;
 /** Spool folders and settings files untouched for this long belong to sessions that are gone. */
 const STALE_FOLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
-/** The first card state of a tab waits this long for the spool folder to be found and started (a local folder takes a few ms). */
-const READY_WAIT_MS = 200;
-const NOOP = () => {};
 const BYPASS = 'bypassPermissions';
 const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'no', 'tell']);
 const PLAN_CHOICES = Object.freeze(['approve', 'revise']);
 const CLIENT = Object.freeze({ terminal: 'card.client.terminal', window: 'card.client.window' });
 
-/** One open tab's cards: its spool (when the session was started with the hook), its store and its timers. */
+/** One open tab's cards: its store, its mode and its timers. */
 class Rec {
   constructor(entry, now) {
     this.entry = entry;
-    this.spool = undefined;
     this.store = new card.CardStore({ now });
     this.sessionId = entry.state.sessionId;
     this.mode = undefined;
     this.added = new Set();
     this.timers = new Map();
     this.cancelled = new Set();
-    this.notice = 'terminal';
-    this.finding = undefined;
-    this.findAgain = false;
-    this.starting = undefined;
-  }
-
-  /** Resolves when the spool folder has been looked for and, when there is one, the spool has started (or failed to). */
-  async ready() {
-    while (this.finding) await this.finding;
-    if (this.starting) await this.starting;
+    this.notice = 'hookoff';
   }
 }
 
 class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
-   * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook. Seams:
-   * `openTerminal(sessionId)`, `openPlan(markdown)`, `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
+   * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook; its two programs are
+   * copied into `<storage>/hook/bin` and run from there, so a running session keeps its hook when the extension updates. `keys` is the key
+   * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
+   * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
+   * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests). `answers` is `{ gateway, records(sessionId),
+   * enabled() }` of the key route (panel-waiting.js); without it only hook cards exist.
    */
-  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {} }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {}, answers }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
+    this.signer = keys ? spoolAuth.signerOf(keys) : undefined;
+    this.windowId = `w${process.pid}`;
     this.life = life;
     this.openTerminal = openTerminal || (() => undefined);
     this.openPlan = openPlan;
@@ -77,8 +70,16 @@ class PanelCards {
     this.now = now;
     this.spoolOptions = spoolOptions;
     this.recs = new Map();
-    this.bound = new Map();
+    this.spool = undefined;
+    this.starting = undefined;
+    /** Resolves when the start-up work of `register` (old files swept, hook programs copied, the spool listening) is done. */
+    this.ready = Promise.resolve();
+    /** Requests whose session has no tab in this window (yet), by card id: `{ id, request, digest, stamp }`. */
+    this.unclaimed = new Map();
+    /** True when the owner consented to the hook in the user settings: every session has it, so none needs its own settings file. */
+    this.userHook = false;
     this.subscription = undefined;
+    this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
   /** Everything of the cards lives under one folder of the extension's own storage. */
@@ -99,6 +100,44 @@ class PanelCards {
     return path.join(this.root, 'settings');
   }
 
+  /** The one spool folder every hook of this editor profile writes to and every window listens to. */
+  get sharedDir() {
+    return path.join(this.spoolRoot, 'shared');
+  }
+
+  /** The copy of the hook programs that sessions run (see the constructor). */
+  get binDir() {
+    return path.join(this.root, 'bin');
+  }
+
+  /** The key pair that signs decisions arrived (after the host read its secret storage): the cards of the open tabs start. */
+  setKeys(keys) {
+    this.signer = spoolAuth.signerOf(keys);
+    this.ready = this.ready.then(() => this.startSpool()).then(() => {
+      for (const entry of this.panels.entries.values()) this.refresh(entry);
+    });
+    return this.ready;
+  }
+
+  /** The user-scope hook is (or is no longer) installed: new sessions then start without their own settings file, and every tab is covered. */
+  setUserHook(installed) {
+    this.userHook = installed === true;
+    for (const entry of this.panels.entries.values()) this.refresh(entry);
+  }
+
+  /** Copy the two hook programs into `binDir` when they differ (once at activation, with async fs, never on the request path). */
+  async syncHookFiles() {
+    await ensureFolder(this.root);
+    await ensureFolder(this.binDir);
+    for (const name of [hookSettings.NODE_HOOK, hookSettings.SH_HOOK]) {
+      const from = path.join(this.hookDir, name);
+      const to = path.join(this.binDir, name);
+      const body = await fs.promises.readFile(from);
+      const same = await fs.promises.readFile(to).then((had) => body.equals(had), () => false);
+      if (!same) await fs.promises.writeFile(to, body, { mode: 0o600 });
+    }
+  }
+
   /** Add the handlers of the `card.*` messages to the router, and follow the folders a session gets added. */
   register(router) {
     router
@@ -111,45 +150,55 @@ class PanelCards {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
       });
     }
-    if (this.storageDir) this.sweepOld().catch(NOOP);
+    if (this.storageDir) this.ready = this.prepare();
     return this;
+  }
+
+  /** The start-up work: sweep old files, copy the hook programs, start listening. A failure leaves the terminal dialogs as they are. */
+  async prepare() {
+    await this.sweepOld();
+    await this.syncHookFiles().catch(() => {
+      // The programs could not be copied: sessions started later get no hook.
+    });
+    await this.startSpool();
   }
 
   // ---------- starting a session with the hook ----------
 
   /**
    * The settings file that puts the approval hook into the one session `key` (its session id when known, else its draft id), and the CLI
-   * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched.
+   * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched. When the hook
+   * is installed for every session (`setUserHook`), the session already has it and gets no file: `{ file: undefined, args: [], spoolDir }`.
    */
   async sessionSettings(key) {
-    if (!this.storageDir) throw new Error('the approval cards are not available');
+    if (!this.storageDir || !this.signer) throw new Error('the approval cards are not available');
     if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the session key must be letters, digits, underscore and dash');
-    const spoolDir = path.join(this.spoolRoot, key);
+    const spoolDir = this.sharedDir;
     for (const dir of [this.root, this.spoolRoot, spoolDir]) await ensureFolder(dir);
-    const file = hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.hookDir });
-    const opened = [...this.panels.entries.values()].filter((entry) => entry.state.sessionId === key || entry.state.draftId === key);
-    for (const entry of opened) this.refresh(entry);
-    for (const entry of opened) {
-      const rec = this.recs.get(entry.key);
-      if (rec) await rec.ready();
+    if (this.userHook) return { file: undefined, args: [], spoolDir };
+    const file = await hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.binDir, publicKey: this.signer.publicKey });
+    for (const entry of this.panels.entries.values()) {
+      if (entry.state.sessionId !== key && entry.state.draftId !== key) continue;
+      const rec = this.attach(entry);
+      rec.covered = true;
+      this.refresh(entry);
     }
     return { file, args: hookSettings.settingsArgs(file), spoolDir };
   }
 
-  /** Remove spool folders, settings files and bind files of sessions that are gone (older than STALE_FOLDER_MS). */
   async sweepOld() {
     for (const root of [this.spoolRoot, this.settingsRoot, this.bindRoot]) {
       let names = [];
       try {
-        names = await fsp.readdir(root);
+        names = await fs.promises.readdir(root);
       } catch {
         continue;
       }
       for (const name of names) {
         const target = path.join(root, name);
         try {
-          if (!KEY.test(name.replace(/\.json$/, '')) || this.now() - (await fsp.lstat(target)).mtimeMs < STALE_FOLDER_MS) continue;
-          await fsp.rm(target, { recursive: true, force: true });
+          if (name === 'shared' || !KEY.test(name.replace(/\.json$/, '')) || this.now() - (await fs.promises.lstat(target)).mtimeMs < STALE_FOLDER_MS) continue;
+          await fs.promises.rm(target, { recursive: true, force: true });
         } catch {
           // Not removable now: the next start tries again.
         }
@@ -159,126 +208,147 @@ class PanelCards {
 
   // ---------- tabs ----------
 
-  /** The spool folder of `entry`'s session, when one was made for it (by `sessionSettings`); undefined otherwise. */
-  async spoolDirOf(entry) {
-    if (!this.storageDir) return undefined;
+  /** True when a settings file of Familiar exists for one of the keys of `entry`'s session (started through the panel, even before a reload). */
+  async hasSettingsFile(entry) {
+    if (!this.storageDir) return false;
     for (const key of [entry.state.sessionId, entry.state.draftId, await this.boundKey(entry.state.sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
-      const dir = path.join(this.spoolRoot, key);
-      try {
-        if ((await fsp.lstat(dir)).isDirectory()) return dir;
-      } catch {
-        // No folder for this key.
-      }
+      if (await fs.promises.access(path.join(this.settingsRoot, `${key}.json`)).then(() => true, () => false)) return true;
     }
-    return undefined;
+    return false;
   }
 
-  /** The spool folder key that `adopt` linked to `sessionId`, or undefined. One small read, then remembered. */
+  /** The settings key that `adopt` linked to `sessionId`, or undefined. O(1): one small read. */
   async boundKey(sessionId) {
     if (typeof sessionId !== 'string' || !KEY.test(sessionId)) return undefined;
-    if (this.bound.has(sessionId)) return this.bound.get(sessionId);
     try {
-      const key = (await fsp.readFile(path.join(this.bindRoot, sessionId), 'utf8')).trim();
-      if (!KEY.test(key)) return undefined;
-      this.bound.set(sessionId, key);
-      return key;
+      const key = (await fs.promises.readFile(path.join(this.bindRoot, sessionId), 'utf8')).trim();
+      return KEY.test(key) ? key : undefined;
     } catch {
       return undefined;
     }
   }
 
   /**
-   * A draft tab became the tab of its session (the CLI picks the session id, so the folder made for the draft is linked to it, and the link
-   * survives a window reload). The record and the spool of the draft stay; they move to the tab's new key.
+   * A draft tab became the tab of its session (the CLI picks the session id, so the settings made for the draft are linked to it, and the link
+   * survives a window reload). The record of the draft moves to the tab's new key at once; the link is written after.
    */
-  adopt(entry, oldKey, launchKey) {
-    const sessionId = entry.state.sessionId;
-    if (this.storageDir && KEY.test(sessionId || '') && KEY.test(launchKey || '')) {
-      this.bound.set(sessionId, launchKey);
-      ensureFolder(this.bindRoot).then(() => fsp.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 })).catch(NOOP);
-    }
+  async adopt(entry, oldKey, launchKey) {
     const rec = this.recs.get(oldKey);
     if (rec) {
       this.recs.delete(oldKey);
       this.recs.set(entry.key, rec);
     }
+    const sessionId = entry.state.sessionId;
+    if (this.storageDir && KEY.test(sessionId || '') && KEY.test(launchKey || '')) {
+      try {
+        await ensureFolder(this.bindRoot);
+        await fs.promises.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
+        if (rec) rec.covered = true;
+      } catch {
+        // No link: after a reload this tab shows "approvals appear once you allow Familiar" until a request arrives; nothing else is lost.
+      }
+    }
     this.refresh(entry);
   }
 
-  /** The record of `entry`; its spool starts, a moment later, the first time a folder exists for its session. */
+  /** The record of `entry`; the requests waiting for its session are claimed when the session id is known. */
   attach(entry) {
     let rec = this.recs.get(entry.key);
     if (!rec) {
       rec = new Rec(entry, this.now);
+      rec.covered = false;
       this.recs.set(entry.key, rec);
     }
-    if (!rec.spool) this.find(rec, entry);
+    if (!rec.sessionId && entry.state.sessionId) rec.sessionId = entry.state.sessionId;
+    this.claim(rec);
     return rec;
   }
 
-  /** Look for the spool folder of `entry` (one look at a time; a call during a look asks for one more), and start the spool when there is one. */
-  find(rec, entry) {
-    if (rec.finding) {
-      rec.findAgain = true;
+  /** Start listening to the shared spool for this window (once the signing key is known). An unsafe folder is not used: sessions keep their terminal dialogs. */
+  async startSpool() {
+    if (this.spool || !this.storageDir || !this.signer) return;
+    if (this.starting) {
+      await this.starting;
       return;
     }
-    rec.finding = (async () => {
-      do {
-        rec.findAgain = false;
-        const dir = await this.spoolDirOf(entry);
-        if (dir && !rec.spool && this.recs.get(entry.key) === rec) this.startSpool(rec, dir);
-      } while (rec.findAgain && !rec.spool);
-    })().catch(NOOP).finally(() => { rec.finding = undefined; });
-  }
-
-  startSpool(rec, dir) {
-    const spool = new HookSpool(dir, {
-      onRequest: (found) => this.onRequest(rec, found),
-      onResolved: (id) => this.onResolved(rec, id),
-      onEvent: (event) => this.onEvent(rec, event),
+    const spool = new HookSpool(this.sharedDir, {
+      onRequest: (found) => this.onRequest(found),
+      onResolved: (id) => this.onResolved(id),
+      onEvent: (event) => this.onEvent(event),
+      signer: this.signer,
+      windowId: this.windowId,
       ...this.spoolOptions,
     });
-    rec.spool = spool;
-    rec.starting = spool.start().then(() => this.syncNotice(rec), () => {
-      // An unsafe folder is not used: the session keeps its terminal dialogs.
-      if (rec.spool === spool) rec.spool = undefined;
-      spool.stop().catch(NOOP);
-      this.syncNotice(rec);
+    this.starting = (async () => {
+      try {
+        for (const dir of [this.root, this.spoolRoot]) await ensureFolder(dir);
+        await spool.start();
+        this.spool = spool;
+      } catch {
+        await spool.stop();
+      }
+    })().finally(() => {
+      this.starting = undefined;
     });
+    await this.starting;
+  }
+
+  /** The record of the tab whose session is `sessionId`, or undefined. O(open tabs). */
+  recOfSession(sessionId) {
+    if (typeof sessionId !== 'string') return undefined;
+    const wanted = sessionId.toLowerCase();
+    for (const rec of this.recs.values()) if (typeof rec.sessionId === 'string' && rec.sessionId.toLowerCase() === wanted) return rec;
+    return undefined;
+  }
+
+  /** The record that holds card `id`, or undefined. */
+  recOfCard(id) {
+    for (const rec of this.recs.values()) if (rec.store.get(id)) return rec;
+    return undefined;
+  }
+
+  /** Give `rec` the kept requests of its session: a tab that opened after the request, or a page that was rebuilt, still gets the card. */
+  claim(rec) {
+    if (!this.unclaimed.size || !rec.sessionId) return;
+    for (const [id, found] of this.unclaimed) {
+      if (found.request.sessionId !== rec.sessionId.toLowerCase()) continue;
+      this.unclaimed.delete(id);
+      this.deliver(rec, found);
+    }
   }
 
   noticeOf(rec) {
     if (rec.mode === BYPASS) return 'bypass';
-    return rec.spool ? 'none' : 'terminal';
+    return this.userHook || rec.covered ? 'none' : 'hookoff';
   }
 
   /** The page is ready (again): its list starts empty, so send the notice and every card. */
   async onReady(entry) {
     const rec = this.attach(entry);
-    await this.readyWithin(rec);
-    if (entry.disposed || this.recs.get(entry.key) !== rec) return;
+    rec.covered = rec.covered || (await this.hasSettingsFile(entry));
+    if (rec.disposed) return;
     rec.notice = this.noticeOf(rec);
     this.panels.post(entry, panelProtocol.message('card.init', { notice: rec.notice }));
     for (const item of rec.store.all()) this.push(rec, item);
   }
 
-  /** Wait for the spool to be found and started, but not for longer than READY_WAIT_MS: a slow disk shows the terminal notice first, and the notice follows later. */
-  async readyWithin(rec) {
-    let handle;
-    const limit = new Promise((resolve) => { handle = nodeTimers.setTimeout(resolve, READY_WAIT_MS); });
-    try {
-      await Promise.race([rec.ready(), limit]);
-    } finally {
-      nodeTimers.clearTimeout(handle);
-    }
-  }
-
-  /** The views redrew (a session id or a folder may be known now): start a spool that has a folder, and refresh the notice. */
-  refresh(entry) {
+  /** The views redrew (a session id or a folder may be known now): claim the session's kept requests, refresh the notice, and give the key route the session's rows. */
+  refresh(entry, rows) {
     const rec = this.attach(entry);
-    if (!rec.sessionId && entry.state.sessionId) rec.sessionId = entry.state.sessionId;
     this.syncNotice(rec);
+    if (!rec.covered && !rec.checking) {
+      rec.checking = this.hasSettingsFile(entry).then((found) => {
+        rec.checking = undefined;
+        if (found && !rec.disposed) {
+          rec.covered = true;
+          this.syncNotice(rec);
+        }
+      }, () => {
+        rec.checking = undefined;
+      });
+    }
+    if (this.waiting && rows) this.waiting.consider(rec, rows);
   }
 
   syncNotice(rec) {
@@ -288,22 +358,34 @@ class PanelCards {
     this.panels.post(rec.entry, panelProtocol.message('card.notice', { notice }));
   }
 
-  /** The tab closed: every pending request is cancelled (its terminal dialog stays), the lease is taken away, the timers stop. */
+  /**
+   * The tab closed. Nothing is cancelled: a request still waiting for an answer goes back to the kept requests, so a tab that opens again for
+   * the session shows its card (the hook waits for a window, and the CLI's own dialog stays meanwhile). The timers stop.
+   */
   drop(entry) {
     const rec = this.recs.get(entry.key);
     if (!rec) return;
     this.recs.delete(entry.key);
-    for (const item of rec.store.pending()) if (!item.terminalOnly) this.cancel(rec, item.id);
+    rec.disposed = true;
+    for (const item of rec.store.pending()) {
+      if (item.source !== 'waiting' && (item.state === 'pending' || item.state === 'notSent')) this.unclaimed.set(item.id, { id: item.id, request: item.request, digest: item.digest, stamp: item.stamp });
+    }
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
-    if (rec.spool) rec.spool.stop().catch(NOOP);
   }
 
+  /** The window closes: the lease ends (a hook waits for another window for a while), and nothing is cancelled. Resolves when the last lease is written. */
   dispose() {
     if (this.subscription) this.subscription.dispose();
     this.subscription = undefined;
     for (const entry of [...this.panels.entries.values()]) this.drop(entry);
     this.recs.clear();
+    this.unclaimed.clear();
+    return this.ready.catch(() => {}).then(() => {
+      const spool = this.spool;
+      this.spool = undefined;
+      return spool ? spool.stop() : undefined;
+    });
   }
 
   noteFolder(sessionId, folder) {
@@ -320,44 +402,55 @@ class PanelCards {
     this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: card.present(item) }));
   }
 
-  cancel(rec, id) {
-    try {
-      rec.cancelled.add(id);
-      rec.spool.cancel(id).catch(NOOP);
-    } catch {
-      // The hook has gone already; its timeout or lease ends the wait.
-    }
+  /** Ask the hook of request `id` to stop waiting (its terminal dialog stays). `own` is the record that asked, for its own `cancelled` set. */
+  cancel(own, id) {
+    if (own) own.cancelled.add(id);
+    if (this.spool) this.spool.cancel(id).catch(() => {});
   }
 
-  onRequest(rec, found) {
+  /** A request file appeared: a card in the tab of its session, or kept until that tab exists. A request that is not valid is cancelled at once. */
+  onRequest(found) {
     if (!found.request) {
-      this.cancel(rec, found.id);
+      this.cancel(undefined, found.id);
       return;
     }
+    const rec = this.recOfSession(found.request.sessionId);
+    if (rec) this.deliver(rec, found);
+    else this.unclaimed.set(found.id, found);
+  }
+
+  /** Twin of a request: the same tool with the same input already waiting in this tab (the hook runs twice for a session that has both the user-scope hook and its own settings file). */
+  twinOf(rec, item) {
+    return rec.store.pending().find((c) => c.source !== 'waiting' && c.id !== item.id && c.state === 'pending' && c.toolName === item.toolName && c.inputDigest === item.inputDigest);
+  }
+
+  deliver(rec, found) {
     const { request } = found;
-    if (rec.sessionId && rec.sessionId !== request.sessionId) {
-      this.cancel(rec, found.id);
-      return;
-    }
-    rec.sessionId = request.sessionId;
     if (request.mode) rec.mode = request.mode;
     const item = card.build({ id: found.id, request, folders: this.foldersOf(rec, request) });
+    item.digest = found.digest;
+    item.stamp = found.stamp;
+    item.inputDigest = spoolAuth.digestOf(JSON.stringify(request.toolInput));
+    const twin = this.twinOf(rec, item);
+    if (twin) {
+      this.cancel(rec, found.id);
+      return;
+    }
     rec.store.add(item);
-    if (item.terminalOnly) this.cancel(rec, found.id);
     this.push(rec, item);
     this.syncNotice(rec);
     this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.cardPending, { sessionId: request.sessionId, id: found.id }));
   }
 
   /** A request file is gone: the card of a decision we wrote reads Answered when the hook took it, else the hook's own end event decides. */
-  onResolved(rec, id) {
-    const item = rec.store.get(id);
-    if (!item || item.terminalOnly) return;
-    if (item.state === 'sending' && rec.spool.wrote(id)) {
-      // A decision file still there means the hook never took it; gone means it did. Asked without blocking.
-      fsp.access(rec.spool.paths.dec(id)).then(() => true, () => false).then((untaken) => {
-        if (this.recs.get(rec.entry.key) === rec) this.finish(rec, id, untaken ? () => rec.store.expired(id) : () => rec.store.answered(id, item.pendingOutcome));
-      });
+  async onResolved(id) {
+    this.unclaimed.delete(id);
+    const rec = this.recOfCard(id);
+    const item = rec && rec.store.get(id);
+    if (!item) return;
+    if (item.state === 'sending' && this.spool.wrote(id)) {
+      const taken = await fs.promises.access(this.spool.paths.dec(id)).then(() => false, () => true);
+      this.finish(rec, id, taken ? () => rec.store.answered(id, item.pendingOutcome) : () => rec.store.expired(id));
       return;
     }
     const timer = this.life.setTimeout(() => {
@@ -377,20 +470,26 @@ class PanelCards {
     if (moved) this.push(rec, moved);
   }
 
-  onEvent(rec, event) {
-    if (event.session && !rec.sessionId) rec.sessionId = event.session;
-    if (event.session && rec.sessionId && event.session !== rec.sessionId) return;
+  /** One line of the shared events file: a hook ended (routed by its card id) or a session's state changed (routed by its session id). */
+  onEvent(event) {
+    if (event.what === 'end' && event.id !== '-') {
+      this.unclaimed.delete(event.id);
+      const rec = this.recOfCard(event.id);
+      if (rec) this.onEnd(rec, event);
+      return;
+    }
+    const rec = this.recOfSession(event.session);
+    if (!rec) return;
     if (event.mode) rec.mode = event.mode;
     this.syncNotice(rec);
-    if (event.what === 'end' && event.id !== '-') this.onEnd(rec, event);
-    else if (event.what === 'state') this.onState(rec, event);
+    if (event.what === 'state') this.onState(rec, event);
   }
 
   /** The hook ended: why decides the card's line. */
   onEnd(rec, event) {
     const item = rec.store.get(event.id);
-    if (!item || item.terminalOnly) return;
-    const ours = item.state === 'sending' && rec.spool.wrote(item.id);
+    if (!item) return;
+    const ours = item.state === 'sending' && this.spool.wrote(item.id);
     if (event.reason === 'decided') this.finish(rec, item.id, () => (ours ? rec.store.answered(item.id, item.pendingOutcome) : rec.store.elsewhere(item.id, copyTable.copy(CLIENT.window))));
     else if (event.reason === 'cancelled' && rec.cancelled.has(item.id)) return;
     else this.finish(rec, item.id, () => rec.store.expired(item.id));
@@ -406,7 +505,7 @@ class PanelCards {
       }
     } else if (event.ev === 'Stop' || event.ev === 'Interrupt' || event.ev === 'PermissionDenied') {
       for (const open of rec.store.pending()) {
-        if (open.terminalOnly || open.state !== 'pending') continue;
+        if (open.state !== 'pending' || open.source === 'waiting') continue;
         this.cancel(rec, open.id);
         this.finish(rec, open.id, () => rec.store.expired(open.id));
       }
@@ -436,27 +535,35 @@ class PanelCards {
   /** A choice from a card: build the decision from the stored request, write it once, and wait for the hook to take it. */
   answer(entry, msg) {
     const rec = this.recOf(entry);
-    const item = rec && rec.spool && rec.store.get(msg.id);
-    if (!item || item.terminalOnly || item.state !== 'pending') return;
+    const waiting = rec && this.waiting && rec.store.get(msg.id);
+    if (waiting && waiting.source === 'waiting') return this.waiting.answer(rec, waiting, msg);
+    const item = rec && this.spool && rec.store.get(msg.id);
+    if (!item || item.state !== 'pending' || item.source === 'waiting' || card.grantLocked(item, msg.choice)) return undefined;
     const answer = this.answerOf(item, msg);
     const decision = answer && hook.buildDecision(item.kind, item.request, answer);
-    if (!decision) return;
+    if (!decision) return undefined;
     item.pendingDecision = decision;
     item.pendingOutcome = card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
     return this.write(rec, item);
   }
 
-  /** Write the decision. Of two writers only one wins; this one losing means another client answered. */
+  /**
+   * Write the decision. Of two writers only one wins; this one losing means another client answered. A request file that is no longer the
+   * one that was shown (replaced or gone) is never answered: the card expires and the hook is told to stop waiting.
+   */
   async write(rec, item) {
     let result;
     try {
-      result = await rec.spool.answer(item.id, item.pendingDecision);
-    } catch {
-      if (this.recs.get(rec.entry.key) === rec) this.notSent(rec, item.id);
+      result = await this.spool.answer(item.id, item.pendingDecision, item.digest, item.stamp);
+    } catch (e) {
+      if (e && e.code === 'CHANGED') {
+        this.cancel(rec, item.id);
+        this.finish(rec, item.id, () => rec.store.expired(item.id));
+      } else this.notSent(rec, item.id);
       return;
     }
-    if (this.recs.get(rec.entry.key) !== rec) return;
+    if (rec.disposed) return;
     if (result === 'lost') {
       this.finish(rec, item.id, () => rec.store.elsewhere(item.id, copyTable.copy(CLIENT.window)));
       return;
@@ -480,11 +587,16 @@ class PanelCards {
   /** Retry sends the same answer once more; if the request was answered elsewhere meanwhile, the card says so. */
   retry(entry, msg) {
     const rec = this.recOf(entry);
-    const item = rec && rec.spool && rec.store.get(msg.id);
-    if (!item || item.state !== 'notSent' || !item.pendingDecision) return;
+    const waiting = rec && this.waiting && rec.store.get(msg.id);
+    if (waiting && waiting.source === 'waiting') return this.waiting.retry(rec, waiting);
+    const item = rec && this.spool && rec.store.get(msg.id);
+    if (!item || item.state !== 'notSent' || !item.pendingDecision) return undefined;
     this.push(rec, rec.store.move(item.id, 'sending'));
-    if (rec.spool.wrote(item.id)) this.armSend(rec, item.id);
-    else return this.write(rec, item);
+    if (this.spool.wrote(item.id)) {
+      this.armSend(rec, item.id);
+      return undefined;
+    }
+    return this.write(rec, item);
   }
 
   terminal(entry, msg) {
@@ -495,14 +607,25 @@ class PanelCards {
     return this.openTerminal(rec.sessionId);
   }
 
-  /** "Open plan" and "Open in editor": the whole text of a plan, or the whole change of an edit request, in an editor tab. Both are built from the stored request. */
+  /**
+   * "Open plan", "Open in editor" and "Open full text": the whole text of a plan, of an edit request or of any request, in an editor tab. Built
+   * from the stored request. Opening the text of a large card unlocks its grants (the user can now read all of it) and the card is redrawn.
+   */
   open(entry, msg) {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(msg.id);
     if (!item) return undefined;
-    if (item.kind === 'plan' && typeof item.request.toolInput.plan === 'string') return this.openPlan(item.request.toolInput.plan);
-    if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(item.toolName)) return this.openText(card.editDocument(item.toolName, item.request.toolInput));
-    return undefined;
+    const { toolName, toolInput } = item.request;
+    let shown;
+    if (item.kind === 'plan' && typeof toolInput.plan === 'string') shown = this.openPlan(toolInput.plan);
+    else if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(toolName)) shown = this.openText(card.editDocument(toolName, toolInput));
+    else if (item.kind === 'permission' && item.view.canOpen) shown = this.openText(card.requestDocument(toolName, toolInput));
+    else return undefined;
+    if (item.large && !item.opened) {
+      item.opened = true;
+      if (item.state === 'pending') this.push(rec, item);
+    }
+    return shown;
   }
 }
 

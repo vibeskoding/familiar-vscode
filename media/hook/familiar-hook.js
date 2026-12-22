@@ -1,27 +1,45 @@
 #!/usr/bin/env node
 'use strict';
-// Familiar approval hook, Node version: the same protocol as familiar-hook.sh (described in src/core/hook-protocol.js), for Windows
-// and for machines whose shell lacks `date +%N` or a fractional `sleep`. Node built-ins only, no dependency.
-// usage: node familiar-hook.js <EventName>        env: FAMILIAR_SPOOL (spool folder)  FAMILIAR_WAIT (seconds to wait, default 45)
+// Familiar approval hook, Node version (the protocol is described in src/core/hook-protocol.js). Node built-ins only, no dependency.
+// usage: node familiar-hook.js <EventName> <spool folder> [<public key> [<seconds to wait> [<seconds of patience with no window>]]]
 //
-// FAIL-OPEN: on every error, and whenever there is no fresh lease, this exits 0 with no output, so the CLI shows its own dialog in
-// the terminal. Only PermissionRequest ever waits; every other event only appends one metadata line.
+// The spool folder and the public key arrive as arguments, never through the environment: a session's own shell sees its environment, and
+// a hook that took the folder from there could be fed a decision by that shell. A decision is printed only when its signature verifies
+// under the public key (src/core/spool-auth.js); the private key stays in the extension host.
+//
+// FAIL-OPEN: on every error, with no usable lease, and for a decision that does not verify, this exits 0 with no output, so the CLI shows its
+// own dialog in the terminal. Only PermissionRequest ever waits; every other event only appends one metadata line.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
-const MAX_REQUEST = 262144;
+const MAX_REQUEST = 64 * 1024 * 1024;
 const MAX_DECISION = 65536;
 const POLL_MS = 50;
 const LEASE_CHECK_EVERY = 20;
-const DEFAULT_WAIT_S = 45;
+/** How long one request waits for an answer. The CLI shows its own dialog meanwhile, so waiting costs the terminal user nothing. */
+const DEFAULT_WAIT_S = 600;
+/** A request that finds no window listening still waits when one was listening this recently (a window reload takes seconds). */
+const RECENT_S = 120;
+/** While no window listens, the wait ends after this long (the window may come back: a reload, a reopened tab). */
+const DEFAULT_PATIENCE_S = 600;
 const DECISION_PREFIX = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"';
+const DOMAIN = 'familiar-decision-v2';
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SIGNATURE_B64 = /^[A-Za-z0-9+/]{86}==$/;
+const KEY_B64 = /^[A-Za-z0-9+/]{40,120}={0,2}$/;
 
 const kind = process.argv[2] || '';
-const spool = process.env.FAMILIAR_SPOOL || '';
-const waitS = /^\d{1,6}$/.test(process.env.FAMILIAR_WAIT || '') ? Number(process.env.FAMILIAR_WAIT) : DEFAULT_WAIT_S;
+const spool = process.argv[3] || '';
+const publicKey = process.argv[4] || '';
+const seconds = (arg, fallback) => (/^\d{1,6}$/.test(arg || '') ? Number(arg) : fallback);
+const waitS = seconds(process.argv[5], DEFAULT_WAIT_S);
+const patienceS = seconds(process.argv[6], DEFAULT_PATIENCE_S);
 const t0 = `${Date.now()}000000`;
+const parent = process.ppid;
 let id = '-';
+/** SHA-256 of the exact bytes written as the request file; the signed decision must name it. */
+let digest = '';
 
 /** Read all of stdin (at most `max` bytes are kept; the rest is drained), then call `done(buffer, truncated)`. */
 function readStdin(max, done) {
@@ -61,14 +79,30 @@ function folderOk() {
   }
 }
 
-function leaseFresh() {
+/** The expiry (epoch seconds) of every window lease in `lease/`: one small file per window, rewritten by that window while it listens. */
+function leaseExpiries() {
+  const out = [];
+  let names = [];
   try {
-    const text = fs.readFileSync(path.join(spool, 'lease'), 'utf8').trim();
-    return /^\d{1,15}$/.test(text) && Number(text) > Math.floor(Date.now() / 1000);
+    names = fs.readdirSync(path.join(spool, 'lease'));
   } catch {
-    return false;
+    return out;
   }
+  for (const name of names) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) continue;
+    try {
+      const text = fs.readFileSync(path.join(spool, 'lease', name), 'utf8').trim();
+      if (/^\d{1,15}$/.test(text)) out.push(Number(text));
+    } catch {
+      // A lease that is being replaced: the next look sees it.
+    }
+  }
+  return out;
 }
+
+const nowS = () => Math.floor(Date.now() / 1000);
+const leaseFresh = () => leaseExpiries().some((expiry) => expiry > nowS());
+const leaseRecent = () => leaseExpiries().some((expiry) => expiry > nowS() - RECENT_S);
 
 function state(buffer) {
   let payload = {};
@@ -79,7 +113,7 @@ function state(buffer) {
   }
   const extra = {};
   if (typeof payload.session_id === 'string' && SESSION_ID.test(payload.session_id)) extra.session = payload.session_id;
-  if (typeof payload.tool_name === 'string' && payload.tool_name.length <= 200) extra.tool = payload.tool_name;
+  if (typeof payload.tool_name === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(payload.tool_name)) extra.tool = payload.tool_name;
   if (typeof payload.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(payload.permission_mode)) extra.mode = payload.permission_mode;
   log('state', extra);
   quit();
@@ -93,7 +127,8 @@ function wait(buffer) {
   const cancel = path.join(spool, 'cancel', id);
   try {
     for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(spool, sub), { recursive: true });
-    fs.writeFileSync(tmp, buffer);
+    digest = crypto.createHash('sha256').update(buffer).digest('hex');
+    fs.writeFileSync(tmp, buffer, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmp, req);
   } catch {
     try {
@@ -124,6 +159,7 @@ function wait(buffer) {
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => end('term'));
   const deadline = Date.now() + waitS * 1000;
   let ticks = 0;
+  let leaseLostAt;
   timer = setInterval(() => {
     if (fs.existsSync(dec)) {
       const output = takeDecision(dec);
@@ -131,19 +167,45 @@ function wait(buffer) {
     }
     if (fs.existsSync(cancel)) return end('cancelled');
     ticks += 1;
-    if (ticks % LEASE_CHECK_EVERY === 0 && !leaseFresh()) return end('lease');
+    if (ticks % LEASE_CHECK_EVERY === 0) {
+      if (process.ppid !== parent) return end('term');
+      if (leaseFresh()) leaseLostAt = undefined;
+      else if (leaseLostAt === undefined) leaseLostAt = Date.now();
+      else if (Date.now() - leaseLostAt >= patienceS * 1000) return end('lease');
+    }
     if (Date.now() >= deadline) return end('timeout');
     return undefined;
   }, POLL_MS);
 }
 
-/** The decision file's text when it is a valid decision of at most MAX_DECISION bytes, else undefined (the hook then falls open). The file is removed. */
-function takeDecision(file) {
-  let text;
+/** True when `signature` is a valid signature of `text` for this request (its id and the digest of the bytes written) under the public key argument. Same message as src/core/spool-auth.js. */
+function verified(text, signature) {
+  if (!KEY_B64.test(publicKey) || !SIGNATURE_B64.test(signature)) return false;
   try {
-    if (fs.statSync(file).size <= MAX_DECISION) text = fs.readFileSync(file, 'utf8').trim();
+    const key = crypto.createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+    return crypto.verify(null, Buffer.from(`${DOMAIN}\n${id}\n${digest}\n${text}`, 'utf8'), key, Buffer.from(signature, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The decision text of the decision file when its first line is a valid signature of the rest, the rest starts with the fixed prefix, is at
+ * most MAX_DECISION bytes and is one of the two behaviours; else undefined (the hook then falls open). The file is removed.
+ */
+function takeDecision(file) {
+  let content;
+  try {
+    const st = fs.lstatSync(file);
+    const mine = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    if (st.isFile() && mine && st.size <= MAX_DECISION) content = fs.readFileSync(file, 'utf8');
     fs.unlinkSync(file);
-    const value = text && text.startsWith(DECISION_PREFIX) ? JSON.parse(text) : undefined;
+    if (!content) return undefined;
+    const at = content.indexOf('\n');
+    if (at < 0) return undefined;
+    const text = content.slice(at + 1).trim();
+    if (!verified(text, content.slice(0, at)) || !text.startsWith(DECISION_PREFIX)) return undefined;
+    const value = JSON.parse(text);
     const behavior = value && value.hookSpecificOutput && value.hookSpecificOutput.decision && value.hookSpecificOutput.decision.behavior;
     return behavior === 'allow' || behavior === 'deny' ? text : undefined;
   } catch {
@@ -155,10 +217,10 @@ process.on('uncaughtException', quit);
 if (!spool || !folderOk()) {
   readStdin(0, quit);
 } else if (kind !== 'PermissionRequest') {
-  readStdin(MAX_REQUEST, (buffer) => state(buffer));
-} else if (!leaseFresh()) {
+  // Log only while a window listens (or listened a moment ago): with no window the log would only grow.
+  readStdin(MAX_REQUEST, (buffer) => (leaseFresh() || leaseRecent() ? state(buffer) : quit()));
+} else if (!KEY_B64.test(publicKey) || !(leaseFresh() || leaseRecent())) {
   readStdin(0, quit);
 } else {
-  // A request too large to show as a card is not sent: the terminal dialog stays.
   readStdin(MAX_REQUEST, (buffer, truncated) => (truncated ? quit() : wait(buffer)));
 }

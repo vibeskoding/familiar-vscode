@@ -1075,6 +1075,12 @@
           "scope": "machine",
           "description": "Absolute path of the claude CLI, read from your user settings only (a workspace cannot set it). Empty: ~/.local/bin/claude when it exists, else claude on PATH."
         },
+        "familiar.cards.keyAnswers": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. Read from your user settings only (a workspace cannot set it)."
+        },
         "familiar.otherFolderOpen": {
           "type": "string",
           "enum": [

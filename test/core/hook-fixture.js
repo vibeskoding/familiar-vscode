@@ -5,21 +5,43 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('node:child_process');
 const { tempDir } = require('./helpers');
+const spoolAuth = require('../../src/core/spool-auth');
+const { HookSpool } = require('../../src/core/hook-spool');
 
 const HOOK_DIR = path.resolve(__dirname, '..', '..', 'media', 'hook');
 const SESSION = '11111111-1111-4111-8111-111111111111';
-const PROGRAMS = Object.freeze([
-  { name: 'node', command: process.execPath, file: path.join(HOOK_DIR, 'familiar-hook.js'), enabled: true },
-  { name: 'sh', command: '/bin/sh', file: path.join(HOOK_DIR, 'familiar-hook.sh'), enabled: process.platform !== 'win32' },
-]);
+const NODE = Object.freeze({ name: 'node', command: process.execPath, file: path.join(HOOK_DIR, 'familiar-hook.js'), enabled: true });
+const SH = Object.freeze({ name: 'sh', command: '/bin/sh', file: path.join(HOOK_DIR, 'familiar-hook.sh'), enabled: process.platform !== 'win32' });
+/** The two programs: node waits for a decision and logs; sh only logs. */
+const PROGRAMS = Object.freeze([NODE, SH]);
 
-/** A spool folder (mode 0700) with its three sub folders and, unless `lease` is false, a lease that expires in `lease` seconds. */
+/** A key pair for the signed decisions of a test (made once). */
+const KEYS = spoolAuth.generateKeys();
+const SIGNER = spoolAuth.signerOf(KEYS);
+
+/**
+ * A spool folder (mode 0700) with its sub folders and, unless `lease` is false, the lease of one window that expires in `lease` seconds
+ * (negative: expired that long ago).
+ */
 function makeSpool({ lease = 30 } = {}) {
   const dir = tempDir('test-hook-');
   fs.chmodSync(dir, 0o700);
-  for (const sub of ['req', 'dec', 'cancel']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
-  if (lease !== false) fs.writeFileSync(path.join(dir, 'lease'), `${Math.floor(Date.now() / 1000) + lease}\n`);
+  for (const sub of ['req', 'dec', 'cancel', 'lease']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
+  if (lease !== false) fs.writeFileSync(path.join(dir, 'lease', 'w1'), `${Math.floor(Date.now() / 1000) + lease}\n`);
   return dir;
+}
+
+/**
+ * The extension's side of `spool` for a test: a HookSpool that signs with the test keys and was not started (no lease, no timers). Use
+ * `readRequest(id)` then `answer(id, json, digest, stamp)`, as the host does, or `answerOf` for both.
+ */
+const writerOf = (spool, signer = SIGNER) => new HookSpool(spool, { signer, windowId: 'writer' });
+
+/** Read the request file once and answer it with `json`, as the host does (digest and stamp of what it read). Resolves 'written' or 'lost'. */
+async function answerOf(spool, id, json, signer = SIGNER) {
+  const writer = writerOf(spool, signer);
+  const found = await writer.readRequest(id);
+  return writer.answer(id, json, found.digest, found.stamp);
 }
 
 /** The JSON a PermissionRequest hook gets on stdin. */
@@ -32,13 +54,13 @@ const payload = (extra = {}) => JSON.stringify({
  * Run `program` for event `kind`. Resolves `{ code, signal, stdout, ms, child }` when it exits; `onStart(child)` runs right after the spawn
  * (to send a signal or write files while it waits). The child is killed after `limitMs` whatever happens.
  */
-function runHook(program, kind, { spool, stdin = '', env = {}, limitMs = 15000, onStart } = {}) {
+function runHook(program, kind, { spool, key = KEYS.publicKey, wait, patience, stdin = '', env = {}, limitMs = 15000, onStart } = {}) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    const childEnv = { ...process.env, ...env };
-    delete childEnv.FAMILIAR_SPOOL;
-    if (spool !== undefined) childEnv.FAMILIAR_SPOOL = spool;
-    const child = spawn(program.command, [program.file, kind], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], timeout: limitMs, killSignal: 'SIGKILL' });
+    const args = [program.file, kind];
+    if (spool !== undefined) args.push(spool);
+    if (program.name === 'node' && spool !== undefined) args.push(key === null ? '' : key, ...(wait !== undefined ? [String(wait)] : []), ...(patience !== undefined ? [String(patience)] : []));
+    const child = spawn(program.command, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: limitMs, killSignal: 'SIGKILL' });
     let stdout = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.on('error', reject);
@@ -72,4 +94,4 @@ function events(spool) {
   }
 }
 
-module.exports = { HOOK_DIR, SESSION, PROGRAMS, makeSpool, payload, runHook, until, requests, events };
+module.exports = { HOOK_DIR, SESSION, NODE, SH, PROGRAMS, KEYS, SIGNER, makeSpool, writerOf, answerOf, payload, runHook, until, requests, events };

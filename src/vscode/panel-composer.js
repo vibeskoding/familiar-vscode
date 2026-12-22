@@ -59,7 +59,7 @@ const PRESS_KEY = 'familiar.panel.modePress';
 const MODEL_ASK_MS = 60000;
 const MODEL_ASK_SLACK_MS = 2000;
 /** The note for a settings write that was refused, by its reason. */
-const SETTINGS_NOTE = Object.freeze({ changed: 'cmp.note.settings.write', parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write' });
+const SETTINGS_NOTE = Object.freeze({ changed: 'cmp.note.settings.write', parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write', changed: 'cmp.note.settings.changed' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });

@@ -1546,3 +1546,18 @@ test('cache lifetime: not offered, and nothing written, for a CLI older than 2.1
     pinned.t.cleanup();
   }
 });
+
+test('cache lifetime: a settings file that keeps changing while it is saved gets its own note and nothing else happens', async () => {
+  const { t, panel, input } = await open({ setup: { cli: () => ({ ok: true, version: '2.1.353' }) } });
+  const claudeSettings = require('../../src/core/claude-settings');
+  const real = claudeSettings.write;
+  claudeSettings.write = async () => ({ ok: false, reason: 'changed' });
+  try {
+    panel.send({ v: 1, type: 'composer.cacheTtl', ttl: '5m' });
+    await waitFor(() => notices(panel).some((n) => /kept changing while it was saved/.test(n)), 'the note');
+    assert.equal(input.calls.send.length, 0);
+  } finally {
+    claudeSettings.write = real;
+    t.cleanup();
+  }
+});

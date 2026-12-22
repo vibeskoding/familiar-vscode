@@ -97,6 +97,7 @@ const COPY = Object.freeze({
   'cmp.note.settings.parse': 'The settings file is not plain JSON, so it was left as it is',
   'cmp.note.settings.link': 'The settings file is a link to somewhere outside the settings folder, so it was left as it is',
   'cmp.note.settings.write': 'The settings file could not be written',
+  'cmp.note.settings.changed': 'The settings file kept changing while it was saved, so nothing was written; try again',
   'cmp.note.export': 'The session could not be read for export',
   'cmp.menu.empty': 'No command matches',
   'cmp.menu.aria': 'Commands',

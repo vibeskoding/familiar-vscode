@@ -546,6 +546,7 @@ Requested by panel-e6 (diff tabs), answered 2026-12-22. Texts are ours; "session
 | diff.error | Could not build this diff: {reason} | diff tab body on failure |
 | diff.files.title | Files edited in this session · {n} | list title |
 | diff.files.none | No files edited in this session yet | list empty state |
+| hdr.files | Files edited in this session | header button next to the diff pill (opens the edited-files list) |
 
 Further requests are answered with the key and the text and added here in the next version.
 

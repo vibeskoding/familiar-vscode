@@ -12,7 +12,7 @@ Contract 0.4 folds in the owner decisions and the orchestrator's auto-mode decis
 | layout-contract.md | Unchanged from 0.3: 179 layout rows. Shell state, shell row, the strips and the Shell command row have no layout rows yet (feature-contracts Q-10) | 179 | 97268815568fedd10e117fa395ff9ea1085865568d4b536e5b2c266d8cdbea9c (unchanged) |
 | feature-contracts.md | 14 rules edited in place, section 15 added: 26 new rules (SHL 13, OPN 4, FC-SND-09, FC-MNU-11, FC-CMP-16, FC-CMP-17, FC-HDR-14, FC-TRN-37 to 39, FC-CPY-01), 14 examples, open items Q-7 to Q-16; Q-6 resolved | 13 areas + sections 14 and 15 | f6bafa9e7b661d3f2b8a2afb70d8613516b68ee962071032425e7721f1f3c343 |
 | parity-rows.md | 203 parity rows (182 + 21), 24 deviation entries (19 + DV-A5, A6, A7, A8, P8), decisions of 0.4 in section 8 (OD-8 to OD-10, 9 orchestrator decisions) | 203 | 85a3410ec78b739b80557f60a54d8cc1dbf1edffa8963d9b58c7a57048a86fbb |
-| copy-catalogue.md | 411 user-visible strings (373 + 38, 7 of them the diff-tab keys for panel-e6), noun check in 10.5 | 411 | a19f80de7c259995e243de9117803949815c298866e9ea3a81a67ed1769d1196 |
+| copy-catalogue.md | 411 user-visible strings (373 + 38, 7 of them the diff-tab keys for panel-e6), noun check in 10.5 | 412 | b66545d121257b4252dcd1c50c0762e84f678382d9f10d3c0b1ceee086eb8cc1 |
 | icon-map.md | 172 control-to-codicon rows (160 + 12) | 172 | 2627dea1a9960edeb4675acd0c055d13ed6d7bca2f3dbddf510ee493512f9b44 |
 | copy-resolution-0.3.md | Unchanged from 0.3: the 30 copy conflicts | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
 | RELEASE.md | This record (not in its own checksum) | n/a | not applicable |

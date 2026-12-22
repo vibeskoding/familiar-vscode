@@ -41,7 +41,7 @@ const CODE = [
   ...Array.from({ length: 40 }, (_, n) => `const v${n} = ${n};`),
 ].join('\n');
 const SAMPLES = {
-  javascript: 'const a = "s"; // c', typescript: 'const a: number = 1; // c', json: '{"a": 1, "b": "c"}', bash: 'echo "$HOME" # c', python: 'def f(x): return "s"  # c',
+  javascript: 'const a = "s"; // c', typescript: 'const a: number = 1; // c', json: '"a": 1, "b": "c"', bash: 'echo "$HOME" # c', python: 'def f(x): return "s"  # c',
   css: '.a { color: red; } /* c */', xml: '<a href="b">t</a><!-- c -->', markdown: '# T\n`c` [a](b)', yaml: 'a: "s" # c', diff: '+added\n-removed', go: 'func f() string { return "s" } // c',
   rust: 'fn f() -> u8 { 1 } // c', java: 'class A { int a = 1; } // c', c: 'int a = 1; // c', cpp: 'auto a = "s"; // c', sql: "SELECT 'a' FROM t -- c", csharp: 'var a = "s"; // c',
   kotlin: 'val a = "s" // c', swift: 'let a = "s" // c', ini: '[s]\na = "b" ; c', dockerfile: 'FROM a\nRUN echo "s" # c', powershell: '$a = "s" # c', ruby: 'def f; "s"; end # c', php: '<?php $a = "s"; // c',

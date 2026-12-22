@@ -4,7 +4,7 @@
 // the deleted-session box. Every string reaches the page as text; the art and glyphs are our own shapes drawn with DOM calls, in
 // `currentColor`. The decisions (timing, who holds, which slot) are in src/core/session-state.js.
 const { h } = require('./dom');
-const { statusLine, nextChangeMs, slotState, LIVE_LINE_MS } = require('../core/session-state');
+const { statusLine, nextChangeMs, slotState, FLASH_MS, LIVE_LINE_MS } = require('../core/session-state');
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -139,6 +139,13 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     paintSlot();
     if (had) focusComposer();
   }
+
+  // The boot layer is leaving (panel-boot.js): a wait it was already showing goes on here, with no blank frame between.
+  window.addEventListener('familiar:revealed', (event) => {
+    if (!isWaiting(view.status) || !event.detail || event.detail.waited < FLASH_MS) return;
+    since = Date.now() - event.detail.waited;
+    paintLine();
+  });
 
   return {
     /** The transcript's status (`ready`, `empty`, `loading`, `starting`, `startFailed`, `missing`, `error`) with its row count. */

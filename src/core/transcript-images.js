@@ -27,6 +27,29 @@ const imageBlocks = (doc) => {
   return Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'image') : [];
 };
 
+/** The pictures of a tool_result block the page can draw, as their `source` objects, in order. */
+const resultImageSources = (block) => (isObject(block) && Array.isArray(block.content) ? block.content : [])
+  .filter((b) => isObject(b) && b.type === 'image' && isObject(b.source) && b.source.type === 'base64' && IMAGE_MIMES.includes(b.source.media_type))
+  .map((b) => b.source);
+
+/** Picture `n` (1-based) of a tool_result block as `{ mime, data }`, or undefined. */
+const resultPicture = (block, n) => {
+  const source = resultImageSources(block)[n - 1];
+  return source && picture(source.media_type, source.data);
+};
+
+/**
+ * `doc` (a user record holding tool results) with the bytes of every result picture dropped, in its content and in `toolUseResult`, so
+ * a record of many MiB can be drawn as a tool row. The media type stays, so the pictures are still counted. Mutates and returns `doc`.
+ */
+function stripResultImages(doc) {
+  const content = contentOf(doc);
+  for (const block of Array.isArray(content) ? content : []) for (const source of resultImageSources(block)) delete source.data;
+  const file = isObject(doc) && isObject(doc.toolUseResult) ? doc.toolUseResult.file : undefined;
+  if (isObject(file)) delete file.base64;
+  return doc;
+}
+
 /** `doc` with the base64 of each image block dropped (the page never gets it), so a record of many MiB can be drawn as a prompt. Mutates and returns `doc`. */
 function stripImages(doc) {
   for (const block of imageBlocks(doc)) if (isObject(block.source)) block.source = { type: block.source.type, media_type: block.source.media_type };
@@ -119,4 +142,4 @@ async function pictureOf(file, off, len, n) {
   }
 }
 
-module.exports = { IMAGE_MIMES, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };
+module.exports = { IMAGE_MIMES, resultImageSources, resultPicture, stripResultImages, stripImages, pictureOf, inlinePicture, attachmentPicture, imageBlocks };

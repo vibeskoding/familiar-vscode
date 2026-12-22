@@ -1,6 +1,6 @@
 'use strict';
 // The shared "Source | Preview" box with a stand-in format, in the panel page at 320 px: the preview, the source, the full view by
-// keyboard, Copy, a failure and a fence that is still open. Skipped, with the reason, when no Chrome or Chromium is found.
+// keyboard (the preview panel is asked), Copy, a failure and a fence that is still open. Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -18,11 +18,12 @@ const ENTRY = `
   const { createPage } = require('./src/webview/renderers/registry');
   const { h } = require('./src/webview/dom');
   window.__copied = [];
+  window.__posted = [];
   const fake = { name: 'fake', trust: 'inline', preview: { render: async (source) => {
     if (source === 'bad') throw new Error('broken input\\nsecond line');
     return { node: h('div', { class: 'drawn', text: 'drawn ' + source }) };
   } } };
-  const page = createPage({ t: (key, vars) => (vars ? key + ' ' + vars.message : key), post: () => {}, assets: '', nonce: '', resized: () => {}, colour: () => {},
+  const page = createPage({ t: (key, vars) => (vars ? key + ' ' + vars.message : key), post: (type, payload) => window.__posted.push([type, payload]), assets: '', nonce: '', resized: () => {}, colour: () => {},
     copySource: (target) => window.__copied.push(target.closest('figure').source) }, [fake]);
   const host = h('div', { class: 'md' });
   document.getElementById('panel').append(host);
@@ -77,10 +78,8 @@ test('a drawn preview, its source, the full view and Copy', { skip }, async () =
     assert.deepEqual([m.view, m.source, m.preview, m.toggle], ['source', true, false, 'render.showPreview']);
     await page.evaluate("document.querySelector('[data-act=render-copy]').click(), true");
     assert.deepEqual(await page.evaluate('window.__copied'), ['<img src=x onerror=alert(1)>']);
-    await page.evaluate("const b = document.querySelector('[aria-label=\"render.expand\"]'); b.focus(); b.click(); true");
-    assert.equal(await page.evaluate("document.querySelector('.rnd-dialog .drawn') !== null && !document.querySelector('.rnd-layer').hidden && document.activeElement.classList.contains('rnd-close')"), true);
-    await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
-    assert.equal(await page.evaluate("document.querySelector('.rnd-layer').hidden && document.activeElement.getAttribute('aria-label')"), 'render.expand');
+    await page.evaluate("const b = document.querySelector('[aria-label=\\\"render.expand\\\"]'); b.focus(); b.click(); true");
+    assert.deepEqual(await page.evaluate('window.__posted'), [['preview.open', { key: 'fake:<img src=x onerror=alert(1)>:0', lang: '', source: '<img src=x onerror=alert(1)>' }]]);
   } finally {
     await page.close();
   }

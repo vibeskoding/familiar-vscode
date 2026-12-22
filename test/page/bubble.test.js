@@ -488,3 +488,98 @@ test('a waiting bubble drawn again after a reload takes the pictures the host se
     await done();
   }
 });
+
+const QUOTED = '> quoted one\n> quoted two\nreply right after\n\n>> deeper\n> back out\n> <img src=x onerror=alert(1)>\nlast @a/b.js';
+/** What a bubble's text box shows: its quote blocks (visible text), the text outside them, and what a selection of the whole box copies. */
+const quoteView = (page, selector) => q(page, `(() => {
+  const box = document.querySelector(${JSON.stringify(selector)});
+  const range = document.createRange(); range.selectNodeContents(box); getSelection().removeAllRanges(); getSelection().addRange(range);
+  const copied = getSelection().toString(); getSelection().removeAllRanges();
+  const shown = (node) => [...node.childNodes].filter((n) => !(n.classList && n.classList.contains('quote-mark'))).map((n) => (n.nodeName === 'BLOCKQUOTE' ? '' : n.textContent)).join('');
+  const quotes = [...box.querySelectorAll('blockquote')].map((e) => { const cs = getComputedStyle(e); return { text: shown(e), depth: e.parentElement.closest('blockquote') ? 2 : 1, bar: cs.borderLeftStyle + ' ' + cs.borderLeftWidth, tint: cs.backgroundColor, left: e.getBoundingClientRect().left }; });
+  const marks = [...box.querySelectorAll('.quote-mark')].map((e) => e.getBoundingClientRect().width);
+  return { quotes, outside: shown(box), copied, marks: Math.max(...marks), injected: box.querySelectorAll('img[src=x]').length };
+})()`);
+
+function assertQuoted(view) {
+  assert.deepEqual(view.quotes.map((e) => [e.text, e.depth]), [['quoted one\nquoted two\n', 1], ['back out\n<img src=x onerror=alert(1)>\n', 1], ['deeper\n', 2]]);
+  assert.equal(view.outside, 'reply right after\n\nlast @a/b.js');
+  assert.equal(view.copied, QUOTED);
+  assert.equal(view.marks, 0, 'the markers take no room');
+  assert.equal(view.injected, 0);
+  for (const quote of view.quotes) {
+    assert.equal(quote.bar, 'solid 3px');
+    assert.notEqual(quote.tint, 'rgba(0, 0, 0, 0)');
+  }
+  const [outer, inner] = [view.quotes.find((e) => e.depth === 1 && e.text.startsWith('back out')), view.quotes.find((e) => e.depth === 2)];
+  assert.ok(inner.left > outer.left, 'a nested quote is indented');
+}
+
+test('quote lines of a sent message and of a waiting one are quote blocks; the text after them is outside; copy keeps the markers', { skip }, async () => {
+  const t = new Transcript();
+  t.user(QUOTED);
+  const { page, done } = await open(t, { theme: 'vscode-dark', height: 700 });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-foreground', '#ccc'), document.documentElement.style.setProperty('--vscode-textBlockQuote-border', '#616161'), true");
+    assertQuoted(await quoteView(page, '.tx-item.user .bubble-text'));
+    assert.equal((await box(page, '.tx-item.user blockquote')).h, 42, 'two quoted lines are spaced as any two lines');
+    await page.evaluate(`(window.familiarTranscript.setDelivery('c1', 'queued', ${JSON.stringify(QUOTED)}), true)`);
+    await page.frames();
+    assertQuoted(await quoteView(page, '.tx-item.pending .bubble-text'));
+    await page.evaluate("(window.familiarTranscript.setDelivery('c2', 'sending', '> see [Image #1] here\\nok'), true)");
+    await page.frames();
+    assert.equal(await q(page, "document.querySelector('[data-client=c2] blockquote .chip.inline').textContent"), 'Image 1');
+  } finally {
+    await done();
+  }
+});
+
+test('a short one-line quote is a quote block; a `>` that does not start a line stays text; very deep markers stop at five levels', { skip }, async () => {
+  const t = new Transcript();
+  t.user('> short');
+  t.text('ok');
+  t.user('a > b');
+  t.text('ok');
+  t.user(`${'>'.repeat(5000)} deep`);
+  const { page, done } = await open(t, { height: 900 });
+  try {
+    const counts = await q(page, "[...document.querySelectorAll('.tx-item.user .bubble')].map((b) => b.querySelectorAll('blockquote').length)");
+    assert.deepEqual(counts, [1, 0, 5]);
+  } finally {
+    await done();
+  }
+});
+
+test('the pinned prompt draws its quoted lines as one quote line above the reply text', { skip }, async () => {
+  const t = new Transcript();
+  t.user('> quoted one\n> quoted two\nthe reply');
+  t.text(Array.from({ length: 80 }, (_, n) => `line ${n}`).join('\n\n'));
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("document.getElementById('tx-scroller').scrollTop = 600, true");
+    await page.waitFor("!document.getElementById('tx-pinned').hidden && document.querySelector('.pinned-text')", { what: 'the pinned bar' });
+    assert.equal(await q(page, "document.querySelector('.pinned-quote').textContent"), 'quoted one quoted two');
+    assert.equal(await q(page, "document.querySelector('.pinned-text').textContent"), 'quoted one quoted twothe reply');
+    const [quote, bar] = [await box(page, '.pinned-quote'), await box(page, '.pinned-bar')];
+    const text = await box(page, '.pinned-text');
+    assert.deepEqual([quote.h, (await box(page, '.pinned-rest')).h, text.h], [21, 21, 42], 'the quote and the reply take one line each, two in all');
+    assert.ok(text.bottom <= bar.bottom);
+  } finally {
+    await done();
+  }
+});
+
+test('a long message that starts with a quote still collapses to two lines, and expands to all of them', { skip }, async () => {
+  const t = new Transcript();
+  t.user(`${Array.from({ length: 8 }, (_, n) => `> quoted ${n}`).join('\n')}\n${Array.from({ length: 6 }, (_, n) => `reply ${n}`).join('\n')}`);
+  const { page, done } = await open(t, { height: 800 });
+  try {
+    await page.waitFor("document.querySelector('.tx-item.user .bubble.clampable')", { what: 'the collapsed bubble' });
+    assert.equal((await box(page, '.tx-item.user .bubble-text')).h, 42);
+    await q(page, "document.querySelector('.bubble-chev').click(), true");
+    await page.frames();
+    assert.equal((await box(page, '.tx-item.user .bubble-text')).h, 14 * 21);
+  } finally {
+    await done();
+  }
+});

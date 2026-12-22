@@ -15,37 +15,45 @@ const { safeUrl } = require('../core/panel-links');
 const { editorLanguage } = require('../core/code-language');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
+const { KEPT } = require('../core/reply-match');
 const { resolveWritten, inspect, StatCache, samePath } = require('../core/file-target');
 const { Bookmarks } = require('../core/bookmarks');
 const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { openPlanDocument } = require('./panel-cards');
+const { PanelMedia } = require('./panel-media');
 
 const SAVED_MS = 3000;
 /** A first read that takes longer than this is shown as an error with Retry (it goes on, and replaces the error if it ends). */
 const LOAD_TIMEOUT_MS = 30000;
 
+/** A container without a reader of the reply being written (tests). */
+const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', current: () => '' });
+
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, preview, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
     this.images = images;
     this.undoMs = undoMs;
     this.post = post;
+    this.stream = stream;
     this.update = update;
     this.rowsOf = rowsOf;
     this.configDir = configDir;
+    this.preview = preview;
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
     this.onText = onText;
+    this.settle = settle;
     this.open = {
       file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, code: openCodeDocument, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
@@ -79,6 +87,7 @@ class Transcripts {
       .on('transcript.link', guarded((_entry, msg) => this.onLink(msg)))
       .on('transcript.clip', guarded((_entry, msg) => this.open.copy(msg.text)))
       .on('code.open', (_entry, msg) => this.open.code(msg.text, editorLanguage(msg.language || '')).catch(() => notify.warn(panelCopy.copy('code.openFailed'))));
+    new PanelMedia(this).register(router);
   }
 
   /** A handler failed (a file read, the editor): the page is told once that the transcript has a problem; nothing else changes. */
@@ -95,7 +104,8 @@ class Transcripts {
     const { cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
+    // `partial`: the index holds only the end of the file. `owes`: the page has that end and waits for the older entries.
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [], partial: false, owes: false, backfilling: undefined };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: session.file }),
@@ -130,7 +140,8 @@ class Transcripts {
     tx.inited = false;
     tx.errored = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
-    if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
+    // A session that was just started keeps saying "starting": its start and its first read are one wait.
+    if (tx.session.size === 0 && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     const late = setTimeout(() => this.failLoad(entry, tx), this.loadTimeoutMs);
     try {
       await this.load(entry, tx);
@@ -156,14 +167,27 @@ class Transcripts {
   async load(entry, tx) {
     const preview = await this.showLatest(entry, tx);
     await tx.tail.start();
+    if (entry.disposed || entry.tx !== tx) return;
+    // The older entries are read also for a page that went away meanwhile: the index must not stay at the end of the file.
+    if (tx.partial && await this.backfill(tx) === undefined) return;
     if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    if (!preview) {
-      await this.sendInit(entry, tx);
-      return;
+    if (!preview) await this.sendInit(entry, tx);
+    else if (tx.owes) {
+      tx.owes = false;
+      await this.sendInit(entry, tx, { history: tx.shift });
     }
-    const shift = await tx.session.backfill();
-    if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    await this.sendInit(entry, tx, { history: shift });
+  }
+
+  /** Index the whole file, one read for all who ask; undefined when the session moved to another file meanwhile. */
+  backfill(tx) {
+    tx.backfilling = tx.backfilling || tx.session.backfill().then((shift) => {
+      if (shift !== undefined) {
+        tx.partial = false;
+        tx.shift = shift;
+      }
+      return shift;
+    }).finally(() => { tx.backfilling = undefined; });
+    return tx.backfilling;
   }
 
   /**
@@ -171,13 +195,17 @@ class Transcripts {
    * indexed, a saved position that is not the end) or no file yet.
    */
   async showLatest(entry, tx) {
-    const scroll = entry.state.scroll;
-    if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
-    const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
-    if (!file || entry.tx !== tx) return false;
-    await tx.session.setFile(file);
-    if (!await tx.session.openTail()) return false;
+    if (!tx.partial) {
+      const scroll = entry.state.scroll;
+      if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
+      const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
+      if (!file || entry.tx !== tx) return false;
+      await tx.session.setFile(file);
+      if (!await tx.session.openTail()) return false;
+      tx.partial = true;
+    }
     if (entry.disposed || !entry.ready || entry.tx !== tx) return false;
+    tx.owes = true;
     await this.sendInit(entry, tx, { partial: true });
     return true;
   }
@@ -192,6 +220,8 @@ class Transcripts {
     const { scroll, ...state } = entry.state;
     entry.state = state;
     tx.inited = false;
+    tx.partial = false;
+    tx.owes = false;
     await tx.tail.retarget();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);
@@ -218,12 +248,14 @@ class Transcripts {
     tx.working = this.workingOf(entry, tx);
     tx.live = Boolean(entry.live);
     tx.todos = partial ? [] : await session.todoList();
+    if (entry.stream) this.stream.record(entry, await session.replyTexts(session.size - KEPT));
     // A session that is running has no file for a moment after it starts: that is empty, not gone (FC-SES-08 is for a session that is neither).
     const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
-      ...(history === undefined ? {} : { history }),
+      ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items), preview: this.stream.current(entry),
     }));
+    this.stream.sync(entry);
     if (!partial) this.onInit(entry);
   }
 
@@ -235,10 +267,12 @@ class Transcripts {
       await this.sendInit(entry, tx);
       return;
     }
+    const texts = entry.stream ? await session.replyTexts(result.from) : [];
     const body = await session.appendPayload(result.from, tx.seq + 1);
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
-    this.post(entry, panelProtocol.message('transcript.append', body));
+    // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
+    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items), preview: this.stream.record(entry, texts) }));
     this.syncWorking(entry);
     this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.
@@ -261,6 +295,7 @@ class Transcripts {
     if (!tx || !tx.inited || !entry.ready) return;
     const working = this.workingOf(entry, tx);
     const live = Boolean(entry.live);
+    this.stream.sync(entry);
     if (JSON.stringify(working) === JSON.stringify(tx.working) && live === tx.live) return;
     tx.working = working;
     tx.live = live;
@@ -277,6 +312,7 @@ class Transcripts {
 
   /** A hidden panel stops reading at once; it reads again when its page says `ready`. */
   onVisible(entry, visible) {
+    this.stream.sync(entry);
     if (!entry.tx) return;
     if (visible) return;
     entry.tx.inited = false;
@@ -285,6 +321,7 @@ class Transcripts {
 
   /** The panel is gone: close the watcher and every timer. */
   drop(entry) {
+    this.stream.drop(entry);
     if (!entry.tx) return;
     entry.tx.tail.dispose();
     entry.tx = undefined;
@@ -398,9 +435,15 @@ class Transcripts {
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;
-    if (found.state === 'exists') await this.open.file(found.real || target.abs, line, col);
+    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col, trusted);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
     else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
+  }
+
+  /** A file of a type a format draws opens in the preview tab; a path with a line, and every other file, opens in the editor. */
+  async openFound(file, line, col, trusted) {
+    if (!line && this.preview && await this.preview.openFile(file, trusted)) return;
+    await this.open.file(file, line, col);
   }
 
   /** True when the session's transcript holds a Write or Edit call for `abs`, so the file may be about to exist. */
@@ -552,4 +595,4 @@ async function openRecord(file, line) {
   await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, selection: new vscode.Range(at, 0, at, 0) });
 }
 
-module.exports = { Transcripts };
+module.exports = { Transcripts, openFile };

@@ -6,6 +6,10 @@ const fs = require('fs');
 const h = require('../core/helpers');
 const spoolAuth = require('../../src/core/spool-auth');
 const { createFake, installFake, createContext, MANIFEST } = require('./fake-vscode');
+const { NO_APPROVAL_HOOK } = require('../core/helpers');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(h.cleanup);
 
@@ -58,7 +62,7 @@ test('switched off by the user: apply sets nothing and says nothing', async () =
   }
 });
 
-test('turning the setting on sets the variable for new terminals and tells the user that open terminals need a restart, once', async () => {
+hookTest('turning the setting on sets the variable for new terminals and tells the user that open terminals need a restart, once', async () => {
   const t = load();
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
@@ -72,7 +76,7 @@ test('turning the setting on sets the variable for new terminals and tells the u
   }
 });
 
-test('the setting already on at start-up sets the variable with the one-time notice but no restart note', async () => {
+hookTest('the setting already on at start-up sets the variable with the one-time notice but no restart note', async () => {
   const t = load();
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
@@ -84,7 +88,7 @@ test('the setting already on at start-up sets the variable with the one-time not
   }
 });
 
-test('an old CLI: one note, no variable', async () => {
+hookTest('an old CLI: one note, no variable', async () => {
   const t = load({ version: '2.1.100' });
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
@@ -99,7 +103,7 @@ test('an old CLI: one note, no variable', async () => {
   }
 });
 
-test('the stop command turns the setting off, removes the variable and the folder and says what stays until a terminal restarts', async () => {
+hookTest('the stop command turns the setting off, removes the variable and the folder and says what stays until a terminal restarts', async () => {
   const t = load();
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
@@ -115,7 +119,7 @@ test('the stop command turns the setting off, removes the variable and the folde
   }
 });
 
-test('first run: one information notice, shown BEFORE the variable is first applied (activation), once, with nothing to answer and no setting written', async () => {
+hookTest('first run: one information notice, shown BEFORE the variable is first applied (activation), once, with nothing to answer and no setting written', async () => {
   const t = load();
   try {
     assert.equal(await t.wired.apply(), 'on');
@@ -132,7 +136,7 @@ test('first run: one information notice, shown BEFORE the variable is first appl
   }
 });
 
-test('first run: nothing is said when the user switched it off or turned it on themselves; a profile that was only asked before is told; a told profile is not', async () => {
+hookTest('first run: nothing is said when the user switched it off or turned it on themselves; a profile that was only asked before is told; a told profile is not', async () => {
   const off = load();
   try {
     off.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
@@ -208,7 +212,7 @@ test('APPROVALS BUTTON: Turn on for terminals (for a user who turned the setting
   }
 });
 
-test('APPROVALS BUTTON: the cards read the terminal setting and its state live, and every change of either recomputes the tabs', async () => {
+hookTest('APPROVALS BUTTON: the cards read the terminal setting and its state live, and every change of either recomputes the tabs', async () => {
   const t = load({ version: '2.1.100' });
   try {
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;

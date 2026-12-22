@@ -1,0 +1,3 @@
+elkjs (the layout library inside the Mermaid file) is distributed here unmodified under the Eclipse Public License 2.0, one of
+the two licences it offers. Its source code is available at https://github.com/kieler/elkjs/tree/0.12.0, and that of the Eclipse
+Layout Kernel it is compiled from at https://github.com/eclipse-elk/elk.

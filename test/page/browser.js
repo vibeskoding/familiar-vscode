@@ -161,6 +161,12 @@ function startServer({ title = 'Session', composer = false, cards = false, extra
   let origin;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    // An empty document of the same origin, for a test that writes the page into it as Visual Studio Code does.
+    if (url.pathname === '/empty') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!DOCTYPE html><title>empty</title>');
+      return;
+    }
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(buildHtml({
@@ -273,6 +279,7 @@ async function openPage(browser, server, { width = 1000, height = 800, dpr = 1, 
 async function load(page) {
   await page.send('Page.navigate', { url: `${page.server.origin}/` });
   await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the page scripts' });
+  await page.waitFor('document.documentElement.dataset.ready', { what: 'the reveal of the page' });
 }
 
 /**

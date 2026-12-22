@@ -40,13 +40,14 @@ const { PanelChat } = require('./panel-chat');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
+const { PanelStream } = require('./panel-stream');
 const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
-const { Transcripts } = require('./panel-transcript');
-const { DiagramViewer } = require('./panel-diagram');
+const { Transcripts, openFile } = require('./panel-transcript');
+const { PreviewPanel } = require('./panel-preview');
 const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
@@ -127,8 +128,24 @@ class ChatPanels {
     this.bookmarks = new Bookmarks(context.globalState);
     // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
     this.images = new ImageViewer({ extensionPath: context.extensionPath });
+    // The reply being written, read from the screen of a working session whose panel is visible (panel-stream.js).
+    this.stream = new PanelStream({
+      post: (entry, message) => this.post(entry, message),
+      entries: this.entries,
+      claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined),
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+      enabled: () => isTrusted() && vscode.workspace.getConfiguration('familiar.streaming').get('enabled') !== false,
+      pidOf: (entry) => {
+        const row = (this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || []).find((r) => r.pid && r.id === entry.state.jobId);
+        return row && row.pid;
+      },
+    });
+    // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
+    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile });
     this.transcripts = new Transcripts({
+      stream: this.stream,
       images: this.images,
+      preview: this.preview,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -142,6 +159,7 @@ class ChatPanels {
         this.chat.onInit(entry);
       },
       onText: (entry, result) => this.chat.onText(entry, result),
+      settle: (entry, items) => this.composer.settle(entry, items),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
@@ -175,13 +193,14 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
-    this.diagrams = new DiagramViewer({ extensionPath: context.extensionPath }).register(this.router);
+    this.preview.register(this.router);
     new PanelSessionStates().attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
@@ -267,12 +286,15 @@ class ChatPanels {
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
+      this.preview.serialize(),
       vscode.window.tabGroups.onDidChangeTabs((e) => this.composer.onTabs(e).catch(NOOP)),
       // The modifier that opens a link follows the editor's multi-cursor setting, at once.
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('editor.multiCursorModifier')) for (const entry of this.entries.values()) this.transcripts.sendPaths(entry);
       }),
       this.events,
+      this.stream,
+      vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
       // ---- E3 ----
     ];
   }
@@ -386,7 +408,7 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
-    this.composer.queue.attached(entry);
+    this.composer.queue.attached(entry, draftId);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -426,12 +448,21 @@ class ChatPanels {
     }
     try {
       panel.title = state.title;
-      this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      // The start of a new session ran in the window that was reloaded: nothing will attach it, so the tab offers Retry.
+      if (state.draftId && !state.sessionId) entry.startError = panelCopy.copy('new.err.interrupted');
     } catch (e) {
       panel.dispose();
       console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
+  }
+
+  /** The page again, with fresh addresses of its files: the Reload panel button of a page that could not load them. */
+  reloadPage(entry) {
+    entry.ready = false;
+    entry.panel.webview.options = this.webviewOptions();
+    entry.panel.webview.html = this.html(entry.panel, entry.state);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
@@ -506,6 +537,7 @@ class ChatPanels {
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
+      starting: Boolean(state.draftId && !state.sessionId),
       csp: renderCsp(),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -809,7 +841,7 @@ class ChatPanels {
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
-    this.diagrams.dispose();
+    this.preview.dispose();
     this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();

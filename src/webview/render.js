@@ -4,6 +4,7 @@
 // except the Markdown of a reply, which `renderMarkdown` made from a closed list of tags (see markdown.js). Clicks are not bound
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { h, markup } = require('./dom');
+const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
@@ -115,7 +116,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = viewText(String(text));
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return messageImages.segments(shown, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)]));
+    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
@@ -137,11 +138,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
 
   /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
   function textParts(text, item, used) {
-    return messageImages.segments(text, item.images || 0).flatMap((part) => {
+    return quoteNodes(text, (piece) => messageImages.segments(piece, item.images || 0).flatMap((part) => {
       if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
       return [attachChip(item, part.image, true)];
-    });
+    }));
   }
 
   function user(item) {
@@ -226,10 +227,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const full = ui.full.has(key);
     const out = full ? ui.full.get(key) : text;
     const lines = out.split('\n');
-    const long = lines.length > OUTPUT_LINES;
+    const long = lines.length > OUTPUT_LINES && !ui.unfolded.has(key);
     return [
       h('pre', { class: `out code-text${part === 'err' ? ' err' : ''}${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': key, text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': part, 'data-row': String(index), text: t('tool.full') }) : undefined,
     ];
   }
@@ -348,6 +349,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
+    // The pictures of the result, filled by the tool-images format; rows drawn aside (a subagent's) are not of this list.
+    if (r.pics && !item.aside) wrap.append(h('div', { class: 'tool-pics', 'data-row': String(index), 'data-n': String(r.pics) }));
     if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
   }
@@ -426,14 +429,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const body = full ? ui.full.get(key) : text;
     if (!body) return undefined;
     const lineTotal = body.replace(/\n$/, '').split('\n').length;
-    const long = lineTotal > OUTPUT_LINES;
+    const long = lineTotal > OUTPUT_LINES && !ui.unfolded.has(`s${key}`);
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
     const open = ui.openGroups.has(`s${key}`);
     const label = t(labelKey);
     const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
     return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': `s${key}`, text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined,
     ] : []));
   }

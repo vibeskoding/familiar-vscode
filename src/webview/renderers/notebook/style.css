@@ -1,0 +1,53 @@
+/* Notebook preview (WP7). */
+
+.nb {
+  padding-inline: var(--familiar-dg-side-pad);
+  text-align: start;
+}
+
+.nb-cell {
+  margin-block: 0.75em;
+  min-width: 0;
+}
+
+.nb-count {
+  color: var(--familiar-muted);
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.nb-source,
+.nb-output {
+  margin: 0.25em 0;
+  overflow: auto;
+}
+
+.nb-source {
+  padding: 0.5em;
+  border-radius: 4px;
+  background: var(--familiar-code-bg);
+}
+
+/* A long output scrolls in its own box; nothing is cut. */
+.nb-output {
+  max-height: 24em;
+}
+
+.nb-stderr {
+  border-inline-start: 3px solid var(--familiar-error);
+  padding-inline-start: 0.5em;
+}
+
+.rnd-box .nb-image,
+.rnd-full .nb-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-block: 0.25em;
+  margin-inline: 0;
+}
+
+.nb-source:focus-visible,
+.nb-output:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}

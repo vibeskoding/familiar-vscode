@@ -1,13 +1,14 @@
 'use strict';
-// Every Mermaid diagram type the bundled library draws, with the page's own library options (src/webview/diagram-theme.js, `libraryOptions`) and the
+// Every Mermaid diagram type the bundled library draws, with the page's own library options (diagram-theme.js `libraryOptions`, renderers/mermaid/theme.js) and the
 // token values of the dark and light kinds: the key fills and strokes of the drawn SVG are the token colours, no library default colour is left, nothing
-// is fetched, text on bars and slices reaches 4.5:1; the two types the tiny build does not include are listed and give the source plus one line.
+// is fetched and text on bars and slices reaches 4.5:1.
 // The drawing is inserted in a plain page (no policy) so that its own style text applies and the computed colours can be read.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
 const { SAMPLES } = require('./diagram-samples');
 const { libraryOptions } = require('../../src/webview/diagram-theme');
+const { extendOptions } = require('../../src/webview/renderers/mermaid/theme');
 const { contrast } = require('../../src/webview/diagram-colour');
 const { readerFor } = require('../webview/diagram-kinds');
 
@@ -17,10 +18,12 @@ browser.requireBrowser(test, executable);
 let chrome;
 let server;
 
-/** The types @mermaid-js/tiny 12.4.1 does not include (its README lists Mindmap and Architecture; both give "No diagram type detected"). */
-const UNSUPPORTED = Object.freeze(['mindmap', 'architecture']);
-/** Types whose colours the library draws from its own fixed palette that no theme variable reaches (sankey nodes, the C4 boxes). */
-const FIXED_SCALE = Object.freeze(['sankey', 'c4']);
+/** Types whose colours the library draws partly from its own fixed palette that no theme variable reaches (sankey nodes, the C4 boxes, the event modelling boxes, the icon tiles of architecture, the cliff of cynefin). */
+const FIXED_SCALE = Object.freeze(['sankey', 'c4', 'eventmodeling', 'architecture', 'cynefin', 'wardley']);
+/** Registered ids that are no diagram a reply writes: the error drawing, the older detectors of a type that has a newer one, and the ELK layout variant of the flowchart. */
+const NOT_DIAGRAMS = Object.freeze(['error', '---', 'flowchart-elk', 'flowchart', 'class', 'state']);
+/** Types that write their labels in a foreign object even without HTML labels. */
+const FOREIGN = Object.freeze(['journey', 'eventmodeling']);
 /** Library defaults of the base theme that must not survive in a drawing. */
 const DEFAULTS = Object.freeze(['#ececff', '#9370db', '#fff4dd', '#eaeaea', '#cde498', '#cdffb2', '#ffffde', '#aaaa33', '#8a90dd']);
 
@@ -67,7 +70,7 @@ test.after(async () => {
 
 /** Draw `source` with the options of `kind` and read the SVG back: its text, the painted colours, and pairs of fill and text colours. */
 async function draw(page, kind, source) {
-  const options = libraryOptions(readerFor(kind), kind === 'dark');
+  const options = extendOptions(libraryOptions(readerFor(kind), kind === 'dark'), readerFor(kind));
   const out = await page.evaluate(`(async () => {
     const m = globalThis.mermaid;
     m.initialize(${JSON.stringify(options)});
@@ -117,10 +120,6 @@ for (const kind of ['dark', 'light']) {
       for (const [name, sample] of Object.entries(SAMPLES)) {
         const source = name === 'gantt' ? ganttToday() : sample;
         const result = await draw(page, kind, source);
-        if (UNSUPPORTED.includes(name)) {
-          check(/No diagram type detected/.test(result.error || ''), `${name}: the tiny build has no such diagram: the page shows the source and this line`);
-          continue;
-        }
         check(result.error === undefined, `${name} draws: ${result.error}`);
         if (result.error) continue;
         check(result.remote === false, `${name}: nothing remote, no foreign object, no font file`);
@@ -133,7 +132,7 @@ for (const kind of ['dark', 'light']) {
           // Library black (and in a dark theme white) is never a shape colour; text may be white on a dark fill in a light theme.
           for (const bad of kind === 'dark' ? ['#000000', '#ffffff'] : ['#000000']) check(!shapes.includes(bad) && !(kind === 'dark' && colours.has(bad)), `${kind} ${name}: ${bad} (library black or white) is painted`);
         }
-        check(!result.foreign || name === 'journey', `${name}: a foreign object (only the journey's task labels use one: text, in an image, sanitised by the strict level)`);
+        check(!result.foreign || FOREIGN.includes(name), `${name}: a foreign object (only some types write text in one: in an image, sanitised by the strict level)`);
         if (name === 'gantt') {
           result.bars.forEach((fill, i) => check(contrast(hex(fill), hex(result.barText[i])) >= 4.5, `${kind} gantt bar ${i}: ${hex(fill)} with ${hex(result.barText[i])}`));
           check(result.bars.length >= 4);
@@ -152,14 +151,15 @@ for (const kind of ['dark', 'light']) {
   });
 }
 
-test('the two unsupported types and what the user sees: the table matches the library', { skip }, async () => {
-  assert.deepEqual([...UNSUPPORTED].sort(), ['architecture', 'mindmap']);
+test('the samples cover every diagram type the bundled library detects', { skip }, async () => {
   const page = await pageWithLibrary();
   try {
-    for (const name of Object.keys(SAMPLES).filter((n) => !UNSUPPORTED.includes(n) && !FIXED_SCALE.includes(n))) {
-      const parsed = await page.evaluate(`globalThis.mermaid.parse(${JSON.stringify(SAMPLES[name])}).then(() => true, () => false)`);
-      assert.equal(parsed, true, `${name} is supported`);
-    }
+    // The first parse registers the diagrams; detectType alone does not.
+    await page.evaluate(`globalThis.mermaid.parse(${JSON.stringify(SAMPLES.pie)}).then(() => true)`);
+    const found = await page.evaluate(`Promise.all(${JSON.stringify(Object.values(SAMPLES))}.map((s) => globalThis.mermaid.detectType(s)))`);
+    const registered = await page.evaluate('globalThis.mermaid.getRegisteredDiagramsMetadata().map((d) => d.id)');
+    const missing = registered.filter((id) => !found.includes(id) && !NOT_DIAGRAMS.includes(id));
+    assert.deepEqual(missing, []);
   } finally {
     await page.close();
   }

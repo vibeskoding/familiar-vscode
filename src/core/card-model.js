@@ -261,10 +261,20 @@ function outcomeText(card) {
   return undefined;
 }
 
+/**
+ * A card with no single request: what the session has open, in full, one block per call headed by the agent that made it. It offers nothing.
+ */
+function notice({ id, sessionId, calls }) {
+  const input = calls.map((c) => `${c.agent ? `${copy('card.asker', { name: text.cleanDisplay(c.agent, TITLE_CHARS) })}\n` : ''}${text.cleanDisplay(c.name, TITLE_CHARS)}: ${visibleText(risk.rawCommand(c.name, c.input) || JSON.stringify(c.input, null, 2))}`).join('\n\n');
+  const view = { title: copy('card.wait.title'), input: input || undefined, fields: [], partial: false, canOpen: false, risks: [] };
+  return { id, sessionId, kind: 'notice', toolName: '', request: { sessionId, toolName: '', toolInput: {} }, state: 'pending', t: idMs(id), large: undefined, opened: false, view, subject: copy('card.wait.title') };
+}
+
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
-  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
+  if (card.agent) out.asker = copy('card.asker', { name: text.cleanDisplay(card.agent, TITLE_CHARS) });
+  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy(card.why ? `card.why.${card.why}` : card.unverified ? 'card.src.unverified' : 'card.src.waiting') });
   // R4: a prompt that waits in a session Familiar cannot answer. No keys, no button: the card only says where it waits.
   if (card.source === 'terminal') Object.assign(out, { source: 'terminal', keys: [], srcLine: copy('card.terminal.waiting') });
   if (card.large) {
@@ -389,12 +399,12 @@ class CardStore {
     return this.move(id, 'gone');
   }
 
-  /** The oldest card still pending (not sending) for `tool` that began before `beforeMs`. */
-  oldestOpen(tool, beforeMs) {
-    return this.all().find((c) => c.state === 'pending' && c.toolName === tool && c.t <= beforeMs);
+  /** The oldest card still pending (not sending) for `tool` of the same asker (`agentId`, undefined for the main thread) that began before `beforeMs`. */
+  oldestOpen(tool, beforeMs, agentId) {
+    return this.all().find((c) => c.state === 'pending' && c.toolName === tool && c.request.agentId === agentId && c.t <= beforeMs);
   }
 }
 
 module.exports = {
-  MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
+  notice, MAX_INPUT_CHARS, PENDING_STATES, GRANTS, idMs, headTail, requestDocument, grantLocked, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

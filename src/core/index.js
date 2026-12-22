@@ -73,6 +73,7 @@ module.exports = {
   'image-viewer': require('./image-viewer'),
   'input-channel': require('./input-channel'),
   'input-commands': require('./input-commands'),
+  'delivery-match': require('./delivery-match'),
   'input-delivery': require('./input-delivery'),
   'reply-match': require('./reply-match'),
   'screen-reply': require('./screen-reply'),

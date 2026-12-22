@@ -1,9 +1,8 @@
 'use strict';
 // One reader of the screen of a session (no `vscode` import): runs the launch of stream-launch.js, feeds the bytes to a terminal emulator
 // and reports the reply on the screen at most 8 times a second. It never writes to the process: the emulator's answers to terminal queries
-// are not forwarded. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
+// are not forwarded. The emulator (`@xterm/headless`) is given by the caller, so core stays without dependencies. O(bytes) to emulate, one screen per report; memory is bounded by the screen and MAX_PENDING_BYTES.
 const cp = require('child_process');
-const { Terminal } = require('@xterm/headless');
 const { readRows, parseReply } = require('./screen-reply');
 
 const RENDER_MS = 125;
@@ -13,9 +12,10 @@ const MAX_PENDING_BYTES = 256 * 1024;
 const KILL_MS = 3000;
 
 class AttachScreen {
-  /** `launch` from streamLaunch; `onReply(text | null)`; `onEnd()` once, when the process ends on its own or the reader gives up. */
-  constructor({ launch, cwd, onReply, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
+  /** `launch` from streamLaunch; `Terminal` of @xterm/headless; `onReply(text | null)`; `onEnd()` once, when the process ends on its own or the reader gives up. */
+  constructor({ launch, Terminal, cwd, onReply, onEnd, spawn = cp.spawn, renderMs = RENDER_MS }) {
     this.launch = launch;
+    this.Terminal = Terminal;
     this.cwd = cwd;
     this.onReply = onReply;
     this.onEnd = onEnd;
@@ -27,7 +27,7 @@ class AttachScreen {
 
   start() {
     const { file, args, env, cols, rows } = this.launch;
-    this.term = new Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
+    this.term = new this.Terminal({ cols, rows, scrollback: 0, allowProposedApi: true });
     this.child = this.spawn(file, args, { cwd: this.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
     this.child.stdout.on('data', (data) => this.onData(data));
     this.child.stdin.on('error', () => {});

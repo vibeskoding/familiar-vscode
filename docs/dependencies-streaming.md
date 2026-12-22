@@ -15,7 +15,7 @@ colours) in the extension host. **Must:** pure JavaScript (one VSIX for every pl
 | Licence | MIT | MIT | ours |
 | Maintenance | 6.0.0 published 2026-11-27 | 0.x, published 2026-12-22 | ours to own |
 
-**Decision (2026-12-23):** `@xterm/headless`, pinned to exactly 6.0.0 and used by one module (`src/core/attach-screen.js`).
+**Decision (2026-12-23):** `@xterm/headless`, pinned to exactly 6.0.0 and loaded by one module (`src/vscode/panel-stream.js`, which hands the emulator to `src/core/attach-screen.js`).
 **Rejected:** `ghostty-web`, heavier and pre-1.0; an own parser, where a wrong parse is a wrong preview. `node-pty` is not
 needed: the pseudo terminal comes from the system's `script` program, so there is no native module.
 

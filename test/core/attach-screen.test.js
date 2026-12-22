@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
+const { Terminal } = require('@xterm/headless');
 const { AttachScreen, MAX_PENDING_BYTES } = require('../../src/core/attach-screen');
 const f = require('./screen-fixture');
 
@@ -22,7 +23,7 @@ function reader(options = {}) {
   const replies = [];
   const ended = [];
   let spawned;
-  const screen = new AttachScreen({ launch, renderMs: 5, onReply: (text) => replies.push(text), onEnd: () => ended.push(true), spawn: (...args) => { spawned = args; return child; }, ...options });
+  const screen = new AttachScreen({ launch, Terminal, renderMs: 5, onReply: (text) => replies.push(text), onEnd: () => ended.push(true), spawn: (...args) => { spawned = args; return child; }, ...options });
   screen.start();
   return { screen, child, replies, ended, spawned: () => spawned };
 }

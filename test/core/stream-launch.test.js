@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { Terminal } = require('@xterm/headless');
 const { streamLaunch, SCRIPT_BIN } = require('../../src/core/stream-launch');
 const { AttachScreen } = require('../../src/core/attach-screen');
 const { tempDir, cleanup } = require('./helpers');
@@ -46,7 +47,7 @@ test('the real launch: the program sees the size and receives no input, and stop
   const got = path.join(dir, 'input');
   const sized = path.join(dir, 'size');
   fs.writeFileSync(program, `#!/bin/sh\nstty size > '${sized}'\nstty raw -echo\nexec cat > '${got}'\n`, { mode: 0o700 });
-  const reader = new AttachScreen({ launch: streamLaunch({ file: program, args: [] }, size), onReply: () => {} });
+  const reader = new AttachScreen({ Terminal, launch: streamLaunch({ file: program, args: [] }, size), onReply: () => {} });
   reader.start();
   const { pid } = reader.child;
   try {

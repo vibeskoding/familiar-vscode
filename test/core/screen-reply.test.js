@@ -66,6 +66,12 @@ test('the status row without its spinner and a right-aligned notice end the bloc
   assert.equal(await textOf(f.screen([f.said('Reply.'), `${' '.repeat(30)}${f.fg(f.YELLOW, 'login notice')}`], { working: '' })), 'Reply.');
 });
 
+test('a warning of the CLI, under the reply or above an empty stretch, is not part of it', async () => {
+  const warning = `  ${f.fg(f.YELLOW, '⚠ connectors are disabled because…')}`;
+  assert.equal(await textOf(f.screen([f.said('Reply.'), '', warning], { working: '' })), 'Reply.');
+  assert.equal(await textOf(f.screen([f.said('Reply.'), '', '', '', `  ${f.fg(f.YELLOW, 'Some other notice')}`], { working: '' })), 'Reply.');
+});
+
 test('an empty screen, a marker alone and a screen drawn for another width return nothing', async () => {
   assert.equal(await textOf([]), null);
   assert.equal(await textOf(f.screen([f.said('')])), null);

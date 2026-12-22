@@ -32,10 +32,10 @@ const NO_STREAM = Object.freeze({ sync() {}, drop() {}, record: () => '', curren
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -50,6 +50,7 @@ class Transcripts {
     this.onInit = onInit;
     this.onGrow = onGrow;
     this.onText = onText;
+    this.settle = settle;
     this.open = {
       file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
@@ -226,7 +227,7 @@ class Transcripts {
     const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
-      ...(history === undefined ? {} : { history }), preview: this.stream.current(entry),
+      ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items), preview: this.stream.current(entry),
     }));
     this.stream.sync(entry);
     if (!partial) this.onInit(entry);
@@ -245,7 +246,7 @@ class Transcripts {
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
     // In one message: the record is drawn and the preview it replaces is removed in the same step, never both and never neither.
-    this.post(entry, panelProtocol.message('transcript.append', { ...body, preview: this.stream.record(entry, texts) }));
+    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items), preview: this.stream.record(entry, texts) }));
     this.syncWorking(entry);
     this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.

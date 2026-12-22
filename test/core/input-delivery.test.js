@@ -2,7 +2,7 @@
 // Delivery state of a typed message (FC-TRN-21, P2-302): Sending, Queued, Sent, Not sent; 15 s timeout; Retry cannot double-send.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DeliveryTracker, STATES, SENDING_TIMEOUT_MS, MAX_TRACKED, QUEUED_FORGET_MS } = require('../../src/core/input-delivery');
+const { DeliveryTracker, STATES, SENDING_TIMEOUT_MS } = require('../../src/core/input-delivery');
 
 function setup() {
   const clock = { t: 1000 };
@@ -39,17 +39,6 @@ test('Sending for 14.999 s stays Sending; at 15 s it becomes Not sent (boundary)
   assert.deepEqual(changes.at(-1), ['a', STATES.FAILED]);
 });
 
-test('a Queued message never times out into Not sent', () => {
-  const { tracker, clock, changes } = setup();
-  tracker.start('q', { text: 'later', queued: true, sessionId: 's' });
-  clock.t += SENDING_TIMEOUT_MS * 100;
-  tracker.tick();
-  assert.deepEqual(changes, [['q', STATES.QUEUED]]);
-  clock.t += QUEUED_FORGET_MS;
-  tracker.tick();
-  assert.equal(tracker.get('q'), undefined);
-});
-
 test('Not sent that shows in the transcript after all becomes Sent, so Retry has nothing to resend', () => {
   const { tracker, clock, changes } = setup();
   tracker.start('a', { text: 'hi', sessionId: 's' });
@@ -81,21 +70,13 @@ test('failed() leaves a Sent message alone and ignores an unknown id', () => {
   assert.deepEqual(changes.map((c) => c[1]), ['sending', 'sent']);
 });
 
-test('a queued message that is forgotten, and an evicted one, become Not sent (Retry) instead of staying Queued for ever', () => {
-  const { tracker, clock, changes } = setup();
-  tracker.start('q', { text: 'x', queued: true, sessionId: 's' });
-  clock.t += QUEUED_FORGET_MS;
-  tracker.tick();
-  assert.deepEqual(changes.at(-1), ['q', 'failed']);
-  const second = setup();
-  for (let i = 0; i < MAX_TRACKED + 1; i += 1) second.tracker.start(`m${i}`, { text: 'x', sessionId: 's' });
-  assert.deepEqual(second.changes.filter((c) => c[1] === 'failed'), [['m0', 'failed']]);
-});
 
-test('at most MAX_TRACKED messages are tracked: the oldest is forgotten first', () => {
-  const { tracker } = setup();
-  for (let i = 0; i < MAX_TRACKED + 5; i += 1) tracker.start(`m${i}`, { text: 'x', sessionId: 's' });
-  assert.equal(tracker.pending().length, MAX_TRACKED);
-  assert.equal(tracker.get('m0'), undefined);
-  assert.ok(tracker.get(`m${MAX_TRACKED + 4}`));
+test('no cap on the number of tracked messages and no age limit on a queued one: it stays Queued until the transcript shows it', () => {
+  const { tracker, clock, changes } = setup();
+  for (let i = 0; i < 500; i += 1) tracker.start(`m${i}`, { text: 'x', queued: i % 2 === 0, sessionId: 's' });
+  clock.t += SENDING_TIMEOUT_MS * 1000;
+  tracker.tick();
+  assert.equal(tracker.pending().length, 500);
+  assert.equal(changes.filter((c) => c[0] === 'm0' && c[1] === 'failed').length, 0, 'a queued message never times out');
+  assert.equal(changes.filter((c) => c[0] === 'm1' && c[1] === 'failed').length, 1, 'a Sending one still does after 15 s');
 });

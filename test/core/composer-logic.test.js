@@ -5,7 +5,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const logic = require('../../src/core/composer-logic');
 
-const euros = (n) => '\u20ac'.repeat(n);
 
 test('sanitize keeps LF and TAB and unicode, drops every other C0, DEL and C1 control', () => {
   assert.equal(logic.sanitize('a\tb\nc'), 'a\tb\nc');
@@ -21,35 +20,25 @@ test('sanitize removes an embedded paste terminator so a message cannot close it
   assert.ok(!clean.includes('\u001b'));
 });
 
-test('utf8Bytes agrees with Buffer.byteLength for 1, 2, 3 and 4 byte characters and a lone surrogate', () => {
-  for (const s of ['', 'a', '\u00e9', '\u20ac', '\ud83d\ude00', 'a\u00e9\u20ac\ud83d\ude00', '\ud83d', '\ude00x']) {
-    assert.equal(logic.utf8Bytes(s), Buffer.byteLength(s, 'utf8'), JSON.stringify(s));
-  }
+test('mentionToken quotes a path with a space, an @ or a quote the way the CLI reads it (checked on the real CLI); a path with a double quote is sent as plain text; nothing is refused', () => {
+  assert.equal(logic.mentionToken('src/a.js'), '@src/a.js');
+  assert.equal(logic.mentionToken('my docs/a b.txt'), '@"my docs/a b.txt"');
+  assert.equal(logic.mentionToken('/home/u/dl/invoice @/x .pdf'), '@"/home/u/dl/invoice @/x .pdf"');
+  assert.equal(logic.mentionToken('x@y.txt'), '@"x@y.txt"');
+  assert.equal(logic.mentionToken('/tmp/we"ird name.txt'), '/tmp/we"ird name.txt');
 });
 
-test('size limit: exactly 102,400 bytes is allowed, 102,401 is not; the counter starts at 92,160 (CMP-A, CMP-B)', () => {
-  assert.deepEqual(logic.sizeOf('a'.repeat(102400)), { bytes: 102400, counter: true, over: false });
-  assert.equal(logic.sizeOf('a'.repeat(102401)).over, true);
-  assert.equal(logic.sizeOf(euros(34133)).bytes, 102399);
-  assert.equal(logic.sizeOf(euros(34133)).over, false);
-  assert.equal(logic.sizeOf(euros(34134)).bytes, 102402);
-  assert.equal(logic.sizeOf(euros(34134)).over, true);
-  assert.equal(logic.sizeOf('a'.repeat(92159)).counter, false);
-  assert.equal(logic.sizeOf('a'.repeat(92160)).counter, true);
-});
-
-test('size is counted on the text as it will be sent: controls do not count', () => {
-  assert.equal(logic.sizeOf('a\u001b\u001b\u001bb').bytes, 2);
+test('no size limit: a message of any length is sanitised and kept whole', () => {
+  const big = 'a'.repeat(5 * 1024 * 1024);
+  assert.equal(logic.sanitize(big).length, big.length);
 });
 
 test('buttons: send, stop and queue by state (FC-SND-02, 03, 07, 08)', () => {
-  const base = { hasText: false, working: false, over: false, sendable: true };
+  const base = { hasText: false, working: false, sendable: true };
   assert.deepEqual(logic.buttons(base), { send: 'disabled', stop: 'off', queue: 'off' });
   assert.deepEqual(logic.buttons({ ...base, hasText: true }), { send: 'enabled', stop: 'off', queue: 'off' });
   assert.deepEqual(logic.buttons({ ...base, working: true }), { send: 'off', stop: 'enabled', queue: 'off' });
   assert.deepEqual(logic.buttons({ ...base, working: true, hasText: true }), { send: 'off', stop: 'enabled', queue: 'enabled' });
-  assert.deepEqual(logic.buttons({ ...base, hasText: true, over: true }), { send: 'disabled', stop: 'off', queue: 'off' });
-  assert.deepEqual(logic.buttons({ ...base, working: true, hasText: true, over: true }), { send: 'off', stop: 'enabled', queue: 'disabled' });
   assert.deepEqual(logic.buttons({ ...base, hasText: true, sendable: false }), { send: 'disabled', stop: 'off', queue: 'off' });
   assert.deepEqual(logic.buttons({ ...base, working: true, hasText: true, sendable: false }), { send: 'off', stop: 'disabled', queue: 'disabled' });
 });

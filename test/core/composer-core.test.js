@@ -26,12 +26,10 @@ test('inbound: a well-formed send passes with only its own keys; extra keys are 
   assert.deepEqual(parsed.msg, { text: 'hi', clientId: 'c1', attachments: ['a1', 'b2'], v: 1, type: 'composer.send' });
 });
 
-test('inbound: text over twice the byte limit, too many or non-string attachments, an unknown mode and a missing id are refused', () => {
+test('inbound: a message of any realistic size and any number of attachments pass; a malformed payload, an unknown mode and a missing id are refused', () => {
   const ok = { text: 'hi', clientId: 'c1', attachments: [] };
-  assert.equal(inbound('composer.send', { ...ok, text: 'x'.repeat(composer.MAX_SEND_CHARS) }).ok, true);
-  assert.equal(inbound('composer.send', { ...ok, text: 'x'.repeat(composer.MAX_SEND_CHARS + 1) }).ok, false);
-  assert.equal(inbound('composer.send', { ...ok, attachments: Array(composer.MAX_ATTACHMENTS).fill('a') }).ok, true);
-  assert.equal(inbound('composer.send', { ...ok, attachments: Array(composer.MAX_ATTACHMENTS + 1).fill('a') }).ok, false);
+  assert.equal(inbound('composer.send', { ...ok, text: 'x'.repeat(5 * 1024 * 1024) }).ok, true, 'no product limit on the size');
+  assert.equal(inbound('composer.send', { ...ok, attachments: Array(500).fill('a') }).ok, true, 'no product limit on the number of attachments');
   assert.equal(inbound('composer.send', { ...ok, attachments: [{ id: 'a', path: '/x' }] }).ok, false);
   assert.equal(inbound('composer.send', { text: 'hi' }).ok, false);
   assert.equal(inbound('composer.mode', { mode: 'bypassPermissions' }).ok, true);
@@ -40,7 +38,7 @@ test('inbound: text over twice the byte limit, too many or non-string attachment
   assert.equal(inbound('composer.model', { model: 'gpt' }).ok, false);
   assert.equal(inbound('composer.effort', { effort: 'xhigh' }).ok, true);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
-  assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(composer.MAX_IMAGE_BASE64_CHARS + 1) }).ok, false);
+  assert.equal(inbound('composer.pasteImage', { mime: 'image/png', data: 'A'.repeat(20 * 1024 * 1024) }).ok, true, 'a 15 MiB image passes');
   assert.equal(inbound('composer.mention', { seq: -1, query: 'a' }).ok, false);
   assert.equal(inbound('composer.mention', { seq: 1, query: 'a'.repeat(201) }).ok, false);
   assert.equal(inbound('composer.command', { id: 'compact' }).ok, true);
@@ -69,8 +67,8 @@ test('the saved draft: text, caret and chips are kept; chips without the right s
   assert.deepEqual(draft, { text: 'hello', caret: 5, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt' }], unsent: [] });
   assert.equal(composer.parseDraft({ text: 'a', caret: -3, attachments: [] }).caret, 0);
   assert.equal(composer.parseDraft({ text: 'abc' }).caret, 3);
-  for (const bad of [undefined, null, 'x', [], { text: 5 }, { text: 'x'.repeat(composer.MAX_SEND_CHARS + 1) }]) assert.equal(composer.parseDraft(bad), undefined);
-  assert.equal(composer.parseDraft({ text: '', caret: 0, attachments: Array(30).fill({ id: 'a', kind: 'file', name: 'n' }) }).attachments.length, composer.MAX_ATTACHMENTS);
+  for (const bad of [undefined, null, 'x', [], { text: 5 }]) assert.equal(composer.parseDraft(bad), undefined);
+  assert.equal(composer.parseDraft({ text: '', caret: 0, attachments: Array(30).fill({ id: 'a', kind: 'file', name: 'n' }) }).attachments.length, 30, 'no limit on chips');
 });
 
 test('parseState keeps a valid draft and survives a bad one (the tab is restored without it)', () => {
@@ -117,10 +115,10 @@ test('menu: Compact follows the composer rules (busy, ended), the runs row is of
   assert.equal(find(menu.build({ facts: { drift: false } }), 'drift'), undefined);
 });
 
-test('the saved draft keeps up to five unsent messages for the box and drops malformed ones (D-1: nothing typed is lost)', () => {
+test('the saved draft keeps every unsent message and drops malformed ones (D-1: nothing typed is lost)', () => {
   const draft = composer.parseDraft({ text: '', unsent: [{ clientId: 'c1', text: 'a', extra: 1 }, { clientId: 5, text: 'x' }, { clientId: 'c2' }, null, ...Array.from({ length: 8 }, (_, i) => ({ clientId: `k${i}`, text: 'm' }))] });
   assert.deepEqual(draft.unsent[0], { clientId: 'c1', text: 'a' });
-  assert.equal(draft.unsent.length, 2, 'five are read, the malformed ones among them are dropped');
+  assert.equal(draft.unsent.length, 9);
   assert.deepEqual(composer.parseDraft({ text: '', unsent: 'x' }).unsent, []);
   assert.deepEqual(composer.parseDraft({ text: '' }).unsent, []);
 });
@@ -253,7 +251,7 @@ test('search: name prefix first, then name contains, then path contains; shorter
 
 // ---------- attachments ----------
 
-test('attachments: bounded, host-owned paths, ids are random, an unknown id is skipped, a repeated id counts once', () => {
+test('attachments: host-owned paths, ids are random, an unknown id is skipped, a repeated id counts once', () => {
   const set = new attachments.AttachmentSet();
   const file = path.resolve('a.txt');
   const first = set.add(file);
@@ -263,21 +261,22 @@ test('attachments: bounded, host-owned paths, ids are random, an unknown id is s
   assert.deepEqual(set.paths([first.id, first.id, 'nope']), [file]);
   assert.deepEqual(set.add('relative.txt'), { error: 'bad' });
   assert.deepEqual(set.add(`${file}\n/exit`), { error: 'bad' });
-  for (let i = 1; i < composer.MAX_ATTACHMENTS; i += 1) assert.ok(set.add(file).id);
-  assert.deepEqual(set.add(file), { error: 'many' });
-  assert.equal(set.list().length, composer.MAX_ATTACHMENTS);
+  for (let i = 1; i < 25; i += 1) assert.ok(set.add(file).id);
+  assert.equal(set.list().length, 25);
   assert.equal(set.take([first.id]).length, 1);
-  assert.equal(set.size, composer.MAX_ATTACHMENTS - 1);
-  assert.equal(set.clear().length, composer.MAX_ATTACHMENTS - 1);
+  assert.equal(set.size, 24);
+  assert.equal(set.clear().length, 24);
 });
 
-test('attachments: a path with a space or an @ is refused (another mention could start), and so is a mention of it', () => {
+test('attachments: a path with a space, an @ or a quote is accepted and named the way the CLI reads it; no limit on how many', () => {
   const set = new attachments.AttachmentSet();
-  for (const bad of ['/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf', '/home/u/my docs/x.txt', '/home/u/x @.env y.pdf', '/home/u/a@b.txt']) assert.deepEqual(set.add(bad), { error: 'name' }, bad);
-  assert.deepEqual(set.add('/tmp/tab\there.txt'), { error: 'bad' }, 'a control character is refused first');
-  assert.equal(set.size, 0);
-  assert.ok(set.add('/home/u/ok-file.txt').id);
-  assert.deepEqual(['src/a.js', 'my docs/a.js', 'x @.env', 'a\tb'].filter(mentions.isMentionable), ['src/a.js']);
+  const paths = ['/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf', '/home/u/my docs/x.txt', '/home/u/a@b.txt'];
+  for (const p of paths) assert.ok(set.add(p).id, p);
+  assert.equal(attachments.withMentions('look', paths), 'look\n@"/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf"\n@"/home/u/my docs/x.txt"\n@"/home/u/a@b.txt"');
+  assert.equal(attachments.withMentions('', ['/tmp/we"ird.txt']), '/tmp/we"ird.txt', 'a path with a double quote goes as plain text');
+  for (let i = 0; i < 100; i += 1) assert.ok(set.add('/home/u/ok.txt').id);
+  assert.equal(set.size, 103);
+  assert.deepEqual(set.add('/tmp/tab\there.txt'), { error: 'bad' }, 'a control character is the one thing refused');
 });
 
 test('attachments: kind by extension, image type by its first bytes, names are one clean line, mentions go below the text', () => {
@@ -330,6 +329,6 @@ test('copy: every key the menu and the composer use exists, nothing has a tradem
     assert.doesNotMatch(value.replace(/CLAUDE\.md/g, ''), /claude|anthropic|\u2728|sparkle/i, key);
     assert.equal(panelCopy.COPY[key], value, `${key} reaches the panel copy table`);
   }
-  assert.equal(panelCopy.copy('cmp.size.over', { bytes: '102,402', limit: '102,400' }), 'Message too long (102,402 bytes; limit 102,400)');
+  assert.throws(() => panelCopy.copy('cmp.size.over'), /unknown copy key/, 'the size-limit strings are gone');
   assert.equal(panelCopy.copy('menu.version', { version: '2.0.0', agentVersion: '2.1.353' }), 'Familiar 2.0.0 · agent 2.1.353');
 });

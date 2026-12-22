@@ -3,7 +3,6 @@
 // panel-protocol.js, and the draft the page keeps in its saved state. Every inbound payload is flat (scalars and arrays of strings), so
 // no nested key from the webview reaches the host (decision record O-1). The webview never sends a path: attachments are named by an
 // id that the host gave it, and the host owns the path behind it.
-const logic = require('./composer-logic');
 
 /**
  * The CLI's permission modes in the order Shift+Tab cycles them. Observed 2026-12-22 (CLI 2.1.348, a session started in Bypass; the screen
@@ -16,12 +15,12 @@ const MODELS = Object.freeze(['default', 'sonnet', 'opus', 'haiku']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
 const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-/** Characters a message may hold before the host sanitises it (twice the byte limit leaves room for CR LF pairs and controls the host strips). */
-const MAX_SEND_CHARS = logic.MAX_MESSAGE_BYTES * 2;
-const MAX_ATTACHMENTS = 10;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-/** Base64 of MAX_IMAGE_BYTES. */
-const MAX_IMAGE_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
+// Owner rule 2026-12-22: no artificial limits; the context window is the limit and the CLI enforces it. The bounds below are not product limits: a
+// schema needs a ceiling, and these sit far above anything a person sends (a message up to 64 Mi characters, an image up to 256 Mi characters of base64,
+// a hundred thousand chips or messages), only so a runaway page cannot exhaust memory with one message.
+const MAX_SEND_CHARS = 2 ** 26;
+const MAX_LIST = 100000;
+const MAX_IMAGE_BASE64_CHARS = 2 ** 28;
 const MAX_ID_CHARS = 32;
 const MAX_CLIENT_ID_CHARS = 64;
 const MAX_QUERY_CHARS = 200;
@@ -37,7 +36,7 @@ const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
-  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_ATTACHMENTS } },
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
   'composer.stop': {},
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
@@ -68,11 +67,11 @@ const OUTBOUND = Object.freeze({
   },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
-  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_ATTACHMENTS } },
+  'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error'] } },
-  'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: 50 } },
+  'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   'composer.focus': {},
@@ -82,8 +81,6 @@ const OUTBOUND = Object.freeze({
 const EVENTS = Object.freeze({ menuAction: 'composer.menuAction', sideQuestion: 'composer.sideQuestion' });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const MAX_UNSENT = 5;
 
 /** A message that was not sent, kept in the saved draft so it can go back into the box: `{ clientId, text }` or undefined. */
 function cleanUnsent(raw) {
@@ -105,12 +102,12 @@ function cleanChip(raw) {
 function parseDraft(raw) {
   if (!isObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_SEND_CHARS) return undefined;
   const caret = Number.isInteger(raw.caret) ? Math.min(Math.max(raw.caret, 0), Math.min(raw.text.length, MAX_CARET)) : raw.text.length;
-  const chips = Array.isArray(raw.attachments) ? raw.attachments.slice(0, MAX_ATTACHMENTS).map(cleanChip).filter(Boolean) : [];
-  const unsent = Array.isArray(raw.unsent) ? raw.unsent.slice(0, MAX_UNSENT).map(cleanUnsent).filter(Boolean) : [];
+  const chips = Array.isArray(raw.attachments) ? raw.attachments.slice(0, MAX_LIST).map(cleanChip).filter(Boolean) : [];
+  const unsent = Array.isArray(raw.unsent) ? raw.unsent.slice(0, MAX_LIST).map(cleanUnsent).filter(Boolean) : [];
   return { text: raw.text, caret, attachments: chips, unsent };
 }
 
 module.exports = {
-  MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
+  MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_LIST, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
   ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
 };

@@ -19,7 +19,6 @@
   const MAX_VISIBLE_COMMANDS = 60;
   const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
-  const MAX_IMAGE_BASE64 = 6990508;
   /** Circumference of the ring (radius 6): the dash that draws it. */
   const RING_LENGTH = 37.7;
   const GLYPH = 16;
@@ -68,7 +67,6 @@
 
   const disabled = (button, off) => button.setAttribute('aria-disabled', String(off));
   const isOff = (button) => button.getAttribute('aria-disabled') === 'true';
-  const number = (n) => Number(n).toLocaleString('en-US');
 
   // ---------- the draft (D-1) ----------
 
@@ -109,24 +107,16 @@
     }));
   }
 
+  /** Bidi controls and zero-width characters are kept in the message, so the box says that it holds them. There is no size counter: no limit but the context window. */
   function renderSize() {
-    const size = logic.sizeOf(el.text.value);
-    el.size.hidden = !size.counter;
-    el.size.dataset.over = String(size.over);
-    const limit = number(logic.MAX_MESSAGE_BYTES);
-    el.size.textContent = size.over ? t('cmp.size.over', { bytes: number(size.bytes), limit }) : t('cmp.size.counter', { bytes: number(size.bytes), limit });
-    // Bidi controls and zero-width characters are kept in the message, so the box says that it holds them.
     const hidden = logic.hiddenChars(el.text.value);
-    if (!size.counter && hidden.length) {
-      el.size.hidden = false;
-      el.size.textContent = t('cmp.hidden', { list: hidden.join(', ') });
-    }
-    return size;
+    el.size.hidden = hidden.length === 0;
+    el.size.textContent = hidden.length ? t('cmp.hidden', { list: hidden.join(', ') }) : '';
   }
 
-  function renderButtons(size) {
+  function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || chips.length > 0;
-    const state = logic.buttons({ hasText, working: session.working, over: size.over, sendable: session.live && !session.readOnly });
+    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -204,8 +194,8 @@
 
   function renderAll() {
     renderChips();
-    const size = renderSize();
-    renderButtons(size);
+    renderSize();
+    renderButtons();
     renderRing();
     renderFooterFacts();
     renderBorder();
@@ -478,7 +468,7 @@
     const at = logic.mentionAt(el.text.value, el.text.selectionStart);
     if (!at) return;
     const tail = el.text.value.slice(el.text.selectionStart);
-    const text = `@${item.path}${item.dir ? '/' : ' '}`;
+    const text = item.dir ? logic.mentionToken(`${item.path}/`) : `${logic.mentionToken(item.path)} `;
     el.text.value = el.text.value.slice(0, at.start) + text + tail;
     const caret = at.start + text.length;
     closePop(true);
@@ -514,8 +504,7 @@
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   function send() {
     const text = el.text.value;
-    const size = logic.sizeOf(text);
-    if (size.over || (!text.trim() && !chips.length) || !session.live || session.readOnly) return;
+    if ((!text.trim() && !chips.length) || !session.live || session.readOnly) return;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
     const bubble = !(side && side.name === 'btw');
@@ -565,7 +554,7 @@
     }
   }
 
-  /** Pasting a picture attaches it (FC-CMP-01): read as base64, size capped here and checked again by the host. */
+  /** Pasting a picture attaches it (FC-CMP-01): read as base64, sent as it is. */
   function onPaste(event) {
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
@@ -575,7 +564,7 @@
     const reader = new FileReader();
     reader.addEventListener('load', () => {
       const data = String(reader.result).split(',')[1] || '';
-      if (data && data.length <= MAX_IMAGE_BASE64) post('composer.pasteImage', { mime: file.type, data });
+      if (data) post('composer.pasteImage', { mime: file.type, data });
     });
     reader.readAsDataURL(file);
   }
@@ -592,7 +581,7 @@
     if (state === 'sent') {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
-    } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }].slice(-5);
+    } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }];
     saveDraft();
   }
 

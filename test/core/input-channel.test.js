@@ -163,26 +163,6 @@ test('poll turns a message still Sending after 15 s into Not sent', async () => 
   channel.dispose();
 });
 
-test('nothing is written for empty text, over-long text, a blocked command or a command that is not in the session list', async () => {
-  const { channel, log } = setup();
-  assert.deepEqual(await channel.send(SID, ' \n\u0001'), { status: 'refused', reason: 'empty' });
-  assert.deepEqual(await channel.send(SID, 'a'.repeat(102401)), { status: 'refused', reason: 'tooLong' });
-  for (const text of ['/exit', '/quit', '/clear', '/stop', '/fork']) assert.deepEqual(await channel.send(SID, text), { status: 'refused', reason: 'blocked' }, text);
-  assert.deepEqual(await channel.send(SID, '/access'), { status: 'refused', reason: 'unknown' });
-  assert.equal(log.writes.length, 0);
-  assert.equal(log.opened.length, 0);
-  channel.dispose();
-});
-
-test('a message of exactly 102,400 bytes is written; 102,401 is not', async () => {
-  const { channel, log } = setup();
-  assert.equal((await channel.send(SID, 'a'.repeat(102400))).status, 'sent');
-  assert.equal(log.writes.length, 1);
-  assert.equal((await channel.send(SID, 'a'.repeat(102401))).status, 'refused');
-  assert.equal(log.writes.length, 1);
-  channel.dispose();
-});
-
 test('no live job: nothing is opened or written', async () => {
   const { channel, log, world } = setup();
   world.row = undefined;
@@ -369,10 +349,10 @@ test('a command that opens no dialog does not reveal anything', async () => {
   channel.dispose();
 });
 
-test('Familiar cannot be made to write a key that detaches or ends the session', async () => {
+test('Familiar cannot be made to write a raw key (Ctrl+C, Ctrl+D, Ctrl+Z, Left) or a control inside a paste', async () => {
   const { channel, terminal } = setup();
   const entry = { terminal };
-  for (const bytes of ['/exit\r', '/quit', '\u0003', '\u0004', '\u001a', '\u001b[D', '2', `${ESC}[200~x\u0003${ESC}[201~${CR}`]) assert.throws(() => channel.write(entry, bytes), /not a known frame/, JSON.stringify(bytes));
+  for (const bytes of ['/exit\r', '\u0003', '\u0004', '\u001a', '\u001b[D', '', `${ESC}[200~x\u0003${ESC}[201~${CR}`]) assert.throws(() => channel.write(entry, bytes), /not a known frame/, JSON.stringify(bytes));
   channel.dispose();
 });
 
@@ -513,12 +493,31 @@ test('Ctrl+U only for an idle session and a prompt older than 2 s: never during 
 
 // ---------- the gate looks at the string that is written ----------
 
-test('a command is gated on the sanitised, trimmed text: a leading space, tab, newline or control cannot hide it; the written frame is the same string', async () => {
+test('nothing is written for empty text; there is no other refusal: a long message, any command name, a name that is not in any list are all sent as typed', async () => {
   const { channel, log } = setup();
-  for (const text of [' /exit', '\t/clear', '\n\n/quit', '\u0000/exit', '\u001b/stop', '  \u0001 /fork']) assert.deepEqual(await channel.send(SID, text), { status: 'refused', reason: 'blocked' }, JSON.stringify(text));
+  assert.deepEqual(await channel.send(SID, ' \n\u0001'), { status: 'refused', reason: 'empty' });
+  assert.equal(log.writes.length, 0);
+  assert.equal((await channel.send(SID, 'a'.repeat(300000))).status, 'sent');
+  for (const text of ['/clear', '/stop', '/fork', '/access', '/no-such-command', '/Exit-plan']) assert.equal((await channel.send(SID, text)).status, 'sent', text);
+  channel.dispose();
+});
+
+test('a message over the chunk size is written in pieces inside one bracketed paste and confirmed once', async () => {
+  const { channel, log } = setup();
+  const text = 'z'.repeat(frames.CHUNK_CHARS * 3);
+  assert.equal((await channel.send(SID, text, { clientId: 'big' })).status, 'sent');
+  assert.equal(log.writes.join(''), paste(text));
+  assert.ok(log.writes.length >= 3);
+  assert.equal(log.writes.filter((w) => w.startsWith(`${ESC}[200~`)).length, 1);
+  channel.dispose();
+});
+
+test('/exit and /quit, with or without leading blanks or controls, write nothing and answer detach: the panel closes its tab and the session keeps running', async () => {
+  const { channel, log } = setup();
+  for (const text of ['/exit', ' /exit', '\t/quit', '\n\n/exit now', '\u0000/exit', '  /quit  ']) assert.deepEqual(await channel.send(SID, text), { status: 'detach' }, JSON.stringify(text));
   assert.deepEqual(log.writes, []);
-  assert.equal((await channel.send(SID, '  /context  ')).status, 'sent');
-  assert.deepEqual(log.writes, [paste('/context')], 'trimmed');
+  assert.equal(log.opened.length, 0, 'not even a terminal is opened');
+  assert.equal((await channel.send(SID, '/exiting')).status, 'sent', 'only the exact names');
   channel.dispose();
 });
 

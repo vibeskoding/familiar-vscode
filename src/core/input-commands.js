@@ -14,14 +14,15 @@ const MAX_CACHED_FOLDERS = 20;
 /** The list is about 20 KB: a run that prints more than this is not the list. */
 const LIST_MAX_BYTES = 1024 * 1024;
 
-/** Command classes: `text` runs by paste with output in the transcript, `model` starts a turn, `dialog` opens a TUI menu, `unavailable`, `never` must not be sent. */
-const CLASS = Object.freeze({ TEXT: 'text', MODEL: 'model', DIALOG: 'dialog', UNAVAILABLE: 'unavailable', NEVER: 'never', UNKNOWN: 'unknown' });
+/**
+ * Command classes, used only to know what to expect after a command is typed: `text` runs with output in the transcript, `model` starts a turn,
+ * `dialog` may open a TUI dialog (the terminal step), `detach` is /exit and /quit: the panel closes its tab instead of typing them. No command is
+ * refused: every other name is sent as typed and the CLI answers.
+ */
+const CLASS = Object.freeze({ TEXT: 'text', MODEL: 'model', DIALOG: 'dialog', DETACH: 'detach' });
 
-/** Never sent from the panel: they detach, end or fork the session, or move it away from this client (observed or documented, P4 class X). */
-const NEVER_SENT = Object.freeze([
-  'exit', 'quit', 'clear', 'background', 'stop', 'fork', 'branch', 'resume', 'teleport', 'restart', 'remote-control', 'desktop',
-]);
-/** Open a TUI dialog when sent (P4 class T and the documented T? rows): the panel hands the step to the terminal (DV-3). */
+const DETACH = Object.freeze(['exit', 'quit']);
+/** Open a TUI dialog when sent without an argument (P4 class T and the documented T? rows): the panel hands the step to the terminal (DV-3). */
 const DIALOG = Object.freeze([
   'usage', 'cost', 'stats', 'status', 'help', 'config', 'mcp', 'model', 'effort', 'memory', 'permissions', 'hooks', 'skills', 'tasks', 'theme',
   'rewind', 'changelog', 'goal', 'powerup', 'ide', 'mobile', 'passes', 'autocompact', 'plugin', 'sandbox', 'login', 'logout', 'keybindings',
@@ -31,17 +32,14 @@ const DIALOG = Object.freeze([
 const TEXT = Object.freeze([
   'agents', 'cd', 'context', 'copy', 'diff', 'export', 'list-agents', 'output-style', 'reload-plugins', 'reload-skills', 'stickers', 'add-dir', 'compact',
 ]);
-const UNAVAILABLE = Object.freeze(['notifications', 'privacy-settings', 'skill-doctor']);
 
-const NEVER_SET = new Set(NEVER_SENT);
+const DETACH_SET = new Set(DETACH);
 const DIALOG_SET = new Set(DIALOG);
 const TEXT_SET = new Set(TEXT);
-const UNAVAILABLE_SET = new Set(UNAVAILABLE);
 
-/** The class of command `name` (no leading slash). Anything else the session lists is a skill or bundled prompt: a model turn. O(1). */
+/** The class of command `name` (no leading slash). Anything else is a skill or a prompt for the model. O(1). */
 function classify(name) {
-  if (NEVER_SET.has(name)) return CLASS.NEVER;
-  if (UNAVAILABLE_SET.has(name)) return CLASS.UNAVAILABLE;
+  if (DETACH_SET.has(name)) return CLASS.DETACH;
   if (DIALOG_SET.has(name)) return CLASS.DIALOG;
   return TEXT_SET.has(name) ? CLASS.TEXT : CLASS.MODEL;
 }
@@ -67,33 +65,14 @@ function parseInit(output) {
   return undefined;
 }
 
-/** The commands the panel itself emits (menu rows, the model and effort pickers, Compact, the add-folder button): allowed even though the headless list omits some. */
-const PANEL_COMMANDS = new Set(['compact', 'model', 'effort', 'add-dir', 'rewind', 'fast', 'mcp', 'plugin', 'hooks', 'memory', 'output-style', 'permissions', 'sandbox', 'usage', 'status']);
-
 /**
- * True when `name` may be sent. With the session's own list (`registry`, a Set, and `terminal`, the names the CLI marks terminal-only) a name
- * passes when the list has it or the panel itself emits it (observed 2026-12-22: the headless list had 285 names and no /add-dir). Without a
- * list (the probe did not run: Restricted Mode, an untrusted folder, a failure) the static text and dialog sets stand in. A name in neither
- * is not sent: the CLI could complete it to another command (/access to /access-review).
+ * What typing `text` is: `{ ok: true }` for text, `{ ok: true, name, cls }` for a command (after trimming leading blanks). Always ok: nothing is
+ * refused because of its name. `cls` `detach` (/exit, /quit) is closed by the panel and never written.
  */
-function isKnown(name, registry, terminal) {
-  if (!registry) return TEXT_SET.has(name) || DIALOG_SET.has(name) || PANEL_COMMANDS.has(name);
-  return registry.has(name) || Boolean(terminal && terminal.has(name)) || PANEL_COMMANDS.has(name);
-}
-
-/**
- * What typing `text` would do, for a text that starts with a slash (after trimming leading blanks): `{ ok: true, name, cls }` when the first
- * word may be sent, else `{ ok: false, reason }` with `blocked` (never sent), `unknown` or `unavailable`. The never-send list wins over every
- * list. Text without a slash is `{ ok: true }`.
- */
-function check(text, registry, terminal) {
+function check(text) {
   const found = /^\/([^\s/]+)/.exec(String(text).trim());
   if (!found) return { ok: true };
-  const name = found[1];
-  const cls = classify(name);
-  if (cls === CLASS.NEVER) return { ok: false, reason: 'blocked', name };
-  if (!isKnown(name, registry, terminal)) return { ok: false, reason: 'unknown', name };
-  return cls === CLASS.UNAVAILABLE ? { ok: false, reason: 'unavailable', name } : { ok: true, name, cls };
+  return { ok: true, name: found[1], cls: classify(found[1]) };
 }
 
 /** A command list per folder: one `claude -p` run per folder at a time, kept LIST_TTL_MS; a folder that fails keeps its last good list. */
@@ -143,4 +122,4 @@ class CommandRegistry {
   }
 }
 
-module.exports = { isKnown, PANEL_COMMANDS, CLASS, NEVER_SENT, DIALOG, TEXT, UNAVAILABLE, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { CLASS, DETACH, DIALOG, TEXT, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };

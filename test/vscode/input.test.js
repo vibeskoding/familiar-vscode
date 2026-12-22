@@ -88,18 +88,19 @@ test('records: the transcript tail of the session, found by session id in the fo
   }
 });
 
-test('commands and checkText: the list comes from the CLI run in the session folder; plain text passes; without a list every command is refused', async () => {
+test('commands: the list comes from the CLI run in the session folder (it feeds the slash menu); checkText refuses nothing', async () => {
   const calls = [];
   const runner = async (file, args, options) => {
-    calls.push({ file, args, cwd: options.cwd });
+    calls.push({ file, args, cwd: options.cwd, timeoutMs: options.timeoutMs });
     return JSON.stringify({ type: 'system', subtype: 'init', slash_commands: ['context', 'access-review'] });
   };
   const t = setup({ rows: [row()], runner });
   try {
+    assert.ok((await t.input.commands(SID)).names.has('access-review'));
     assert.deepEqual(await t.input.checkText(SID, 'hello'), { ok: true });
     assert.deepEqual(await t.input.checkText(SID, '/context'), { ok: true, name: 'context', cls: 'text' });
-    assert.equal((await t.input.checkText(SID, '/access')).reason, 'unknown');
-    assert.equal((await t.input.checkText(SID, '/exit')).reason, 'blocked');
+    assert.equal((await t.input.checkText(SID, '/access')).ok, true, 'a name that is in no list is sent as typed');
+    assert.equal((await t.input.checkText(SID, ' /exit')).cls, 'detach');
     assert.equal(calls.length, 1, 'one run, then the cache');
     assert.equal(calls[0].cwd, path.resolve('work-docs'));
   } finally {
@@ -107,9 +108,8 @@ test('commands and checkText: the list comes from the CLI run in the session fol
   }
   const broken = setup({ rows: [row()], runner: async () => { throw new Error('no cli'); } });
   try {
-    assert.equal((await broken.input.checkText(SID, '/security-review')).reason, 'unknown');
-    assert.equal((await broken.input.checkText(SID, '/add-dir /x')).ok, true, 'a terminal-only command is known without the list');
-    assert.deepEqual(await broken.input.checkText(SID, 'plain'), { ok: true });
+    assert.equal(await broken.input.commands(SID), undefined);
+    assert.equal((await broken.input.checkText(SID, '/security-review')).ok, true);
   } finally {
     broken.cleanup();
   }
@@ -121,9 +121,7 @@ test('the command probe never runs in Restricted Mode or for a folder that is no
   const restricted = setup({ rows: [row()], runner, trusted: false });
   try {
     assert.equal(await restricted.input.commands(SID), undefined);
-    assert.equal((await restricted.input.checkText(SID, '/security-review')).reason, 'unknown', 'a skill is not known without the list');
-    assert.equal((await restricted.input.checkText(SID, '/add-dir /x')).ok, true, 'the static commands still pass');
-    assert.equal((await restricted.input.checkText(SID, ' /exit')).reason, 'blocked');
+    assert.equal((await restricted.input.checkText(SID, '/security-review')).ok, true, 'commands are still sent as typed without the list');
   } finally {
     restricted.cleanup();
   }
@@ -144,8 +142,7 @@ test('the command probe runs in a trusted window for an open folder, with the wh
     assert.ok((await t.input.commands(SID)).names.has('security-review'));
     assert.equal(seen.length, 1);
     assert.equal(seen[0].group, true);
-    assert.equal((await t.input.checkText(SID, '/doctor')).ok, true, 'a terminal-only name from the list passes');
-    assert.equal((await t.input.checkText(SID, '/cost')).reason, 'unknown', 'a static name the list does not have is not sent once the list is known');
+    assert.ok((await t.input.commands(SID)).terminal.has('doctor'));
   } finally {
     t.cleanup();
   }

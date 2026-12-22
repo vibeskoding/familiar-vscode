@@ -199,24 +199,14 @@ test('Shift+Enter and Enter during IME composition do not send; Enter on an empt
   assert.equal(t.posted('composer.send').length, 0);
 });
 
-test('a message over the limit cannot be sent: the counter shows the error, Send is disabled and Enter does nothing; exactly the limit can', () => {
+test('there is no size limit: a very long message is sent whole, with no counter and no refusal', () => {
   const t = load();
   live(t);
-  t.type('a'.repeat(92159));
+  t.type('\u20ac'.repeat(200000));
   assert.equal(t.el('size').hidden, true);
-  t.type('a'.repeat(92160));
-  assert.deepEqual([t.el('size').hidden, t.el('size').textContent], [false, '92,160 of 102,400 bytes']);
-  t.type('a'.repeat(102400));
   assert.equal(t.el('send').getAttribute('aria-disabled'), 'false');
-  t.type('\u20ac'.repeat(34134));
-  assert.equal(t.el('size').textContent, 'Message too long (102,402 bytes; limit 102,400)');
-  assert.equal(t.el('size').dataset.over, 'true');
-  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
   t.key('Enter');
-  assert.equal(t.posted('composer.send').length, 0);
-  t.type('\u20ac'.repeat(34133));
-  t.key('Enter');
-  assert.equal(t.posted('composer.send').length, 1);
+  assert.equal(t.posted('composer.send')[0].text.length, 200000);
 });
 
 test('working: an empty box shows Stop; text shows Stop and Queue with the queue placeholder; Esc stops; Enter queues and the bubble says Queued', () => {
@@ -807,7 +797,9 @@ test('the host replays the messages that are not Sent after a rebuild; unsent te
   assert.deepEqual(t.state().composer.unsent, []);
 });
 
-test('a message that fails is kept in the saved draft (at most five) until it is Sent, so a reload does not lose it', () => {
+// ---------- hidden characters ----------
+
+test('a message that fails is kept in the saved draft until it is Sent, with no cap on how many, so a reload does not lose it', () => {
   const t = load();
   live(t);
   for (let i = 0; i < 7; i += 1) {
@@ -815,11 +807,22 @@ test('a message that fails is kept in the saved draft (at most five) until it is
     t.key('Enter');
     t.host({ v: V, type: 'input.delivery', clientId: t.posted('composer.send').at(-1).clientId, state: 'failed' });
   }
-  assert.equal(t.state().composer.unsent.length, 5);
+  assert.equal(t.state().composer.unsent.length, 7);
   assert.equal(t.state().composer.unsent.at(-1).text, 'm6');
 });
 
-// ---------- hidden characters ----------
+test('a path with a space is inserted as a quoted mention, a plain one as it is, a folder with its slash', () => {
+  const t = load();
+  live(t);
+  t.type('see @my', 7);
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'my docs/a b.txt', dir: false }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, 'see @"my docs/a b.txt" ');
+  t.type('@pl', 3);
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'plain', dir: true }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, '@plain/');
+});
 
 test('hidden characters (bidi, zero width) stay in the text and the box says it holds them; plain text says nothing', () => {
   const t = load();

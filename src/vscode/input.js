@@ -98,11 +98,9 @@ class PanelInput {
     return this.registry.commands(row.cwd).catch(() => undefined);
   }
 
-  /** `check` against the session's own list; without a list (not trusted, or the run failed) only the static text and dialog commands pass. */
+  /** What a typed text is (see `check`): no command is refused, so no list is needed here. */
   async checkText(sessionId, text) {
-    if (!text.trim().startsWith('/')) return { ok: true };
-    const list = await this.commands(sessionId);
-    return check(text, list && list.names, list && list.terminal);
+    return check(text);
   }
 
   async send(sessionId, text, options) {

@@ -30,6 +30,8 @@ module.exports = {
   'card-risk': require('./card-risk'),
   'card-tokens': require('./card-tokens'),
   'claude-settings': require('./claude-settings'),
+  'watch-all': require('./watch-all'),
+  'program-safety': require('./program-safety'),
   'cli-capabilities': require('./cli-capabilities'),
   cliversion: require('./cliversion'),
   'composer-attachments': require('./composer-attachments'),

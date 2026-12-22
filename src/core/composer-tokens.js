@@ -8,6 +8,7 @@ const SIZES = Object.freeze({
   'cmp-pad-x': '12px',
   'cmp-text-top': '11px',
   'cmp-text-bottom': '5px',
+  // Right inset of the footer 6 (LC-081); the left stays 5 so the add glyph centre is 19 (LC-075).
   'cmp-footer-inset-x': '6px',
   // Bypass: the send and stop fills are the danger colour at 30 % over the box fill (the reference's tinted look, by eye; the sample is pending).
   'cmp-tint': '30%',

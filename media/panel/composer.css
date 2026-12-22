@@ -137,7 +137,7 @@
   gap: var(--familiar-cmp-footer-gap);
   box-sizing: border-box;
   height: var(--familiar-cmp-footer-height);
-  margin: var(--familiar-cmp-footer-pad) var(--familiar-cmp-footer-inset-x);
+  margin: var(--familiar-cmp-footer-pad) var(--familiar-cmp-footer-inset-x) var(--familiar-cmp-footer-pad) var(--familiar-cmp-footer-pad);
   white-space: nowrap;
 }
 

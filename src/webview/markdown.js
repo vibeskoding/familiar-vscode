@@ -9,7 +9,7 @@ const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
-const { scanPaths, codePathOf } = require('../core/path-scan');
+const { scanPaths, codePathOf, linkPathOf } = require('../core/path-scan');
 const { fenceInfo } = require('../core/code-language');
 const { fenceHtml, markdownExtensions } = require('./renderers/registry');
 const { codeBox } = require('./renderers/code');
@@ -126,6 +126,9 @@ function createRenderer(t, { parse, files } = {}) {
           inLink = false;
         }
         const url = safeUrl(token.href);
+        // A link to a file of this machine opens like any path, with the same gesture and host checks.
+        const hit = !url && files ? linkPathOf(token.href) : undefined;
+        if (hit) return files.wrap(hit, inner);
         // The title shows where the link really goes (the normalised address; an internationalised host in its `xn--` form).
         return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;
       },

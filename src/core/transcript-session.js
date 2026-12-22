@@ -380,12 +380,13 @@ class TranscriptSession {
   }
 
   /**
-   * A prompt record over the render cap (a pasted picture makes one) is drawn as a prompt, not as a large item: it is parsed here, its picture
-   * bytes dropped, and put into `docs`. Up to MAX_PARSED_PROMPT_BYTES; a larger line stays a large item, drawn in pages. Other entries are left alone.
+   * A prompt or reply record over the render cap (a pasted picture or a very long text) is drawn as a message, not as a large item: it is parsed
+   * here, its picture bytes dropped, and put into `docs`. Up to MAX_PARSED_PROMPT_BYTES; a larger line stays a large item, drawn in pages.
    */
   async readBigPrompt(i, docs) {
     const ix = this.index;
-    if (ix.entries[i].kind !== E.USER) return;
+    const { kind } = ix.entries[i];
+    if (kind !== E.USER && kind !== E.LARGE) return;
     for (const r of this.readable(i)) {
       if (!ix.big[r] || ix.len[r] > MAX_PARSED_PROMPT_BYTES) continue;
       const handle = await openRegular(this.file);
@@ -572,9 +573,16 @@ class TranscriptSession {
   textOf(i) {
     return this.locked(async () => {
       const entry = this.index.entries[i];
-      if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT)) return undefined;
-      return items.fullText(entry.kind, await this.docsOf(i));
+      if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT && entry.kind !== E.LARGE)) return undefined;
+      return items.fullText(entry.kind === E.USER ? E.USER : E.ASSISTANT, await this.messageDocs(i));
     });
+  }
+
+  /** `docsOf`, with a record over the render cap parsed too. */
+  async messageDocs(i) {
+    const docs = await this.readDocs(this.readable(i).filter((r) => !this.index.big[r]));
+    await this.readBigPrompt(i, docs);
+    return this.docList(this.readable(i), docs);
   }
 
   /** The whole text of the assistant entries from `from` on, in order (what a preview of the reply being written is compared with). */
@@ -583,7 +591,7 @@ class TranscriptSession {
       const texts = [];
       for (let i = Math.max(0, from); i < this.index.entries.length; i += 1) {
         const { kind } = this.index.entries[i];
-        if (kind === E.ASSISTANT) texts.push(items.fullText(kind, await this.docsOf(i)) || '');
+        if (kind === E.ASSISTANT || kind === E.LARGE) texts.push(items.fullText(E.ASSISTANT, await this.messageDocs(i)) || '');
       }
       return texts;
     });

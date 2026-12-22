@@ -224,7 +224,7 @@ class PanelAgents {
     if (entry.disposed) return;
     const model = readableModel(node.model);
     this.panels.post(entry, panelProtocol.message('agents.detail', {
-      ref, prompt: prompt === null ? null : prompt.slice(0, protocol.MAX_TEXT), report: report === null ? null : report.slice(0, protocol.MAX_TEXT),
+      ref, prompt, report,
       ...(reportAt === undefined ? {} : { reportAt }), agentType: node.label, ...(model ? { model } : {}), ...(node.bg ? { mode: 'background' } : {}),
       total, canOpen: Boolean(side), canStop: false,
     }));

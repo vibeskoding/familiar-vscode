@@ -1,8 +1,8 @@
 'use strict';
 // From parsed transcript records to the plain objects the chat panel draws (no `vscode` import): one item per entry of the index.
 // Everything here is a pure function of the records it is given. A user or assistant record it cannot read never throws: the item becomes an
-// "unsupported item" (FC-TRN-24; the CLI's own bookkeeping records are not drawn at all, see the allow-list in transcript-index.js). Texts are capped, because the page holds a window of items, not the file; the full text is a
-// separate request (`fullText`).
+// "unsupported item" (FC-TRN-24; the CLI's own bookkeeping records are not drawn at all, see the allow-list in transcript-index.js). Messages, summaries and plans are whole (the page draws a long one in parts);
+// the inputs and outputs of tools are capped, and the full text is a separate request (`fullResult`).
 //
 // Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, error, unsupported, large. Every item has `i` (its index)
 // and `id` (the uuid a bookmark keeps) when it has one. Complexity: O(bytes of the records of the item).
@@ -19,8 +19,6 @@ const { visibleText, visibleLine } = require('./visible-text');
 const { fromTodoWrite, STATE_OF } = require('./todo-list');
 const { isFeedback } = require('./plan-review');
 
-/** Characters of a message text sent in a window; a longer text carries `cut: true`. */
-const MAX_TEXT = 200000;
 /** Characters of a command, an input value or a command's output sent with a row; the full text is a request. */
 const MAX_FIELD = 4000;
 const MAX_DESC = 300;
@@ -145,7 +143,7 @@ function toolRow(block, res, ctx) {
   }
   const parts = res ? resultParts(res.block) : { text: '', notes: [] };
   const text = parts.text;
-  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, ...capped('text', n.text) }));
+  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, text: n.text, cut: false }));
   const extra = res && isObject(res.extra) ? res.extra : {};
   if (res) {
     row.state = 'done';
@@ -223,12 +221,11 @@ function cleanRow(row) {
 }
 
 /**
- * The plan of an ExitPlanMode call (FC-CRD-04): the Markdown text, capped like a reply (the whole text is one click away), and the outcome
- * once the call has a result: `approved`, or `rejected` when the result is an error (the user kept planning). No result: still waiting.
+ * The plan of an ExitPlanMode call (FC-CRD-04): the whole Markdown text, like a reply, and the outcome once the call has a result: `approved`, or
+ * `rejected` when the result is an error (the user kept planning). No result: still waiting.
  */
 function planBody(row, input, res) {
-  const plan = capped('md', str(input.plan));
-  row.body = { t: 'plan', md: plan.md, cut: plan.cut };
+  row.body = { t: 'plan', md: str(input.plan) };
   row.open = true;
   if (res) Object.assign(row, planOutcome(res.block));
 }
@@ -418,7 +415,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0), rec: docs.find((d) => d.big).rec, ...(entry.kind === E.USER ? { prompt: true, ts: first.time } : {}) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
   if (entry.kind === E.USER) return interruptItem(base, first) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
-  if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
+  if (entry.kind === E.ASSISTANT || entry.kind === E.LARGE) return { ...base, k: 'assistant', ts: first.time, last: entry.last, md: assistantText(first.doc) };
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
@@ -469,16 +466,11 @@ function noticeItem(base, first) {
   };
 }
 
-function capped(key, text) {
-  const c = cap(text, MAX_TEXT);
-  return { [key]: c.text, cut: c.cut };
-}
-
 /** A prompt: the text without the `@path` lines that name its pictures, and the picture count (image blocks, then those lines). Never the bytes. */
 function userText(doc) {
   const { text, images } = contentText(contentOf(doc));
   const split = splitImageMentions(text);
-  return { ...capped('text', split.text), images: images + split.names.length, ...(split.files.length ? { files: split.files } : {}) };
+  return { text: split.text, images: images + split.names.length, ...(split.files.length ? { files: split.files } : {}) };
 }
 
 /** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */
@@ -500,7 +492,7 @@ function compaction(docs) {
   const summary = docs[1] && docs[1].doc ? contentText(isObject(docs[1].doc.message) ? docs[1].doc.message.content : undefined).text : '';
   const num = (v) => (Number.isInteger(v) && v >= 0 ? v : undefined);
   const uuid = str(docs[0].doc.uuid);
-  const out = { auto: meta.trigger === 'auto', ...(uuid ? { boundary: uuid } : {}), ...(docs[0].time ? { ts: docs[0].time } : {}), ...capped('summary', summary) };
+  const out = { auto: meta.trigger === 'auto', ...(uuid ? { boundary: uuid } : {}), ...(docs[0].time ? { ts: docs[0].time } : {}), summary };
   if (num(meta.preTokens) !== undefined) out.before = meta.preTokens;
   if (num(meta.postTokens) !== undefined) out.after = meta.postTokens;
   return out;
@@ -577,4 +569,4 @@ function fullCommand(docs) {
   return undefined;
 }
 
-module.exports = { planOf, describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };
+module.exports = { planOf, describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_FIELD };

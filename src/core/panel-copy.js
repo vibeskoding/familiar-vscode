@@ -382,7 +382,6 @@ const COPY = Object.freeze({
   'tool.note': 'System note',
   'tool.note.show': 'Show the system note',
   'tool.note.hide': 'Hide the system note',
-  'trn.showFull': 'Show the full message',
   'shell.label': 'You ran a command',
   'shell.stdout': 'Output',
   'shell.stderr': 'Errors',

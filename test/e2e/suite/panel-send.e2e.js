@@ -13,10 +13,7 @@ const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 const { knownBug } = require('../lib/expect-fail');
-const knownB2 = knownBug({ bug: 'E9-B2', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
 const knownB3 = knownBug({ bug: 'E9-B3', owner: 'panel-e3', added: '2026-12-22', expires: '2027-01-05' });
-const knownB4 = knownBug({ bug: 'E9-B4', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
-const knownB5 = knownBug({ bug: 'E9-B5', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
 
 const ESC = '\u001b';
 const CR = '\r';
@@ -162,7 +159,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual(attachActivity().filter((e) => e.kind !== 'attach'), [], 'no byte or frame written (a hidden attach may open; it writes nothing)');
     });
 
-    knownB2(it)('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
+    it('keeps the draft, disables Send and Queue and says why under the box while it waits, and gives them back when the wait ends (FC-SND-09, FC-SHL-05)', async () => {
       wait();
       await openSession(LOGIN, { working: true });
       await page.setText('Hello there');
@@ -340,7 +337,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.equal(attachedBytes(), `${ESC}[Z`, 'exactly one press of the cycle key');
     });
 
-    knownB4(it)('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
+    it('asks in a modal dialog of the host, not in a notification the user can miss (FC-CMP-16: "a modal dialog of the host")', async () => {
       await readyPicker(LOGIN);
       await pickNext();
       const asked = await waitFor('the host to ask', question);
@@ -348,7 +345,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       await decline(asked);
     });
 
-    knownB5(it)('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
+    it('after one confirmed press the picker is locked: no row starts a second change and the reason says a change is in progress (FC-CMP-16)', async () => {
       await readyPicker(LOGIN);
       await pickNext();
       const asked = await waitFor('the host to ask', question);

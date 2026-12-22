@@ -72,7 +72,7 @@ const OUTBOUND = Object.freeze({
   'composer.session': {
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
-    modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
+    waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },

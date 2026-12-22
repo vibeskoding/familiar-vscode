@@ -481,13 +481,29 @@ test('after a Shift+Tab the footer says the mode is unknown, every row says to s
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
-  assert.equal(rows[0].title, 'Send a message to see the mode');
+  assert.equal(rows[0].title, 'A mode change is in progress');
   rows[1].emit('click');
   assert.equal(t.posted('composer.mode').length, 0);
   t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
   assert.equal(t.el('mode-name').textContent, 'Mode unknown');
   t.host(SESSION({ mode: 'plan', modeNext: 'auto' }));
   assert.equal(t.el('mode-name').textContent, 'Plan only');
+});
+
+test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason stays under the box until the wait ends, Stop stays enabled and the draft stays', () => {
+  const t = load();
+  live(t, { working: false, waiting: true });
+  t.el('text').value = 'Hello there';
+  t.el('text').emit('input');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+  assert.deepEqual([t.el('notice').hidden, t.el('notice').textContent, t.el('notice').dataset.tone], [false, 'Answer the request firstOpen terminal', 'wait']);
+  live(t, { working: true, waiting: true });
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
+  assert.equal(t.el('stop').getAttribute('aria-disabled'), 'false');
+  assert.equal(t.el('text').value, 'Hello there');
+  live(t, { working: true, waiting: false });
+  assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false', 'held-back actions return when the wait ends');
+  assert.equal(t.el('notice').hidden, true);
 });
 
 test('the model menu offers the model aliases and the effort levels; a choice posts only an enumerated value', () => {

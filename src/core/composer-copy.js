@@ -78,10 +78,10 @@ const COPY = Object.freeze({
   'cmp.note.mode.same': 'That is the current mode',
   'cmp.mode.unknown': 'Mode unknown',
   'cmp.mode.step': 'One step at a time',
-  'cmp.mode.pending': 'Send a message to see the mode',
+  'mode.locked': 'A mode change is in progress',
   'cmp.mode.modal': 'Switch this session to {mode}?',
   'cmp.mode.modal.button': 'Switch',
-  'cmp.note.waiting': 'The session is waiting for an answer. Answer it in the terminal first',
+  'cmp.note.waiting': 'Answer the request first', // catalogue key wait.reason (FC-SND-09)
   'cmp.note.waiting.open': 'Open terminal',
   'cmp.hidden': 'Hidden characters in this text: {list}',
   'cmp.mode.confirm.text': 'The next mode may be Bypass, which runs every tool without asking. No approval cards appear.',

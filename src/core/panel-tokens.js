@@ -97,8 +97,9 @@ const SIZES = Object.freeze({
   // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
   'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
-  // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
-  'tx-code-size': '11px',
+  // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
+  // The mono family is fixed (font-mono), so the size no longer follows the x-height of the user's editor font (OD-7 calibration retired).
+  'tx-code-size': '12.25px',
   'tx-code-line': '16px',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',

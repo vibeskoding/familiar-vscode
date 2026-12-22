@@ -1,6 +1,6 @@
 /* Familiar chat panel: the transcript (layout contract LC-030 to LC-049, LC-140 to LC-144, LC-200 to LC-219, LC-230 to LC-235).
    Only the custom properties of src/core/panel-tokens.js are used: no literal colour, and no literal measure for a contract value.
-   Code text takes its size from --familiar-tx-code-size, which the page sets from the x-height of the two fonts (OD-7, code-size.js). */
+   Code text takes its size from --familiar-tx-code-size (0.875 of the body). */
 
 .column {
   display: flex;
@@ -645,7 +645,7 @@
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
-/* ----- code surfaces (OD-7: size from --familiar-tx-code-size, pitch fixed at 16) ----- */
+/* ----- code surfaces (size from --familiar-tx-code-size, pitch fixed at 16) ----- */
 
 .code-text,
 .md code,

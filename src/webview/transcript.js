@@ -18,7 +18,6 @@ const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
-const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
@@ -697,35 +696,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
-  // ---------- code size (OD-7), theme, lifecycle ----------
-
-  /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */
-  function calibrate() {
-    const style = getComputedStyle(el.scroller);
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--familiar-font-mono').trim() || 'monospace';
-    const canvas = document.createElement('canvas');
-    const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
-    const root = document.documentElement.style;
-    // Written only when it changes: the root style attribute is watched below, and an equal write must not wake the watcher again.
-    if (size && root.getPropertyValue('--familiar-tx-code-size') !== `${size}px`) root.setProperty('--familiar-tx-code-size', `${size}px`);
-  }
+  // ---------- theme, lifecycle ----------
 
   build();
-  calibrate();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(calibrate);
-  const themeWatcher = new MutationObserver(() => {
-    calibrate();
-    diagrams.themeChanged();
-  });
+  const themeWatcher = new MutationObserver(() => diagrams.themeChanged());
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-  // A change of the editor or chat font settings arrives as new variables on the root element: measure the code size again.
-  const fontWatcher = new MutationObserver(calibrate);
-  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
     themeWatcher.disconnect();
-    fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
     colourer.clear();

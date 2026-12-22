@@ -140,11 +140,11 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
   <header class="header">
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
         ${bookmark}
         ${history}
-        ${addDir}
         ${newChat}
       </div>
     </div>

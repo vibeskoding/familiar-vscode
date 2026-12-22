@@ -14,10 +14,10 @@ const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
   const expected = {
-    'header-height': 36, 'header-pill-height': 22, 'header-pill-radius': 4, 'header-pill-size': 12, 'header-figure-gap': 8,
-    'header-pill-gap': 6, 'header-button-size': 28, 'header-button-pitch': 30, 'header-icon-size': 16, 'header-title-size': 13,
-    'column-max': 775, 'column-margin': 25, 'pane-width': 362, 'pane-header-height': 30,
-    'header-glyph-inset-column': 7, 'header-glyph-inset-wide': 28, 'header-title-inset-wide': 11,
+    'header-height': 35, 'header-pill-height': 23, 'header-pill-radius': 4, 'header-pill-size': 12, 'header-figure-gap': 8,
+    'header-pill-gap': 4, 'header-pill-gap-before': 2, 'header-button-size': 28, 'header-button-pitch': 30, 'header-icon-size': 16, 'header-title-size': 14,
+    'column-max': 767, 'column-margin': 25, 'pane-width': 362, 'pane-header-height': 30,
+    'header-glyph-inset-column': 6, 'header-glyph-inset-wide': 28, 'header-title-inset-wide': 11,
   };
   for (const [name, value] of Object.entries(expected)) assert.equal(px(name), value, name);
   assert.equal(tokens.SIZES['header-title-weight'], '600');
@@ -26,7 +26,7 @@ test('the measured values of the layout contract (LC rows) are the token values'
 
 test('geometry derived from the tokens matches the contract (buttons 30 apart, glyph centres, pane icon and title)', () => {
   assert.equal(px('header-button-pitch') - px('header-button-size'), 2, 'a 2 px gap gives centres 30 apart');
-  assert.equal(px('header-glyph-inset-column') - px('header-button-size') / 2, -7, 'LC-012: the last box reaches 7 past the column edge');
+  assert.equal(px('header-glyph-inset-column') - px('header-button-size') / 2, -8, 'LC-276: the last box reaches 8 past the column edge (glyph centre 6 inside)');
   assert.equal(px('header-glyph-inset-wide') - px('header-button-size') / 2, 14, 'LC-025: the last box ends 14 from the panel edge');
   assert.equal(px('pane-icon-inset') + px('header-icon-size') + px('pane-title-gap'), 39, 'LC-121: the pane title starts 39 from the pane left');
   assert.equal(px('pane-icon-inset') + px('header-icon-size') / 2, 25, 'LC-121: the pane glyph centre is 25 from the pane left');
@@ -118,6 +118,6 @@ test('FIXED: the one table and toFixedCss the one emitter; the stylesheets still
   assert.ok(tokens.toCss().endsWith(out), 'the page carries the table after the :root rule');
   assert.equal(tokens.toCss().replace(out, '').includes('#'), false, 'the :root block holds no literal colour');
   assert.deepEqual(tokens.literalColours(css), []);
-  assert.deepEqual(values, { text: '#D6D6D6', 'bubble-bg': '#232425', 'mention-bg': '#27343A', 'mention-text': '#73CAF3', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'inline-code-bg': '#3A3D42', 'inline-code-border': '#6A6F78', 'inline-code-text': '#F2F2F2', 'table-border': '#323334', 'table-divider': '#333334', 'table-head-divider': '#3A3B3C', 'table-text': '#C9C9C9', 'table-head-text': '#D6D6D6', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899', 'dg-bg': '#1C1D1E', 'dg-border': '#323334', 'dg-node-fill': '#2A2B2C', 'dg-node-border': '#7E7E7F', 'dg-text': '#BFBFBF', 'dg-line': '#7E7E7F', 'dg-actor-line': '#7E7E7F', 'dg-signal': '#BFBFBF', 'dg-action': '#989899', 'dg-underline': '#79797A', 'hl-keyword': '#569CD6', 'hl-string': '#CE9178', 'hl-number': '#B5CEA8', 'hl-function': '#DCDCAA', 'hl-type': '#4EC9B0', 'hl-variable': '#9CDCFE', 'hl-property': '#9CDCFE', 'hl-meta': '#4EC9B0', 'hl-comment': '#739F5F' });
+  assert.deepEqual(values, { text: '#D6D6D6', 'bubble-bg': '#232425', 'mention-bg': '#27343A', 'mention-text': '#73CAF3', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'header-divider': '#252526', 'header-pill-border': '#252526', 'pill-added': '#86C69D', 'table-fill': '#1C1D1E', 'inline-code-bg': '#3A3D42', 'inline-code-border': '#6A6F78', 'inline-code-text': '#F2F2F2', 'table-border': '#323334', 'table-divider': '#333334', 'table-head-divider': '#3A3B3C', 'table-text': '#C9C9C9', 'table-head-text': '#D6D6D6', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899', 'dg-bg': '#1C1D1E', 'dg-border': '#323334', 'dg-node-fill': '#2A2B2C', 'dg-node-border': '#7E7E7F', 'dg-text': '#BFBFBF', 'dg-line': '#7E7E7F', 'dg-actor-line': '#7E7E7F', 'dg-signal': '#BFBFBF', 'dg-action': '#989899', 'dg-underline': '#79797A', 'hl-keyword': '#569CD6', 'hl-string': '#CE9178', 'hl-number': '#B5CEA8', 'hl-function': '#DCDCAA', 'hl-type': '#4EC9B0', 'hl-variable': '#9CDCFE', 'hl-property': '#9CDCFE', 'hl-meta': '#4EC9B0', 'hl-comment': '#739F5F' });
   assert.deepEqual(Object.keys(kinds[1][1]), ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment']);
 });

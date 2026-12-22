@@ -164,11 +164,11 @@ const MEASURE = `(() => {
 const near = (actual, expected, message, tolerance = TOLERANCE) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} against ${expected} (+/- ${tolerance})`);
 const px = (value) => parseFloat(value);
 
-test('LC-002, 003, 031: the column is capped at 775 and centred; paragraphs are 9 apart and 14 before a bold lead-in line', { skip }, async () => {
+test('LC-002, 003, 031, 275: the column is capped at 767 and centred; paragraphs are 9 apart and 14 before a bold lead-in line', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
-    near(m.item.width, 775, 'column width');
+    near(m.item.width, 767, 'column width');
     near((m.item.left + m.item.right) / 2, m.viewport / 2, 'column centre');
     near(m.item.left, m.viewport - m.item.right, 'left and right margins');
     near(m.gapP1P2, 9, 'paragraph gap');

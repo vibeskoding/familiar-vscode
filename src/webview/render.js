@@ -1,0 +1,221 @@
+'use strict';
+// The DOM of one transcript item (epic E3): a user bubble, a reply, a tool-call group with its rows and bodies, a compaction divider
+// and the small rows. `render(item)` builds the element from the plain object the host sent; every string reaches the page as text,
+// except the Markdown of a reply, which `renderMarkdown` made from a closed list of tags (see markdown.js). Clicks are not bound
+// here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
+const { h, markup } = require('./dom');
+const { svg } = require('../core/panel-icons');
+const { summarize, runningHeader } = require('../core/tool-summary');
+const format = require('../core/panel-format');
+
+/** Lines of a command's output drawn before the "{n} more lines" toggle. */
+const OUTPUT_LINES = 12;
+/** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
+const CLAMP_MIN_CHARS = 90;
+
+/** A template's `{name}` placeholders filled from `vars`. */
+const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
+
+/** The agent tally: tokens, tools (singular for one) and elapsed time joined by a middle dot; a part that is not known is left out. */
+function tallyText(tally, t) {
+  const known = {
+    tokens: tally.tokens === undefined ? undefined : format.figure(tally.tokens, t),
+    tools: tally.tools === undefined ? undefined : tally.tools,
+    time: tally.ms === undefined ? undefined : format.duration(tally.ms, t),
+  };
+  return t('tool.agent.tally').split(' \u00b7 ').map((part) => {
+    const name = /\{(\w+)\}/.exec(part)[1];
+    if (known[name] === undefined) return '';
+    return name === 'tools' && known.tools === 1 ? t('fmt.tool.one') : fillText(part, known);
+  }).filter(Boolean).join(' \u00b7 ');
+}
+
+const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim(), 'aria-hidden': 'true' }), svg(name));
+
+/**
+ * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
+ * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML.
+ */
+function createItemRenderer({ t, ui, renderMarkdown, locale }) {
+  const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
+  const clock = (ms) => {
+    const d = time(ms);
+    return d ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '';
+  };
+  const stamp = (ms) => {
+    const d = time(ms);
+    return d ? h('time', { class: 'msg-time', datetime: d.toISOString(), title: d.toLocaleString(locale), text: clock(ms) }) : undefined;
+  };
+
+  function user(item) {
+    const long = item.text.length > CLAMP_MIN_CHARS || item.text.includes('\n');
+    const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
+    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
+      chips.length ? h('div', { class: 'chips' }, chips) : undefined,
+      h('div', { class: 'bubble-text', text: item.text }),
+      long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
+    return h('div', { class: 'tx-item user' }, bubble, stamp(item.ts));
+  }
+
+  function actions(item) {
+    const on = ui.bookmarks.has(item.id);
+    const label = on ? t('trn.bookmark.off') : t('trn.bookmark');
+    return h('div', { class: `actions-row${item.last === 2 ? ' always' : ''}` },
+      h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy')),
+      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark')) : undefined,
+      stamp(item.ts));
+  }
+
+  function reply(item) {
+    const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
+    markup(body, renderMarkdown(item.md));
+    return h('div', { class: 'tx-item reply' }, body, item.last ? actions(item) : undefined);
+  }
+
+  /** The file part of a row: the name as a button that opens the file, the lines read, and the full path (LC-205). */
+  function fileParts(row, item, index) {
+    const parts = [h('button', { type: 'button', class: 'file-link', 'data-act': 'file', 'data-row': String(index), text: row.file.name })];
+    if (row.range) parts.push(h('span', { class: 'muted', text: t('tool.range', { from: row.range.from, to: row.range.to === undefined ? '\u2026' : row.range.to }) }));
+    parts.push(h('span', { class: 'path', title: row.file.path, text: row.file.shown || row.file.path }));
+    return parts;
+  }
+
+  function meta(row) {
+    if (row.state === 'blocked') return h('span', { class: 'badge blocked', text: t('tool.row.blocked') });
+    if (row.kind === 'edit' || row.kind === 'write') {
+      return h('span', { class: 'figs' }, row.add ? h('span', { class: 'add', text: `+${format.figure(row.add, t)}` }) : undefined, row.del ? h('span', { class: 'del', text: `\u2212${format.figure(row.del, t)}` }) : undefined);
+    }
+    if (row.kind === 'agent' && row.tally) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
+    if (row.kind === 'message' && row.queued) return h('span', { class: 'muted', text: t('tool.row.queued') });
+    if (row.lines) return h('span', { class: 'muted', text: row.lines === 1 ? t('tool.result.line1') : t('tool.result.lines', { n: row.lines }) });
+    return undefined;
+  }
+
+  function diffBody(body) {
+    const rows = body.rows.map((r) => {
+      const code = h('code', { class: 'code-text' });
+      if (r.hl && r.hl.length) {
+        let at = 0;
+        for (const [from, to] of r.hl) {
+          if (from > at) code.append(r.text.slice(at, from));
+          code.append(h('mark', { class: 'word', text: r.text.slice(from, to) }));
+          at = to;
+        }
+        if (at < r.text.length) code.append(r.text.slice(at));
+      } else {
+        code.textContent = r.text;
+      }
+      return h('div', { class: `diff-row ${r.t}` }, h('span', { class: 'ln', text: r.n === null ? '' : String(r.n) }), h('span', { class: 'mk', 'aria-hidden': 'true', text: r.t === 'add' ? '+' : r.t === 'del' ? '\u2212' : '' }), code);
+    });
+    if (body.more) rows.push(h('div', { class: 'diff-more muted', text: t('tool.moreLines', { n: body.more }) }));
+    return h('div', { class: 'block diff', role: 'group' }, rows);
+  }
+
+  function commandBody(row, item, index) {
+    const body = row.body;
+    const [first, ...rest] = body.cmd.split(' ');
+    const key = `${item.i}:${index}`;
+    const full = ui.full.has(key);
+    const out = full ? ui.full.get(key) : body.out || '';
+    const lines = out.split('\n');
+    const long = lines.length > OUTPUT_LINES;
+    const kids = [h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text' }, h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''))];
+    if (row.hook) {
+      kids.push(h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), row.hook.text, h('div', { class: 'muted', text: row.hook.event })));
+    } else if (out) {
+      kids.push(h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }));
+      if (long) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }));
+      if (body.outCut && !full) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(index), text: t('tool.full') }));
+    }
+    return h('div', { class: 'block cmd' }, kids);
+  }
+
+  function messageBody(body) {
+    return h('div', { class: 'block msg' }, h('div', { class: 'muted', text: t('tool.msg.to', { recipient: body.to }) }), h('div', { text: body.text }));
+  }
+
+  /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
+  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
+
+  function row(item, r, index) {
+    if (r.kind === 'think') {
+      const text = r.ms ? t('tool.thought', { time: format.duration(r.ms, t) }) : t('tool.thinking');
+      return h('div', { class: 'row think', role: 'listitem' }, h('div', { class: 'row-line' }, h('span', { class: 'dot', 'data-state': 'think' }), h('span', { class: 'muted', text })));
+    }
+    const open = rowOpen(r, item, index);
+    const expandable = Boolean(r.body) || r.big;
+    const pending = r.state === 'pending' && ui.workingLast(item.i);
+    const state = r.state === 'pending' ? (pending ? 'running' : 'stopped') : r.state;
+    const desc = r.file ? undefined : h('span', { class: 'desc', text: r.desc });
+    const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
+      h('span', { class: 'dot', 'data-state': state }),
+      h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
+      desc,
+      r.file ? fileParts(r, item, index) : undefined,
+      h('span', { class: 'meta' }, meta(r)),
+      expandable ? h('button', { type: 'button', class: 'icon-button chev', 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+    const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state }, line);
+    if (expandable && open) {
+      if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
+      else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
+      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body));
+      else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+    }
+    return wrap;
+  }
+
+  function group(item) {
+    const running = item.rows.some((r) => r.state === 'pending') && ui.workingLast(item.i);
+    const sum = summarize(item.rows, t);
+    const open = ui.openGroups.has(item.i) || running;
+    const sentence = running ? runningHeader(item.rows, t) : sum.sentence || (item.rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(item.rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
+      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': running ? 'running' : 'done', 'aria-hidden': 'true' }),
+      h('span', { class: 'sentence', text: sentence }),
+      running ? undefined : h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined),
+      running ? undefined : h('span', { class: 'suffix' }, sum.blocked ? h('span', { class: 'blocked-count', text: ` \u00b7 ${t('tool.blocked', { n: sum.blocked })}` }) : undefined, sum.stopped ? h('span', { class: 'muted', text: ` \u00b7 ${t('tool.stopped', { n: sum.stopped })}` }) : undefined),
+      icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
+    const wrap = h('div', { class: 'tx-item group', 'data-state': running ? 'running' : 'done' }, head);
+    if (open) {
+      const rows = h('div', { class: 'group-rows', role: 'list' }, item.rows.map((r, i) => row(item, r, i)));
+      if (!running) rows.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      wrap.append(rows);
+    }
+    return wrap;
+  }
+
+  function compact(item) {
+    const figures = item.before === undefined ? undefined : { before: format.figure(item.before, t), after: item.after === undefined ? '?' : format.figure(item.after, t) };
+    const label = figures ? t(item.auto ? 'trn.compact.auto' : 'trn.compact', figures) : t('trn.compact.plain');
+    const open = ui.openGroups.has(`c${item.i}`);
+    const head = h('div', { class: 'divider' }, h('span', { class: 'rule' }), h('span', { class: 'label', text: label }),
+      item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
+      h('span', { class: 'rule' }));
+    const wrap = h('div', { class: 'tx-item compact' }, head);
+    if (open && item.summary) markup(wrap.appendChild(h('div', { class: 'block md summary' })), renderMarkdown(item.summary));
+    return wrap;
+  }
+
+  function note(cls, glyph, text, action) {
+    return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
+  }
+
+  function render(item) {
+    let el;
+    if (item.k === 'user') el = user(item);
+    else if (item.k === 'assistant') el = reply(item);
+    else if (item.k === 'tools') el = group(item);
+    else if (item.k === 'compact') el = compact(item);
+    else if (item.k === 'error') el = note('error', 'error', item.text);
+    else if (item.k === 'large') {
+      el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));
+    } else el = note('unsupported', 'info', t('trn.unsupported', { kind: String(item.type || '?').slice(0, 40) + (String(item.type || '').length > 40 ? '\u2026' : '') }));
+    el.dataset.i = String(item.i);
+    el.dataset.k = item.k;
+    return el;
+  }
+
+  return { render, clock };
+}
+
+module.exports = { createItemRenderer, tallyText, OUTPUT_LINES, CLAMP_MIN_CHARS };

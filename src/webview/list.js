@@ -1,0 +1,283 @@
+'use strict';
+// The virtualised list of the transcript (render spike section 4.3, SPK-P5). The host sends the height estimate of every item and
+// windows of items; the page keeps a Fenwick tree of heights, draws only the items near the view (13 to 21 of them) and asks for the
+// windows it is missing. Heights are measured after drawing in one batched read, and the scroll position is corrected by the height
+// change of the items above the view, so the view does not jump. Stuck to the bottom (within 8 px), new items keep it there.
+// Do NOT put `will-change` on the rows layer: the spike saw it degrade scrolling (risk R5, cause not proven).
+// Complexity: n items, k drawn: O(k log n) per frame, O(k) DOM nodes, 6 bytes per item beside the tree; payload cache bounded (800).
+const { h } = require('./dom');
+const { Fenwick } = require('./fenwick');
+
+const OVERSCAN_PX = 1200;
+const STICK_PX = 8;
+const CACHE_MAX = 800;
+const PREFETCH = 30;
+const MAX_WANT = 60;
+const FRAME_BUDGET_MS = 8;
+const MEASURE_EPSILON = 0.5;
+const SCROLL_SAVE_MS = 250;
+const PIN_SEARCH = 400;
+
+class VirtualList {
+  /**
+   * `scroller`, `spacer`, `rows`: the page's three elements; `render(item)` makes one item's element; `want(from, to)` asks the host
+   * for items; `onScroll(state)` gets `{ anchor, offset, stick }` shortly after the view moved; `onPin(item|undefined)` the prompt to
+   * pin at the top; `onStick(boolean)`. `clock` and `frame` are test seams.
+   */
+  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id), clock = () => performance.now() }) {
+    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame, delay, clearDelay, clock });
+    this.n = 0;
+    this.fen = new Fenwick([]);
+    this.measured = new Uint8Array(0);
+    this.cache = new Map();
+    this.drawn = new Map();
+    this.asked = new Set();
+    this.stick = true;
+    this.scheduled = false;
+    this.saving = undefined;
+    this.syncing = false;
+    this.disposed = false;
+    this.revision = 0;
+    scroller.addEventListener('scroll', () => this.onScrolled());
+  }
+
+  /** Replace everything (`transcript.init`): estimates for every item, the first window, and the scroll position to restore. */
+  reset({ est, from, items, scroll }) {
+    this.n = est.length;
+    this.fen = new Fenwick(est);
+    this.measured = new Uint8Array(this.n);
+    this.cache.clear();
+    this.asked.clear();
+    for (const el of this.drawn.values()) el.remove();
+    this.drawn.clear();
+    this.setItems(from, items, false);
+    this.spacer.style.height = `${this.fen.total}px`;
+    this.stick = !scroll || scroll.stick;
+    this.syncNow();
+    if (this.stick) this.scrollToEnd();
+    else this.scroller.scrollTop = this.fen.prefix(Math.min(scroll.anchor, this.n - 1)) + scroll.offset;
+    this.schedule();
+  }
+
+  /** Put the items of `transcript.items` or `transcript.append` in the cache (a changed item is drawn again). */
+  setItems(from, items, redraw = true) {
+    items.forEach((item, k) => {
+      const index = from + k;
+      if (index >= this.n && redraw) return;
+      this.revision += 1;
+      this.cache.delete(index);
+      this.cache.set(index, { item, rev: this.revision });
+      this.asked.delete(index);
+    });
+    while (this.cache.size > CACHE_MAX) {
+      const oldest = this.cache.keys().next().value;
+      if (this.drawn.has(oldest)) break;
+      this.cache.delete(oldest);
+    }
+    if (redraw) this.schedule();
+  }
+
+  /** `transcript.append`: the list is now `n` long and its items from `from` on changed. Resolves whether the view was at the end. */
+  append({ from, n, est, items }) {
+    const wasStuck = this.stick;
+    for (let i = from; i < Math.max(this.n, n); i += 1) this.cache.delete(i);
+    this.fen.replaceFrom(from, est);
+    const measured = new Uint8Array(n);
+    measured.set(this.measured.subarray(0, Math.min(from, n)));
+    this.measured = measured;
+    this.n = n;
+    this.setItems(from, items, false);
+    this.spacer.style.height = `${this.fen.total}px`;
+    this.syncNow();
+    if (wasStuck) this.scrollToEnd();
+    this.schedule();
+    return wasStuck;
+  }
+
+  onScrolled() {
+    if (this.syncing) return;
+    const stick = this.distanceFromEnd() <= STICK_PX;
+    if (stick !== this.stick) {
+      this.stick = stick;
+      this.onStick(stick);
+    }
+    this.schedule();
+    this.saveSoon();
+  }
+
+  distanceFromEnd() {
+    return this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight;
+  }
+
+  scrollToEnd() {
+    this.syncing = true;
+    this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.syncing = false;
+    this.stick = true;
+    this.onStick(true);
+  }
+
+  /** Scroll so that item `index` is at the top of the view. */
+  scrollToIndex(index) {
+    this.stick = false;
+    this.scroller.scrollTop = this.fen.prefix(Math.max(0, Math.min(index, this.n - 1)));
+    this.schedule();
+  }
+
+  saveSoon() {
+    if (this.saving !== undefined) this.clearDelay(this.saving);
+    this.saving = this.delay(() => {
+      this.saving = undefined;
+      this.onScroll(this.position());
+    }, SCROLL_SAVE_MS);
+  }
+
+  /** `{ anchor, offset, stick }`: the item at the top of the view and how far into it the top edge lies. */
+  position() {
+    const top = this.scroller.scrollTop;
+    const anchor = Math.max(0, this.fen.indexAt(top));
+    return { anchor, offset: Math.round(top - this.fen.prefix(anchor)), stick: this.stick };
+  }
+
+  schedule() {
+    if (this.scheduled || this.disposed) return;
+    this.scheduled = true;
+    this.frame(() => {
+      this.scheduled = false;
+      if (!this.disposed) this.syncNow();
+    });
+  }
+
+  /** One pass: draw what is near the view, measure it, correct the position, ask for what is missing. */
+  syncNow() {
+    if (!this.n) {
+      this.rows.replaceChildren();
+      this.drawn.clear();
+      this.spacer.style.height = '0px';
+      this.onPin(undefined);
+      return;
+    }
+    this.syncing = true;
+    const begun = this.clock();
+    const top = this.scroller.scrollTop;
+    const viewport = this.scroller.clientHeight;
+    const firstVisible = this.fen.indexAt(top);
+    const first = this.fen.indexAt(top - OVERSCAN_PX);
+    const last = this.fen.indexAt(top + viewport + OVERSCAN_PX);
+    const order = [];
+    const missing = [];
+    const keep = new Set();
+    for (let i = first; i <= last; i += 1) {
+      const entry = this.cache.get(i);
+      let el = this.drawn.get(i);
+      if (entry) {
+        if (!el || el.__rev !== entry.rev) {
+          el = this.render(entry.item);
+          el.__rev = entry.rev;
+          el.dataset.filled = '1';
+        }
+      } else {
+        if (!el) el = placeholder(i, this.fen.heights[i]);
+        missing.push(i);
+      }
+      this.drawn.set(i, el);
+      keep.add(i);
+      order.push(el);
+      if (i > firstVisible + 1 && this.clock() - begun > FRAME_BUDGET_MS && i < last) {
+        this.schedule();
+        for (let k = i + 1; k <= last; k += 1) if (this.drawn.has(k)) keep.add(k);
+        break;
+      }
+    }
+    for (const i of this.drawn.keys()) if (!keep.has(i)) this.drawn.delete(i);
+    const current = Array.from(this.rows.children);
+    if (current.length !== order.length || current.some((el, k) => el !== order[k])) this.rows.replaceChildren(...order);
+    this.measure(order, first, firstVisible);
+    this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
+    this.spacer.style.height = `${this.fen.total}px`;
+    if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.syncing = false;
+    this.request(missing, firstVisible);
+    this.pin(firstVisible);
+  }
+
+  /** One batched read of the drawn items' heights, then the tree is updated and the scroll position corrected by what changed above the view. */
+  measure(order, first, firstVisible) {
+    const heights = order.map((el) => (el.dataset.filled ? el.offsetHeight : 0));
+    let shiftAbove = 0;
+    order.forEach((el, k) => {
+      const i = first + k;
+      if (!el.dataset.filled || !this.drawn.has(i)) return;
+      const height = heights[k];
+      if (this.measured[i] && Math.abs(height - this.fen.heights[i]) <= MEASURE_EPSILON) return;
+      if (i < firstVisible) shiftAbove += height - this.fen.heights[i];
+      this.fen.set(i, height);
+      this.measured[i] = 1;
+    });
+    if (shiftAbove) this.scroller.scrollTop += shiftAbove;
+  }
+
+  /** Ask for the first run of missing items near the view, plus a margin, at most MAX_WANT items and not what is already asked. */
+  request(missing, firstVisible) {
+    const wanted = missing.filter((i) => !this.asked.has(i));
+    if (!wanted.length) return;
+    const start = wanted.reduce((best, i) => (Math.abs(i - firstVisible) < Math.abs(best - firstVisible) ? i : best), wanted[0]);
+    let from = Math.max(0, start - PREFETCH);
+    let to = Math.min(this.n, start + PREFETCH + 1);
+    while (from < to && this.cache.has(from)) from += 1;
+    while (to > from && this.cache.has(to - 1)) to -= 1;
+    to = Math.min(to, from + MAX_WANT);
+    if (to <= from) return;
+    for (let i = from; i < to; i += 1) this.asked.add(i);
+    this.want(from, to);
+  }
+
+  /** The prompt to pin at the top while its bubble is above the view (FC-TRN-16): the nearest user item at or above the first visible one. */
+  pin(firstVisible) {
+    const top = this.scroller.scrollTop;
+    for (let i = firstVisible; i >= 0 && i > firstVisible - PIN_SEARCH; i -= 1) {
+      const entry = this.cache.get(i);
+      if (!entry || entry.item.k !== 'user') continue;
+      this.onPin(this.fen.prefix(i) + this.fen.heights[i] <= top ? entry.item : undefined);
+      return;
+    }
+    this.onPin(undefined);
+  }
+
+  /** The cached item of `index`, if it is loaded. */
+  itemAt(index) {
+    const entry = this.cache.get(index);
+    return entry ? entry.item : undefined;
+  }
+
+  /** The drawn element of item `index`, if it is on screen. */
+  elementAt(index) {
+    return this.drawn.get(index);
+  }
+
+  /** Draw item `index` again (its local state changed: a group opened). */
+  refresh(index) {
+    const entry = this.cache.get(index);
+    if (!entry) return;
+    this.revision += 1;
+    entry.rev = this.revision;
+    this.schedule();
+  }
+
+  dispose() {
+    this.disposed = true;
+    if (this.saving !== undefined) this.clearDelay(this.saving);
+    this.rows.replaceChildren();
+    this.drawn.clear();
+    this.cache.clear();
+  }
+}
+
+/** The element of an item that has not arrived: its estimated height, held by a minimum height. */
+function placeholder(index, height) {
+  const el = h('div', { class: 'tx-item placeholder', 'data-i': String(index), 'aria-hidden': 'true' });
+  el.style.minHeight = `${height}px`;
+  return el;
+}
+
+module.exports = { VirtualList, OVERSCAN_PX, STICK_PX, CACHE_MAX, MAX_WANT, PREFETCH };

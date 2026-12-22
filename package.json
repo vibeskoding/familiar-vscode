@@ -1,7 +1,7 @@
 {
   "name": "familiar",
   "displayName": "Familiar",
-  "description": "A companion to the Claude Code extension: close the chat tab and the session keeps working in the background; search, resume and manage every session from one sidebar. The VS Code side of Familiar, whose main app is for mobile. Unofficial, no telemetry.",
+  "description": "Open any Claude Code session in Familiar's own chat panel. Close the tab and it keeps working. Search, organise and restore every session from one sidebar. Unofficial, no telemetry.",
   "version": "2.0.0",
   "publisher": "vibeskoding",
   "license": "MIT",
@@ -1254,7 +1254,7 @@
       {
         "id": "familiar.gettingStarted",
         "title": "Get started with Familiar",
-        "description": "Sessions that keep working when you close the tab.",
+        "description": "Every session in one sidebar, with its own chat panel.",
         "steps": [
           {
             "id": "familiar.step.sidebar",
@@ -1280,8 +1280,8 @@
           },
           {
             "id": "familiar.step.background",
-            "title": "Close the tab, it keeps working",
-            "description": "With the Claude Code panel hand-off turned on, a closed Claude Code chat tab moves to Background and carries on.\n[Show the sidebar](command:workbench.view.extension.familiar)",
+            "title": "Chat, close the tab, it keeps working",
+            "description": "Open a session in the Familiar panel, send a message and close the tab: the session keeps running.\n[Show the sidebar](command:workbench.view.extension.familiar)",
             "media": {
               "markdown": "media/walkthrough/03-close-the-tab.md"
             },

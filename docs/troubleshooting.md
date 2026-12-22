@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Describes Familiar 0.1.1.
+Get back to work fast: find the symptom, follow the steps. Describes Familiar 2.0.0.
 
 ## The `claude` CLI is not found
 
@@ -15,13 +15,15 @@ Familiar shows "Claude Code CLI not found. Install Claude Code or set familiar.c
 
 Run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no background sessions or does not support them. Familiar needs `claude agents` and `claude --bg`.
 
-## The chat panel refuses a session
+## The Claude Code panel refuses a session
 
-The panel only resumes sessions of the folder open in its window, and cannot open a running session.
+That panel only resumes sessions of the folder open in its window, and cannot open a running session. The quickest way out is to click the session: the Familiar panel opens any folder.
 
-- Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
+To keep using the Claude Code panel:
+
+- Turn on `familiar.officialPanel.enabled`, then run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once that panel has refused the session).
 - Or use **Open in Terminal**.
-- For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
+- For a session of another folder, use **Move to This Project**, or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## "already runs" when I open a chat in the chat panel or a terminal
 

@@ -1,5 +1,7 @@
 # Support
 
+Stuck, curious or have an idea? Start here.
+
 | I want to | Go to |
 |---|---|
 | Learn how to use Familiar | [README](README.md), the [guide](docs/guide.md) and [docs/](docs/index.md) |

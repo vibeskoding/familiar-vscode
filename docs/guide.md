@@ -1,12 +1,13 @@
 # Familiar guide
 
-The detailed reference for Familiar 0.1.5: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
+The detailed reference for Familiar 2.0.0: every view, bullet, command, setting and limit. For a short introduction and the install steps, read the [README](../README.md); for a 10-minute walk-through, read [Getting started](getting-started.md).
 
 > In folklore, a familiar is a spirit bound to its master that keeps working while the master sleeps.
 
-Familiar puts every Claude Code session in one sidebar. Close a chat tab and the session does not end: it moves to **Background** under the same id and keeps going. Come back later, find it by searching, and pick up where it stopped.
+Familiar puts every Claude Code session in one sidebar, with its own chat panel. Close a Familiar tab and the session keeps going. Come back later, find it by searching, and pick up where you left off.
 
-- **Sessions that outlive the tab.** Closing a chat tab hands the session to a background process. An interrupted step carries on.
+- **Sessions that outlive the tab.** Closing a Familiar tab does not stop its session.
+- **Chat with any of them.** One click opens a session in the window you are in, whatever its folder.
 - **One place for all of it.** Saved conversations, running agents and archived work, grouped by project, with a colour for each state.
 - **Find anything.** Search the titles and transcripts of your sessions, with matching sentences shown under each result.
 
@@ -28,7 +29,7 @@ A session with a tab in the Familiar panel keeps its state colour; its tooltip s
 
 ### Projects and Chat Panel
 
-**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Claude Code chat panel. Sub-folders come first, in order of name, then the folder's own sessions; the sort order (**Sort Sessions…**) applies to sessions only.
+**Projects** lists every saved conversation under the folders you have open, like the Explorer. A conversation's title is its last custom title, else its AI-generated title, else its first prompt. Its "last active" time is the time of its transcript file. Click a conversation to open it in the Familiar panel. Sub-folders come first, in order of name, then the folder's own sessions; the sort order (**Sort Sessions…**) applies to sessions only.
 
 The **Chat Panel** group at the top of Projects (Familiar's mark, in orange) shows sessions that are open in the Claude Code panel right now, in any VS Code window on this machine. Click one: Familiar opens it in its own panel to read, with a banner above the composer; no second process is attached to it, because that would fork the conversation (see **Held by the Claude Code panel** under Open). A saved conversation shows a **Delete** button when the mouse is over its row, and a parent folder shows **Delete All Sessions…** (see **Inline buttons** under Background); the Chat Panel group and its rows have none. A parent row shows `· <count>`; its path is in the tooltip.
 
@@ -184,13 +185,13 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 
 | Question | Answer |
 |---|---|
-| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, move, delete, restore) and, through settings you can turn off, without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
+| When does Familiar access data? | While VS Code runs, on a timer (every `familiar.pollSeconds` while a view or chat tab is open, else every `familiar.hiddenPollSeconds`), and when you act. Reading is automatic. Changes to Claude Code's sessions happen when you ask (rename, archive, stop, move, delete, restore) and, only with `familiar.officialPanel.enabled` on (off by default), without a click: `familiar.keepOnClose` runs `claude --bg` when a chat tab closes, `familiar.autoHandoff` stops and removes the background session when a chat tab opens for it, and after a window reload Familiar recovers chats that closed just before it. |
 | What data? | Claude Code's local files on the workspace machine: `~/.claude/projects/**.jsonl` (transcripts, for titles and search) and `~/.claude/jobs/*/state.json` (state), under `~/.claude` or `CLAUDE_CONFIG_DIR` if set. Familiar never uses, stores or sends credentials. From job state files it keeps only status fields. |
 | How is it used and stored? | Titles and the search index are kept in memory only, capped by `familiar.searchIndexMaxMB`. Familiar stores its own state locally: groups and archive marks in VS Code global state (and, for at most 60 s, a pending Dismiss: session id, title, job ids, process id, deadline), small request files (`pending/`) and one heartbeat file per window (`windows.json.d/`, process id and timestamps only) in its global storage folder, and in workspace state `familiar.panelSeen` (session id, name, folder, status and process id of this window's chats, to recover them after a reload) and `familiar.removedHere` (session id and deadline of the removals this window made, so only it offers Restore after a reload). Folder aliases are stored in the same global state. Deleted sessions move to the `trash` folder of Claude Code's config folder. Moving a session is Claude Code's own `/cd`: Familiar copies and rewrites nothing. While a background start is made, a small lock file per session (process id, time, a random token) lives in `familiar-locks-<user id>/` in the operating system's temp folder and is removed when the start settles. |
 | Where is it sent? | Nowhere by Familiar. No telemetry and no network calls of its own. |
 | Personal data? | Transcripts can contain personal data. Familiar does not copy, anonymise or share it; it stays on your machine. |
 
-**One thing to know.** Familiar starts your locally installed `claude` CLI. The CLI sends session content to Anthropic (or the provider you configured) under your own account and terms. With `familiar.continueOnClose` on (the default), Familiar automatically tells a background session to continue when its chat tab closes mid-step, so the CLI may transmit data in the background without a click from you. Turn the setting off to prevent that.
+**One thing to know.** Familiar starts your locally installed `claude` CLI. The CLI sends session content to Anthropic (or the provider you configured) under your own account and terms. With `familiar.officialPanel.enabled` (off by default) and `familiar.continueOnClose` on, Familiar automatically tells a background session to continue when its chat tab closes mid-step, so the CLI may transmit data in the background without a click from you. Turn the setting off to prevent that.
 
 Your use of Claude Code is governed by Anthropic's terms; you install it and sign in to it yourself.
 

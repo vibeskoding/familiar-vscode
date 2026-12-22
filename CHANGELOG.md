@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [2.0.0] - 2026-12-22
 
-Familiar has its own chat panel: every session opens, reads and takes your messages in a Familiar tab. No command, setting or view id of 1.x is removed or renamed; the major version marks the changed behaviour below. 59 commands and 23 settings in total (7 commands and 10 settings added since 1.0.1).
+**Meet the Familiar chat panel.** Open any session in the window you are in, whatever its folder, chat with it, and close the tab while it keeps working. A session held by the Claude Code panel opens to read. No command, setting or view id of 1.x is removed or renamed; the major version marks the changed behaviour below. 59 commands and 23 settings in total (7 commands and 10 settings added since 1.0.1).
 
 ### Changed: breaking behaviour
 

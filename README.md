@@ -2,9 +2,9 @@
 
 # Familiar for Visual Studio Code
 
-**A companion to the Claude Code extension for Visual Studio Code: every session in one sidebar, with its own chat panel, and sessions that keep working in the background.**
+**Every Claude Code session, one sidebar. Open it, chat with it, close the tab, and the work goes on.**
 
-Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile). This extension is its VS Code side: it works next to the official Claude Code extension and does not replace it.
+Familiar is a companion to the Claude Code extension for Visual Studio Code, with its own chat panel. It works next to the official extension and does not replace it. Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding/familiar-mobile); this extension is its Visual Studio Code side.
 
 [![Marketplace version](https://vsmarketplacebadges.dev/version-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
 [![Marketplace installs](https://vsmarketplacebadges.dev/installs-short/vibeskoding.familiar.svg)](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar)
@@ -16,47 +16,48 @@ Familiar is mainly a mobile app, [in development](https://github.com/vibeskoding
 
 ## Why Familiar
 
-The official Claude Code extension gives you a chat panel. Familiar fills the gaps around it:
-
-| Without Familiar | With Familiar |
+| You want to | With Familiar |
 |---|---|
-| Closing a chat tab stops its session, even in the middle of a task. | With `familiar.officialPanel.enabled` on, the session moves to **Background** and keeps working, including the step that was interrupted. |
-| Background agents live in a terminal (`claude agents`), out of sight. | They are in the sidebar with a colour per state, and you get a notice when one needs your input. |
-| The chat panel lists and resumes only the sessions of the folder open in this window. | Every session of every folder and window in one place, grouped by project, and you can move a session to another folder. |
-| Old conversations pile up. | Search inside every transcript, archive, group, and delete with a trash you can restore from. |
-| Stopping or cleaning up sessions means terminal commands. | **Stop**, **Kill** and **Delete** buttons on every session and every folder. |
+| **Keep work running** | Close a Familiar tab and its session keeps running in the background. |
+| **See what needs you** | A colour for every state, and a notice when a background session waits for your input. |
+| **Reach any session** | Every folder and window in one place, grouped by project. Open any of them without opening another window. |
+| **Find that conversation** | Search inside your transcripts, not just titles. |
+| **Stay tidy, safely** | Group, archive and delete, with a trash you can restore from. **Stop** and **Kill** sit on the row. |
 
 ![Hover a running session to Stop, Kill or Delete it from the row.](docs/assets/screenshots/inline-actions.png)
 
 ![Projects: the saved conversations of a folder, with how each one ended, and the sessions still running.](docs/assets/screenshots/projects.png)
 
-## The Familiar chat panel
+## New in 2.0: the Familiar chat panel
 
-New in 2.0: a click on a session opens it in a Familiar tab, whatever its folder.
+One click opens a session in its own tab, whatever its folder.
 
-- Read the transcript and send messages, with a send queue, Stop, attached files and pictures.
-- Pick the model and effort, search the history, bookmark replies, follow the task list and the changes count.
-- Approval requests of sessions started from the panel show as cards. For terminal sessions and already waiting requests, cards are off by default: the shield button in the panel header offers to turn them on ([guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#approvals-in-the-familiar-panel)).
+- **Chat without waiting.** Send, queue the next message, or stop. Attach files and pictures; the open file and your selection are offered as chips.
+- **Stay in control.** Pick the model and effort, watch the task list and the lines the session changed.
+- **Decide faster.** Sessions started from the panel show approval requests as cards, and replies with a decision digest get answer buttons.
+- **Keep the good parts.** Bookmark replies, quote a selection, ask a side question, expand Mermaid diagrams.
 
-Familiar writes into a session only what you type or pick. A session that is open in the Claude Code panel opens to read, and is not opened a second time.
+Familiar writes into a session only what you type or pick. A session that is open in the Claude Code panel opens to read, so the conversation is never forked.
 
-## Getting started
+Approval cards for sessions started in a terminal, and for requests that were already waiting, are **off by default**. The shield button in the panel header offers to turn them on ([guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md#approvals-in-the-familiar-panel)).
+
+## Get started in a minute
 
 1. Install Familiar from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vibeskoding.familiar) or [Open VSX](https://open-vsx.org/extension/vibeskoding/familiar).
 2. Click the **Familiar** icon in the Activity Bar.
-3. In **Projects**, click **New Session**, or click a saved conversation to open it in the Familiar panel, a tab of this window, whatever its folder.
-4. Click a session in **Background** to open it the same way. A session that runs in the Claude Code panel is not opened a second time: close it there first.
-5. Point at a session row to see its buttons: **Stop** and **Kill** for a running session, and **Delete**. Delete asks first and moves the conversation to a trash that **Restore Deleted Session…** can recover.
+3. In **Projects**, click **New Session**, or click any saved conversation.
+
+Point at a session row for **Stop**, **Kill** and **Delete**. Delete asks first, and **Restore Deleted Session…** brings the conversation back.
 
 ## What you need
 
 | | Needed? | Why |
 |---|---|---|
-| VS Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
+| Visual Studio Code 1.94 or newer, on Linux, macOS or Windows | Yes | Also works over Remote-SSH and WSL: install it where your project and Claude Code are. |
 | [Claude Code](https://code.claude.com/docs/en/setup) CLI (`claude`), installed and signed in | Yes | Familiar uses it to list, start, stop and resume sessions. Check in a terminal: `claude agents` opens the agent view. |
-| The official Claude Code extension for VS Code | No | Familiar opens sessions in its own panel. Its chat panel is used only when you turn on `familiar.officialPanel.enabled`. |
+| The official Claude Code extension | No | Familiar opens sessions in its own panel. |
 
-Nothing else: no account, no server, no extra runtime.
+Nothing else: no extra account, no server, no extra runtime.
 
 ## Supported platforms
 
@@ -67,7 +68,7 @@ Nothing else: no account, no server, no extra runtime.
 
 Tested with Claude Code CLI 2.1.348 and 2.1.353. Other versions may show less detail: Familiar degrades and never refuses to run.
 
-**Testers welcome on macOS and Windows.** If you use Familiar there, a short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
+**Testers welcome on macOS and Windows.** A short checklist is in the [platform test report](https://github.com/vibeskoding/familiar-vscode/issues/new?template=platform-test-report.yml).
 
 ## Settings
 
@@ -89,9 +90,11 @@ All settings: [guide](https://github.com/vibeskoding/familiar-vscode/blob/main/d
 
 ## Privacy and what Familiar runs
 
+**No telemetry. No network calls of its own.**
+
 | | |
 |---|---|
-| **What it reads** | Claude Code's session files on your machine (`~/.claude`, or `CLAUDE_CONFIG_DIR`): transcripts for titles and search, job state for the list. Automatically, while VS Code runs. |
+| **What it reads** | Claude Code's session files on your machine (`~/.claude`, or `CLAUDE_CONFIG_DIR`): transcripts for titles and search, job state for the list. Automatically, while Visual Studio Code runs. |
 | **What it keeps** | Titles and the search index in memory only; its own groups, archive marks, bookmarks, pending actions and the files you attach in Visual Studio Code's local storage. |
 | **What it sends** | Nothing. No telemetry and no network calls of its own. |
 | **Personal data** | Transcripts can contain personal data. Familiar does not copy or share it. |
@@ -101,8 +104,8 @@ The `claude` CLI sends session content to Anthropic or your configured provider 
 
 ## Learn more
 
-- [Guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every view, button, command, setting and limit
 - [Getting started](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/getting-started.md): a 10-minute tutorial
+- [Guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every view, command, setting and limit
 - [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)
 - [Changelog](CHANGELOG.md)
 

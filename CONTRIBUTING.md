@@ -1,6 +1,6 @@
 # Contributing to Familiar
 
-Thanks for helping. Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first. For a question, see [SUPPORT.md](SUPPORT.md). For a security problem, see [SECURITY.md](SECURITY.md); do not open a public issue.
+Help make every session easy to find and pick up again. Bug reports, platform test results and pull requests are all welcome. Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first. For a question, see [SUPPORT.md](SUPPORT.md). For a security problem, see [SECURITY.md](SECURITY.md); do not open a public issue.
 
 ## Set up
 

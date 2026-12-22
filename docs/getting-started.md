@@ -1,6 +1,6 @@
 # Getting started
 
-This tutorial takes about 10 minutes. You will start a session, close its tab, watch it keep working, find it again and delete and restore one safely. It describes Familiar 2.0.0.
+In about 10 minutes you will run a session from Familiar's chat panel, close its tab while it works, find it again, and delete and restore one safely. This tutorial describes Familiar 2.0.0.
 
 ## Before you begin
 
@@ -23,7 +23,7 @@ Close the tab while it works. The session keeps running and stays listed under *
 
 ## 4. Come back
 
-Click the session in **Background**. It opens in the Familiar panel again; a running session is not stopped or restarted by a click. If it needed input, a notice with an **Open** button appeared earlier (`familiar.notify`).
+Click the session in **Background**. It opens in the Familiar panel again; a running session is not stopped or restarted by a click. When a background session needs input, a notice with an **Open** button appears (`familiar.notify`).
 
 ## 5. Search
 
@@ -31,11 +31,11 @@ Run **Familiar: Search Sessions…** from the Command Palette and type two words
 
 ## 6. Organise
 
-In **Background**, click the new-group icon, name a group, then right-click a session and choose **Move to Group…**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
+In **Background**, switch to your own groups with the button in the section title, click the new-group icon and name a group. Right-click a session and choose **Move to Group…**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
 
 ## 7. Delete and restore
 
-Right-click a saved conversation, choose **Delete…** and read the plan. If the session runs as a background job, the question is **Stop and Delete** and Familiar stops it for you; one open in a chat panel or a terminal is refused, so close it there first. Confirm. The files move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
+Right-click a saved conversation, choose **Delete Session…** and read the plan. If the session runs as a background job, the question is **Stop and Delete** and Familiar stops it for you; one open in a chat panel or a terminal is refused, so close it there first. Confirm. The files move to `trash/familiar-<UTC stamp>/` in Claude Code's config folder (`~/.claude` by default). Then run **Familiar: Restore Deleted Session…** and pick it to bring it back.
 
 ## Next
 

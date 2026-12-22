@@ -24,6 +24,7 @@ const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BookmarkPicker } = require('./bookmark-picker');
 const { BookmarkPanes } = require('./panel-bookmarks');
+const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
@@ -135,12 +136,24 @@ class ChatPanels {
     this.transcripts.attach(this.router);
     // ---- E7b ----
     this.bookmarkPanes.attach(this.router);
+    // ---- Wave 3: agents ----
+    this.agentsPanes = new PanelAgents({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, onEmit: (listener) => this.onDidEmit(listener) },
+      fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
+      factsOf: (entry) => {
+        const facts = (entry.composer && entry.composer.facts) || {};
+        return { live: Boolean(facts.live), working: Boolean(facts.working) };
+      },
+    }).attach(this.router);
     this.composer = new PanelComposer({
+      agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
       input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);
+    // The Agents pane answers the chip and the Agents row of the Command menu.
+    this.composer.handle('agents');
     // The approval, question and plan cards (E5). `cards.sessionSettings(key)` is what a session starter passes to the CLI.
     this.cards = new PanelCards({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
@@ -160,6 +173,7 @@ class ChatPanels {
       this.events,
       // ---- E3 ----
       ...this.transcripts.register(),
+      ...this.agentsPanes.register(),
     ];
   }
 
@@ -305,7 +319,7 @@ class ChatPanels {
   html(panel, title) {
     const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
-      cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), title,
+      cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
@@ -345,6 +359,7 @@ class ChatPanels {
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
   onViewState(entry, visible) {
     this.composer.onVisible(entry, visible);
+    this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
       this.sessions.closeHistory(entry);
@@ -357,6 +372,7 @@ class ChatPanels {
 
   drop(entry) {
     this.composer.drop(entry);
+    this.agentsPanes.drop(entry);
     this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
@@ -552,6 +568,7 @@ class ChatPanels {
   detach(entry) {
     entry.disposed = true;
     entry.poller.dispose();
+    this.agentsPanes.drop(entry);
     this.transcripts.drop(entry);
     for (const listener of entry.listeners) listener.dispose();
     entry.listeners = [];

@@ -3,9 +3,11 @@
 // the shipped panel uses are here; a later epic adds its own. Every string reaches the user through `copy` or `webviewCopy`.
 
 const composerCopy = require('./composer-copy');
+const agentsCopy = require('./agents-copy');
 
 const COPY = Object.freeze({
   ...composerCopy.COPY,
+  ...agentsCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
   'hdr.diff.m': '{n}M',
@@ -213,13 +215,13 @@ const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
-  'bm.title', 'bm.close',
+  'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'err.render']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'err.render', 'agt.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

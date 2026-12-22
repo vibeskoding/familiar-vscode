@@ -8,6 +8,7 @@ const ids = require('./ids');
 const text = require('./text');
 const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 const composer = require('./composer-protocol');
+const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
@@ -142,6 +143,7 @@ const INBOUND = Object.freeze({
   'transcript.openDiff': { id: { string: 80 } },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
+  ...agents.AGENTS_INBOUND,
   ...card.INBOUND,
 });
 
@@ -177,6 +179,7 @@ const OUTBOUND = Object.freeze({
   },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
+  ...agents.AGENTS_OUTBOUND,
   ...card.OUTBOUND,
 });
 

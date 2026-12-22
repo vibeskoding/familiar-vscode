@@ -239,6 +239,7 @@ function agentTally(row, extra, res) {
   if (Number.isFinite(extra.totalToolUseCount)) tally.tools = extra.totalToolUseCount;
   if (Number.isFinite(extra.totalDurationMs)) tally.ms = extra.totalDurationMs;
   row.tally = tally;
+  if (typeof extra.agentId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(extra.agentId)) row.agentId = extra.agentId;
 }
 
 function messageBody(row, input, res) {
@@ -424,4 +425,4 @@ function fullCommand(docs) {
   return undefined;
 }
 
-module.exports = { toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };
+module.exports = { describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };

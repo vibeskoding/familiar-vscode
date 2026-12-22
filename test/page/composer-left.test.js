@@ -43,12 +43,15 @@ async function open(width, session) {
 const geometry = (page, id) => page.evaluate(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); const b = document.getElementById('cmp-box').getBoundingClientRect(); return { cx: r.left + r.width / 2 - b.left, left: r.left - b.left, right: r.right - b.left, height: r.height, hidden: document.getElementById(${JSON.stringify(id)}).hidden }; })()`);
 
 test('LC-075, LC-076, LC-087: add and commands glyph centres sit 19 and 47 from the box left (within 1 px); the commands glyph is the slash square', { skip }, async () => {
-  const page = await open(900, {});
+  const page = await open(900, { agents: 3 });
   try {
     const add = await geometry(page, 'cmp-add');
     const cmds = await geometry(page, 'cmp-cmds');
     assert.ok(Math.abs(add.cx - 19) <= 1, `add centre ${add.cx}`);
     assert.ok(Math.abs(cmds.cx - 47) <= 1, `commands centre ${cmds.cx}`);
+    const mark = await geometry(page, 'cmp-agents');
+    const dots = await page.evaluate("(() => { const r = document.querySelector('#cmp-agents .cmp-dots').getBoundingClientRect(); return r.left + r.width / 2 - document.getElementById('cmp-box').getBoundingClientRect().left; })()");
+    assert.ok(Math.abs(dots - 75) <= 1.5, `agents mark centre ${dots} (chip at ${mark.left})`);
     assert.equal(await page.evaluate("document.querySelector('#cmp-cmds use').getAttribute('href')"), '#ci-slash-box');
     assert.equal(await page.evaluate("document.querySelectorAll('#ci-slash-box').length"), 1);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
@@ -151,7 +154,9 @@ test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and t
     assert.equal(warning, 'rgb(209, 134, 22)');
     assert.equal(danger, 'rgb(248, 81, 73)');
     const fonts = await page.evaluate(`['#cmp-model-name', '#cmp-model-effort', '#cmp-agents-label'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return [c.fontSize, c.color]; })`);
-    assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(157, 157, 157)'], ['12px', 'rgb(204, 204, 204)']]);
+    assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(152, 152, 152)'], ['12px', 'rgb(204, 204, 204)']]);
+    const glyphs = await page.evaluate("['#cmp-add', '#cmp-cmds'].map((s) => getComputedStyle(document.querySelector(s)).color)");
+    assert.deepEqual(glyphs, ['rgb(204, 204, 204)', 'rgb(204, 204, 204)'], 'add and commands glyphs use the text colour (colour sample 14)');
   } finally {
     await page.close();
   }

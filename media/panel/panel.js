@@ -22,7 +22,7 @@
     api.setState(state);
   }
 
-  // ---- E3 ---- The transcript and the composer scripts share this page's one VS Code api (it can be acquired only once).
+  // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
   window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember });
 
   function setLabel(button, text) {

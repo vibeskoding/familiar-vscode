@@ -3,6 +3,7 @@
 // its job across `/clear` and `/cd`, against the fake editor. No real session is ever started: the starter is a stand-in.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
@@ -286,6 +287,44 @@ test('new session: the pick offers this tab\'s folder first and the open folders
     assert.deepEqual(state, { v: 2, sessionId: sid(501), jobId: 'aa000501', title: 'New session', bookmarksOpen: false, cwd: DOCS });
     assert.equal(state.draftId, undefined);
     assert.equal(controls.newChat, 'enabled');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: the session starts with its own approval hook settings file, and the cards find the folder again through the link to the session the CLI picked', async () => {
+  const t = setup();
+  try {
+    t.fake.state.quickPick = (items) => items[0];
+    const panel = await t.open(1);
+    panel.send({ v: 1, type: 'chat.new' });
+    await waitFor(() => t.panels.entries.has(sid(501)), 'the tab attached to the new session');
+    const [args] = t.calls.startArgs;
+    assert.equal(args[0], '--settings');
+    assert.equal(args.length, 2, 'no --session-id: --bg ignores it');
+    const draftId = path.basename(args[1], '.json');
+    const settings = JSON.parse(fs.readFileSync(args[1], 'utf8'));
+    assert.deepEqual(Object.keys(settings).sort(), ['env', 'hooks'], 'Familiar\'s own file: hooks and two variables, no mode, nothing of the owner\'s');
+    assert.match(draftId, /^n[a-z0-9]+$/, 'named after the draft');
+    assert.ok(path.resolve(args[1]).startsWith(path.resolve(t.context.globalStorageUri.fsPath)), 'under the extension\'s own storage');
+    const tab = t.panels.entries.get(sid(501));
+    assert.equal(fs.readFileSync(path.join(t.panels.cards.bindRoot, sid(501)), 'utf8'), draftId, 'the session is linked to the folder made for it');
+    assert.equal(t.panels.cards.spoolDirOf(tab), path.join(t.panels.cards.spoolRoot, draftId));
+    assert.ok(t.panels.cards.recs.has(sid(501)) && !t.panels.cards.recs.has(draftId), 'the record follows the tab\'s new key');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('new session: with no storage folder the session starts with no hook arguments and the terminal keeps its dialogs', async () => {
+  const t = setup();
+  try {
+    t.panels.sessions.cardSettings = () => { throw new Error('the approval cards are not available'); };
+    t.fake.state.quickPick = (items) => items[0];
+    const panel = await t.open(1);
+    panel.send({ v: 1, type: 'chat.new' });
+    await waitFor(() => t.panels.entries.has(sid(501)), 'the tab attached to the new session');
+    assert.deepEqual(t.calls.startArgs, [[]]);
   } finally {
     t.cleanup();
   }

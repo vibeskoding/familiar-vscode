@@ -25,9 +25,10 @@ class PanelSessions {
   /**
    * `panels` (the ChatPanels this belongs to), `life`, `data` (the views' data), `folders()` (open workspace folders), `starter`
    * (`{ available, start(cwd, isCancelled) }`, see `panel-newchat.startSession`), `allSessions` (`{ listAll() }`, the saved
-   * conversations of every folder, or undefined), `index` (the transcript search index, or undefined) and `configDir`.
+   * conversations of every folder, or undefined), `index` (the transcript search index, or undefined), `configDir` and `cardSettings(key)`
+   * (the approval hook's settings for one session, `{ args }`; throws when cards are off).
    */
-  constructor({ panels, life, data, folders, starter, allSessions, index, configDir }) {
+  constructor({ panels, life, data, folders, starter, allSessions, index, configDir, cardSettings }) {
     this.panels = panels;
     this.life = life;
     this.data = data;
@@ -36,6 +37,7 @@ class PanelSessions {
     this.allSessions = allSessions;
     this.index = index;
     this.configDir = configDir;
+    this.cardSettings = cardSettings;
     this.choosing = false;
   }
 
@@ -124,13 +126,26 @@ class PanelSessions {
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);
     if (!draft) return;
-    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed);
+    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, this.hookArgs(draft.state.draftId));
     if (draft.disposed || this.life.disposed) return;
     if (!result.ok) {
       this.fail(draft, result);
       return;
     }
     this.panels.attachDraft(draft, result);
+  }
+
+  /**
+   * The CLI arguments that start the draft `draftId`'s session with the approval hook: its own settings file, made for that draft. (`--bg`
+   * ignores `--session-id`, checked 2026-12-22, so the session id is linked to the draft's folder when the session is listed: `cards.adopt`.)
+   * No arguments when cards are off (the terminal keeps its dialogs).
+   */
+  hookArgs(draftId) {
+    try {
+      return this.cardSettings(draftId).args;
+    } catch {
+      return [];
+    }
   }
 
   /** The folder for the new session: this tab's folder and the open workspace folders in a quick pick (the first is the default), or the folder picker. */

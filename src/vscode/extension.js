@@ -182,8 +182,8 @@ function activate(context) {
   // New session: `claude --bg` in the chosen folder (no prompt: the session waits for its first message), then the wait for its row.
   const starter = {
     available: true,
-    start: (cwd, isCancelled) => panelNewchat.startSession({
-      cwd, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
+    start: (cwd, isCancelled, args) => panelNewchat.startSession({
+      cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectorySync, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
   };
   const panels = new ChatPanels({

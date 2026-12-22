@@ -27,7 +27,10 @@ const SIZES = Object.freeze({
   // The library pads a node by 2 x this sideways and 1 x above and below: 10 gives 36 high and text + 40 wide (79 for "Attach"); its minimum node width (120) is switched off.
   'dg-node-pad': '10px',
   'dg-node-min': '0px',
-  'dg-actor-pad': '20px',
+  'dg-actor-pad': '12px',
+  'dg-diagram-pad': '0px',
+  'dg-sequence-pad-y': '6px',
+  'dg-message-gap': '45px',
   'dg-node-gap': '28px',
   'dg-rank-gap': '37px',
   'dg-actor-height': '36px',

@@ -182,6 +182,13 @@ const SIZES = Object.freeze({
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
+  // Transcript text and table colours. In a dark theme the measured values of DARK below replace these; in every other theme (light, high contrast)
+  // these theme variables stand in as the nearest roles (colour pass, 2026-12-22).
+  text: 'var(--vscode-foreground)',
+  'text-strong': 'var(--vscode-foreground)',
+  'code-text': 'var(--vscode-foreground)',
+  'table-fill': 'var(--vscode-sideBar-background)',
+  'table-border': 'var(--vscode-editorWidget-border)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -240,6 +247,21 @@ const COLOURS = Object.freeze({
   'input-border': 'var(--vscode-input-border)',
 });
 
+/**
+ * Measured colours for dark themes (the built-in 2026 Dark capture against the reference, spec-sampler colour-samples.md rows SR-03, 04, 06, 08, 09, 21;
+ * the theme variable was more than 3 CIEDE2000 away). They apply under `body.vscode-dark` only; every other theme keeps the variable of COLOURS.
+ * Deliberately kept out of COLOURS and ALL, which the no-literal-colour checks cover.
+ */
+const DARK = Object.freeze({
+  text: '#D6D6D6',
+  'text-strong': '#E9E9E9',
+  'code-text': '#DEDEDE',
+  muted: '#989899',
+  'table-fill': '#1C1D1E',
+  'table-border': '#323334',
+  'scrollbar-thumb': '#737373',
+});
+
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
 
@@ -260,9 +282,15 @@ function toCss() {
   return `:root {\n${lines.join('\n')}\n}\n`;
 }
 
+/** `body.vscode-dark { --familiar-...: #hex; }`: the measured dark values over the theme variables of `toCss()`. O(DARK). */
+function toDarkCss() {
+  const lines = Object.entries(DARK).map(([name, value]) => `  ${prop(name)}: ${value};`);
+  return `body.vscode-dark {\n${lines.join('\n')}\n}\n`;
+}
+
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
 function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, DARK, ALL, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, toDarkCss, literalColours };

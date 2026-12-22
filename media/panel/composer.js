@@ -26,7 +26,7 @@
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
   let commands = [];
   let menuSections = [];
@@ -151,10 +151,12 @@
     el['clock-text'].textContent = clock.state === 'cold' ? '' : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
     el.clock.setAttribute('aria-label', clock.state === 'cold' ? t('cmp.clock.cold') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
     el.clock.title = el.clock.getAttribute('aria-label');
-    el['mode-name'].textContent = session.mode ? t(`mode.${session.mode}`) : '';
-    el.mode.hidden = !session.mode;
+    // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
+    const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
+    el['mode-name'].textContent = modeName;
+    el.mode.hidden = !session.mode && !session.modePending;
     el.mode.dataset.mode = session.mode || '';
-    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: session.mode ? t(`mode.${session.mode}`) : '' }));
+    el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
   }
@@ -325,20 +327,44 @@
     onInput();
   }
 
+  /** Why a mode row is off: a step is pending, the mode is unknown, or it is not the one next step (modes change one step at a time). */
+  function modeRowHint(mode) {
+    if (mode === session.mode) return t(`mode.${mode}.hint`);
+    if (session.modePending) return t('cmp.mode.pending');
+    return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
+  }
+
   function openModeMenu() {
     openPop('mode', true);
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.mode.menu.aria') } });
     for (const mode of session.modes) {
+      const next = mode === session.modeNext && !session.modePending;
       list.append(row({
-        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: t(`mode.${mode}.hint`), tone: mode === 'bypassPermissions' ? 'danger' : '',
-        run: () => {
-          post('composer.mode', { mode });
-          closePop(true);
-        },
+        id: `mode-${mode}`, iconName: mode === session.mode ? 'check' : '', label: t(`mode.${mode}`), hint: next ? t(`mode.${mode}.hint`) : modeRowHint(mode),
+        tone: mode === 'bypassPermissions' ? 'danger' : '', off: !next,
+        run: () => stepMode(mode),
       }));
     }
     el.pop.replaceChildren(list);
     setActive(Math.max(0, session.modes.indexOf(session.mode)));
+  }
+
+  /** One step to the next mode; a step that lands on Bypass or leaves Plan asks first and names what it may do (the host asks again nothing: it takes `confirmed`). */
+  function stepMode(mode) {
+    if (!session.modeNeedsConfirm) {
+      post('composer.mode', { mode });
+      closePop(true);
+      return;
+    }
+    openPop('mode', true);
+    const text = mode === 'bypassPermissions' ? t('mode.bypassPermissions.hint') : t('cmp.mode.confirm.text');
+    const go = h('button', { cls: 'cmp-pop-button', text: t('cmp.mode.confirm', { mode: t(`mode.${mode}`) }), attrs: { type: 'button' } });
+    go.addEventListener('click', () => {
+      post('composer.mode', { mode, confirmed: true });
+      closePop(true);
+    });
+    el.pop.replaceChildren(h('p', { cls: 'cmp-note-row', text }), go);
+    go.focus();
   }
 
   function openModelMenu() {
@@ -510,10 +536,10 @@
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
       post('composer.stop');
-    } else if (event.key === 'Tab' && event.shiftKey && session.modes.length > 1) {
+    } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
+      // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
-      const next = session.modes[(Math.max(0, session.modes.indexOf(session.mode)) + 1) % session.modes.length];
-      post('composer.mode', { mode: next });
+      stepMode(session.modeNext);
     }
   }
 
@@ -533,7 +559,7 @@
   // ---------- host messages ----------
 
   function validSession(msg) {
-    return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
+    return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
   }
 
   const handlers = {

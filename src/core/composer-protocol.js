@@ -5,8 +5,12 @@
 // id that the host gave it, and the host owns the path behind it.
 const logic = require('./composer-logic');
 
-/** The CLI's permission modes in its order (Shift+Tab cycles them). */
-const MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']);
+/**
+ * The CLI's permission modes in the order Shift+Tab cycles them. Observed 2026-12-22 (CLI 2.1.348, a session started in Bypass; the screen
+ * said so, nothing else shows it): bypassPermissions, auto, default (the screen says manual), acceptEdits, plan, then bypassPermissions again.
+ * A session without Bypass enabled skips it; whether Bypass is enabled cannot be read from outside the screen.
+ */
+const MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']);
 /** The model aliases of the CLI's documented `/model <alias>` and the effort levels of `/effort <level>`. */
 const MODELS = Object.freeze(['default', 'sonnet', 'opus', 'haiku']);
 const EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
@@ -36,7 +40,7 @@ const INBOUND = Object.freeze({
   'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_ATTACHMENTS } },
   'composer.stop': {},
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
-  'composer.mode': { mode: { enum: MODES } },
+  'composer.mode': { mode: { enum: MODES }, confirmed: { optional: 'boolean' } },
   'composer.model': { model: { enum: MODELS } },
   'composer.effort': { effort: { enum: EFFORTS } },
   'composer.attach': {},
@@ -56,6 +60,7 @@ const OUTBOUND = Object.freeze({
   'composer.session': {
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
+    modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },

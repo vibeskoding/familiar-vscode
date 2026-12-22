@@ -29,22 +29,50 @@ const contextLimit = (id) => (typeof id === 'string' && id.includes(LARGE_CONTEX
 const modesOf = (current) => MODES.filter((m) => m !== BYPASS || current === BYPASS);
 
 /**
+ * The one step Shift+Tab may take now, or why none: `{ ok: true, next, needsConfirm }` or `{ ok: false, reason }` with `unknown` (the mode is not
+ * known: nothing is pressed), `far` (`target` is not the next mode: modes change one step at a time), `same` or `bypass` (the step needs the user's
+ * confirmation: it lands on Bypass, or it leaves Plan, whose next mode is Bypass in a session that allows it, which the outside cannot see).
+ * Nothing is ever pressed twice from one reading: after a press the mode is unknown until a prompt shows it. O(modes).
+ */
+function modeStep({ modes, current, target, confirmed = false }) {
+  const at = modes.indexOf(current);
+  if (at < 0) return { ok: false, reason: 'unknown' };
+  const next = modes[(at + 1) % modes.length];
+  if (target === current) return { ok: false, reason: 'same' };
+  if (target !== next) return { ok: false, reason: 'far', next };
+  const needsConfirm = next === BYPASS || current === 'plan';
+  if (needsConfirm && !confirmed) return { ok: false, reason: 'bypass', next };
+  return { ok: true, next, needsConfirm };
+}
+
+/** What the page needs to offer the step: `{ modeNext, modeNeedsConfirm }`, with no next while the mode is unknown. */
+function modeOffer(modes, current) {
+  const step = modeStep({ modes, current, target: modes[(modes.indexOf(current) + 1) % modes.length] || '', confirmed: true });
+  return step.ok ? { modeNext: step.next, modeNeedsConfirm: step.needsConfirm } : { modeNext: null, modeNeedsConfirm: false };
+}
+
+/**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
  * `nowMs` the time; `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0 }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
   const clock = cacheClock.cacheClock(records, new Date(nowMs).toISOString(), { sessionState: state });
   const version = cli && cli.ok ? cli.version : null;
+  // After a Shift+Tab the transcript does not show the new mode until the next prompt: until then the mode is unknown, never guessed.
+  const pending = modePressAt !== undefined && probes.modeSince(records, modePressAt) === undefined;
+  const mode = pending ? null : info.mode || null;
   return {
     live,
     working: live && state === 'working',
     readOnly: false,
     holder: null,
-    mode: info.mode || null,
-    modes: modesOf(info.mode),
+    mode,
+    modes: modesOf(mode || info.mode),
+    modePending: pending,
+    ...modeOffer(modesOf(mode || info.mode), mode),
     model: modelLabel(info.model),
     effort: info.effort ? info.effort.slice(0, 20) : null,
     tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model) } : null,
@@ -57,4 +85,4 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   };
 }
 
-module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, sessionPayload };
+module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, sessionPayload };

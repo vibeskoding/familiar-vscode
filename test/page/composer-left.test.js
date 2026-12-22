@@ -132,6 +132,26 @@ test('FC-CMP-11: at 400 px the footer never wraps; overflow follows the contract
   }
 });
 
+test('FC-CMP-11 while a reply runs: the clock stays and, from 320 to 600 px, the footer keeps one row and the clock text leaves first', { skip }, async () => {
+  for (const width of [320, 400, 600]) {
+    const page = await open(width, { working: true, agents: 2, clock: { visible: true, state: 'warm', minutes: 4 }, tokens: { used: 100000, limit: 200000 } });
+    try {
+      const row = await page.evaluate(`(() => {
+        const f = document.getElementById('cmp-footer'); const more = document.getElementById('cmp-more'); const clock = document.getElementById('cmp-clock');
+        const tops = [...f.children].filter((c) => c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().height > 0).map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2));
+        return { rows: new Set(tops).size, overflow: f.scrollWidth > f.clientWidth, moved: more.dataset.moved || '', clockWidth: clock.getBoundingClientRect().width, textHidden: document.getElementById('cmp-clock-text').hidden };
+      })()`);
+      assert.equal(row.rows, 1, `one row at ${width}`);
+      assert.equal(row.overflow, false, `no overflow at ${width}`);
+      assert.ok(row.clockWidth > 0, `the clock glyph stays at ${width}`);
+      assert.equal(row.textHidden, row.moved.split(' ').includes('clock'), `the clock text is hidden exactly when it overflowed at ${width}`);
+      if (row.moved) assert.match(row.moved, /^clock/, `the clock text is the first to overflow at ${width}`);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and the agents mark sit 8 to 12 apart and the model text starts 16 after the agents label; the ring is neutral, orange from 80 %, red from 95 %', { skip }, async () => {
   const page = await open(900, { agents: 3, tokens: { used: 100000, limit: 200000 } });
   try {

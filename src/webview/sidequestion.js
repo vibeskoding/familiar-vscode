@@ -63,7 +63,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   const body = h('div', { class: 'sq-body', tabindex: '0' });
   const reason = h('p', { class: 'sq-reason', hidden: true });
   const undoText = h('span', { class: 'sq-undo-text' });
-  const undoButton = h('button', { type: 'button', class: 'sq-link', 'data-act': 'undo' });
+  const undoButton = h('button', { type: 'button', class: 'mini-button sq-link', 'data-act': 'undo' });
   const undoBar = h('div', { class: 'sq-undo', role: 'status', hidden: true }, undoText, undoButton);
   const contextText = h('p', { class: 'sq-context-text' });
   const contextBox = h('div', { class: 'sq-context', hidden: true }, contextText);
@@ -115,7 +115,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   }
 
   function errorRow(item) {
-    const retry = h('button', { type: 'button', class: 'sq-link', 'data-act': 'retry', 'data-id': String(item.id), text: t('trn.retry') });
+    const retry = h('button', { type: 'button', class: 'mini-button sq-link', 'data-act': 'retry', 'data-id': String(item.id), text: t('trn.retry') });
     retry.setAttribute('aria-disabled', String(ui.reason === 'offline' || ui.reason === 'readonly'));
     const glyph = h('span', { class: 'sq-error-glyph' });
     markup(glyph, svg('error'));
@@ -161,7 +161,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     const current = all[all.length - 1];
     const earlier = all.slice(0, -1).slice(-ui.earlierShown);
     const older = earlierCount();
-    if (older > 0) body.append(h('button', { type: 'button', class: 'sq-older sq-link', 'data-act': 'older', text: t('sq.older', { n: older }) }));
+    if (older > 0) body.append(h('button', { type: 'button', class: 'mini-button sq-older sq-link', 'data-act': 'older', text: t('sq.older', { n: older }) }));
     if (earlier.length) body.append(h('div', { class: 'sq-earlier-list' }, earlier.map(earlierNode)));
     body.append(currentNode(current));
   }

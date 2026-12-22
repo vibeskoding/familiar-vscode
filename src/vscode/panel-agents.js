@@ -49,14 +49,14 @@ class Refs {
 const wireRow = (node, ref) => ({
   ref, kind: node.kind, depth: node.depth, label: node.label, task: node.task, state: node.state,
   ...(Number.isInteger(node.tokens) ? { tokens: node.tokens } : {}), ...(Number.isInteger(node.tools) ? { tools: node.tools } : {}),
-  ...(Number.isFinite(node.ms) ? { ms: Math.floor(node.ms) } : {}), ...(node.last ? { last: node.last } : {}),
+  ...(Number.isFinite(node.ms) ? { ms: Math.floor(node.ms) } : {}), ...(node.last ? { last: node.last } : {}), ...(Number.isInteger(node.exit) ? { exit: node.exit } : {}),
   ...(node.kind === 'main' && node.model ? { model: node.model } : {}), ...(node.kind === 'main' && Number.isInteger(node.ctx) ? { ctx: node.ctx } : {}),
 });
 
 class PanelAgents {
   /**
    * `panels`: `{ post(entry, message), entries (Map), onEmit(listener) }`; `fileOf(entry)` the session's jsonl or undefined; `factsOf(entry)`
-   * `{ live, working, model?, ctx? }`; `openFile(file)` (test seam: the agent's own file in the editor), `clock`, `pollMs`.
+   * `{ live, working, waiting, model?, ctx? }`; `openFile(file)` (test seam: the agent's own file in the editor), `clock`, `pollMs`.
    */
   constructor({ panels, fileOf, factsOf, openFile, clock = Date.now, pollMs = POLL_MS }) {
     this.panels = panels;
@@ -131,8 +131,8 @@ class PanelAgents {
     }
     const now = this.clock();
     const nodes = st.ledger
-      ? buildRows({ ledger: st.ledger, side: st.side.agents, now, live: facts.live, working: facts.working, since: facts.since, main: st.main })
-      : buildRows({ ledger: { calls: new Map(), noteOf: () => undefined }, side: new Map(), now, live: facts.live, working: facts.working });
+      ? buildRows({ ledger: st.ledger, side: st.side.agents, now, live: facts.live, working: facts.working, waiting: facts.waiting, since: facts.since, main: st.main })
+      : buildRows({ ledger: { calls: new Map(), noteOf: () => undefined }, side: new Map(), now, live: facts.live, working: facts.working, waiting: facts.waiting });
     st.nodes = new Map(nodes.map((n) => [n.key, n]));
     st.rows = nodes.map((n) => ({ ...n, ref: st.refs.refOf(n.key) }));
     st.at = st.ledger ? now : 0;

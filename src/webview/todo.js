@@ -65,7 +65,7 @@ function createTodoHeader({ button, header, panel, t }) {
   function build() {
     pop = h('div', { class: 'todo-pop', id: 'todo-pop', role: 'dialog', 'aria-label': t('todo.pop.aria'), tabindex: '-1', hidden: true },
       h('div', { class: 'todo-pop-head' }, h('span', { class: 'todo-pop-title', text: t('tool.todo') }), h('span', { class: 'todo-pop-count', id: 'todo-pop-count' })),
-      h('div', { class: 'todo-pop-body' }, h('ul', { class: 'todo-items', role: 'list' }), h('button', { type: 'button', class: 'link-button todo-more', hidden: true })));
+      h('div', { class: 'todo-pop-body' }, h('ul', { class: 'todo-items', role: 'list' }), h('button', { type: 'button', class: 'mini-button todo-more', hidden: true })));
     header.append(pop);
     button.setAttribute('aria-controls', 'todo-pop');
     pop.addEventListener('keydown', onKey);

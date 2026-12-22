@@ -14,7 +14,7 @@ const MAX_SUB_ITEMS = 2000;
 const MAX_TEXT = 200000;
 /** The most bytes of one command output the host reads and sends (a sanity bound against a runaway file; the file stays whole on disk). */
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-const STATE = { enum: ['running', 'done', 'failed', 'stopped', 'unknown', 'working', 'idle'] };
+const STATE = { enum: ['running', 'done', 'failed', 'stopped', 'unknown', 'working', 'idle', 'input'] };
 const KIND = { enum: ['main', 'agent', 'command'] };
 
 /** Webview to host. */
@@ -30,7 +30,7 @@ const AGENTS_INBOUND = Object.freeze({
 const ROW = {
   ref: REF, kind: KIND, depth: { int: [0, 64] }, label: { string: 300 }, task: { string: 600 }, state: STATE,
   tokens: { optional: COUNT }, tools: { optional: COUNT }, ms: { optional: { int: [0, 9007199254740991] } },
-  last: { optional: { string: 600 } }, bg: { optional: 'boolean' }, model: { optional: { string: 80 } }, ctx: { optional: COUNT },
+  last: { optional: { string: 600 } }, exit: { optional: { int: [0, 999] } }, bg: { optional: 'boolean' }, model: { optional: { string: 80 } }, ctx: { optional: COUNT },
 };
 
 /** Host to webview. */

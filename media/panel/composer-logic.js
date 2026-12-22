@@ -37,10 +37,11 @@
   }
 
   /**
-   * Whether `path` would read as a second mention once it is in a message: whitespace followed by `@`, or a path that starts with `@` and holds a
-   * double quote (such a path is sent unquoted, see `mentionToken`). The CLI would attach another file of the user's, so it is never mentioned. O(length).
+   * Whether `path` would read as a second mention once it is in a message: whitespace followed by `@`, a path that starts with `@` and holds a
+   * double quote (such a path is sent unquoted, see `mentionToken`), or a path that `sanitize` would change on the way out (an invisible character
+   * between a space and `@` disappears there). The CLI would attach another file of the user's, so it is never mentioned. O(length).
    */
-  const carriesMention = (path) => /\s@/.test(path) || (path.startsWith('@') && path.includes('"'));
+  const carriesMention = (path) => sanitize(path) !== path || /\s@/.test(path) || (path.startsWith('@') && path.includes('"'));
 
   /** The token that stands for picture `n` of a message in its text: the CLI's own form. */
   const imageToken = (n) => `[Image #${n}]`;

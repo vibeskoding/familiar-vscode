@@ -10,6 +10,8 @@ const READ_BYTES = 4096;
 const SHORT_SHA = 7;
 const OBJECT_ID = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/;
 const HEADS = 'refs/heads/';
+/** A linked worktree's git directory is `<repo>/.git/worktrees/<name>`; a submodule's `.git` file also names a directory, but under `modules`. */
+const LINKED_WORKTREE = /[\\/]worktrees[\\/][^\\/]+[\\/]?$/;
 const CONTROLS = /[\u0000-\u001F\u007F-\u009F]/g;
 
 /**
@@ -44,7 +46,7 @@ async function readHead(file, { read = fs.promises.open } = {}) {
 }
 
 /**
- * The repository that holds `cwd`: `{ root, gitDir }` for the nearest `.git` going up (a directory, or a file naming one), or undefined. `root` is the
+ * The repository that holds `cwd`: `{ root, gitDir, linked }` for the nearest `.git` going up (a directory, or a file naming one), or undefined. `root` is the
  * folder that holds `.git`. The first `.git` found decides, as git does. O(depth) calls.
  */
 async function findRepo(cwd, { stat = fs.promises.stat, read = fs.promises.open } = {}) {
@@ -52,21 +54,31 @@ async function findRepo(cwd, { stat = fs.promises.stat, read = fs.promises.open 
   for (let dir = cwd; ; dir = path.dirname(dir)) {
     const dot = path.join(dir, '.git');
     const info = await stat(dot).catch(() => undefined);
-    if (info && info.isDirectory()) return { root: dir, gitDir: dot };
+    if (info && info.isDirectory()) return { root: dir, gitDir: dot, linked: false };
     if (info && info.isFile()) {
       const gitDir = gitdirOf(await readHead(dot, { read }).catch(() => ''), dir);
-      return gitDir ? { root: dir, gitDir } : undefined;
+      return gitDir ? { root: dir, gitDir, linked: LINKED_WORKTREE.test(gitDir) } : undefined;
     }
     if (path.dirname(dir) === dir) return undefined;
   }
 }
 
-/** The branch of the repository that holds `cwd` (see `parseHead`), or undefined when it is not a repository or HEAD cannot be read. O(depth). */
-async function readBranch(cwd, options) {
+/**
+ * The branch of the repository that holds `cwd` and whether it is a linked worktree: `{ branch: { name, detached }, linked }`, or undefined when it is not
+ * a repository or HEAD cannot be read. O(depth).
+ */
+async function readState(cwd, options) {
   const repo = await findRepo(cwd, options);
   if (!repo) return undefined;
   const text = await readHead(path.join(repo.gitDir, 'HEAD'), options).catch(() => undefined);
-  return text === undefined ? undefined : parseHead(text);
+  const branch = text === undefined ? undefined : parseHead(text);
+  return branch ? { branch, linked: repo.linked } : undefined;
 }
 
-module.exports = { parseHead, gitdirOf, findRepo, readBranch, SHORT_SHA };
+/** The branch of the repository that holds `cwd` (see `parseHead`), or undefined when it is not a repository or HEAD cannot be read. O(depth). */
+async function readBranch(cwd, options) {
+  const state = await readState(cwd, options);
+  return state ? state.branch : undefined;
+}
+
+module.exports = { parseHead, gitdirOf, findRepo, readState, readBranch, SHORT_SHA };

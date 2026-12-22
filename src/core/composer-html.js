@@ -40,8 +40,6 @@ function composerHtml(t) {
     <div class="cmp-pop" id="cmp-pop" role="dialog" hidden></div>
   </div>
   <div class="cmp-status" id="cmp-status" role="group" aria-label="${esc(t('cmp.status.aria'))}" hidden>
-    ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
-    ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
     ${button({ id: 'cmp-digest', icon: '', label: t('digest.menu'), cls: 'cmp-stat cmp-digest', extra: ' hidden aria-haspopup="dialog"', text: `<span class="dgs-dot" aria-hidden="true"></span>${use('checklist')}<span class="cmp-stat-text"></span><span class="dgs-count" aria-hidden="true"></span>` })}
   </div>
 </footer>`;

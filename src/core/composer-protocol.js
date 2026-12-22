@@ -35,7 +35,7 @@ const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_CARET = MAX_SEND_CHARS;
 
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
-const GIT_ACTIONS = Object.freeze(['copy', 'pr']);
+const GIT_ACTIONS = Object.freeze(['copy', 'pr', 'reveal']);
 const PR_STATES = Object.freeze(['OPEN', 'MERGED', 'CLOSED']);
 const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
@@ -67,8 +67,8 @@ const INBOUND = Object.freeze({
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
   'composer.terminal': {},
-  // The status row's branch and pull request: the host holds the branch name and the URL, so the page names only the action.
-  'composer.git': { action: { enum: GIT_ACTIONS } },
+  // A click on the header's folder or git tags: the host holds the folder, the branch name and the URL, so the page names only the action.
+  'header.act': { action: { enum: GIT_ACTIONS } },
 });
 
 const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } } };
@@ -84,7 +84,10 @@ const OUTBOUND = Object.freeze({
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
-  'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
+  // The header's folder (the session's directory as the host wants it shown: the parent and the last name, the absolute path for the tooltip) and its git tags
+  // (branch or short sha, linked worktree, pull request). Null: nothing to show (no folder; not a repository). The page never sends a path: it names an action.
+  'header.dir': { dir: { nullable: { shape: { parent: { string: 4096 }, name: { string: 1024 }, full: { string: 8192 } } } } },
+  'header.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, linked: 'boolean', pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES }, draft: 'boolean' } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   // What the CLI says it supports (models, versions, switches, commands), from the capability snapshot or the seed catalogue; posted when the page is ready and when the snapshot changes.
   'composer.capabilities': { picker: 'object', toggles: 'object' },

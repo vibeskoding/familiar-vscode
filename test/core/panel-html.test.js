@@ -84,7 +84,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
     assert.match(b, /title="[^"]+"/);
   }
   const header = page.split('<footer')[0];
-  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 8);
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 11, 'the seven icon buttons, the pane close and the three git tag glyphs');
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.ok(!page.includes('agents-pane'), 'the Agents popup is built on its first open: no markup, no element in the page at rest');
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
@@ -186,4 +186,16 @@ test('the webview scripts read the version from the page, build no markup from m
   const all = `${header}\n${page}`;
   for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
   for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);
+});
+
+test('the header has the session folder button and the git tags in place of the drawn title; the heading stays, the region is named', () => {
+  const page = html();
+  const header = page.split('<footer')[0];
+  const order = ['id="dir"', 'id="gtags"', 'id="gt-branch"', 'id="gt-wt"', 'id="gt-pr"', 'id="title"', 'id="hdr-ctx"'].map((m) => header.indexOf(m));
+  assert.ok(order.every((i) => i > 0) && [...order].sort((a, b) => a - b).join() === order.join(), `the folder, then its tags, then the heading that takes the room, then the context text: ${order}`);
+  assert.match(page, /<div class="panel" id="panel" role="region" data-pane="closed">/);
+  assert.match(page, /<button type="button" class="dir" id="dir" aria-label="[^"]+" title="[^"]+" hidden>/, 'hidden until the host names the folder');
+  for (const id of ['gt-branch', 'gt-pr']) assert.match(page, new RegExp(`<button type="button" class="gtag" id="${id}" aria-label="[^"]+" title="[^"]+" hidden>`));
+  assert.match(page, /id="gt-wt" title="[^"]+" hidden>/, 'the worktree tag is not a button');
+  assert.doesNotMatch(page, /id="title" title=/, 'the heading has no tooltip: it is not drawn');
 });

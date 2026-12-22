@@ -116,8 +116,8 @@ test('header order: the button sits after the title and before the add-folder bu
       const box = (id) => document.getElementById(id).getBoundingClientRect();
       return { ids, todo: box('todo'), add: box('add-dir'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
-    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('add-dir'), `order ${m.ids}`);
-    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 5)'), ['title', 'hdr-ctx', 'todo', 'pill', 'add-dir'], 'title, context text, task list, pill, add folder');
+    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('hdr-ctx') && m.ids.indexOf('todo') < m.ids.indexOf('add-dir'), `order ${m.ids}`);
+    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 7)'), ['dir', 'gtags', 'title', 'hdr-ctx', 'todo', 'pill', 'add-dir'], 'folder, git tags, title (the leftover room), context text, task list, pill, add folder');
     assert.equal(m.todo.width, 28);
     assert.equal(m.todo.height, 28);
     assert.equal(m.glyph, 16);

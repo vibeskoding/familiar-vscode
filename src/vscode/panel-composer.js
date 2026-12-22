@@ -227,6 +227,7 @@ class PanelComposer {
   onVisible(entry, visible) {
     if (visible) {
       this.state(entry).waitNotified = false;
+      if (this.status) this.status.onShown(entry);
       this.startTimer(entry);
     } else this.stopTimer(entry);
   }

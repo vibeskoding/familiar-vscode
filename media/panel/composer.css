@@ -996,22 +996,10 @@
   height: var(--familiar-cmp-status-glyph);
 }
 
-.cmp-branch {
-  flex: 0 1 auto;
-}
-
 .cmp-stat-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.cmp-pr[data-state="MERGED"] .icon {
-  color: var(--familiar-cmp-activity);
-}
-
-.cmp-status[data-fit="natural"] .cmp-branch {
-  flex: none;
 }
 
 /* The decision digest's chip in the status row (docs/chat-panel/design/decision-digest.md section 5.2); its dialog is in agents.css. */

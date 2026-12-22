@@ -1,11 +1,14 @@
 'use strict';
-// The composer's status row on the host side: the git branch of the session's folder (live, from the repository's `HEAD` through the editor's
+// The header's folder and git tags, and the composer's counts, on the host side: the session's folder (home-relative, with its absolute path for the tooltip),
+// the git branch of that folder (live, from the repository's `HEAD` through the editor's
 // file watcher), the pull request tied to that branch (asked of `gh`, asynchronously, for a trusted folder only), and the counts of running agents
 // and background tasks (read once a second while the panel is seen, so the footer chip follows them). Nothing here blocks: every read is awaited
 // off the message handlers, every failure leaves the last facts, and each post is made only when what the page shows changed. The page names an
 // action ("copy", "pr"); the branch name and the URL stay here.
 // Complexity: a tick is O(bytes added to the transcripts) plus O(agents); a branch read is O(depth of the folder).
+const os = require('os');
 const vscode = require('vscode');
+const { dirParts } = require('../core/header-dir');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const panelTrust = require('../core/panel-trust');
@@ -41,13 +44,13 @@ class PanelStatus {
   }
 
   state(entry) {
-    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', counts: { agents: 0, tasks: 0 }, busy: false };
+    if (!entry.status) entry.status = { timer: undefined, watch: undefined, watchCwd: undefined, watching: false, branch: undefined, pr: null, gitSig: '', counts: { agents: 0, tasks: 0 }, busy: false, dirSig: '', prKey: undefined };
     return entry.status;
   }
 
-  /** Add the handler of the page's `composer.git` message to `router`. */
+  /** Add the handler of the page's `header.act` message (a click on the folder or a git tag) to `router`. */
   register(router) {
-    router.on('composer.git', (entry, msg) => this.act(entry, msg.action));
+    router.on('header.act', (entry, msg) => this.act(entry, msg.action));
     return this;
   }
 
@@ -96,8 +99,33 @@ class PanelStatus {
   async onReady(entry) {
     const st = this.state(entry);
     st.gitSig = '';
+    st.dirSig = '';
+    this.pushDir(entry);
     await this.pushGit(entry);
     this.watch(entry).catch(NOOP);
+  }
+
+  /** The folder changed (the session's rows named it after the panel opened): show it and its git tags at once, and follow its `HEAD`. */
+  async onFolder(entry) {
+    this.pushDir(entry);
+    await this.pushGit(entry);
+    this.watch(entry).catch(NOOP);
+  }
+
+  /** The tab came to the front: read the branch again, and the pull request when the kept answer is older than its time to live. */
+  onShown(entry) {
+    this.pushGit(entry).catch(NOOP);
+  }
+
+  /** Post the session's folder as the header shows it, when it changed. */
+  pushDir(entry) {
+    const st = this.state(entry);
+    if (entry.disposed) return;
+    const dir = dirParts(entry.state.cwd, { home: os.homedir() });
+    const sig = JSON.stringify(dir);
+    if (sig === st.dirSig) return;
+    st.dirSig = sig;
+    this.panels.post(entry, panelProtocol.message('header.dir', { dir }));
   }
 
   /** Follow `HEAD` of the repository of the session's folder; one watcher per panel, replaced when the folder changes. */
@@ -129,21 +157,28 @@ class PanelStatus {
     const st = this.state(entry);
     const cwd = entry.state.cwd;
     if (entry.disposed) return;
-    const branch = cwd ? await this.git.branch(cwd) : undefined;
+    const state = cwd ? await this.git.state(cwd) : undefined;
     if (entry.disposed) return;
+    const branch = state ? state.branch : undefined;
     const named = branch && !branch.detached ? branch.name : undefined;
     let pr = null;
     if (named) {
       const kept = this.git.cachedPr(cwd, named);
+      // While the kept answer is being renewed the tag stays as it was (never a flicker), as long as it is the same folder and branch.
       if (kept !== undefined) pr = kept;
-      else this.askPr(entry, cwd, named).catch(NOOP);
+      else {
+        if (st.prKey === `${cwd}\0${named}`) pr = st.pr;
+        this.askPr(entry, cwd, named).catch(NOOP);
+      }
     }
     st.branch = branch;
     st.pr = pr;
-    const sig = JSON.stringify([branch, pr && [pr.number, pr.state]]);
+    st.prKey = named ? `${cwd}\0${named}` : undefined;
+    const linked = Boolean(state && state.linked);
+    const sig = JSON.stringify([branch, linked, pr && [pr.number, pr.state, pr.draft]]);
     if (sig === st.gitSig) return;
     st.gitSig = sig;
-    this.panels.post(entry, panelProtocol.message('composer.git', { branch: branch || null, pr: pr ? { number: pr.number, state: pr.state } : null }));
+    this.panels.post(entry, panelProtocol.message('header.git', { branch: branch || null, linked, pr: pr ? { number: pr.number, state: pr.state, draft: pr.draft === true } : null }));
   }
 
   async askPr(entry, cwd, branch) {
@@ -153,10 +188,13 @@ class PanelStatus {
     if (!entry.disposed && entry.state.cwd === cwd && now.branch && now.branch.name === branch) await this.pushGit(entry);
   }
 
-  /** A click on the branch (copy its name) or the pull request (open it in the browser). */
+  /** A click on the folder (show it in the file manager: only the session's own folder, never a path from the page), the branch (copy its name) or the pull request (open it in the browser). */
   async act(entry, action) {
     const st = this.state(entry);
-    if (action === 'copy' && st.branch) {
+    if (action === 'reveal') {
+      const dir = dirParts(entry.state.cwd, { home: os.homedir() });
+      if (dir) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(dir.full));
+    } else if (action === 'copy' && st.branch) {
       await vscode.env.clipboard.writeText(st.branch.name);
       this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy('cmp.git.copied'), tone: 'info' }));
     } else if (action === 'pr' && st.pr) await vscode.env.openExternal(vscode.Uri.parse(st.pr.url));

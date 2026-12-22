@@ -1,9 +1,9 @@
 'use strict';
 // The header, the column and the waiting strip against the measured values (LC-241, LC-246, LC-274 to LC-277, LC-245, LC-150, Q-21) in a real browser at
 // 320, 400, 600, 900 and 1190 px: title 14 / 600 on the column's left edge; one column of at most 767 shared by header, transcript and composer; header
-// 35 high with the 1 px divider; pill 23 high, signs on both figures, added and edge colours; the add-folder button left of the pill and the approvals button
-// right of it (pill right edge 18 to the approvals glyph centre), every vendor control on its place (bookmark, history and new session on the 30 pitch, last
-// glyph centre 6 inside); the waiting strip's glyph and spacing (now only the bypass words).
+// 35 high with the 1 px divider; pill 23 high, signs on both figures, added and edge colours; the pill first (it drops at 400 px and below), then the add-folder
+// button and the approvals button (pill right edge 18 to the add-folder glyph centre, then the 30 pitch), every vendor control on its place (bookmark, history
+// and new session on the 30 pitch, last glyph centre 6 inside); the waiting strip's glyph and spacing (now only the bypass words).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
@@ -77,7 +77,7 @@ for (const width of [320, 400, 600, 900, 1190]) {
     }
   });
 
-  test(`${width} px: the add-folder button is outermost left; pill 23 high with a sign on each figure; pill to bookmark 18, pitch 30, last glyph centre 6 inside the column`, { skip }, async () => {
+  test(`${width} px: the pill is before the add-folder button (23 high, a sign on each figure, 18 to the add-folder centre) and drops at 400 px and below; the buttons after it are on the 30 pitch, the last glyph centre 6 inside the column`, { skip }, async () => {
     const page = await open(width);
     try {
       const pill = await rect(page, '#pill');
@@ -85,19 +85,22 @@ for (const width of [320, 400, 600, 900, 1190]) {
       const approvals = await rect(page, '#approvals');
       const [bookmark, history, newChat] = [await rect(page, '#bookmark'), await rect(page, '#history'), await rect(page, '#new-chat')];
       const header = await rect(page, '.header-inner');
-      near(pill.height, 23, 0.1, 'pill height');
-      near(approvals.cx - pill.right, 18, 0.6, 'pill right edge to the approvals centre');
       near(approvals.width, 28, 0.1, 'the approvals button has the box of the other header buttons');
+      near(approvals.cx - add.cx, 30, 0.1, 'add-folder to approvals pitch');
       near(bookmark.cx - approvals.cx, 30, 0.1, 'approvals to bookmark pitch');
-      near(pill.left - add.cx, 18, 0.6, 'pill left edge to the add-folder centre');
       near(history.cx - bookmark.cx, 30, 0.1, 'bookmark to history pitch');
       near(newChat.cx - history.cx, 30, 0.1, 'history to new session pitch');
       near(header.right - newChat.cx, 6, 0.6, 'last glyph centre inside the column right edge');
-      assert.ok(add.right <= pill.left && add.cx < pill.left, 'add-folder is left of the pill');
-      assert.ok(pill.right <= approvals.left, 'the approvals button is right of the pill');
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth && document.getElementById('header').scrollWidth <= window.innerWidth"), true, 'the header does not overflow');
       const title = await rect(page, '#title');
-      assert.ok(title.right <= add.left + 0.5 && title.width >= 0, 'the title gives way (it truncates) before any button does');
+      if (width <= 400) {
+        assert.equal(pill.width, 0, 'the diff pill drops at 400 px and below (display none)');
+        assert.ok(title.right <= add.left + 0.5 && title.width >= 0, 'the title gives way (it truncates) before any button does');
+        return;
+      }
+      near(pill.height, 23, 0.1, 'pill height');
+      near(add.cx - pill.right, 18, 0.6, 'pill right edge to the add-folder centre');
+      assert.ok(title.right <= pill.left + 0.5 && pill.right <= add.left, 'order: title, pill, add-folder');
       const figures = await page.evaluate("(() => { const a = document.getElementById('pill-added'); const r = document.getElementById('pill-removed'); const p = getComputedStyle(document.getElementById('pill')); return { added: a.textContent, removed: r.textContent, minus: r.textContent.codePointAt(0), addedColour: getComputedStyle(a).color, edge: p.borderTopColor, radius: p.borderTopLeftRadius }; })()");
       assert.equal(figures.added, '+589');
       assert.equal(figures.minus, 0x2212, 'a true minus, not a hyphen');
@@ -111,19 +114,19 @@ for (const width of [320, 400, 600, 900, 1190]) {
 }
 
 for (const width of [320, 400, 600, 900]) {
-  test(`${width} px: while the approvals button is not shown it takes no room (pill right edge to the bookmark centre 18); shown, it sits between them and the vendor buttons do not move`, { skip }, async () => {
+  test(`${width} px: while the approvals button is not shown it takes no room (add-folder to bookmark 30); shown, it sits between them and the vendor buttons do not move`, { skip }, async () => {
     const page = await open(width, { approvals: null });
     try {
       assert.equal(await page.evaluate("getComputedStyle(document.getElementById('approvals')).display"), 'none');
-      const pill = await rect(page, '#pill');
+      const add = await rect(page, '#add-dir');
       const bookmark = await rect(page, '#bookmark');
       const history = await rect(page, '#history');
       const newChat = await rect(page, '#new-chat');
-      near(bookmark.cx - pill.right, 18, 0.6, 'pill right edge to the bookmark centre with no approvals button');
+      near(bookmark.cx - add.cx, 30, 0.1, 'add-folder to bookmark pitch with no approvals button');
       await page.post(WATCHING);
       await page.frames();
-      const after = { pill: await rect(page, '#pill'), approvals: await rect(page, '#approvals'), bookmark: await rect(page, '#bookmark'), history: await rect(page, '#history'), newChat: await rect(page, '#new-chat') };
-      near(after.approvals.cx - after.pill.right, 18, 0.6, 'pill right edge to the approvals centre');
+      const after = { add: await rect(page, '#add-dir'), approvals: await rect(page, '#approvals'), bookmark: await rect(page, '#bookmark'), history: await rect(page, '#history'), newChat: await rect(page, '#new-chat') };
+      near(after.approvals.cx - after.add.cx, 30, 0.1, 'add-folder to approvals');
       near(after.bookmark.cx - after.approvals.cx, 30, 0.1, 'approvals to bookmark');
       for (const [was, now] of [[bookmark, after.bookmark], [history, after.history], [newChat, after.newChat]]) near(now.cx, was.cx, 0.1, 'a vendor button stays anchored to the right edge');
     } finally {
@@ -132,7 +135,7 @@ for (const width of [320, 400, 600, 900]) {
   });
 }
 
-test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is title area, add folder, pill, approvals, bookmark, history, new session', { skip }, async () => {
+test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is pill, add folder, approvals, bookmark, history, new session', { skip }, async () => {
   const page = await open(600, { diff: null });
   try {
     const add = await rect(page, '#add-dir');
@@ -140,8 +143,10 @@ test('the add-folder button keeps the 30 pitch to the approvals button when the 
     near(approvals.cx - add.cx, 30, 0.1, 'add-folder to approvals pitch without the pill');
     await page.post({ type: 'diff', diff: DIFF });
     await page.frames();
+    const shown = await rect(page, '#add-dir');
+    near(shown.cx, add.cx, 0.1, 'the buttons do not move when the pill shows (it takes the title\'s room)');
     const order = await page.evaluate("[...document.querySelectorAll('.header button')].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none').map((b) => b.id)");
-    assert.deepEqual(order.slice(0, 6), ['add-dir', 'pill', 'approvals', 'bookmark', 'history', 'new-chat']);
+    assert.deepEqual(order.slice(0, 6), ['pill', 'add-dir', 'approvals', 'bookmark', 'history', 'new-chat']);
     assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]').length"), 0, 'no positive tabindex reorders them');
   } finally {
     await page.close();

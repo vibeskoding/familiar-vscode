@@ -117,11 +117,12 @@ test('header order: the button sits after the title and before the add-folder bu
       return { ids, todo: box('todo'), add: box('add-dir'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
     assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('add-dir'), `order ${m.ids}`);
-    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 4)'), ['title', 'hdr-ctx', 'todo', 'add-dir'], 'title, context text, task list, add folder');
+    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 5)'), ['title', 'hdr-ctx', 'todo', 'pill', 'add-dir'], 'title, context text, task list, pill, add folder');
     assert.equal(m.todo.width, 28);
     assert.equal(m.todo.height, 28);
     assert.equal(m.glyph, 16);
-    assert.ok(Math.abs((m.add.left + 14) - (m.todo.left + 14) - 30) <= 0.5, 'centres 30 apart');
+    const pillShown = await page.evaluate("getComputedStyle(document.getElementById('pill')).display !== 'none'");
+    if (!pillShown) assert.ok(Math.abs((m.add.left + 14) - (m.todo.left + 14) - 30) <= 0.5, 'centres 30 apart');
   } finally {
     await done();
   }

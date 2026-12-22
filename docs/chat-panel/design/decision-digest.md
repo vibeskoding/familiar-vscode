@@ -193,7 +193,7 @@ Many options: first 12 draw, then "Show {n} more options" adds 12 each time (ren
 
 ### 5.3 Digest dialog
 
-Shell: the Agents modal (FC-AGT-01): dialog role, rest of the panel inert, Tab wraps, Esc, the close cross and a backdrop click close it, focus returns to the opener, width 480 but not wider than the panel minus 32, at most 80 % of the panel height with an inner scroll, same border, surface, radius and shadow tokens, built on first open.
+Shell: the Agents modal (FC-AGT-01): dialog role, rest of the panel inert, Tab wraps, Esc, the close cross and a backdrop click close it, focus returns to the opener, width 520 but not wider than the panel minus 32 (panel width minus 16 below 568 px), at most 80 % of the panel height with an inner scroll, same border, surface, radius and shadow tokens, built on first open.
 
 ```
 +--------------------------------------------------+
@@ -353,8 +353,9 @@ Edge cases: double click (single flight per key, second click ignored); two wind
 
 | Width | Behaviour |
 |---|---|
-| 320 | Card fills the column minus 25 each side (LC-004 hypothesis); buttons wrap, one per line when a label does not fit; dialog 288 wide, close cross 26 x 26; chip shows icon and count only; no horizontal scroll (long ids and labels use `overflow-wrap: anywhere`) |
-| 400 to 600 | Buttons wrap in rows; dialog min(480, width - 32) |
+| 320 | Card fills the column minus 25 each side (LC-004 hypothesis); buttons wrap, one per line when a label does not fit; dialog 304 wide (the shell's narrow rule: panel width minus 16 below 568 px of panel), close cross 26 x 26; chip shows icon and count only; no horizontal scroll (long ids and labels use `overflow-wrap: anywhere`) |
+| 400 to 567 | Buttons wrap in rows; dialog is the panel width minus 16 (the narrow rule) |
+| 568 and wider | Dialog min(520, width - 32) (the Agents shell's width token) |
 | 775 and wider | As the wireframe; the card never exceeds the column cap |
 
 Targets: every button at least 26 x 26 (WCAG 2.2 target size 24); 44 on the phone.

@@ -474,9 +474,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       removeDelivery(clientId);
       return;
     }
-    // Sent is not the moment to go: the bubble stays until the transcript message that replaces it is drawn (`settled`).
+    // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
     if (state === 'sent') {
-      if (bubble && !sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
+      if (!bubble) return;
+      bubble.dataset.state = state;
+      paintLine(bubble, clientId, state);
+      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
       return;
     }
     const created = !bubble;

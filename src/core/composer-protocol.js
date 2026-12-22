@@ -80,7 +80,7 @@ const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
   'composer.session': {
-    live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
+    live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } }, draft: { optional: 'boolean' },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },

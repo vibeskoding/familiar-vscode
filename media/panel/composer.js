@@ -308,7 +308,7 @@
 
   function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
-    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly, held: session.waiting === true });
+    const state = logic.buttons({ hasText, working: session.working, sendable: takesMessages() && !session.readOnly, held: session.waiting === true });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -1067,6 +1067,9 @@
     return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
   }
 
+  /** A live session, or a new one that is still starting (the host holds its messages until it is ready). */
+  const takesMessages = () => session.live || session.draft === true;
+
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   function send() {
     const text = el.text.value;
@@ -1075,7 +1078,7 @@
     // `/exit` and `/quit` only close this tab and write nothing, so they do not wait for a live session, a free one or the end of a wait: the page
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
-    if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
+    if ((!text.trim() && !shown.length) || (!leaving && (!takesMessages() || session.readOnly || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;
@@ -1093,7 +1096,7 @@
       const waiting = [clientId, 'sending', text];
       if (Object.keys(pics).length) waiting.push(pics);
       // While the session works (or messages are held) the host holds this one in its queue and draws it above the box: no bubble until it is sent.
-      const holds = session.working || held.size > 0;
+      const holds = session.working || session.draft === true || held.size > 0;
       if (!holds && window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
       if (!holds) expectWork(text);
     }
@@ -1591,4 +1594,6 @@
   restoreDraft((api.getState() || {}).composer);
   applyFocus();
   renderAll();
+  // The box is ready for typing from the first paint; a focus the user put elsewhere is never taken.
+  if (document.activeElement === document.body) el.text.focus({ preventScroll: true });
 }());

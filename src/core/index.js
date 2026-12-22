@@ -97,6 +97,7 @@ module.exports = {
   'record-tail': require('./record-tail'),
   search: require('./search'),
   'selection-place': require('./selection-place'),
+  'send-queue': require('./send-queue'),
   'session-export': require('./session-export'),
   'session-state': require('./session-state'),
   'session-tokens': require('./session-tokens'),

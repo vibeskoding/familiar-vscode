@@ -62,15 +62,6 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 /** True when `row` is a session with a running process (a terminal, a panel or a background job). */
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
 
-/** True when `cwd` lies in a git work tree (its or a parent's `.git` exists): the branch row will have something to show. O(depth), metadata only. */
-function inGitTree(cwd) {
-  for (let dir = cwd; ids.isAbsolutePath(dir); dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) return true;
-    if (path.dirname(dir) === dir) break;
-  }
-  return false;
-}
-
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 class Entry {
   constructor(key, panel, state) {
@@ -326,6 +317,7 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    this.composer.queue.attached(entry);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -442,7 +434,7 @@ class ChatPanels {
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
-      reserveStatus: inGitTree(state.cwd),
+      reserveStatus: Boolean(state.cwd),
       reserveApprovals: true,
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },

@@ -441,24 +441,32 @@ test('new session: with no folder to offer the folder picker opens at once; a se
   }
 });
 
-test('new session: a failed start closes the draft tab and says why in one sentence (folder, CLI, not listed)', async () => {
+test('new session: a failed start keeps the draft tab with one sentence and no notice (folder, CLI, not listed); Retry starts again', async () => {
   const cases = [
-    [{ ok: false, reason: 'folder' }, 'warning', 'That folder is not available, so no session was started'],
-    [{ ok: false, reason: 'unlisted', jobId: 'aa000001' }, 'warning', 'The session started but is not listed yet. Find it under Background'],
-    [{ ok: false, reason: 'cli', error: Object.assign(new Error('Workspace not trusted\nsecond line'), { code: 1 }) }, 'error', 'The session could not start: Workspace not trusted'],
-    [{ ok: false, reason: 'cli', error: Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }) }, 'error', 'The session could not start: Claude Code CLI not found. Install Claude Code or set familiar.claudePath.'],
+    [{ ok: false, reason: 'folder' }, 'That folder is not available, so no session was started'],
+    [{ ok: false, reason: 'unlisted', jobId: 'aa000001' }, 'The session started but is not listed yet. Find it under Background'],
+    [{ ok: false, reason: 'cli', error: Object.assign(new Error('Workspace not trusted\nsecond line'), { code: 1 }) }, 'The session could not start: Workspace not trusted'],
+    [{ ok: false, reason: 'cli', error: Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }) }, 'The session could not start: Claude Code CLI not found. Install Claude Code or set familiar.claudePath.'],
   ];
-  for (const [start, level, message] of cases) {
-    const t = setup({ start });
+  for (const [failure, message] of cases) {
+    let fail = true;
+    const t = setup({ start: (cwd) => (fail ? failure : { ok: true, jobId: 'aa000889', sessionId: sid(889), row: { ...job(889), cwd } }) });
     try {
       t.fake.state.quickPick = (items) => items[0];
       const panel = await t.open(1);
       panel.send({ v: 1, type: 'chat.new' });
-      await waitFor(() => t.fake.state.messages.some((m) => m.level === level), 'the notice');
-      assert.equal(t.fake.state.messages.filter((m) => m.level === level)[0].message.split('\n')[0], message);
-      assert.equal(t.all[1].disposed, true, 'the draft tab is closed');
-      assert.equal(t.panels.size, 1, 'and forgotten');
-      assert.deepEqual(t.events.map((e) => e.type), ['chat.newRequested'], 'no started event');
+      await waitFor(() => t.all.length === 2, 'the draft tab');
+      const draft = t.all[1];
+      draft.send({ v: 1, type: 'ready' });
+      await waitFor(() => draft.got('transcript.status').some((m) => m.status === 'startFailed'), 'the failure in the tab');
+      assert.equal(draft.got('transcript.status').find((m) => m.status === 'startFailed').note.split('\n')[0], message);
+      assert.equal(draft.disposed, false, 'the tab stays');
+      assert.equal(t.fake.state.messages.length, 0, 'the tab says it, no notice');
+      fail = false;
+      draft.send({ v: 1, type: 'transcript.retry' });
+      await waitFor(() => t.events.some((e) => e.type === 'chat.started'), 'the retried start');
+      assert.equal(t.calls.start.length, 2);
+      assert.equal(t.panels.size, 2);
     } finally {
       t.cleanup();
     }

@@ -37,7 +37,7 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, preview, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS, attachmentsDir }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -49,7 +49,6 @@ class Transcripts {
     this.update = update;
     this.rowsOf = rowsOf;
     this.configDir = configDir;
-    this.preview = preview;
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
@@ -417,7 +416,7 @@ class Transcripts {
     return { path: written, state: found.state, ...(found.real ? { real: found.real } : {}) };
   }
 
-  /** A click on a path: `file.open` carries the path as written. A file opens in the editor beside the chat, a folder is revealed, a path that is not there says so. */
+  /** A click on a path: `file.open` carries the path as written. A file of every type opens in the editor beside the chat (the preview tab opens only from a drawn block or the editor's title), a folder is revealed, a path that is not there says so. */
   async onPathOpen(entry, msg) {
     await this.openWritten(entry, msg.path, msg.line, msg.col);
   }
@@ -438,15 +437,9 @@ class Transcripts {
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;
-    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col, trusted, entry.state.sessionId);
+    if (found.state === 'exists') await this.open.file(found.real || target.abs, line, col);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
     else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
-  }
-
-  /** A file of a type a format draws opens in the preview tab; a path with a line, and every other file, opens in the editor. */
-  async openFound(file, line, col, trusted, sessionId) {
-    if (!line && this.preview && await this.preview.openFile(file, trusted, sessionId)) return;
-    await this.open.file(file, line, col);
   }
 
   /** True when the session's transcript holds a Write or Edit call for `abs`, so the file may be about to exist. */

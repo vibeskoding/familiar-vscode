@@ -156,7 +156,6 @@ class ChatPanels {
       stream: this.stream,
       images: this.images,
       attachmentsDir,
-      preview: this.preview,
       open: { plan: (text, entry) => this.planReview.show(entry, text) },
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
@@ -948,6 +947,13 @@ class ChatPanels {
    * Deactivation or a window reload: stop every timer, read and listener. The tabs are NOT disposed: VS Code keeps their saved state
    * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
+  /** The editor title's Open Preview on a drawing file (the editor shows its XML or JSON): the drawing in the preview tab. */
+  async openDrawingPreview(uri) {
+    const target = uri || (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
+    if (!target || target.scheme !== 'file') return;
+    if (!await this.preview.openFile(target.fsPath, [path.dirname(target.fsPath)])) notify.warn(panelCopy.copy('code.openFailed'));
+  }
+
   dispose() {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();

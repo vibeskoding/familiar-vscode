@@ -124,7 +124,7 @@ test('a file a format draws opens in the tab; source-only, binary, unclaimed, mi
   }
 });
 
-test('a click on a path previews a drawn file, and the editor opens a source file or a path with a line', async () => {
+test('a click on a path opens every file in the editor, drawn types too: the preview tab opens only from a block or the editor title', async () => {
   const edited = [];
   const t = setup();
   try {
@@ -132,11 +132,13 @@ test('a click on a path previews a drawn file, and the editor opens a source fil
     t.panels.transcripts.open.file = async (file, line) => { edited.push([path.basename(file), line]); };
     const diagram = write('d.mmd', FLOW);
     send(chat, 'file.open', { path: diagram });
-    await waitFor(() => previews(t).length === 1, 'the preview');
     send(chat, 'file.open', { path: diagram, line: 2 });
-    send(chat, 'file.open', { path: write('s.py', 'x = 1') });
-    await waitFor(() => edited.length === 2, 'the editor');
-    assert.deepEqual(edited.sort(), [['d.mmd', 2], ['s.py', undefined]]);
+    for (const [name, text] of [['e.drawio', '<mxfile/>'], ['t.csv', 'a,b'], ['j.json', '{}'], ['i.svg', '<svg/>'], ['s.py', 'x = 1']]) send(chat, 'file.open', { path: write(name, text) });
+    await waitFor(() => edited.length === 7, 'the editor');
+    assert.deepEqual(edited.map(([name]) => name).sort(), ['d.mmd', 'd.mmd', 'e.drawio', 'i.svg', 'j.json', 's.py', 't.csv']);
+    assert.equal(previews(t).length, 0, 'no preview tab from a click');
+    await t.panels.openDrawingPreview({ scheme: 'file', fsPath: write('o.drawio', '<mxfile/>') });
+    assert.equal(previews(t).length, 1, 'the editor title opens it');
   } finally {
     t.cleanup();
   }

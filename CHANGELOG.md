@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-63 commands and 26 settings in total.
+64 commands and 26 settings in total.
 
 ### Added
 - Plan review: **Review plan** on a plan card (and on a plan in the chat, or `/plan` while the session plans) opens the whole plan in an editor tab. Select text, or move to a paragraph by keyboard, to comment on it; comments are kept per session and plan across reloads. **Send feedback** keeps planning and sends one message with each quoted excerpt, its comment and your general note, shown before and after sending. A plan is approved with the CLI's own choices (ask before edits, or auto mode). Where comments cannot be sent (no approval hook on the session), Familiar says so and offers the terminal.

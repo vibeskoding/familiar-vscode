@@ -145,6 +145,12 @@
     ],
     "commands": [
       {
+        "command": "familiar.openDrawingPreview",
+        "title": "Open Preview",
+        "category": "Familiar",
+        "icon": "$(open-preview)"
+      },
+      {
         "command": "familiar.refresh",
         "title": "Refresh",
         "category": "Familiar",
@@ -896,6 +902,11 @@
       ],
       "editor/title": [
         {
+          "command": "familiar.openDrawingPreview",
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/",
+          "group": "navigation@1"
+        },
+        {
           "command": "familiar.sendToBackground",
           "when": "(activeWebviewPanelId == 'claudeVSCodePanel' && isWorkspaceTrusted) && config.familiar.officialPanel.enabled",
           "group": "navigation@90"
@@ -909,6 +920,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "familiar.openDrawingPreview",
+          "when": "resourceScheme == 'file' && resourceExtname =~ /^\\.(drawio|excalidraw)$/"
+        },
         {
           "command": "familiar.panel.focusComposer",
           "when": "activeWebviewPanelId == 'familiar.panel'"

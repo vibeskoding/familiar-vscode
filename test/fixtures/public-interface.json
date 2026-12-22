@@ -39,6 +39,7 @@
     "familiar.newSessionIn",
     "familiar.open",
     "familiar.openAgentView",
+    "familiar.openDrawingPreview",
     "familiar.openInChatPanel",
     "familiar.openPanel",
     "familiar.openSettings",

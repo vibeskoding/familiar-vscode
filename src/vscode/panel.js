@@ -18,6 +18,7 @@ const { isTrusted } = require('./cli');
 const { DiffPoller } = require('./diff-poller');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
+const { PanelCards } = require('./panel-cards');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
 const { Router } = require('./panel-router');
 
@@ -88,6 +89,13 @@ class ChatPanels {
       .on('history.open', () => this.showHistory())
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', () => this.onNewChat());
+    // The approval, question and plan cards (E5). `cards.sessionSettings(key)` is what a session starter passes to the CLI.
+    this.cards = new PanelCards({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), onEmit: (listener) => this.onDidEmit(listener) },
+      storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined,
+      hookDir: path.join(context.extensionPath, 'media', 'hook'),
+      life,
+    }).register(this.router);
   }
 
   /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
@@ -199,6 +207,7 @@ class ChatPanels {
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
     return entry;
   }
@@ -207,6 +216,7 @@ class ChatPanels {
     const media = (file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...MEDIA_DIR, file))).toString();
     return panelHtml.buildHtml({
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: media('panel.js'), styleUri: media('panel.css'), title,
+      cardUris: { logic: media('card-logic.js'), script: media('cards.js'), style: media('cards.css') },
     });
   }
 
@@ -227,6 +237,7 @@ class ChatPanels {
     entry.ready = true;
     this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, controls: this.controlsOf(entry) }));
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    this.cards.onReady(entry);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -240,6 +251,7 @@ class ChatPanels {
   }
 
   drop(entry) {
+    this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
   }
@@ -410,6 +422,7 @@ class ChatPanels {
         entry.poller.trigger().catch(NOOP);
       }
       this.updateLive(entry, rows);
+      this.cards.refresh(entry);
     }
   }
 
@@ -448,6 +461,7 @@ class ChatPanels {
    * and gives them back through the serializer after the reload, and disposing them here would close them.
    */
   dispose() {
+    this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();
   }

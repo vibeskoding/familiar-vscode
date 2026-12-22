@@ -6,6 +6,7 @@
 // never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
+const card = require('./card-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -66,6 +67,7 @@ const INBOUND = Object.freeze({
   'history.open': {},
   'addDir.pick': {},
   'chat.new': {},
+  ...card.INBOUND,
 });
 
 /** Host to webview. */
@@ -74,10 +76,11 @@ const OUTBOUND = Object.freeze({
   diff: { diff: { nullable: 'object' } },
   title: { title: { string: MAX_TITLE_CHARS } },
   controls: CONTROLS,
+  ...card.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
-const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested' });
+const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', ...card.EVENTS });
 
 const refused = (reason) => ({ ok: false, reason });
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);

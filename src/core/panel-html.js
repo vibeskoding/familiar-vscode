@@ -6,6 +6,8 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const cardCopy = require('./card-copy');
+const { cardHtml, copyBlock } = require('./card-html');
 
 const NONCE_PATTERN = /^[A-Za-z0-9]{16,64}$/;
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -74,10 +76,10 @@ function iconButton({ id, icon, label, extra = '' }) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, cardUris = {}, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
-  for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(cardUris)]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -101,7 +103,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webvie
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
-<link rel="stylesheet" href="${styleUri}">
+<link rel="stylesheet" href="${styleUri}">${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
 </head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <div class="panel" id="panel" data-pane="closed">
@@ -131,8 +133,10 @@ ${toCss()}</style>
       </div>
     </aside>
   </div>
+  ${cardHtml((key) => cardCopy.webviewCopy()[key])}
 </div>
-<script nonce="${nonce}" src="${scriptUri}"></script>
+${copyBlock(nonce, cardCopy.webviewCopy())}
+<script nonce="${nonce}" src="${scriptUri}"></script>${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 </body>
 </html>
 `;

@@ -260,6 +260,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
+  // The messages Familiar holds are the last content of the chat (they scroll with it and cover nothing): after the working line, above the box.
+  const queueList = h('div', { class: 'qi-list', id: 'cmp-queue-items', role: 'list', hidden: true });
+  tail.append(queueList);
+  /** The working line (and the compaction row) sits after what was sent and before what is still held. */
+  const placeLine = (node) => {
+    if (node.nextSibling !== queueList) tail.insertBefore(node, queueList);
+  };
+  let paintWorking = () => {};
 
   let workingPhase;
   /** The line to show: the host's working state, or the one a send promised before the host had answered (`setHope`, from the composer). */
@@ -292,7 +300,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     workingPhase = undefined;
     let row = tail.querySelector('.compacting-row');
     if (!row) row = h('div', { class: 'compacting-row', role: 'status' }, waveSpan('rule'), h('span', { class: 'label', text: t('trn.compacting') }), waveSpan('rule'));
-    if (tail.lastChild !== row) tail.append(row);
+    placeLine(row);
     list.syncNow();
     if (list.stick) list.scrollToEnd();
   }
@@ -307,7 +315,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const now = workingNow();
     // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
     if (kept && now && workingPhase === now.phase && tick !== undefined) {
-      if (tail.lastChild !== kept) tail.append(kept);
+      placeLine(kept);
+      paintWorking();
       list.syncNow();
       if (list.stick) list.scrollToEnd();
       return;
@@ -322,15 +331,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
-      h('span', { class: 'elapsed' }));
+      h('span', { class: 'elapsed' }),
+      h('span', { class: 'tokens' }));
     const verbText = line.querySelector('.verb');
     const elapsedText = line.querySelector('.elapsed');
+    const tokenText = line.querySelector('.tokens');
     const paint = () => {
       verbText.textContent = t('work.verb', { verb });
       elapsedText.textContent = format.duration(Date.now() - startedAt, t);
+      const tokens = workingNow() && workingNow().tokens;
+      tokenText.textContent = tokens > 0 ? t('work.tokens', { n: tokens.toLocaleString() }) : '';
     };
     paint();
-    tail.append(line);
+    paintWorking = paint;
+    placeLine(line);
     tick = setInterval(paint, 1000);
     if (now.phase !== 'compact') verbTimer = setInterval(() => { verb = verbs[Math.floor(Math.random() * verbs.length)]; paint(); }, VERB_MS);
     list.syncNow();
@@ -922,7 +936,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // The session menu of the header and the Manage Directory dialog.
   mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
   // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
-  queueView = mountQueue({ panel, t, ready: copyReady });
+  queueView = mountQueue({ panel, t, ready: copyReady, onChange: () => {
+    queueList.setAttribute('aria-label', t('queue.aria'));
+    // A view at the end stays at the end; a reader who scrolled up is not moved.
+    list.syncNow();
+    if (list.stick) list.scrollToEnd();
+  } });
   if (queueView) {
     window.addEventListener('message', (event) => {
       const msg = event.data;

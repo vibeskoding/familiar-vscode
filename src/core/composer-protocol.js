@@ -108,7 +108,7 @@ const OUTBOUND = Object.freeze({
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
-  'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } } }, max: MAX_LIST } },
+  'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST }, unconfirmed: { optional: 'boolean' } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   // Text for the box that the user did not type but chose (a digest button with Shift, Undo, Something else): inserted at the caret, after a blank line when the box holds a draft, never replacing it.

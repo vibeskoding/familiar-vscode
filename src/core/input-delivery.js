@@ -22,8 +22,8 @@ class DeliveryTracker {
   }
 
   /** A message is on its way: Sending, or Queued when the agent is working and the CLI will take it after the turn. */
-  start(clientId, { text, queued = false, sessionId }) {
-    const item = { clientId, text, sessionId, sentAt: this.now(), queued, state: undefined };
+  start(clientId, { text, queued = false, sessionId, sentAt = this.now() }) {
+    const item = { clientId, text, sessionId, sentAt, queued, state: undefined };
     this.items.set(clientId, item);
     this.set(item, queued ? STATES.QUEUED : STATES.SENDING);
     return item;

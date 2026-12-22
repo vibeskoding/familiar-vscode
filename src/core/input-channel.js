@@ -524,17 +524,21 @@ class InputChannel {
     this.claimed.set(sessionId, new Set([...claimed, ...fresh.map(keyOf)].filter((k) => records.some((r) => keyOf(r) === k))));
   }
 
+  /** A message written before a reload and not yet seen: tracked again, so the transcript settles it (Sent, or Not confirmed once the session is idle). */
+  adopt(sessionId, clientId, text, sentAt) {
+    if (!this.delivery.get(clientId)) this.delivery.start(clientId, { text, queued: true, sessionId, sentAt });
+  }
+
   /**
    * A Queued message of a session that no longer works cannot still be in the CLI's queue (it drains when the turn ends), so once it is older than
-   * QUEUE_STALE_MS and its prompt was not matched it is let go: it was taken back in the terminal, cleared, or its record reads differently. The
-   * bubble goes; nothing is claimed about delivery. O(queued).
+   * QUEUE_STALE_MS and its prompt was not matched it is Not sent: never dropped silently (the panel keeps it with its actions). O(queued).
    */
   async settleQueued(sessionId) {
     const queued = this.delivery.queuedOf(sessionId).filter((q) => this.now() - q.sentAt >= QUEUE_STALE_MS);
     if (!queued.length) return;
     const row = await this.row(sessionId, { maxAgeMs: POLL_AGE_MS });
-    if (!row || row.state === 'working' || isWaiting(row)) return;
-    for (const item of queued) this.delivery.seen(item.clientId);
+    if (row && (row.state === 'working' || isWaiting(row))) return;
+    for (const item of queued) this.delivery.failed(item.clientId);
   }
 
   /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */

@@ -53,6 +53,7 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 - The command ids do not change; only where they show does.
 - The approval hook of terminal sessions waits for an answer only when a Familiar tab for the session shows the request: the panel acknowledges it within moments, and without an acknowledgement in 2 seconds the hook lets the terminal (or a `claude -p` run) decide, so scripts are not held up for ten minutes.
 - In the context popover Compact now sits beside the figures and is never disabled by a running turn: it waits in the queue and runs when the turn ends.
+- Queued messages are the last content of the chat, below the working line and above the message box; a finished turn with background agents still running no longer holds them, and a message that cannot be confirmed comes back as a held item marked "Not confirmed".
 
 ### Fixed
 

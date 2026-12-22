@@ -24,6 +24,8 @@ const { isMidTurnMessage } = require('./queued-command');
 const RENDER_CAP = 1048576;
 /** Bytes of a line that are classified. */
 const HEAD_BYTES = 2048;
+/** How much of an assistant line's end is read for its token usage. */
+const USAGE_BYTES = 1024;
 /** Read size of one `update` step. */
 const CHUNK = 1048576;
 const LF = 0x0a;
@@ -71,6 +73,17 @@ const NOTE_TAG = Buffer.from('<task-notification>');
 const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
 const TODO_RESULT = Buffer.from('"task":{"id"');
 const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
+
+const OUTPUT_RE = /"output_tokens":(\d{1,12})/;
+const MESSAGE_ID_RE = /"id":"(msg_[A-Za-z0-9_-]{1,80})"/;
+
+/** The output tokens one assistant line reports, with its message id (usage is near the end of the line), or undefined. O(TAIL). */
+function outputOf(view) {
+  const out = OUTPUT_RE.exec(view.subarray(Math.max(0, view.length - USAGE_BYTES)).toString('latin1'));
+  if (!out) return undefined;
+  const id = MESSAGE_ID_RE.exec(view.subarray(0, HEAD_BYTES).toString('latin1'));
+  return { id: id ? id[1] : undefined, n: Number(out[1]) };
+}
 
 /** Whether the line `view` is a person's mid-turn message; a line that does not parse is not. */
 function isMidTurnLine(view) {
@@ -240,6 +253,8 @@ class TranscriptIndex {
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
+    /** Assistant records that report output tokens: record -> `{ id, n }` (one message writes several records with the same usage). */
+    this.outputs = new Map();
     /** Records that write the task list (the calls and the results that name a created task), in file order; `todoVersion` rises with each. */
     this.todoRecs = [];
     this.todoVersion = (this.todoVersion || 0) + 1;
@@ -363,6 +378,10 @@ class TranscriptIndex {
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);
+    if (c.type === 'assistant' && view) {
+      const usage = outputOf(view);
+      if (usage) this.outputs.set(at, usage);
+    }
     if ((c.tool && TODO_TOOLS.has(c.tool.name)) || (c.kind === K.TOOLRESULT && view && view.includes(TODO_RESULT))) {
       this.todoRecs.push(at);
       this.todoVersion += 1;

@@ -1191,7 +1191,7 @@
             "Name Z → A",
             "Last active, newest first",
             "Last active, oldest first",
-            "Status: needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound (then by name)",
+            "Status: needs input, killed, running, done, idle, archived (then by name)",
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."

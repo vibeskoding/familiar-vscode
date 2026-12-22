@@ -66,8 +66,13 @@ A session open in the Claude Code panel shows its own state; the tooltip says it
 - **Root:** the session's working folder is a folder open in this window.
 - **Inside:** it is below an open folder.
 - **Outside:** anywhere else, which includes a parent of an open folder, a session with no known folder, and a window with no folder open.
-- **Fork:** the conversation's transcript holds `forkedFrom` records naming another session, which Claude Code writes when it forks a conversation or rewinds it into a new one. A continuation after a compaction has none, so it is not a fork.
+- **Fork:** the conversation was forked from another one, found in one of two ways:
+  - its transcript holds `forkedFrom` records naming another session (Claude Code writes them for `/branch` and Rewind);
+  - or its first message is that of a transcript in the same listing that was created before it. Claude Code also copies a conversation into a new session id without any mark (seen on CLI 2.1.330 to 2.1.353). This needs the file system to keep file creation times.
+  A continuation after a compaction is not a fork.
 
 ## The blue rule
 
 Blue marks one thing only: the dot on the **tab title of an open Familiar chat panel** whose session needs input. It appears and clears with the need, also while the tab is not in front. Everywhere else (sidebar, lists, quick picks, notifications, panel body) needs input is yellow. Interface controls that are blue by the theme (focus rings, links, toggles, VS Code's own count badge) are not status marks.
+
+On the tab icon the dot's centre is at 5 o'clock (lower right) and overlaps the mascot's edge, with a thin gap cut around it. In this variant the mascot is drawn at 86 % of its size, so the dot covers neither eye and stays inside the icon (`media/chat-panel-needs-light.svg`, `media/chat-panel-needs-dark.svg`).

@@ -30,7 +30,7 @@ A tab icon is an image, so it cannot follow your theme: the badge uses the decla
 | Colour | Dark hex | Where | Meaning | Source |
 |---|---|---|---|---|
 | Amber | `#FF9A1F` (light `#BA6C00`) | Working dots, running mark and ring of a tool group, running agent disc and its halo, task in progress | Running or in progress | `src/core/panel-tokens.js:418` (`activity`); `media/panel/transcript.css:1067,1075,2118`, `media/panel/agents.css:386`, `media/panel/composer.css:367` |
-| Amber | `#FF9A1F` (light `#BA6C00`) | Border of an open permission, question or plan card | A request you can answer | `src/core/panel-tokens.js:419` (`crd-accent`); `media/panel/cards.css:103`, `media/panel/transcript.css:1990` |
+| Yellow | `#EBC000` (light `#8A6D00`) | Border of an open permission, question or plan card, the approvals button's pending dot | A request waits for you | `src/core/panel-tokens.js` (`crd-accent`); `media/panel/cards.css`, `media/panel/transcript.css`, `media/panel/panel.css` |
 | Green | theme `charts.green` (default `#89D185`) | Done mark and dot, finished task | Done | `src/core/panel-tokens.js:301` (`green`); `media/panel/transcript.css:1046-1058,2122` |
 | Red | theme `errorForeground` (default `#F48771`) | Failed dot, failed agent, error text | Failed or error | `src/core/panel-tokens.js:303` (`error`); `media/panel/transcript.css:1210`, `media/panel/agents.css:410` |
 | Yellow | theme `editorWarning.foreground` (default `#CCA700`) | Blocked mark, blocked count, warning triangle of the Needs you bar and cards | Blocked, or needs your attention | `src/core/panel-tokens.js:302` (`warning`), `src/core/card-tokens.js:46` (`crd-warn`); `media/panel/transcript.css:1061,1113`, `media/panel/cards.css:547` |

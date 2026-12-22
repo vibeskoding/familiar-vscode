@@ -151,8 +151,8 @@ test('sorting: natural name order by default, last active on request', () => {
     { name: 'a-wait', kind: 'background', state: 'blocked' },
     { name: 'panel', kind: 'interactive', inPanel: true },
   ];
-  assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'panel', 'z-done', 'a-saved']);
-  assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'a-saved');
+  assert.deepEqual([...st].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-wait', 'b-wait', 'a-fail', 'z-done', 'a-saved', 'panel'], 'a chat-panel row sorts by its own status');
+  assert.deepEqual([...st].sort(m.comparator('statusDesc')).map((x) => x.name)[0], 'panel');
 });
 
 test('describe and tooltip', () => {
@@ -638,8 +638,7 @@ test('B3: interrupted and rewound across STATES, bullet, state word, labels, cou
   assert.deepEqual(m.stateCounts(rows), [['killed', 1], ['idle', 2], ['archived', 1]]);
   assert.deepEqual([...rows].sort(m.comparator('statusAsc')).map((x) => x.name), ['a-fail', 'b-int', 'd-saved', 'c-rew']);
   assert.deepEqual([...rows].sort(m.comparator('statusDesc')).map((x) => x.name), ['c-rew', 'd-saved', 'b-int', 'a-fail']);
-  assert.ok(m.STATUS_ORDER.every((k) => m.STATES[k]), 'every sorted state has a look');
-  assert.deepEqual(Object.keys(m.STATES).sort(), [...m.STATUS_ORDER].sort());
+  assert.deepEqual(Object.keys(m.STATUSES).sort(), [...m.STATUS_ORDER].sort(), 'every status has a place in the sort');
 });
 
 test('shared corpus: a field of the wrong type counts as absent, and only objects are agent rows', () => {

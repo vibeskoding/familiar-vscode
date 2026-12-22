@@ -204,6 +204,13 @@ for (const [name, mascot, dot] of [['dark', '#FF9A1F', '#3794FF'], ['light', '#E
     const plain = fs.readFileSync(media(`chat-panel-${name}.svg`), 'utf8');
     assert.equal(svg.match(/ d="([^"]+)"/)[1], plain.match(/ d="([^"]+)"/)[1]);
     assert.doesNotMatch(svg, /D97757/i);
+    // The dot's centre is at 5 o'clock (150 degrees clockwise from 12), the dot lies inside the view box, and a gap is cut around it.
+    const circles = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#[0-9A-Fa-f]+)"/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), r: Number(m[3]), fill: m[4] }));
+    const [gap, mark] = circles;
+    assert.ok(Math.abs((Math.atan2(mark.x - 12, 12 - mark.y) * 180) / Math.PI - 150) < 1, `${mark.x},${mark.y}`);
+    assert.ok(mark.x + mark.r <= 24 && mark.y + mark.r <= 24, 'not clipped');
+    assert.deepEqual([gap.x, gap.y, gap.fill], [mark.x, mark.y, '#000']);
+    assert.ok(gap.r - mark.r >= 1, 'the gap is at least two thirds of a pixel at 16 px');
   });
 }
 

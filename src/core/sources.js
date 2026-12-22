@@ -7,6 +7,7 @@ const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
 const { forkParentsIn } = require('./projects');
+const { CopyFinder, firstMessageOf } = require('./forks');
 const { SingleFlight } = require('./util');
 
 const TAIL_BYTES = 262144;
@@ -73,6 +74,7 @@ class AgentsSource {
     this.lastLight = undefined;
     this.jobs = new Map();
     this.forks = new Map();
+    this.copies = new CopyFinder();
     this.flight = new SingleFlight();
   }
 
@@ -188,21 +190,32 @@ class AgentsSource {
   }
 
   /**
-   * Add `forkedFrom` to a row whose transcript was forked from another conversation (the rows of `claude agents` do not say
-   * so). The marks are copied records at the start of the file, so one bounded head read per session settles it for good.
-   * O(sessions) map lookups; O(HEAD_BYTES) per session seen for the first time.
+   * Add `forkedFrom` or `copiedFrom` to a row whose conversation was forked from another one (the rows of `claude agents` do
+   * not say so). Both are settled by the start of the file: once it holds a mark or a first message it is never read again,
+   * before that only after the transcript changed. O(sessions) map lookups; a session looked at costs one head read, and
+   * `CopyFinder.sourceOf` once.
    */
   async withForks(s) {
     if (s.empty) return s;
-    let parents = this.forks.get(s.sessionId);
-    if (!parents) {
-      const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
-      const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
-      if (!head) return s;
-      parents = forkParentsIn(head, s.sessionId);
-      this.forks.set(s.sessionId, parents);
+    let hit = this.forks.get(s.sessionId);
+    if (!hit || (!hit.settled && hit.at !== s.lastActivity)) {
+      hit = await this.forkMarksOf(s);
+      if (!hit) return s;
+      this.forks.set(s.sessionId, hit);
     }
-    return parents.length ? { ...s, forkedFrom: parents } : s;
+    return { ...s, ...hit.marks };
+  }
+
+  /** `{ marks, settled, at }` of a row's transcript, or undefined when it cannot be read. */
+  async forkMarksOf(s) {
+    const file = transcriptOf(s.sessionId, s.cwd, this.configDir);
+    const head = file && await host.readHead(file, host.HEAD_BYTES).catch(() => '');
+    if (!head) return undefined;
+    const parents = forkParentsIn(head, s.sessionId);
+    if (parents.length) return { marks: { forkedFrom: parents }, settled: true };
+    if (!firstMessageOf(head)) return { marks: {}, settled: false, at: s.lastActivity };
+    const copiedFrom = await this.copies.sourceOf(file);
+    return { marks: copiedFrom ? { copiedFrom } : {}, settled: true };
   }
 
   /** Drop the fork marks of sessions that are no longer listed. */

@@ -40,6 +40,8 @@ const LOCATIONS = {
   inside: { label: 'Below this window\'s folder' },
   outside: { label: 'Outside this window\'s folders' },
 };
+// Statuses as the status sort and a folder's tooltip order them: what needs you first.
+const STATUS_ORDER = ['input', 'killed', 'running', 'done', 'idle', 'archived'];
 const STATUS_OF_STATE = { waiting: 'input', done: 'done', stopped: 'killed' };
 const TOOLTIP_VALUE_CHARS = 120;
 const ELLIPSIS = '…';
@@ -116,11 +118,19 @@ function locationOf(s, folders, p = path) {
 }
 
 /**
- * True when the conversation was forked from another one: its transcript holds `forkedFrom` records (projects.js
- * `forkParentsIn`, which drops the session's own id). A continuation after a compaction carries none, so it is not a fork.
+ * The session this conversation was forked from, else undefined: the last one its transcript's `forkedFrom` records name
+ * (projects.js `forkParentsIn`, which drops the session's own id), else the source of an unmarked copy (`copiedFrom`,
+ * forks.js). A continuation after a compaction has neither, so it is not a fork.
  */
+function forkSourceOf(s) {
+  if (!s) return undefined;
+  const marked = Array.isArray(s.forkedFrom) ? s.forkedFrom.filter((id) => ids.isSessionId(id)) : [];
+  return marked.at(-1) || (ids.isSessionId(s.copiedFrom) ? s.copiedFrom : undefined);
+}
+
+/** True when the conversation was forked from another one (`forkSourceOf`). */
 function isForked(s) {
-  return Boolean(s) && Array.isArray(s.forkedFrom) && s.forkedFrom.some((id) => ids.isSessionId(id));
+  return Boolean(forkSourceOf(s));
 }
 
 /** Name of the bullet's image (media/status/<name>-<light|dark>.svg): `running`, or `<location>[-fork]-<status>`. */
@@ -286,10 +296,10 @@ function stateTextOf(s, archived) {
 
 /** The tooltip facts that the bullet's shape and the panel flags stand for, as `[key, value]` pairs (empty values are dropped later). */
 function factRows(s, folders) {
-  const forked = isForked(s);
+  const source = forkSourceOf(s);
   return [
     ['Location', folders && folders.length ? LOCATIONS[locationOf(s, folders)].label : ''],
-    ['Forked', forked ? `from session ${String(s.forkedFrom[s.forkedFrom.length - 1]).slice(0, SHORT_ID_CHARS)}` : ''],
+    ['Forked', source ? `from session ${source.slice(0, SHORT_ID_CHARS)}` : ''],
     ['Claude Code panel', inAPanel(s) ? 'open' : ''],
   ];
 }
@@ -345,14 +355,11 @@ function accessibleLabel(s, { folders = [], subpath = '', familiar = false, arch
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
-// Statuses as a folder's tooltip counts them, most urgent first.
-const COUNT_ORDER = ['input', 'killed', 'running', 'done', 'idle', 'archived'];
-
 /** `[status noun, count]` per status present in `sessions`, most urgent first. O(n). */
 function stateCounts(sessions) {
   const counts = new Map();
   for (const s of sessions) counts.set(statusOf(s), (counts.get(statusOf(s)) || 0) + 1);
-  return COUNT_ORDER.filter((k) => counts.has(k)).map((k) => [STATUSES[k].label.toLowerCase(), counts.get(k)]);
+  return STATUS_ORDER.filter((k) => counts.has(k)).map((k) => [STATUSES[k].label.toLowerCase(), counts.get(k)]);
 }
 
 /** True when `cwd` lies inside one of `folders` (absolute paths, in path module `p`). O(folders). */
@@ -638,12 +645,9 @@ function byLastActive(a, b) {
   return (lastActive(b) - lastActive(a)) || byName(a, b);
 }
 
-// Status order: what needs you first. Same status: by name.
-const STATUS_ORDER = ['waiting', 'stopped', 'working', 'panel', 'done', 'interrupted', 'saved', 'rewound'];
-
-/** By status (needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound), then by name. */
+/** By status (needs input, killed, running, done, idle, archived: `STATUS_ORDER`), then by name. */
 function byStatus(a, b) {
-  return (STATUS_ORDER.indexOf(stateOf(a)) - STATUS_ORDER.indexOf(stateOf(b))) || byName(a, b);
+  return (STATUS_ORDER.indexOf(statusOf(a)) - STATUS_ORDER.indexOf(statusOf(b))) || byName(a, b);
 }
 
 // Sort modes of setting `sortBy`; `name` and `lastActive` are the values of versions before 2.0.
@@ -652,8 +656,8 @@ const SORTS = {
   nameDesc: { label: 'Name Z → A', compare: (a, b) => byName(b, a) },
   timeDesc: { label: 'Last active, newest first', compare: byLastActive },
   timeAsc: { label: 'Last active, oldest first', compare: (a, b) => byLastActive(b, a) },
-  statusAsc: { label: 'Status: needs input → failed → working → in panel → completed → interrupted → saved → rewound', compare: byStatus },
-  statusDesc: { label: 'Status: rewound → saved → interrupted → completed → in panel → working → failed → needs input', compare: (a, b) => byStatus(b, a) },
+  statusAsc: { label: 'Status: needs input → killed → running → done → idle → archived', compare: byStatus },
+  statusDesc: { label: 'Status: archived → idle → done → running → killed → needs input', compare: (a, b) => byStatus(b, a) },
 };
 const SORT_ALIASES = { name: 'nameAsc', lastActive: 'timeDesc' };
 

@@ -317,14 +317,14 @@ test('a card read from the session: buttons off while it checks, one button per 
   } finally { await page.close(); }
 });
 
-test('N-54: a pending permission, question and plan card has a 1 px border in the amber accent; the terminal-waiting card, the read-only original and the Needs you bar have none; a resolved card is a line', { skip }, async () => {
-  const AMBER = 'rgb(255, 154, 31)';
+test('N-54: a pending permission, question and plan card has a 1 px border in the needs-input yellow; the terminal-waiting card, the read-only original and the Needs you bar have none; a resolved card is a line', { skip }, async () => {
+  const YELLOW = 'rgb(235, 192, 0)';
   const NEUTRAL = 'rgb(69, 69, 69)';
   const edge = (page, selector) => page.evaluate(`(() => { const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)})); return { colour: s.borderTopColor, width: s.borderTopWidth }; })()`);
   const page = await open([CARDS.edit, CARDS.question, CARDS.plan], { height: 700 });
   try {
-    assert.equal(await page.evaluate("getComputedStyle(document.body).getPropertyValue('--familiar-crd-accent').trim().toUpperCase()"), '#FF9A1F');
-    for (const kind of ['permission', 'question', 'plan']) assert.deepEqual(await edge(page, `.crd-card[data-kind="${kind}"]`), { colour: AMBER, width: '1px' }, kind);
+    assert.equal(await page.evaluate("getComputedStyle(document.body).getPropertyValue('--familiar-crd-accent').trim().toUpperCase()"), '#EBC000');
+    for (const kind of ['permission', 'question', 'plan']) assert.deepEqual(await edge(page, `.crd-card[data-kind="${kind}"]`), { colour: YELLOW, width: '1px' }, kind);
     const buttonBg = await page.evaluate("getComputedStyle(document.querySelector('.crd-option')).backgroundColor");
     assert.equal(buttonBg, 'rgb(0, 120, 212)', 'the primary choice keeps the button colour');
   } finally { await page.close(); }

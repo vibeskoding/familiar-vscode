@@ -476,7 +476,7 @@ test('a row of a forked conversation carries forkedFrom from the head of its tra
   const dir = path.join(configDir, 'projects', model.encodeProjectDir(cwd));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${child}.jsonl`), `${JSON.stringify({ type: 'attachment', forkedFrom: { sessionId: parent } })}\n`);
-  fs.writeFileSync(path.join(dir, `${plain}.jsonl`), `${JSON.stringify({ type: 'user' })}\n`);
+  fs.writeFileSync(path.join(dir, `${plain}.jsonl`), `${JSON.stringify({ type: 'user', uuid: plain })}\n`);
   const source = new sources.AgentsSource(() => 'claude', { configDir });
   const row = (sessionId) => source.withForks({ sessionId, cwd });
   assert.deepEqual((await row(child)).forkedFrom, [parent]);

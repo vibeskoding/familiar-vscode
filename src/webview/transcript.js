@@ -695,5 +695,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
   mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
-  mountAgents({ panel, t });
+  mountAgents({
+    panel, t, renderMarkdown, openRows: ui.openRows, sessionTitle: () => (document.getElementById('title') || {}).textContent || '',
+    // The agent's own tool calls are drawn by the transcript's group renderer, as one synthetic item with an index no list item has.
+    renderTools: (rows, index) => {
+      ui.openGroups.add(index);
+      return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
+    },
+  });
 }());

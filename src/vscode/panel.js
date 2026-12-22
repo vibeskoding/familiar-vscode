@@ -147,7 +147,7 @@ class ChatPanels {
       fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
       factsOf: (entry) => {
         const facts = (entry.composer && entry.composer.facts) || {};
-        return { live: Boolean(facts.live), working: Boolean(facts.working) };
+        return { live: Boolean(facts.live), working: Boolean(facts.working), model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
@@ -190,7 +190,6 @@ class ChatPanels {
       this.events,
       // ---- E3 ----
       ...this.transcripts.register(),
-      ...this.agentsPanes.register(),
     ];
   }
 

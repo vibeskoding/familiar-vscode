@@ -23,6 +23,7 @@ const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
+const { codeSizesFor } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
@@ -346,7 +347,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function renderQueueBar() {
     tail.querySelector('.queue-bar')?.remove();
     const queued = [...ui.delivery.values()].filter((bubble) => bubble.dataset.state === 'queued');
-    if (!queued.length) return;
+    if (!queued.length || !copyReady()) return;
     const last = [...tail.children].reverse().find((node) => node.classList.contains('pending'));
     const action = (act, key) => h('button', { type: 'button', class: 'link-button', 'data-act': act, title: t(`${key}.tip`), 'aria-label': t(`${key}.tip`), text: t(key) });
     last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
@@ -354,6 +355,44 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
+
+  /** The text of each waiting bubble, kept so it can be drawn again when the strings arrive (a chip's label is a string). */
+  const pendingText = new Map();
+
+  /** The message text of a waiting bubble: the same view as a sent one, each picture token a chip (with its thumbnail when the box held one, without it otherwise). */
+  function paintText(bubble, clientId) {
+    const text = pendingText.get(clientId);
+    if (text === undefined) return;
+    const box = bubble.querySelector('.bubble-text');
+    if (!copyReady()) box.replaceChildren();
+    else if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+    else box.textContent = text;
+  }
+
+  /** True once the page has its strings (`transcript.init`): before that a delivery line stays empty, because a key must never be drawn in place of its text. */
+  const copyReady = () => Object.keys(copy.strings).length > 0;
+
+  /** The line under a waiting bubble: Sending, Queued, or Not sent with Retry. */
+  function paintLine(bubble, clientId, state) {
+    const line = bubble.querySelector('.delivery');
+    line.replaceChildren();
+    line.dataset.state = state;
+    if (!copyReady()) return;
+    if (state === 'sending') line.textContent = t('trn.send.sending');
+    else if (state === 'queued') line.textContent = t('trn.send.queued');
+    else if (state === 'failed') {
+      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
+    }
+  }
+
+  /** The strings arrived after a waiting bubble was drawn (the host sends the waiting messages as the page opens): draw its line and the queue bar again. */
+  function repaintDeliveries() {
+    for (const [clientId, bubble] of ui.delivery) {
+      paintText(bubble, clientId);
+      paintLine(bubble, clientId, bubble.dataset.state);
+    }
+    renderQueueBar();
+  }
 
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text, pics) {
@@ -370,19 +409,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
     bubble.dataset.state = state;
     if (isObject(pics)) pendingPics.set(clientId, pics);
-    if (typeof text === 'string') {
-      const box = bubble.querySelector('.bubble-text');
-      if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
-      else box.textContent = text;
-    }
-    const line = bubble.querySelector('.delivery');
-    line.replaceChildren();
-    line.dataset.state = state;
-    if (state === 'sending') line.textContent = t('trn.send.sending');
-    else if (state === 'queued') line.textContent = t('trn.send.queued');
-    else if (state === 'failed') {
-      line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
-    }
+    if (typeof text === 'string') pendingText.set(clientId, text);
+    paintText(bubble, clientId);
+    paintLine(bubble, clientId, state);
     renderQueueBar();
     // Sending is a request to follow the conversation: a new bubble (or a Send now) snaps the view to the end in this task, instantly and even
     // when the reader had scrolled up, and again once the next frame's layout has settled (a late row height must not leave it under the composer).
@@ -403,6 +432,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
     pendingPics.delete(clientId);
+    pendingText.delete(clientId);
     renderQueueBar();
   }
 
@@ -431,6 +461,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'agents.subItems': (msg) => agentSub.onItems(msg),
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
+      repaintDeliveries();
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
@@ -825,16 +856,44 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
-  // ---------- theme, lifecycle ----------
+  // ---------- code size, theme, lifecycle ----------
+
+  const codeFit = { key: '', canvas: document.createElement('canvas') };
+  /**
+   * Fit the code sizes to the body text by x-height (code-size.js). The key of the fonts is compared first, so a theme change or an unrelated style write costs
+   * two string reads, and a measurement happens once per font change. The sizes are written only when they change: the root style attribute is watched.
+   */
+  function fitCodeSize() {
+    const body = getComputedStyle(el.scroller);
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--familiar-font-mono').trim();
+    const key = `${body.fontFamily}|${body.fontSize}|${mono}`;
+    if (key === codeFit.key || !mono) return;
+    codeFit.key = key;
+    const sizes = codeSizesFor({ bodyFamily: body.fontFamily, bodySize: Number.parseFloat(body.fontSize), codeFamily: mono, canvas: codeFit.canvas });
+    const root = document.documentElement.style;
+    for (const [name, size] of [['--familiar-tx-inline-code-size', sizes && sizes.inline], ['--familiar-tx-code-size', sizes && sizes.block]]) {
+      if (!size) root.removeProperty(name);
+      else if (root.getPropertyValue(name) !== `${size}px`) root.setProperty(name, `${size}px`);
+    }
+  }
 
   build();
-  const themeWatcher = new MutationObserver(() => diagrams.themeChanged());
+  fitCodeSize();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
+  const themeWatcher = new MutationObserver(() => {
+    fitCodeSize();
+    diagrams.themeChanged();
+  });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  // A change of the editor font settings arrives as new variables on the root element: fit again.
+  const fontWatcher = new MutationObserver(fitCodeSize);
+  fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
     filesAbort.abort();
     themeWatcher.disconnect();
+    fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
     colourer.clear();
@@ -855,14 +914,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
   });
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
-  const digest = mountDigest({ panel, t });
+  const digest = mountDigest({ panel, t, renderMarkdown });
   if (digest) {
     // The inline cards: the host's rows (`digest.state`) and whether the digest is on (`digest.counts`). They send keys and indexes only.
     const cardText = (key, vars) => {
       const text = t(key, vars);
       return text === key ? '' : text;
     };
-    digestCards = createDigestCards({ post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
+    digestCards = createDigestCards({ renderMarkdown, post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
     const cardHandlers = { 'digest.state': (msg) => digestCards.onState(msg.rows), 'digest.counts': (msg) => digestCards.onCounts(msg) };
     window.addEventListener('message', (event) => {
       const msg = event.data;

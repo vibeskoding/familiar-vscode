@@ -27,6 +27,7 @@ const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
+const { isTrusted } = require('./cli');
 
 /** A footer state that has not been posted when the CLI reads take this long is posted without them. */
 const FIRST_STATE_MS = 100;
@@ -59,7 +60,7 @@ const PRESS_KEY = 'familiar.panel.modePress';
 const MODEL_ASK_MS = 60000;
 const MODEL_ASK_SLACK_MS = 2000;
 /** The note for a settings write that was refused, by its reason. */
-const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write' });
+const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write', changed: 'cmp.note.settings.changed' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
@@ -159,6 +160,7 @@ class PanelComposer {
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
+      .on('composer.cacheTtl', (e, msg) => this.setCacheTtl(e, msg.ttl))
       .on('composer.terminal', (e) => this.terminal(e))
       .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
@@ -194,6 +196,8 @@ class PanelComposer {
     if (this.status) this.status.onReady(entry).catch(NOOP);
     for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
     // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
+    // Before they are drawn again, match them with what the transcript shows: a message that was delivered while the page was away is not drawn as waiting.
+    if (this.active && composer.pending.size && this.input.tracking) await this.input.poll().catch(NOOP);
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
     this.panels.post(entry, panelProtocol.message('input.pending', { items }));
     await this.refresh(entry);
@@ -311,10 +315,12 @@ class PanelComposer {
     const rawModel = probes.sessionInfo(records).model;
     const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
     const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover, modelInfo });
-    composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd });
+    composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd, trusted: this.folderTrusted(entry.state.cwd) });
     if (this.disposed || entry.disposed || !entry.ready) return;
     // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
     if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
+    payload.ttlSetting = composer.flags.promptCacheTtl || null;
+    payload.ttlLocked = session.cacheTtlLocked(process.env);
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
@@ -441,10 +447,10 @@ class PanelComposer {
       facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
-    const signature = JSON.stringify([sections, version]);
+    const signature = JSON.stringify([sections, version, this.extensionVersion]);
     if (signature === composer.lastMenu) return;
     composer.lastMenu = signature;
-    this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version }));
+    this.panels.post(entry, panelProtocol.message('composer.menu', { sections, version, versionTitle: this.extensionVersion ? copy('menu.version.title', { version: this.extensionVersion }) : '' }));
   }
 
   /** The session's own command list, read once without a model turn (a process that takes seconds), then kept; a failure is tried again after a minute. */
@@ -704,6 +710,16 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
+  /**
+   * Whether the project settings of `cwd` may be read: the workspace is trusted (decision 24) and the folder is one of its folders or inside one. A session of a folder that
+   * is not open here is not covered by the trust, so its project files are not read.
+   */
+  folderTrusted(cwd) {
+    if (typeof cwd !== 'string' || !cwd || !isTrusted()) return false;
+    const inside = (root) => cwd === root || cwd.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+    return this.folders().some((f) => typeof f === 'string' && f !== '' && inside(f));
+  }
+
   /** The capability snapshot in use, or undefined (the seed catalogue then answers). */
   snapshot() {
     return this.caps ? this.caps.snapshot() : undefined;
@@ -796,6 +812,18 @@ class PanelComposer {
     return this.runCommand(entry, `effort ultracode ${on ? 'on' : 'off'}`, 'cmp.note.model');
   }
 
+  /**
+   * The footer clock's lifetime choice: the CLI's `promptCacheTtl` setting, written to the user's settings file by the hardened writer; the CLI reloads
+   * the file while it runs and the next request uses it (spike 2026-12-22). Only offered when the CLI has the setting and no environment variable pins it.
+   */
+  async setCacheTtl(entry, ttl) {
+    const facts = this.state(entry).facts || {};
+    if (!facts.ttlSupported || facts.ttlLocked) return;
+    const result = await claudeSettings.write({ configDir: this.configDir, key: 'promptCacheTtl', value: ttl });
+    if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    this.refresh(entry).catch(NOOP);
+  }
+
   /** The flagged-message switch: the CLI's `switchModelsOnFlag` setting, flipped in the user's settings file; the CLI reloads the file while it runs. */
   async toggleFallback(entry) {
     const flags = this.state(entry).flags || {};
@@ -825,7 +853,7 @@ class PanelComposer {
       await vscode.env.clipboard.writeText(exported.text);
       return this.note(entry, 'menu.export.copied', 'info');
     }
-    const cwd = entry.state.cwd || (this.folders()[0] && this.folders()[0].uri && this.folders()[0].uri.fsPath);
+    const cwd = entry.state.cwd || this.folders()[0];
     const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
     if (!target || entry.disposed) return undefined;

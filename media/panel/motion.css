@@ -131,8 +131,8 @@
   animation: mo-fade-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
 }
 
-/* The decision digest dialog fades in (120 ms; instant under reduced motion because the duration token is 0s there). */
-.dgs-layer:not([hidden]) {
+/* The decision digest popover fades in (120 ms; instant under reduced motion because the duration token is 0s there). */
+.dgs-pop:not([hidden]) {
   animation: mo-fade-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
 }
 

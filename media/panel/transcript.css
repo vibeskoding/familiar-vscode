@@ -671,6 +671,7 @@
   box-sizing: border-box;
   max-width: 100%;
   margin-inline-start: var(--familiar-tx-chip-gap);
+  margin-block: var(--familiar-tx-chip-margin-block);
   padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-inline-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
   border-radius: var(--familiar-tx-chip-radius);

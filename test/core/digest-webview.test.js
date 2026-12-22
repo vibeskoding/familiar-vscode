@@ -16,8 +16,8 @@ const digestCss = (css) => css.slice(css.indexOf('The decision digest')).replace
 
 test('the digest rules of agents.css and composer.css use only tokens that exist; no literal colour; no literal length in the dialog rules', () => {
   const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));
-  for (const file of ['agents.css', 'composer.css']) {
-    const css = digestCss(read('media', 'panel', file));
+  for (const file of ['agents.css', 'panel.css']) {
+    const css = file === 'panel.css' ? read('media', 'panel', file).slice(read('media', 'panel', file).indexOf('Decisions button')).replace(/\/\*[\s\S]*?\*\//g, '') : digestCss(read('media', 'panel', file));
     assert.ok(css.includes('dgs-'), `${file} holds the digest rules`);
     assert.deepEqual(tokens.literalColours(css), [], file);
     const used = new Set([...css.matchAll(/var\((--familiar-[a-z0-9-]+)/g)].map((m) => m[1]));
@@ -26,7 +26,7 @@ test('the digest rules of agents.css and composer.css use only tokens that exist
   assert.ok(!/\b\d+(\.\d+)?px\b/.test(digestCss(read('media', 'panel', 'agents.css'))), 'no literal length in the dialog rules');
 });
 
-test('every digest. key the page asks for exists, reaches the transcript page and names no trademark; the chip is in the composer', () => {
+test('every digest. key the page asks for exists, reaches the transcript page and names no trademark; the header button is right of the approvals shield and the footer chip is gone', () => {
   const sources = ['digest.js', 'digest-row.js'].map((f) => read('src', 'webview', f)).join('\n');
   const messages = /^digest\.(open|answer|other|undo\.(arm|cancel|send)|seen|retry|counts|items|show)$/;
   const asked = new Set([...sources.matchAll(/'(digest\.[a-z.]+)'/g)].map((m) => m[1]).filter((key) => !messages.test(key)));
@@ -34,14 +34,15 @@ test('every digest. key the page asks for exists, reaches the transcript page an
   assert.ok(asked.size > 25, `found ${asked.size} keys`);
   for (const key of asked) assert.ok(key in strings || `${key}.one` in strings, key);
   for (const key of Object.keys(strings).filter((k) => k.startsWith('digest.'))) assert.doesNotMatch(strings[key], /claude|anthropic/i, key);
-  const html = composerHtml((key) => copy.copy(key));
-  assert.match(html, /id="cmp-digest"[^>]*hidden/);
-  assert.match(html, /aria-haspopup="dialog"/);
-  assert.match(html, /href="#ci-checklist"/);
+  const page = require('../../src/core/panel-html').buildHtml({ cspSource: 'https://x.vscode-cdn.net', nonce: 'abcdef0123456789abcdef0123456789', scriptUri: 'a.js', styleUri: 'a.css', title: 't' });
+  assert.match(page, /id="decisions"[^>]*hidden/);
+  assert.match(page, /id="decisions"[^>]*aria-haspopup="dialog"/);
+  assert.doesNotMatch(composerHtml((key) => copy.copy(key)), /cmp-digest/, 'the footer chip is gone');
+  assert.ok(page.indexOf('id="approvals"') < page.indexOf('id="decisions"') && page.indexOf('id="decisions"') < page.indexOf('class="actions"'), 'decisions sits right of the approvals shield');
 });
 
 test('the digest page files never set markup from a string and never build a sent text', () => {
-  for (const file of ['digest.js', 'digest-row.js', 'modal.js']) {
+  for (const file of ['digest.js', 'digest-row.js']) {
     const source = strip(read('src', 'webview', file));
     assert.doesNotMatch(source, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(|new Function/, file);
   }

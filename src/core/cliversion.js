@@ -75,4 +75,15 @@ async function probeVersion(run) {
   return version ? { ok: true, version, tested: isTested(version) } : { ok: false, code: 'NO_VERSION' };
 }
 
-module.exports = { TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, highestTested, isDrift, testedText, untestedNotice, errorClass, probeVersion };
+/** The first CLI version with the `promptCacheTtl` setting (https://code.claude.com/docs/en/prompt-caching.md, read 2026-12-22). */
+const CACHE_TTL_SETTING_FROM = Object.freeze([2, 1, 242]);
+
+/** True when `version` has the `promptCacheTtl` setting; an unreadable or missing version is not supported (the choice is then not offered). O(1). */
+function supportsCacheTtl(version) {
+  const found = numbersOf(version);
+  if (!found) return false;
+  for (let i = 0; i < CACHE_TTL_SETTING_FROM.length; i += 1) if (found[i] !== CACHE_TTL_SETTING_FROM[i]) return found[i] > CACHE_TTL_SETTING_FROM[i];
+  return true;
+}
+
+module.exports = { supportsCacheTtl, TESTED_CLI_VERSIONS, PROBE_TIMEOUT_MS, parseVersion, isTested, highestTested, isDrift, testedText, untestedNotice, errorClass, probeVersion };

@@ -94,6 +94,7 @@ module.exports = {
   'pr-lookup': require('./pr-lookup'),
   'program-cache': require('./program-cache'),
   projects: require('./projects'),
+  'record-tail': require('./record-tail'),
   search: require('./search'),
   'selection-place': require('./selection-place'),
   'session-export': require('./session-export'),

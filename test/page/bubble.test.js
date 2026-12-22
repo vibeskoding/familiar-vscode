@@ -382,7 +382,8 @@ test('a file mention in a sent message is a chip (link colour on a tinted fill, 
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.bubble .mention')].map((m) => m.textContent)"), ['@/w/repo/src/a.js', '@"/w/my docs/b c.txt"']);
     const look = await q(page, "(() => { const s = getComputedStyle(document.querySelector('.mention')); const r = document.querySelector('.mention').getClientRects()[0]; return { color: s.color, bg: s.backgroundColor, radius: s.borderTopLeftRadius, pad: s.paddingLeft, border: s.borderTopWidth, h: r.height }; })()");
     assert.deepEqual([look.color, look.bg, look.radius, look.pad, look.border], ['rgb(115, 202, 243)', 'rgb(39, 52, 58)', '4px', '4px', '0px']);
-    assert.ok(look.h >= 14 && look.h <= 18, `chip height ${look.h} (reference 16.7; it follows the font's content area)`);
+    const bare = await q(page, "(() => { const m = document.querySelector('.mention'); m.style.paddingBlock = '0'; const h = m.getClientRects()[0].height; m.style.paddingBlock = ''; return h; })()");
+    assert.ok(Math.abs(look.h - bare - 2.6) < 0.1, `chip ${look.h} high = content area ${bare} + 1.3 above and below (the reference's 16.7 on its 14 high content area)`);
     assert.equal(await q(page, "document.querySelector('.bubble').textContent.includes('me@x.test')"), true);
     assert.equal(await q(page, "[...document.querySelectorAll('.mention')].some((m) => m.textContent.includes('me@') || m.textContent.endsWith('.'))"), false);
     assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).backgroundColor"), 'rgb(35, 36, 37)', 'bubble fill #232425 in a dark theme');

@@ -82,7 +82,7 @@ test('no spark, star or asterisk shape and no reference palette anywhere in the 
 
 test('E3 tokens: the contract values of the transcript are the token values (LC rows), code text keeps its fixed pitch and a starting size', () => {
   const expected = {
-    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 11, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
+    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 12, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
     'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 29, 'tx-group-mark': 7, 'tx-group-text-start': 20,
     'tx-row-pitch': 31, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
     'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-chip-height': 17, 'tx-th-pad-y': 3, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,

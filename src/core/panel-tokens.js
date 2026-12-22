@@ -80,6 +80,12 @@ const SIZES = Object.freeze({
   'tx-heading-md': '1.1em',
   'tx-heading-line': '1.4',
   'tx-underline-offset': '2px',
+  // Clear space under the last item (LC-043, LC-240: 45 at least), first line centre 22.6 under a table (LC-242: 12 clear), the opaque mask under
+  // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
+  'tx-end-clear': '45px',
+  'tx-table-after-gap': '12px',
+  'tx-pinned-clear': '6px',
+  'scrollbar-width': '5px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
@@ -123,6 +129,9 @@ const SIZES = Object.freeze({
 /** Colour roles (layout contract section 11): theme variables only. */
 const COLOURS = Object.freeze({
   fg: 'var(--vscode-foreground)',
+  'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
+  'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
+  'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
   muted: 'var(--vscode-descriptionForeground)',
   icon: 'var(--vscode-icon-foreground)',
   bg: 'var(--vscode-editor-background)',

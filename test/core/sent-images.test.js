@@ -120,3 +120,26 @@ test('a message taken up again: words without @path lines, pictures with their t
   assert.equal(pasted.files.length, 1);
   assert.deepEqual(reuse.parse('no files at all'), { text: 'no files at all', files: [] });
 });
+
+test('a paste takes only a file that really lies in the attachment folder: not across a drive, not through a link, none without a folder', async () => {
+  const reuse = require('../../src/core/reuse-message');
+  const win = require('path').win32;
+  assert.equal(reuse.contains('C:\\u\\attachments', 'C:\\u\\attachments\\a.png', win), true);
+  assert.equal(reuse.contains('C:\\u\\attachments', 'D:\\u\\attachments\\a.png', win), false, 'another drive: the relative path is absolute');
+  assert.equal(reuse.contains('C:\\u\\attachments', 'C:\\u\\other\\a.png', win), false);
+  assert.equal(reuse.contains(undefined, '/a/b'), false);
+
+  const { at, put, where } = places();
+  const paste = { place: { cwd: where.job, home: where.home }, trusted: where.trusted, confined: true, own: where.own };
+  const inside = put('home/storage/attachments/paste-aaaaaaaaaaaaaaaa.png');
+  const secret = put('home/other/secret.png');
+  const link = at('home/storage/attachments/paste-bbbbbbbbbbbbbbbb.png');
+  fs.symlinkSync(secret, link);
+  const gone = async (file, extra = {}) => Boolean((await reuse.locate({ path: file }, { ...paste, ...extra })).gone);
+  assert.equal(await gone(inside), false);
+  assert.equal(await gone(link), true, 'the real place decides');
+  assert.equal(await gone(secret), true);
+  assert.equal(await gone(inside, { own: undefined }), true, 'no storage folder: nothing is taken from a paste');
+  assert.equal(await gone(inside, { own: at('home/nowhere') }), true);
+  assert.equal(await gone(secret, { confined: false }), false, 'a recalled message may name any local file the user sent');
+});

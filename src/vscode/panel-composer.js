@@ -1364,7 +1364,7 @@ class PanelComposer {
     const parsed = i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined);
     const home = os.homedir();
     const cwd = folderOf(entry);
-    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], inside: i === undefined ? this.storageDir : undefined }) : [];
+    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], confined: i === undefined, own: this.storageDir }) : [];
     for (const file of files) if (file.block) Object.assign(file, await this.writeOut(session, i, file.block));
     if (entry.disposed) return;
     const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));

@@ -2,6 +2,7 @@
 // A sent message taken up again (Up-arrow recall, or a pasted Copy of it): its words without the `@path` lines, and the files it carried as
 // chips, so sending it gives the same record (no `vscode` import). The page gets names only. O(text + files x path components).
 const path = require('path');
+const ids = require('./ids');
 const fs = require('fs');
 const { TOKEN, splitImageMentions, splitOwnFiles, isOwnFile } = require('./message-images');
 const { resolveWritten } = require('./file-target');
@@ -38,17 +39,20 @@ function parse(raw, { blocks = 0, ownOnly = false } = {}) {
   return { text: [text, ...kept.map(mentionToken)].filter(Boolean).join('\n'), files };
 }
 
+/** True when the real path `real` lies in the real folder `folder`; never when there is no folder. `p` is a test seam. */
+const contains = (folder, real, p = path) => folder !== undefined && ids.isInside(real, folder, p);
+
 /**
- * The file a named path stands for now, or `{ ...file, gone: true }`. `where` is `{ place, trusted, inside }`: `inside` (a paste) is the only
- * folder the file may really lie in. A picture from an image block is in the record itself.
+ * The file a named path stands for now, or `{ ...file, gone: true }`. `where` is `{ place, trusted, confined, own }`: `confined` (a paste) takes
+ * only a file that really lies in the folder `own`, and none when there is no such folder. A picture from an image block is in the record itself.
  */
-async function locate(file, { place, trusted, inside }) {
+async function locate(file, { place, trusted, confined = false, own }) {
   if (!file.path) return file;
   try {
     const { abs } = resolveWritten(file.path, place);
     const real = abs && await realpathNoShare(abs, trusted);
     if (!real || !(await fs.promises.stat(real)).isFile()) return { ...file, gone: true };
-    if (inside && path.relative(await fs.promises.realpath(inside), real).startsWith('..')) return { ...file, gone: true };
+    if (confined && !contains(own && await realpathNoShare(own, [own]), real)) return { ...file, gone: true };
     return { ...file, path: real };
   } catch {
     return { ...file, gone: true };
@@ -69,4 +73,4 @@ async function ofEntry(session, i) {
   return parsed.files.length ? parsed : undefined;
 }
 
-module.exports = { parse, locate, locateAll, chipOf, ofEntry };
+module.exports = { parse, contains, locate, locateAll, chipOf, ofEntry };

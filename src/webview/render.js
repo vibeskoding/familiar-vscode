@@ -107,8 +107,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    * the box held as a chip with its thumbnail, from `pics` (number to data URL, the box's own thumbnails; a missing one leaves the empty box). O(length).
    */
   function pendingParts(text, pics) {
-    const count = Math.max(0, ...Object.keys(pics || {}).map(Number));
-    return messageImages.segments(viewText(String(text)), count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, pics[part.image], undefined)]));
+    const known = pics || {};
+    const shown = viewText(String(text));
+    // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
+    const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
+    return messageImages.segments(shown, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)]));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */

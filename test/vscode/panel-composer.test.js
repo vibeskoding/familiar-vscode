@@ -297,6 +297,23 @@ test('take back while the session waits refuses with the waiting reason and post
   }
 });
 
+test('a rebuilt page gets only the messages that are still waiting: the channel matches them with the transcript first', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    input.state.sendResult = { status: 'queued' };
+    panel.send({ v: 1, type: 'composer.send', text: 'delivered meanwhile', clientId: 'old1', attachments: [] });
+    panel.send({ v: 1, type: 'composer.send', text: 'still queued', clientId: 'new1', attachments: [] });
+    await waitFor(() => input.calls.send.length === 2, 'both sends');
+    input.state.tracking = true;
+    input.poll = async () => { input.calls.poll += 1; t.panels.composer.onDelivery(sid(1), 'old1', 'sent'); };
+    await t.panels.composer.onReady(entry);
+    const last = panel.got('input.pending').at(-1);
+    assert.deepEqual(last.items.map((i) => i.clientId), ['new1']);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('delivery states from the channel reach the page of their session only', async () => {
   const { t, panel } = await open();
   try {

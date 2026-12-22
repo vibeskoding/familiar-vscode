@@ -186,6 +186,8 @@ class PanelComposer {
     if (this.status) this.status.onReady(entry).catch(NOOP);
     for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
     // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
+    // Before they are drawn again, match them with what the transcript shows: a message that was delivered while the page was away is not drawn as waiting.
+    if (this.active && composer.pending.size && this.input.tracking) await this.input.poll().catch(NOOP);
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
     this.panels.post(entry, panelProtocol.message('input.pending', { items }));
     await this.refresh(entry);

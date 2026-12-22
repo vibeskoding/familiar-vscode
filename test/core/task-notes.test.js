@@ -1,0 +1,113 @@
+'use strict';
+// Live state of background work from the transcript's own records (TOL-L): the notification and launch readers, the index that re-sends
+// the group of a task whose state changed, and the rows that take their state from the latest notification.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { notificationsOf, launchOf, taskIdOf } = require('../../src/core/task-notes');
+const { TranscriptSession } = require('../../src/core/transcript-session');
+const { Transcript } = require('./transcript-fixture');
+const { tempDir, cleanup } = require('./helpers');
+
+test.after(cleanup);
+
+const note = (id, status, usage = '') => `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>s</summary>\n${usage}</task-notification>`;
+
+test('notificationsOf: id, status and the usage figures; a block without an id or a status, or never closed, is left out', () => {
+  const text = JSON.stringify(`${note('a1', 'completed', '<usage>\ntotal_tokens: 74700\ntool_uses: 18\nduration_ms: 68000\n</usage>\n')}${note('b2', 'running')}`);
+  assert.deepEqual(notificationsOf(text), [{ id: 'a1', status: 'completed', tokens: 74700, tools: 18, ms: 68000 }, { id: 'b2', status: 'running' }]);
+  assert.deepEqual(notificationsOf('<task-notification><status>x</status></task-notification>'), []);
+  assert.deepEqual(notificationsOf('<task-notification><task-id>c</task-id><status>done</status>'), []);
+  assert.deepEqual(notificationsOf('plain text'), []);
+});
+
+test('launchOf and taskIdOf: a background command, an async agent, and a result that is neither', () => {
+  assert.equal(launchOf('{"toolUseResult":{"backgroundTaskId":"bx_1"}}'), 'bx_1');
+  assert.equal(launchOf('{"toolUseResult":{"isAsync":true,"agentId":"ag-2"}}'), 'ag-2');
+  assert.equal(launchOf('{"toolUseResult":{"agentId":"ag-2"}}'), undefined, 'a finished synchronous agent also has an agentId');
+  assert.equal(taskIdOf({ backgroundTaskId: 'bx_1' }), 'bx_1');
+  assert.equal(taskIdOf({ isAsync: true, agentId: 'ag-2' }), 'ag-2');
+  assert.equal(taskIdOf({ agentId: 'ag-2' }), undefined);
+  assert.equal(taskIdOf({ backgroundTaskId: 'bad id' }), undefined);
+  assert.equal(taskIdOf(null), undefined);
+});
+
+/** A turn that starts a background command and an async agent, then a second turn that runs an ordinary command. */
+function launches() {
+  const t = new Transcript();
+  t.user('start things');
+  const c = t.tool('Bash', { command: 'sleep 60', run_in_background: true });
+  t.result(c.id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'b1' } } });
+  const a = t.tool('Task', { subagent_type: 'Explore', description: 'scan the tree', run_in_background: true });
+  t.result(a.id, 'launched', { extra: { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a1' } } });
+  const s = t.tool('Task', { subagent_type: 'Plan', description: 'sync' });
+  t.result(s.id, 'done', { extra: { toolUseResult: { agentId: 'a9', totalTokens: 1200, totalToolUseCount: 3, totalDurationMs: 4000 } } });
+  t.text('launched');
+  t.user('next');
+  const r = t.tool('Read', { file_path: '/w/x.js' });
+  t.result(r.id, 'x');
+  return t;
+}
+
+async function open(t) {
+  const file = path.join(tempDir('task-notes-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const session = new TranscriptSession({ file, cwd: '/w' });
+  await session.refresh();
+  return { session, file };
+}
+
+const groupRows = async (session, index) => (await session.window(index, index + 1)).items[0].rows;
+const toolsEntry = (session) => session.index.entries.findIndex((e) => e.kind === 'tools');
+
+test('a launched command and agent stay pending (running) with no notification; a synchronous agent is done with its own tally', async () => {
+  const { session } = await open(launches());
+  const rows = await groupRows(session, toolsEntry(session));
+  assert.deepEqual(rows.map((r) => [r.kind, r.state, r.bg === true, r.task]), [['run', 'pending', true, 'b1'], ['agent', 'pending', true, 'a1'], ['agent', 'done', false, undefined]]);
+  assert.equal(rows[0].lines, undefined, 'the launch message is not output: no line count');
+  assert.deepEqual(rows[2].tally, { tokens: 1200, tools: 3, ms: 4000 });
+});
+
+test('notifications end the rows: completed done with the usage as the tally, failed failed, killed and stopped stopped, running stays pending', async () => {
+  const cases = [['completed', 'done'], ['failed', 'failed'], ['killed', 'stopped'], ['stopped', 'stopped'], ['running', 'pending']];
+  for (const [status, state] of cases) {
+    const t = launches();
+    t.user(note('b1', status));
+    t.user(note('a1', status, '<usage>\ntotal_tokens: 74700\ntool_uses: 18\nduration_ms: 68000\n</usage>\n'));
+    const { session } = await open(t);
+    const rows = await groupRows(session, toolsEntry(session));
+    assert.deepEqual([rows[0].state, rows[1].state], [state, state], status);
+    if (status === 'completed') assert.deepEqual(rows[1].tally, { tokens: 74700, tools: 18, ms: 68000 });
+  }
+});
+
+test('the latest notification of a task wins', async () => {
+  const t = launches();
+  t.user(note('b1', 'running'));
+  t.user(note('b1', 'completed'));
+  const { session } = await open(t);
+  assert.equal((await groupRows(session, toolsEntry(session)))[0].state, 'done');
+});
+
+test('a notification that arrives after later turns re-sends the group that launched the task', async () => {
+  const t = launches();
+  const { session, file } = await open(t);
+  const group = toolsEntry(session);
+  t.user(note('a1', 'completed'));
+  fs.writeFileSync(file, t.text_());
+  const result = await session.refresh();
+  assert.equal(result.changed, true);
+  assert.equal(result.from, group, 'from the launching group, not only from the last turn');
+  assert.equal((await groupRows(session, group))[1].state, 'done');
+});
+
+test('a notification for a task that was never launched here changes nothing in the list start', async () => {
+  const t = launches();
+  const { session, file } = await open(t);
+  const before = session.size;
+  t.user(note('zz', 'completed'));
+  fs.writeFileSync(file, t.text_());
+  const result = await session.refresh();
+  assert.ok(result.from >= before - 2, `from ${result.from} stays in the newest turn`);
+});

@@ -134,7 +134,7 @@ test('a tool group opens on a click; an edit row starts open with the gutter, th
     await click(page, '.group-head');
     await page.frames();
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true');
-    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Command']);
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash']);
     assert.equal(await count(page, '.diff-row.add'), 1);
     assert.equal(await count(page, '.diff-row.del'), 1);
     assert.deepEqual(await text(page, '.diff-row .mk'), ['', '\u2212', '+', '']);
@@ -318,7 +318,8 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
     assert.match((await text(page, '.working .verb'))[0], /^.+\u2026 [5-9]s$/);
     assert.deepEqual(await text(page, '.working kbd'), ['Esc']);
     assert.equal(await count(page, '.group-rows'), 1, 'a running group lists its rows');
-    assert.deepEqual(await text(page, '.group-head .sentence'), ['Running a command']);
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran a command']);
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['\u00b7 1 running']);
     await page.post({ type: 'transcript.working', working: null });
     await page.frames();
     assert.equal(await count(page, '.working'), 0);
@@ -996,6 +997,52 @@ test('action row (LC-048): copy then bookmark one pitch apart, the first glyph o
   }
 });
 
+/** A group of every look: a read, an edit, commands (one blocked, one in the background), two running agents and a message. */
+function mixedGroup() {
+  const t = new Transcript();
+  t.user('Run the checks and look around');
+  const r = t.tool('Read', { file_path: '/w/repo/src/a.js' });
+  t.result(r.id, 'x');
+  const e = t.tool('Edit', { file_path: '/w/repo/src/a.js', old_string: 'let a = 1\nlet b = 1', new_string: 'let a = 2\nlet b = 2' });
+  t.result(e.id, 'ok', { extra: { toolUseResult: { structuredPatch: [{ oldStart: 4, newStart: 4, lines: [' c', '-let a = 1', '-let b = 1', '+let a = 2', '+let b = 2', ' d'] }] } } });
+  const c = t.tool('Bash', { command: 'npm test --silent', description: 'Run tests' });
+  t.result(c.id, 'ok\n1 passing\n');
+  const bad = t.tool('Bash', { command: 'rm -rf build', description: 'Clean' });
+  t.result(bad.id, 'PreToolUse:Bash hook error: not allowed here', { isError: true });
+  const bg = t.tool('Bash', { command: 'npm run watch', description: 'Watch', run_in_background: true });
+  t.result(bg.id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'b1' } } });
+  const a1 = t.tool('Task', { subagent_type: 'Explore', description: 'map the parser', run_in_background: true });
+  t.result(a1.id, 'launched', { extra: { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a1' } } });
+  const a2 = t.tool('Task', { subagent_type: 'Plan', description: 'plan the split', run_in_background: true });
+  t.result(a2.id, 'launched', { extra: { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a2' } } });
+  const m = t.tool('SendMessage', { to: 'worker', summary: 'Status check', message: 'How far along are you?' });
+  t.result(m.id, 'queued');
+  return t;
+}
+
+const WORKING = { since: Date.now() - 5000, phase: 'run' };
+
+test('TOL-P1: a running mixed group: one sentence of verbs, " · N running", a ring, kinds, dots by state, meta and the blocked badge', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Read a file, started a command, ran 2 commands, started 2 agents, used a tool, edited a file']);
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['· 1 blocked · 3 running']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.group-head .blocked-count')).color !== getComputedStyle(document.querySelector('.group-head .sentence')).color || getComputedStyle(document.documentElement).getPropertyValue('--familiar-warning').trim() === ''"), true, 'the blocked count has its own colour');
+    assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
+    assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true', 'a running group is open');
+    assert.equal(await page.evaluate("document.querySelector('.group-head').lastElementChild.classList.contains('group-chev')"), true, 'the chevron ends the header');
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Agent', 'Agent', 'Send message']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'running', 'running', 'running', 'done']);
+    assert.deepEqual(await text(page, '.row .badge'), ['Blocked']);
+    assert.deepEqual(await text(page, '.row .figs'), ['+2−2']);
+    assert.deepEqual(await text(page, '.row .tally'), [], 'a running agent shows no tally');
+    assert.deepEqual(await text(page, '.row .meta .muted'), ['2 lines', 'Queued']);
+    assert.equal(await count(page, '.row .chev'), 5, 'edit, three commands and the message have a chevron; reads and agents do not');
+  } finally {
+    await done();
+  }
+});
+
 test('gaps at rest (LC-038): the hidden time and the hidden action row take no height', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {
@@ -1004,6 +1051,31 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
     const nextBubble = await box(page, '.bubble', 1);
     assert.equal(Math.round(answer.top - bubble.bottom), 10, 'user bubble to the next block: 5 to 10');
     assert.equal(Math.round(nextBubble.top - answer.bottom), 38, 'a block to the next user bubble');
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P2: the ring is hollow and the finished mark solid; the dots, label and description sit where LC-203 puts them', { skip }, async () => {
+  const { page, done } = await open(mixedGroup(), { working: WORKING });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-progressBar-background', 'rgb(200, 100, 50)'), true");
+    const box = (selector, index = 0) => page.evaluate(`(() => { const e = document.querySelectorAll(${JSON.stringify(selector)})[${index}]; const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return { cx: r.left + r.width / 2 - g.left, left: r.left - g.left, w: r.width, h: r.height, bg: s.backgroundColor, border: s.borderTopWidth, shadow: s.boxShadow }; })()`);
+    const ring = await box('.group-head .mark');
+    assert.equal(ring.w, 8);
+    assert.equal(ring.bg, 'rgba(0, 0, 0, 0)', 'hollow');
+    assert.notEqual(ring.border, '0px');
+    assert.ok(Math.abs(ring.cx - 7) < 0.6, `ring centre ${ring.cx}`);
+    const text0 = await box('.group-head .sentence');
+    assert.ok(Math.abs(text0.left - 20) < 0.6, `sentence starts ${text0.left}`);
+    const dot = await box('.row .dot', 0);
+    assert.equal(dot.w, 8);
+    assert.ok(Math.abs(dot.cx - 22.6) < 0.6, `dot centre ${dot.cx}`);
+    assert.ok(Math.abs((await box('.row .kind', 0)).left - 36.3) < 0.6, 'kind label start');
+    const running = await box('.row[data-state="running"] .dot', 0);
+    assert.notEqual(running.shadow, 'none', 'the running agent mark has a halo');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); const a = rows[5].getBoundingClientRect().top; return Math.round((rows[6].getBoundingClientRect().top - a) * 10) / 10; })()"), 25.6, 'agent pitch');
+    assert.equal(await page.evaluate("(() => { const rows = document.querySelectorAll('.row'); return Math.round((rows[3].getBoundingClientRect().top - rows[2].getBoundingClientRect().top) * 10) / 10; })()"), 31, 'tool pitch');
   } finally {
     await done();
   }
@@ -1021,6 +1093,20 @@ test('action row: always on the last reply, on an earlier one only with a pointe
     await shot(page, 'row-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '0'", { what: 'the row hidden again' });
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P3: when the session no longer works, a background call shows as done, the mark is solid and no running count shows', { skip }, async () => {
+  const { page, done } = await open(mixedGroup());
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'done');
+    assert.deepEqual(await text(page, '.group-head .suffix'), ['· 1 blocked']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.group-head .mark')).borderTopWidth"), '0px', 'solid, not a ring');
+    await click(page, '.group-head');
+    await page.frames();
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'done', 'done', 'done', 'done']);
   } finally {
     await done();
   }
@@ -1064,6 +1150,24 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
     await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+  } finally {
+    await done();
+  }
+});
+
+test('TOL-P4: a notification in the transcript ends the agent and gives its tally; the running count falls', { skip }, async () => {
+  const t = mixedGroup();
+  const { page, stand, done } = await open(t, { working: WORKING });
+  try {
+    const ix = stand.session.index;
+    const more = new Transcript({ start: Date.parse('2026-12-02T00:00:00Z') });
+    more.leaf = ix.uuid[ix.chain[ix.chain.length - 1]];
+    more.user('<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>s</summary>\n<usage>\ntotal_tokens: 74700\ntool_uses: 18\nduration_ms: 68000\n</usage>\n</task-notification>');
+    fs.appendFileSync(stand.session.file, more.text_());
+    await stand.grew();
+    await page.waitFor("document.querySelector('.group-head .suffix').textContent.includes('2 running')", { what: 'the running count to fall' });
+    assert.deepEqual(await text(page, '.row .tally'), ['74.7k tokens · 18 tools · 1m 8s']);
+    assert.equal(await page.evaluate("document.querySelectorAll('.row')[5].dataset.state"), 'done');
   } finally {
     await done();
   }

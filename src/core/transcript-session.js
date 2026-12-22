@@ -181,7 +181,7 @@ class TranscriptSession {
     const recs = this.readable(i);
     const list = this.docList(recs, docs);
     const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
-    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
+    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, tasks: ix.taskNotes, typeName, stubs: this.stubsOf(i), recsTotal: ix.recordsOf(i).length, parsed: recs.length });
   }
 
   /** `{ doc, size, big, time, nextTime }` for each record of `recs`, from the parsed `docs` (a Map). */
@@ -214,7 +214,7 @@ class TranscriptSession {
       const end = Math.min(recs.length, Math.max(start, to));
       const base = recs.slice(0, start).filter((r) => ix.kind[r] === K.THINK || ix.kind[r] === K.TOOLUSE).length;
       const list = await this.docsFrom(i, start, end - start + RESULT_LOOKAHEAD);
-      return { rows: items.toolRows(list, { cwd: this.cwd }, { limit: end - start, base }), next: end < recs.length ? end : undefined };
+      return { rows: items.toolRows(list, { cwd: this.cwd, tasks: ix.taskNotes }, { limit: end - start, base }), next: end < recs.length ? end : undefined };
     });
   }
 
@@ -299,7 +299,7 @@ class TranscriptSession {
     return this.locked(async () => {
       const entry = this.index.entries[i];
       if (!entry || entry.kind !== E.TOOLS) return undefined;
-      const target = items.toolRows(await this.blockDocs(i, row), { cwd: this.cwd }, { limit: 1 })[0];
+      const target = items.toolRows(await this.blockDocs(i, row), { cwd: this.cwd, tasks: this.index.taskNotes }, { limit: 1 })[0];
       return target && target.file ? { path: target.file.raw, line: target.range ? target.range.from : undefined } : undefined;
     });
   }

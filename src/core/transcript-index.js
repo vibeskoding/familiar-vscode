@@ -15,6 +15,7 @@
 // is O(1) for the chain and O(length of the current turn) for the entries; a branch (rewind) rebuilds the chain in O(n).
 // Space is O(n): about ten numbers per record plus one uuid key.
 const { openRegular } = require('./util');
+const { notificationsOf, launchOf } = require('./task-notes');
 const { shellRecord } = require('./shell-record');
 
 /** A line longer than this is not parsed or drawn (FC-TRN-24: 1 MiB). */
@@ -59,6 +60,8 @@ const FLAG_META = Buffer.from('"isMeta":true');
 const FLAG_SUMMARY = Buffer.from('"isCompactSummary":true');
 const FLAG_ERROR = Buffer.from('"isApiErrorMessage":true');
 const MAX_NAME = 40;
+const NOTE_TAG = Buffer.from('<task-notification>');
+const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
 
 /**
  * What one line is: `{ kind, uuid?, parent?, time?, type, big }`, or undefined for a line that is not a JSON object or is a
@@ -196,6 +199,9 @@ class TranscriptIndex {
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
+    this.taskNotes = new Map();
+    this.taskLaunch = new Map();
+    this.taskTouched = new Set();
   }
 
   get size() {
@@ -226,6 +232,7 @@ class TranscriptIndex {
       if (st.size === this.committed) return { changed: reset, reset, from: 0 };
       if (!this.fingerprint) this.fingerprint = await readHead(handle, Math.min(FINGERPRINT_BYTES, st.size));
       const previous = this.entries;
+      this.taskTouched.clear();
       const turnStart = this.turnStart();
       await this.scan(handle, this.committed, st.size);
       const from = this.branched ? 0 : Math.min(turnStart, previous.length);
@@ -233,7 +240,7 @@ class TranscriptIndex {
       this.entries = previous.slice(0, from);
       this.buildFrom(from ? this.entries[from - 1].b + 1 : 0, from === 0);
       this.markLast(from);
-      return { changed: true, reset, from: reset ? 0 : firstDifference(previous, this.entries, from) };
+      return { changed: true, reset, from: reset ? 0 : Math.min(firstDifference(previous, this.entries, from), this.firstTaskEntry()) };
     } finally {
       await handle.close().catch(() => undefined);
     }
@@ -312,6 +319,7 @@ class TranscriptIndex {
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);
+    if (view) this.noteTasks(at, c.kind, view);
     if (c.uuid === undefined) {
       if (c.kind !== K.SKIP) this.anchor(at);
       return true;
@@ -319,6 +327,37 @@ class TranscriptIndex {
     this.byUuid.set(c.uuid, at);
     this.link(at, c.kind, parentAt);
     return true;
+  }
+
+  /**
+   * Background work seen in record `at` (`view`: its whole line): a launch result links its task id to the record, a notification stores the
+   * task's latest status. The ids touched since `update` began are in `taskTouched`. O(length) for a line that holds either mark, else a scan for the marks.
+   */
+  noteTasks(at, kind, view) {
+    if (kind === K.TOOLRESULT && LAUNCH_TAGS.some((tag) => view.includes(tag))) {
+      const id = launchOf(view.toString('utf8'));
+      if (id !== undefined) {
+        this.taskLaunch.set(id, at);
+        this.taskTouched.add(id);
+      }
+    }
+    if (view.includes(NOTE_TAG)) {
+      for (const { id, ...note } of notificationsOf(view.toString('utf8'))) {
+        this.taskNotes.set(id, note);
+        this.taskTouched.add(id);
+      }
+    }
+  }
+
+  /** The first entry holding the launch of a task whose state changed in this update, or Infinity. O(touched tasks * log entries). */
+  firstTaskEntry() {
+    let first = Infinity;
+    for (const id of this.taskTouched) {
+      const rec = this.taskLaunch.get(id);
+      const at = rec === undefined ? -1 : this.entryOfRecord(rec);
+      if (at >= 0 && at < first) first = at;
+    }
+    return first;
   }
 
   /** A record with no uuid cannot be a parent: it is drawn right after the record that was newest when it was read. */
@@ -460,7 +499,11 @@ class TranscriptIndex {
 
   /** Entry index of the record with `uuid`, or -1 when it is not on the active chain. O(entries) worst case; a binary search over `a`. */
   entryOfUuid(uuid) {
-    const at = this.byUuid.get(uuid);
+    return this.entryOfRecord(this.byUuid.get(uuid));
+  }
+
+  /** Entry index of record `at` (an index into the arrays above), or -1 when it is not on the active chain. */
+  entryOfRecord(at) {
     if (at === undefined || this.chainPos[at] < 0) return -1;
     const pos = this.chainPos[at];
     let lo = 0;

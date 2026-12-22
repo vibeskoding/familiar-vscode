@@ -645,7 +645,6 @@ figure.diagram {
   min-height: var(--familiar-tx-group-height);
   padding: 0;
   border: 0;
-  padding-inline-start: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   border-radius: var(--familiar-tx-block-radius);
   background: none;
   color: var(--familiar-fg);
@@ -665,7 +664,7 @@ figure.diagram {
 .mark {
   width: var(--familiar-tx-group-mark);
   height: var(--familiar-tx-group-mark);
-  margin-inline-end: calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   background: var(--familiar-muted);
 }
 
@@ -674,7 +673,15 @@ figure.diagram {
   background: var(--familiar-warning);
 }
 
-.mark[data-state="running"],
+/* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
+.mark[data-state="running"] {
+  width: var(--familiar-tx-group-ring);
+  height: var(--familiar-tx-group-ring);
+  margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
+  border: var(--familiar-tx-group-ring-stroke) solid var(--familiar-activity);
+  background: none;
+}
+
 .dot[data-state="running"] {
   background: var(--familiar-activity);
 }
@@ -682,6 +689,15 @@ figure.diagram {
 .sentence {
   flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.figs,
+.suffix {
+  flex: none;
+  white-space: nowrap;
 }
 
 .figs {
@@ -704,12 +720,23 @@ figure.diagram {
 }
 
 .group-chev {
+  flex: none;
   margin-inline-start: var(--familiar-tx-chevron-gap);
+}
+
+/* Straight after the sentence the glyph sits 10 away (LC-140); after the figures and the counts 6 (LC-200). */
+.sentence + .group-chev {
+  margin-inline-start: var(--familiar-tx-chevron-gap-text);
 }
 
 .group-chev svg {
   width: var(--familiar-tx-group-chevron);
   height: var(--familiar-tx-group-chevron);
+}
+
+/* A finished open group: header centre to first row centre 31.0 (LC-201); a running one with agent rows gets 27.4 from the row pitch (LC-140). */
+.tx-item.group[data-state="done"] .group-head {
+  margin-block-end: var(--familiar-tx-group-rows-gap);
 }
 
 .group-rows {
@@ -728,6 +755,23 @@ figure.diagram {
   position: relative;
 }
 
+/* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
+.row[data-state="running"][data-kind="agent"] .row-line,
+.row[data-state="running"][data-bg] .row-line {
+  min-height: var(--familiar-tx-agent-pitch);
+  padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
+}
+
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  top: calc(var(--familiar-tx-agent-pitch) / 2 - var(--familiar-tx-dot) / 2);
+}
+
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  box-shadow: 0 0 0 calc((var(--familiar-tx-agent-mark) - var(--familiar-tx-dot)) / 2) color-mix(in srgb, var(--familiar-activity) 30%, transparent);
+}
+
 .row-line {
   display: flex;
   align-items: baseline;
@@ -735,7 +779,7 @@ figure.diagram {
   box-sizing: border-box;
   min-height: var(--familiar-tx-row-pitch);
   padding-inline-start: var(--familiar-tx-label-start);
-  padding-block: 4px;
+  padding-block: calc((var(--familiar-tx-row-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
 .row-line[data-act] {
@@ -796,6 +840,7 @@ figure.diagram {
 .meta {
   display: inline-flex;
   flex: none;
+  align-self: center;
   align-items: baseline;
   gap: var(--familiar-tx-meta-gap);
   margin-inline-start: auto;
@@ -809,7 +854,8 @@ figure.diagram {
 
 .chev {
   align-self: center;
-  margin-inline-end: -4px;
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
+  margin-inline: calc(var(--familiar-tx-meta-gap) - var(--familiar-tx-action-pitch) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
 }
 
 .badge {
@@ -1079,6 +1125,8 @@ kbd {
 }
 
 .row-diff {
+  align-self: center;
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
 }
 

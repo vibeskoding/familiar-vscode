@@ -10,6 +10,7 @@ const path = require('path');
 const diffsnip = require('./diffsnip');
 const { E } = require('./transcript-index');
 const { shellRecord } = require('./shell-record');
+const { taskIdOf, END_STATE } = require('./task-notes');
 const { visibleText, visibleLine } = require('./visible-text');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
@@ -141,7 +142,29 @@ function toolRow(block, res, ctx) {
   else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
+}
+
+/**
+ * A call that went to the background (it asked for it, or its launch result names a task) lives on after its own result: its state is the
+ * latest `<task-notification>` status of its task. No notification yet, or one that is not final, leaves it `pending` (the page shows it
+ * running while the session works); the tally of an agent comes from the notification's usage when the launch result had none. O(1).
+ */
+function backgroundState(row, input, extra, res, ctx) {
+  const task = taskIdOf(extra);
+  if (!task && input.run_in_background !== true) return;
+  row.bg = true;
+  if (!task) return;
+  row.task = task;
+  delete row.lines;
+  const note = ctx.tasks && ctx.tasks.get(task);
+  const end = note ? END_STATE[note.status] : undefined;
+  row.state = end || 'pending';
+  if (row.kind === 'agent' && note && end && !Object.keys(row.tally || {}).length) {
+    const { tokens, tools, ms } = note;
+    row.tally = { ...(tokens === undefined ? {} : { tokens }), ...(tools === undefined ? {} : { tools }), ...(ms === undefined ? {} : { ms }) };
+  }
 }
 
 /** Every text of a row that the user reads is made unable to mislead (visible-text.js). O(row). */

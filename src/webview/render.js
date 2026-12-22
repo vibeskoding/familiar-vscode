@@ -5,7 +5,7 @@
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
-const { summarize, runningHeader } = require('../core/tool-summary');
+const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
@@ -94,7 +94,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     if (row.kind === 'edit' || row.kind === 'write') {
       return h('span', { class: 'figs' }, row.add ? h('span', { class: 'add', text: `+${format.figure(row.add, t)}` }) : undefined, row.del ? h('span', { class: 'del', text: `\u2212${format.figure(row.del, t)}` }) : undefined);
     }
-    if (row.kind === 'agent' && row.tally) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
+    if (row.kind === 'agent' && row.tally && tallyText(row.tally, t)) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
     if (row.kind === 'message' && row.queued) return h('span', { class: 'muted', text: t('tool.row.queued') });
     if (row.lines) return h('span', { class: 'muted', text: row.lines === 1 ? t('tool.result.line1') : t('tool.result.lines', { n: row.lines }) });
     return undefined;
@@ -149,6 +149,13 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
   }
 
+  /**
+   * Whether a call is running now: it has no result yet and the session works. A call that went to the background (`bg`) outlives its turn,
+   * so it runs while the session works anywhere; any other call only while its group is the last one. A background call the session no
+   * longer works on shows as done: its notification, when it comes, is what ends it.
+   */
+  const running = (item, r) => r.state === 'pending' && (r.bg ? ui.working !== null : ui.workingLast(item.i));
+
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
   const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
 
@@ -160,8 +167,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
     const expandable = Boolean(r.body) || r.big;
-    const pending = r.state === 'pending' && ui.workingLast(item.i);
-    const state = r.state === 'pending' ? (pending ? 'running' : 'stopped') : r.state;
+    const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
@@ -174,7 +180,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
       expandable ? h('button', { type: 'button', class: 'icon-button chev', 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
-    const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state }, line);
+    const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
@@ -187,17 +193,20 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   function group(item) {
     const view = ui.groupRows(item);
     const rows = [...view.drawable, ...view.stubs];
-    const running = rows.some((r) => r.state === 'pending') && ui.workingLast(item.i);
+    const live = rows.filter((r) => running(item, r)).length;
+    const isRunning = live > 0;
     const sum = summarize(rows, t);
-    const open = ui.openGroups.has(item.i) || running;
-    const sentence = running ? runningHeader(rows, t) : sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const open = ui.openGroups.has(item.i) || isRunning;
+    const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
+    const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
-      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': running ? 'running' : 'done', 'aria-hidden': 'true' }),
+      h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': isRunning ? 'running' : 'done', 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
-      running ? undefined : h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined),
-      running ? undefined : h('span', { class: 'suffix' }, sum.blocked ? h('span', { class: 'blocked-count', text: ` \u00b7 ${t('tool.blocked', { n: sum.blocked })}` }) : undefined, sum.stopped ? h('span', { class: 'muted', text: ` \u00b7 ${t('tool.stopped', { n: sum.stopped })}` }) : undefined),
+      sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,
+      h('span', { class: 'suffix' }, sum.blocked ? dotted('blocked-count', t('tool.blocked', { n: sum.blocked })) : undefined, sum.stopped ? dotted('muted', t('tool.stopped', { n: sum.stopped })) : undefined,
+        isRunning ? dotted('running-count', t('tool.running.n', { n: live })) : undefined),
       icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
-    const wrap = h('div', { class: 'tx-item group', 'data-state': running ? 'running' : 'done' }, head);
+    const wrap = h('div', { class: 'tx-item group', 'data-state': isRunning ? 'running' : 'done' }, head);
     if (open) {
       // At most `limit` full rows are in the DOM; the rest of the group is one button away (rows already fetched show at once, the others are
       // read from the file a page at a time), so no call of a group is ever out of reach.
@@ -206,7 +215,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!running) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
       wrap.append(list);
     }
     return wrap;

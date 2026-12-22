@@ -64,7 +64,6 @@ const COPY = Object.freeze({
   'hist.time.day': '{n}d',
   'chg.tab': 'Changes in {session} · {n} files',
   'chg.tab.one': 'Changes in {session} · 1 file',
-  'chg.capped': 'Showing the first {n} changed files; the count above includes the rest',
   'chg.error': 'The changes could not be opened',
   'chg.empty': 'No changes in this folder yet',
   'diff.tab.edit': '{file} \u00b7 this edit',

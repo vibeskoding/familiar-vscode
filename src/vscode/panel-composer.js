@@ -312,7 +312,7 @@ class PanelComposer {
       const list = await this.input.commands(sessionId);
       if (!list || entry.disposed) return;
       composer.registry = list.names;
-      const names = [...list.names].slice(0, protocol.MAX_COMMANDS);
+      const names = [...list.names];
       composer.lastCommands = names.join(' ');
       this.panels.post(entry, panelProtocol.message('composer.commands', { names }));
     } finally {
@@ -777,7 +777,7 @@ class PanelComposer {
     const cwd = entry.state.cwd || this.folders()[0];
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
-    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE, mentions.MAX_INDEXED).catch(() => []) : [];
+    const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE).catch(() => []) : [];
     const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
     const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
     this.indexes.set(cwd, value);

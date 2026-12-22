@@ -42,8 +42,8 @@ test('describe: no editor, a relative path, a control character in the path or a
   }
 });
 
-test('describe: a name of any length is cut to 200 characters; Unicode names stay whole', () => {
-  assert.equal(context.describe({ path: at(`${'x'.repeat(300)}.js`) }).file.name.length, 200);
+test('describe: a name of any length stays whole; Unicode names too', () => {
+  assert.equal(context.describe({ path: at(`${'x'.repeat(300)}.js`) }).file.name.length, 303);
   assert.equal(context.describe({ path: at('résumé 日本語.md') }).file.name, 'résumé 日本語.md');
 });
 
@@ -83,7 +83,7 @@ test('schema: send may carry the kept chips, drops carry URIs or bytes, and noth
   assert.equal(inbound('composer.dropUris', { uris: Array(5000).fill('file:///a') }).ok, true, 'no limit on how many');
   assert.equal(inbound('composer.dropUris', { uris: [7] }).ok, false);
   assert.equal(inbound('composer.dropFile', { name: 'a.txt', data: 'QUJD' }).ok, true);
-  assert.equal(inbound('composer.dropFile', { name: 'a'.repeat(201), data: 'QUJD' }).ok, false);
+  assert.equal(inbound('composer.dropFile', { name: 'a'.repeat(300), data: 'QUJD' }).ok, true, 'a long file name is not refused');
   assert.equal(inbound('composer.dropFile', { name: 'a.txt' }).ok, false);
 });
 

@@ -7,7 +7,6 @@ const ids = require('./ids');
 const logic = require('./composer-logic');
 
 const MAX_RESULTS = 50;
-const MAX_INDEXED = 20000;
 
 /** `file` as a mention: relative to the session's folder with `/` separators when it lies inside it, else its absolute path. */
 function mentionPath(cwd, file) {
@@ -18,13 +17,12 @@ function mentionPath(cwd, file) {
   return file;
 }
 
-/** Every folder above each file of `files` (mention paths with `/`), once each, up to MAX_INDEXED. O(files * depth). */
+/** Every folder above each file of `files` (mention paths with `/`), once each. O(files * depth). */
 function foldersOf(files) {
   const found = new Set();
   for (const file of files) {
     const parts = file.split('/');
     for (let i = 1; i < parts.length; i += 1) found.add(parts.slice(0, i).join('/'));
-    if (found.size >= MAX_INDEXED) break;
   }
   return [...found];
 }
@@ -59,4 +57,4 @@ function search(files, dirs, query, limit = MAX_RESULTS) {
   return out.slice(0, limit).map(({ path: p, dir }) => ({ path: p, dir }));
 }
 
-module.exports = { MAX_RESULTS, MAX_INDEXED, mentionPath, foldersOf, search };
+module.exports = { MAX_RESULTS, mentionPath, foldersOf, search };

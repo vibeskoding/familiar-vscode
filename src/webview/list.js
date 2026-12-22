@@ -25,8 +25,8 @@ class VirtualList {
    * for items; `onScroll(state)` gets `{ anchor, offset, stick }` shortly after the view moved; `onPin(item|undefined)` the prompt to
    * pin at the top; `onStick(boolean)`. `clock` and `frame` are test seams.
    */
-  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id), clock = () => performance.now() }) {
-    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, frame, delay, clearDelay, clock });
+  constructor({ scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle = () => undefined, frame = (fn) => requestAnimationFrame(fn), delay = (fn, ms) => setTimeout(fn, ms), clearDelay = (id) => clearTimeout(id), clock = () => performance.now() }) {
+    Object.assign(this, { scroller, spacer, rows, render, want, onScroll, onPin, onStick, settle, frame, delay, clearDelay, clock });
     this.n = 0;
     this.fen = new Fenwick([]);
     this.measured = new Uint8Array(0);
@@ -187,6 +187,7 @@ class VirtualList {
     const missing = [];
     let refocus;
     const keep = new Set();
+    const fresh = [];
     for (let i = first; i <= last; i += 1) {
       const entry = this.cache.get(i);
       let el = this.drawn.get(i);
@@ -195,6 +196,7 @@ class VirtualList {
           if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
           el = this.render(entry.item);
           el.__rev = entry.rev;
+          fresh.push(el);
           el.dataset.filled = '1';
           if (entry.enter) el.classList.add('mo-enter');
           if (entry.fx) play(el, entry.fx);
@@ -221,6 +223,7 @@ class VirtualList {
       const target = this.drawn.get(refocus.index) && this.drawn.get(refocus.index).querySelector(refocus.selector);
       if (target) target.focus({ preventScroll: true });
     }
+    for (const el of fresh) this.settle(el);
     this.measure(order, first, firstVisible);
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;

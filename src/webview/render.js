@@ -20,7 +20,8 @@ const MORE_ROWS = 100;
 const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
 
 /** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
-const CLAMP_MIN_CHARS = 90;
+/** A message of more rendered lines than this starts collapsed to two (Q-24); one of 4 lines or fewer is never collapsed. */
+const COLLAPSE_ABOVE_LINES = 8;
 
 /** A template's `{name}` placeholders filled from `vars`. */
 const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
@@ -94,12 +95,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const used = new Set();
     const parts = textParts(text, item, used);
     const shown = text.trim() !== '';
-    const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
+    const bubble = h('div', { class: 'bubble', role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}` }, ...parts) : undefined,
-      long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
+      shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
   }
 
@@ -440,4 +440,4 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   return { render, clock, userActs };
 }
 
-module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };
+module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, COLLAPSE_ABOVE_LINES };

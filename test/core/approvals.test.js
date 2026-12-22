@@ -36,7 +36,7 @@ test('stateOf and needsYou: a waiting request wins over everything; none waiting
   assert.equal(approvals.describe(facts()).state, 'watching');
   assert.equal(approvals.describe(facts({ bypass: true })).state, 'watching');
   assert.equal(approvals.describe(facts({ covered: false })).state, 'off');
-  assert.deepEqual(approvals.describe(facts({ covered: false, terminals: 'off', keys: false })), { state: 'off', route: 'terminalsOff', keys: false, attachable: false });
+  assert.deepEqual(approvals.describe(facts({ covered: false, terminals: 'off', keys: false })), { state: 'off', route: 'terminalsOff', keys: false, attachable: false, all: 'off', terminals: 'off' });
   assert.equal(approvals.describe(facts({ keys: undefined })).keys, false, 'only a real true counts');
 });
 
@@ -85,7 +85,7 @@ test('the words say what is true: the unsupported line names the real minimum CL
 
 test('fail closed: a window that cannot answer (no key, no spool) is never watching, whatever covers the session; a waiting request still shows', () => {
   for (const unavailable of ['nokey', 'nospool']) {
-    assert.deepEqual(approvals.describe(facts({ unavailable })), { state: 'off', route: unavailable, keys: true, attachable: false });
+    assert.deepEqual(approvals.describe(facts({ unavailable })), { state: 'off', route: unavailable, keys: true, attachable: false, all: 'off', terminals: 'on' });
     assert.equal(approvals.describe(facts({ unavailable, pending: 1 })).state, 'pending');
   }
   assert.equal(approvals.describe(facts({ unavailable: 'nokey', bypass: true })).route, 'bypass', 'a mode that asks for nothing has nothing to lose');
@@ -94,5 +94,25 @@ test('fail closed: a window that cannot answer (no key, no spool) is never watch
   for (const route of ['nokey', 'nospool']) {
     const view = logic.approvalsView({ state: 'off', route, keys: true });
     assert.deepEqual([view.watched, view.lines, view.actions], [false, [`card.appr.r.${route}`], []]);
+  }
+});
+
+test('watch all: the popover says which sessions are watched and offers the matching button; nothing without the host\'s word', () => {
+  const view = (all, over = {}) => logic.approvalsView({ state: 'off', route: 'elsewhere', keys: true, attachable: false, terminals: 'on', all, ...over });
+  const types = (v) => (v.watch || []).map((b) => b.label);
+  assert.deepEqual(view('off').lines.slice(1), ['card.appr.all.editor', 'card.appr.all.what']);
+  assert.equal(view('off', { terminals: 'off' }).lines[1], 'card.appr.all.familiar');
+  assert.deepEqual(types(view('off')), ['card.appr.watchAll']);
+  assert.deepEqual([view('on').lines[1], types(view('on'))], ['card.appr.all.on', ['card.appr.stopAll']]);
+  assert.deepEqual(types(view('stale')), ['card.appr.renewAll', 'card.appr.stopAll']);
+  assert.deepEqual(types(view('disabled')), ['card.appr.stopAll']);
+  for (const all of ['link', 'unreadable']) assert.deepEqual([view(all).lines[1], types(view(all))], ['card.appr.all.blocked', []]);
+  assert.deepEqual(types(view('unsupported')), []);
+  assert.deepEqual(view('on', { route: 'nokey' }).lines, ['card.appr.r.nokey'], 'a window that cannot answer makes no claim of scope');
+  assert.equal(view(undefined).watch, undefined);
+  assert.equal(logic.approvalsOf({ state: 'off', route: 'elsewhere', keys: true, all: 'bogus' }).all, undefined);
+  assert.deepEqual(protocol.OUTBOUND['card.approvals'].all.enum, approvals.ALL_STATES);
+  for (const key of ['card.appr.all.on', 'card.appr.all.editor', 'card.appr.all.familiar', 'card.appr.all.what', 'card.appr.watchAll', 'card.appr.stopAll', 'card.appr.renewAll', 'card.appr.all.stale', 'card.appr.all.disabled', 'card.appr.all.blocked']) {
+    assert.ok(cardCopy.WEBVIEW_KEYS.includes(key), key);
   }
 });

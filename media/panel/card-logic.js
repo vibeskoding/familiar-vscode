@@ -60,13 +60,39 @@
   }
 
   const APPROVAL_STATES = ['watching', 'off', 'pending'];
+
+  const ALL_STATES = ['on', 'off', 'stale', 'unsafe', 'disabled', 'link', 'unreadable', 'unsupported'];
   const APPROVAL_ROUTES = ['hook', 'bypass', 'nokey', 'nospool', 'terminalsOff', 'terminalsUnsupported', 'elsewhere'];
   const WATCHED_ROUTES = ['hook', 'bypass'];
 
   /** `value` as the `{ state, route, keys }` of a `card.approvals` message, or null when it has another shape. */
   function approvalsOf(value) {
     if (value === null || typeof value !== 'object' || !APPROVAL_STATES.includes(value.state) || !APPROVAL_ROUTES.includes(value.route) || typeof value.keys !== 'boolean') return null;
-    return { state: value.state, route: value.route, keys: value.keys, attachable: value.attachable === true };
+    const watch = ALL_STATES.includes(value.all) ? { all: value.all, terminals: value.terminals === 'on' ? 'on' : 'off' } : {};
+    return { state: value.state, route: value.route, keys: value.keys, attachable: value.attachable === true, ...watch };
+  }
+
+  /**
+   * Which sessions are watched, and the buttons of "watch all sessions" (kept apart from the one next step of this session). `lines` are the copy keys
+   * of the popover's sentences (the scope, and what the button would add), `buttons` what the page can post (turning it on only opens the host's
+   * question). O(1).
+   */
+  function watchView(s) {
+    const watch = { type: 'approvals.watchAll', label: 'card.appr.watchAll' };
+    const renew = { type: 'approvals.watchAll', label: 'card.appr.renewAll' };
+    const stop = { type: 'approvals.stopAll', label: 'card.appr.stopAll' };
+    // A window that cannot answer anything says so in the reason above; a claim about scope would contradict it.
+    const silent = s.route === 'nokey' || s.route === 'nospool';
+    const view = (scope, buttons, more = []) => ({ lines: [...(scope && !silent ? [`card.appr.all.${scope}`] : []), ...more], buttons });
+    // A message without `all` offers nothing (the host always sends it).
+    if (s.all === undefined || s.all === 'unsupported') return view(null, []);
+    if (s.all === 'on') return view('on', [stop]);
+    if (s.all === 'stale') return view('stale', [renew, stop]);
+    if (s.all === 'disabled') return view('disabled', [stop]);
+    // Said even when this window cannot answer: it is about the machine, not the scope.
+    if (s.all === 'unsafe') return { lines: ['card.appr.all.unsafe'], buttons: [stop] };
+    if (s.all === 'link' || s.all === 'unreadable') return view('blocked', []);
+    return view(s.terminals === 'on' ? 'editor' : 'familiar', [watch], ['card.appr.all.what']);
   }
 
   /**
@@ -78,7 +104,8 @@
    */
   function approvalsView(s) {
     const watched = WATCHED_ROUTES.includes(s.route);
-    const view = (lines, action) => ({ name: `card.appr.${s.state}`, watched, lines, actions: action ? [action] : [] });
+    const all = watchView(s);
+    const view = (lines, action) => ({ name: `card.appr.${s.state}`, watched, lines: [...lines, ...all.lines], actions: action ? [action] : [], ...(all.buttons.length ? { watch: all.buttons } : {}) });
     if (s.route === 'bypass') return view(['card.notice.bypass']);
     if (s.state === 'pending') return view(['card.appr.s.pending']);
     if (watched) {

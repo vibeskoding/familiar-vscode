@@ -256,13 +256,61 @@ async function writeOnce({ configDir, key, value }) {
 
 /** One write at a time per settings file in this process (the toggle and another caller in two panels), so the second reads what the first wrote. */
 const queues = new Map();
-function write(options) {
+function queued(options, task) {
   const file = path.join(String(options && options.configDir), FILE);
-  const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(options));
+  const run = (queues.get(file) || Promise.resolve()).then(task);
   const tail = run.catch(() => undefined);
   queues.set(file, tail);
   tail.then(() => { if (queues.get(file) === tail) queues.delete(file); });
   return run;
 }
+const write = (options) => queued(options, () => writeNow(options));
 
-module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, boundedText, read, write };
+/** One try of `rewrite`: see there. */
+async function rewriteOnce({ configDir, change, backup }) {
+  const file = await targetOf(path.join(configDir, FILE), configDir);
+  if (!file) return { ok: false, reason: 'link' };
+  let text;
+  let mode = FILE_MODE;
+  try {
+    text = await boundedText(file);
+    mode = (await fs.promises.stat(file)).mode & 0o777;
+  } catch (err) {
+    if (err.code === 'ETOOBIG' || err.code === 'ENOTFILE') return { ok: false, reason: 'parse' };
+    if (err.code !== 'ENOENT') return { ok: false, reason: 'write' };
+  }
+  const next = change(text, file);
+  if (next.reason) return { ok: false, reason: next.reason };
+  if (next.out === undefined) return { ok: true, changed: false, file };
+  try {
+    const saved = text === undefined ? undefined : await backup(text);
+    if (next.out === null) {
+      if (!await unchanged(file, text)) return { ok: false, reason: 'changed' };
+      await fs.promises.unlink(file);
+    } else {
+      await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      if (!await replace(file, next.out, mode, text)) return { ok: false, reason: 'changed' };
+    }
+    return { ok: true, changed: true, file, backup: saved };
+  } catch {
+    return { ok: false, reason: 'write' };
+  }
+}
+
+/**
+ * Change the whole user settings file under the rules of `write` (same link rule, bounds, atomic replace, compare before the rename, one writer at a
+ * time). `change(text, file)` (text undefined: no file) returns `{ out }` (the new text, null to remove the file, undefined to leave it) or
+ * `{ reason }` to refuse. `backup(text)` saves the old bytes before any change and resolves where. Resolves `{ ok, changed, file, backup }` or `{ ok: false, reason }`.
+ */
+function rewrite(options) {
+  return queued(options, async () => {
+    let result;
+    for (let i = 0; i < MAX_TRIES; i += 1) {
+      result = await rewriteOnce(options);
+      if (result.reason !== 'changed') return result;
+    }
+    return result;
+  });
+}
+
+module.exports = { READ_KEYS, WRITE_KEYS, CACHE_TTLS, MAX_BYTES, boundedText, targetOf, indentOf, read, write, rewrite };

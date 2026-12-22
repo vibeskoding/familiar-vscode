@@ -22,7 +22,9 @@
 }
 
 .data-table {
+  margin-inline: auto;
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 
 .data-table th,
@@ -34,6 +36,38 @@
   text-align: start;
   white-space: pre;
   box-sizing: content-box;
+}
+
+.data-table .align-center {
+  text-align: center;
+}
+
+.data-table .align-right {
+  text-align: end;
+}
+
+/* A table drawn whole wraps to the box; `snug` and `squeeze` are the steps of table-fit.js before the box scrolls. */
+.data-scroll.wraps {
+  white-space: normal;
+}
+
+.data-scroll.wraps :is(th, td) {
+  box-sizing: border-box;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+
+.data-scroll.wraps .long,
+.data-view.squeeze .data-scroll.wraps :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.data-view.snug .data-scroll.wraps :is(th, td) {
+  padding-inline: 0.5ch;
+}
+
+.data-view.squeeze .data-scroll.wraps :is(th, td) {
+  min-width: var(--familiar-tx-cell-min-width);
 }
 
 .data-table th {

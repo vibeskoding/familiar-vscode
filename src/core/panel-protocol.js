@@ -121,7 +121,8 @@ const HISTORY_ROW = Object.freeze({
 });
 /** Up-arrow recall: a page of the user's earlier messages (text only, newest first) the host sends on request, and the changed tail it sends live. */
 const RECALL_MAX = 10000000;
-const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string: 67108864 } });
+const RECALL_FILE = Object.freeze({ kind: { enum: ['image', 'file'] }, name: { string: 4096 }, token: { optional: { int: [1, 1e9] } }, gone: { optional: 'boolean' } });
+const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string: 67108864 }, files: { optional: { array: { shape: RECALL_FILE }, max: 1000 } } });
 const RECALL_PAGE_MAX = 500;
 
 // ---- E3 ----

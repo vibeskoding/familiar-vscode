@@ -240,15 +240,15 @@ test('tables: columns follow their content, no column is narrower than its longe
   }
 });
 
-test('tables: a table wider than the column scrolls inside its own box and the transcript never scrolls sideways', { skip }, async () => {
+test('tables: long chips wrap before anything scrolls and the transcript never scrolls sideways', { skip }, async () => {
   for (const width of [900, 400, 320]) {
     const page = await open(width, 'vscode-light', TABLES);
     try {
       const m = await page.evaluate(TABLE_MEASURE);
       const wide = m.tables[1];
       assert.equal(wide.boxOverflowX, 'auto');
-      if (width <= 400) assert.ok(wide.boxScroll > wide.boxClient + 20, `the wide table scrolls in its box (${wide.boxScroll} > ${wide.boxClient}) at ${width}`);
-      assert.equal(wide.cellOverflow, 0, 'a chip is never broken or cut: the box scrolls instead');
+      assert.ok(wide.boxScroll <= wide.boxClient, `the chips wrap, so the box does not scroll (${wide.boxScroll} > ${wide.boxClient}) at ${width}`);
+      assert.equal(wide.cellOverflow, 0, 'no chip is cut or overflows its cell');
       assert.ok(m.page.scroll <= m.page.client, `the transcript has no sideways scroll at ${width} (${m.page.scroll} > ${m.page.client})`);
     } finally {
       await page.close();
@@ -275,7 +275,7 @@ test('tables: border, fill and header weight come from the tokens, in dark and l
 test('tables: a table is as wide as its content needs and never wider than the column', { skip }, async () => {
   const page = await open(900, 'vscode-light', '| a | b |\n|---|---|\n| 1 | two words |\n');
   try {
-    const m = await page.evaluate(`(() => { const t = [...document.querySelectorAll('.md')].pop().querySelector('.table table'); return { table: t.getBoundingClientRect().width, col: t.closest('.table').getBoundingClientRect().width }; })()`);
+    const m = await page.evaluate(`(() => { const t = [...document.querySelectorAll('.md')].pop().querySelector('.table table'); return { table: t.getBoundingClientRect().width, col: t.closest('.md').getBoundingClientRect().width }; })()`);
     assert.ok(m.table < m.col / 2, `a small table shrinks to its content (${m.table} of ${m.col})`);
   } finally {
     await page.close();
@@ -344,7 +344,7 @@ test('tables: the copy button sits inside the box, never touches the next paragr
   }
 });
 
-test('tables: the copy button never covers table text, in a narrow column (own strip above) or a wide one', { skip }, async () => {
+test('tables: the copy button never covers table text: it has its own strip above the table', { skip }, async () => {
   for (const width of [320, 400, 639, 900]) {
     const page = await open(width, 'vscode-light', IDS);
     try {
@@ -364,7 +364,7 @@ test('tables: the copy button never covers table text, in a narrow column (own s
       })()`);
       assert.deepEqual(m.hits, [], `the button covers no cell text at ${width}`);
       assert.equal(m.opacity, '1');
-      if (width < 640) assert.ok(m.aboveTable, `in its own strip above the table at ${width}`);
+      assert.ok(m.aboveTable, `in its own strip above the table at ${width}`);
       assert.ok(m.page <= 0, `no sideways scroll at ${width}`);
     } finally {
       await page.close();

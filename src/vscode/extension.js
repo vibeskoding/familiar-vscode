@@ -36,6 +36,9 @@ const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
+const { SessionEvents, TYPES, REASONS } = require('../core/session-events');
+const { SessionWatch } = require('./session-watch');
+const watchAllSessions = require('./watch-all');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
@@ -98,14 +101,19 @@ function activate(context) {
   const registry = new windows.WindowRegistry(path.join(context.globalStorageUri.fsPath, 'windows.json'));
   const agents = new AgentsSource(claudePath, { table, configDir: host.configDir(), windows: () => registry.others(process.pid) });
   const projectsSource = new projects.ProjectsSource({ configDir: host.configDir() });
+  // The one session-change event (core/session-events.js): every action and every outside change is heard by every surface.
+  const sessionEvents = new SessionEvents();
   const runClaude = async (args, cwd) => {
     try {
       const out = await host.run(claudePath(), args, { cwd });
       health.observe();
+      if (args[0] === 'rm') sessionEvents.jobRemoved(args[1]);
       return out;
     } catch (e) {
       health.observe(e);
       throw e;
+    } finally {
+      sessionEvents.changed();
     }
   };
   /**
@@ -193,7 +201,12 @@ function activate(context) {
       cwd, args, run: runClaude, list: () => agents.list({ maxAgeMs: 0 }), isDirectory: host.isDirectoryWithin, sleep: (ms) => life.sleep(ms), isCancelled,
     }),
   };
+  const sessionWatch = new SessionWatch({
+    events: sessionEvents, life, configDir: host.configDir(), list: () => agents.list({ maxAgeMs: 0 }),
+    sessionOfJob: (jobId) => (data.sessions.find((s) => s.id === jobId) || {}).sessionId,
+  });
   const panels = new ChatPanels({
+    sessionEvents, goneReason: (state) => sessionWatch.goneReason(state),
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
@@ -207,6 +220,7 @@ function activate(context) {
     iconOf: (row) => data.statusIcon(model.iconNameOf(row, { folders: folders(), archived: row.kind === 'background' && data.archived(row, store.get()) })),
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
+  const watch = watchAllSessions.register({ context, cfg, panels, life, configDir: host.configDir() });
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -225,6 +239,7 @@ function activate(context) {
   const redraw = () => {
     Object.values(providers).forEach((p) => p.changed());
     panels.sync();
+    sessionPicker.refresh().catch(() => undefined);
   };
   const anyVisible = () => Object.values(views).some((v) => v.visible);
   // The project scan feeds Projects and Search, so it runs only while one of those two is on screen.
@@ -352,6 +367,8 @@ function activate(context) {
     redraw,
     describe: cliMessage,
     status,
+    events: sessionEvents,
+    queuedOf: (sessionId) => panels.queuedCount(sessionId),
     windowMs: restoreWindowMs(process.env, { allowEnv: context.extensionMode !== vscode.ExtensionMode.Production }),
   });
   /** Any use of a session cancels its waiting Dismiss: the one hook, called where the work happens. */
@@ -537,7 +554,12 @@ function activate(context) {
       return undefined;
     }
     const chosen = await vscode.window.showQuickPick(items, { placeHolder: 'Session' });
-    return chosen && chosen.s;
+    if (!chosen) return undefined;
+    // The list was made when the pick opened: a session deleted or dismissed since is not acted on.
+    const key = model.keyOf(chosen.s);
+    const current = data.visible().find((s) => model.keyOf(s) === key);
+    if (!current) notify.info(`"${model.labelOf(chosen.s)}" is no longer listed.`);
+    return current;
   };
 
   const act = async (args, cwd, done) => {
@@ -671,7 +693,12 @@ function activate(context) {
     confirm,
     stopJob,
     refresh: refreshEverything,
-    forget: (s) => store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; }),
+    queuedOf: (sessionId) => panels.queuedCount(sessionId),
+    // Called once a session's files have moved to the trash, by every delete.
+    forget: (s) => {
+      sessionEvents.gone(s.sessionId, REASONS.deleted, { purge: true });
+      return store.update((st) => { const k = model.keyOf(s); delete st.assign[k]; delete st.archived[k]; delete st.unarchivedAt[k]; });
+    },
   });
 
   const moving = new Moving({
@@ -680,6 +707,7 @@ function activate(context) {
   });
 
   const groupActions = new GroupActions({
+    events: sessionEvents, queuedOf: (sessionId) => panels.queuedCount(sessionId),
     confirm, runJob, stopJob, store, isArchived: (s, snapshot) => data.archived(s, snapshot), deletion, moving, refresh: refreshEverything,
   });
 
@@ -791,7 +819,7 @@ function activate(context) {
     } catch (e) {
       notify.warn(`"${model.labelOf(s)}" was not killed: ${cliMessage(e)}`);
     }
-    tick();
+    sessionEvents.changed();
   };
 
   // ---------- commands ----------
@@ -971,6 +999,7 @@ function activate(context) {
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
     ...terminal.commands,
+    ...watch.commands,
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.reportIssue': () => reporter.show(),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
@@ -1002,9 +1031,19 @@ function activate(context) {
       probe.start().then(() => terminal.apply());
     }
     terminal.onConfigChanged(e);
+    watch.onConfigChanged(e);
     if (e.affectsConfiguration(`familiar.${REPORT_SETTING}`)) reporter.apply();
     if (e.affectsConfiguration('familiar')) refreshAll();
   };
+
+  /** Read every list again after a change: the agents list, and the saved conversations when a view or a chat tab shows them. */
+  const onSessionEvent = (event) => {
+    if (event.type === TYPES.jobRemoved) return;
+    forceFresh = true;
+    tick();
+    if (projectsWanted() || panels.size) projectsLoop.trigger();
+  };
+  context.subscriptions.push(sessionEvents.subscribe(onSessionEvent), ...sessionWatch.start());
 
   // The commands the user runs are the steps of a problem report; reporting itself is not one.
   const stepped = (id, fn) => (...args) => {

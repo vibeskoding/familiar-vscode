@@ -28,6 +28,14 @@ class Transcript {
     return uuid;
   }
 
+  /** A message the CLI took mid-turn: a `queued_command` attachment, in the CLI's key order (`attachment` before `type`, which the index reads). */
+  midTurn(prompt, opts) {
+    this.add('attachment', { attachment: { type: 'queued_command', commandMode: 'prompt', prompt, origin: { kind: 'human' } } }, opts);
+    const { type, ...rest } = JSON.parse(this.lines.pop());
+    this.lines.push(JSON.stringify({ ...rest, type }));
+    return rest.uuid;
+  }
+
   user(text, opts) {
     return this.add('user', { message: { role: 'user', content: text } }, opts);
   }

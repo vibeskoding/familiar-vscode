@@ -143,8 +143,9 @@ const SIZES = Object.freeze({
   'tx-table-radius': '7px',
   'tx-code-radius': '8px',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
-  'tx-table-copy-inset': '1.5px',
   'tx-cell-pad-y': '4px',
+  'tx-cell-min-width': '3ch',
+  'tx-cell-path-width': '20ch',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
   // in a paragraph, a list and a table cell alike.
   'tx-cell-chip-pad-x': '2px',
@@ -557,6 +558,7 @@ const FIXED = Object.freeze({
     'agt-tree': '#414243',
     'agt-divider': '#2E2F30',
     'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
+    'cmp-pie': '#8B6CF0',
     'agt-idle': '#8B6CF0',
     'agt-running': '#F27B21',
     'agt-input': '#EBC000',
@@ -604,8 +606,13 @@ const FIXED = Object.freeze({
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
+    'cmp-pie': '#6A45D9',
     'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
   }),
+  // High contrast keeps the theme variables, except the context pie, which is the idle purple there too (docs/status-icons.md: High Contrast uses
+  // the dark value, High Contrast Light the light one).
+  'body.vscode-high-contrast:not(.vscode-high-contrast-light)': Object.freeze({ 'cmp-pie': '#8B6CF0' }),
+  'body.vscode-high-contrast-light': Object.freeze({ 'cmp-pie': '#6A45D9' }),
 });
 
 const PREFIX = '--familiar-';

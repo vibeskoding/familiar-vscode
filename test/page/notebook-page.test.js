@@ -42,12 +42,12 @@ for (const theme of ['dark', 'light', 'high-contrast']) {
       await page.waitFor("document.querySelector('figure.rnd[data-format=\"notebook\"]')", { what: 'the box' });
       assert.equal(await page.evaluate("document.querySelector('figure.rnd').dataset.view"), 'source');
       await page.evaluate("document.querySelector('.rnd-toggle').click(), true");
-      await page.waitFor("document.querySelectorAll('.nb img.nb-image').length === 2 && document.querySelector('.nb .nb-stderr span')", { what: 'the cells' });
-      await page.waitFor("[...document.querySelectorAll('.nb img')].every((i) => i.complete)", { what: 'the images' });
+      await page.waitFor("document.querySelectorAll('.nbk img.nb-image').length === 2 && document.querySelector('.nbk .nb-stderr span')", { what: 'the cells' });
+      await page.waitFor("[...document.querySelectorAll('.nbk img')].every((i) => i.complete)", { what: 'the images' });
       await page.evaluate("document.getElementById('tx-scroller').scrollTop = 0, true");
       await page.frames();
       await shot('notebook');
-      const m = await page.evaluate(`(() => { const nb = document.querySelector('.nb'); return {
+      const m = await page.evaluate(`(() => { const nb = document.querySelector('.nbk'); return {
         bad: nb.querySelectorAll('script, iframe, img:not(.nb-image), img[src^="http"], figure.rnd').length,
         math: nb.querySelectorAll('math').length, widths: [...nb.querySelectorAll('img')].map((i) => i.naturalWidth),
         labels: [...nb.querySelectorAll('.nb-cell')].map((c) => c.getAttribute('aria-label')), text: nb.textContent }; })()`);

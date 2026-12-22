@@ -1,18 +1,17 @@
 'use strict';
 // The design tokens of the Agents popup (no `vscode` import), merged into the one `:root` block by panel-tokens.js. Measured values of contract
-// layout section 19 (LC-320 to LC-336, owner captures S28 to S38, sampled 2026-12-22): a dialog 520 wide (the transcript view 1000), top 8.3 below
-// the header, bottom limit 8.3 above the panel bottom, radius 7; title 16 / 600 on a 24 pitch; rows two lines on a 19.5 pitch, 51 apart; the tree
+// layout section 19 (LC-320 to LC-336, owner captures S28 to S38, sampled 2026-12-22): a dialog 560 wide (the transcript view 1000), centred in the
+// panel and at most 70 % of its height (owner, 2026-12-23), radius 7; title 16 / 600 on a 24 pitch; rows two lines on a 19.5 pitch, 51 apart; the tree
 // line at 21.8, the dot centre at 39.7, the figures ending 43.6 from the right, the chevron centred 32.7 from it. The measured dark colours are
 // FIXED values in panel-tokens.js; every colour role here keeps a theme variable as its fallback for the other theme kinds.
 // The list is one line per row (owner, 2026-12-22), and a mark says the state by colour alone, with the owner-locked status colours of
 // docs/status-icons.md (fixed per theme kind in panel-tokens.js; agents.test.js keeps them equal to the sidebar's).
 const SIZES = Object.freeze({
   // Frame (LC-320, LC-322, LC-333).
-  'agt-width': '520px',
+  'agt-width': '560px',
   'agt-width-wide': '1000px',
   'agt-margin': '32px',
-  'agt-margin-narrow': '16px',
-  'agt-gap-edge': '8.3px',
+  'agt-max-height': '70%',
   'agt-radius': '7px',
   'agt-layer': '10',
   'agt-backdrop-alpha': '50%',

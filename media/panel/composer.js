@@ -31,8 +31,6 @@
   const SLIDER_WIDTH = 76;
   const SLIDER_EDGE = 9;
   const SLIDER_PITCH_FIVE = 14;
-  /** Circumference of the ring (radius 7.5): the dash that draws it. */
-  const RING_LENGTH = 47.12;
   const GLYPH = 16;
   /** Thumbnail size in pixels: twice the chip's 24 x 21, for sharp edges on a dense screen. */
   const THUMB_W = 48;
@@ -183,6 +181,50 @@
     return `r${refSeed}${refCount}`;
   };
 
+  // A sent message taken up again (recall, or a pasted copy): its files come back as chips. The host names each by the page's `ref`; a send
+  // waits for that like for a pasted picture. A file that is gone is a chip that says so, and it is never sent.
+  let pasting = 0;
+
+  /** The chips of the files `files` of a reused message, under `ref`. */
+  const reusedChips = (files, ref) => files.map((f, k) => ({ kind: f.kind, name: f.token ? t('cmp.image', { n: f.token }) : f.name, token: f.token, ...(f.gone ? { gone: true } : { ref: `${ref}-${k}` }) }));
+
+  /** The chips of a recalled message; the host is asked for their files. */
+  function recalled(item) {
+    if (!item.files) return [];
+    const ref = newRef();
+    post('composer.reuse', { ref, i: item.i });
+    return reusedChips(item.files, ref).map((c) => ({ ...c, recalled: true }));
+  }
+
+  /** Recall replaces the box's chips: the files of a recalled message that leaves the box are released, so they do not come back after a send. */
+  function replaceChips(next) {
+    for (const chip of chips.filter((c) => c.recalled && !next.includes(c))) {
+      if (chip.id) post('composer.unattach', { id: chip.id });
+      else if (chip.ref) cancelled.add(chip.ref);
+    }
+    chips = next;
+  }
+
+  /** The host's answer: a recalled message's chips that are gone after all, or the text and chips of a paste, numbered after what the box holds. */
+  function onReused(msg) {
+    if (typeof msg.text !== 'string') {
+      const there = new Set(msg.chips.filter((c) => !c.gone).map((c) => c.ref));
+      for (const chip of chips.filter((c) => !c.id && c.ref && c.ref.startsWith(`${msg.ref}-`) && !there.has(c.ref))) Object.assign(chip, { gone: true, ref: undefined });
+    } else {
+      pasting -= 1;
+      const offset = nextToken() - 1;
+      const added = reusedChips(msg.chips.map((c) => ({ ...c, token: c.token && c.token + offset })), msg.ref);
+      chips = [...chips, ...added];
+      insertAtCaret(msg.text.replace(/\[Image #(\d+)\]/g, (whole, n) => `[Image #${Number(n) + offset}]`));
+    }
+    renderAll();
+    saveDraft();
+    if (sendWhenNamed && !pasting && chips.every((c) => c.id || c.gone)) send(sendWhenNamed);
+  }
+
+  /** A pasted copy of a message that names Familiar's own files is taken up as that message, not as text with paths. */
+  const OWN_MENTION = /(^|\n)@"?[^\n]*[\\/]attachments[\\/](paste-[0-9a-f]{16}\.|drop-[0-9a-f]{16}[\\/])/;
+
   /** The chips that count now: a chip with a token only while the token is in the text. */
   function visibleChips() {
     const present = new Set(logic.tokenNumbers(el.text.value));
@@ -191,6 +233,16 @@
 
   /** The number for the next picture: one more than any token the text or a chip holds, so a number is not used twice in one message. */
   const nextToken = () => 1 + Math.max(0, ...logic.tokenNumbers(el.text.value), ...chips.map((c) => c.token || 0));
+
+  /** Put `piece` in place of the selection. `insertText` keeps the box's own undo history. */
+  function insertAtCaret(piece) {
+    const { value, selectionStart: start, selectionEnd: end } = el.text;
+    el.text.focus();
+    if (document.execCommand && document.execCommand('insertText', false, piece)) return;
+    el.text.value = `${value.slice(0, start)}${piece}${value.slice(end)}`;
+    el.text.setSelectionRange(start + piece.length, start + piece.length);
+    onInput();
+  }
 
   /** Put the token of picture `n` at the caret. `insertText` keeps the box's own undo history (Undo takes the token out, Redo puts it back). */
   function putToken(n) {
@@ -230,6 +282,7 @@
     const label = t('cmp.chip.view');
     const open = h('button', { cls: 'cmp-view', attrs: { type: 'button', 'aria-label': label, title: label } }, [picture]);
     open.disabled = !chip.id;
+    if (chip.gone) open.title = t('cmp.chip.gone', { name: chip.name });
     open.addEventListener('click', () => {
       const ids = logic.tokenNumbers(el.text.value).map((n) => chips.find((c) => c.token === n)).filter((c) => c && c.id).map((c) => c.id);
       post('composer.view', { id: chip.id, ids: [...new Set(ids)] });
@@ -249,7 +302,10 @@
       const thumb = chip.kind === 'image' ? thumbs.get(chipKey(chip)) : undefined;
       const picture = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
       const visual = chip.kind === 'image' ? viewButton(chip, picture) : picture;
-      nodes.push(chipItem(visual, chip.token ? t('cmp.image', { n: chip.token }) : chip.name, t('cmp.chip.remove'), () => removeChip(chip)));
+      const label = chip.token ? t('cmp.image', { n: chip.token }) : chip.name;
+      const node = chipItem(visual, chip.gone ? t('cmp.chip.gone', { name: label }) : label, t('cmp.chip.remove'), () => removeChip(chip));
+      if (chip.gone) node.dataset.gone = 'true';
+      nodes.push(node);
     }
     el.chips.hidden = nodes.length === 0;
     el.chips.replaceChildren(...nodes);
@@ -337,7 +393,11 @@
     const label = session.compacting ? t('cmp.ctx.compacting') : t('cmp.ctx.aria', { pct: percent });
     el.ring.setAttribute('aria-label', label);
     el.ring.title = label;
-    el['ring-fill'].style.strokeDashoffset = String(RING_LENGTH * (1 - percent / 100));
+    const share = logic.pieShare(percent);
+    el['ring-fill'].style.strokeDashoffset = String(100 - share);
+    // The browser's length of the circle is approximate, so at both ends the dash leaves a hairline at 12 o'clock: empty hides the wedge, full drops the dash.
+    el['ring-fill'].style.visibility = share === 0 ? 'hidden' : '';
+    el['ring-fill'].style.strokeDasharray = share === 100 ? 'none' : '';
   }
 
   function renderFooterFacts() {
@@ -1166,7 +1226,11 @@
     // may not have been told yet that the session is live (it starts not live), and the key must not depend on that race.
     const leaving = isLeaveCommand(text);
     if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
-    if (shown.some((c) => !c.id)) {
+    if (shown.some((c) => c.gone)) {
+      notice(t('cmp.note.chip.gone'), 'error');
+      return;
+    }
+    if (pasting || shown.some((c) => !c.id)) {
       sendWhenNamed = { now, queue };
       return;
     }
@@ -1383,6 +1447,12 @@
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
     const files = pastedFiles(event.clipboardData);
+    if (!files.length && OWN_MENTION.test(pasted)) {
+      event.preventDefault();
+      pasting += 1;
+      post('composer.reuse', { ref: newRef(), text: pasted });
+      return;
+    }
     const pictures = files.filter((f) => f.type.startsWith('image/'));
     const take = pictures.length ? pictures : (pasted ? [] : files);
     if (!take.length) return;
@@ -1540,7 +1610,10 @@
       }
       renderAll();
       saveDraft();
-      if (sendWhenNamed && chips.every((c) => c.id)) send(sendWhenNamed);
+      if (sendWhenNamed && !pasting && chips.every((c) => c.id || c.gone)) send(sendWhenNamed);
+    },
+    'composer.reused': (msg) => {
+      if (Array.isArray(msg.chips)) onReused(msg);
     },
     'composer.context': (msg) => {
       const next = isObject(msg.context) ? msg.context : null;
@@ -1635,7 +1708,7 @@
   // ---------- wiring ----------
 
   const recall = window.familiarComposerRecall
-    ? window.familiarComposerRecall.mount({ shared, box: el.text, chips: { get: () => chips, set: (next) => { chips = next; } }, apply: onInput })
+    ? window.familiarComposerRecall.mount({ shared, box: el.text, chips: { get: () => chips, set: replaceChips }, apply: onInput, reuse: recalled })
     : undefined;
   el.text.addEventListener('input', onInput);
   el.text.addEventListener('keydown', onKeydown);

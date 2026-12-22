@@ -579,13 +579,14 @@
     if (isOpen) fillPop();
   }
 
-  /** The popover's paragraphs and its buttons (at most two); text only. */
+  /** The popover's paragraphs and its buttons (this session's next step, then "watch all sessions"); text only. */
   function fillPop() {
     const view = logic.approvalsView(approvals);
     const hadFocus = pop.contains(document.activeElement);
     refilling = true;
     popText.replaceChildren(...view.lines.map((key) => h('p', { cls: 'appr-line', text: t(key) })));
-    popActions.replaceChildren(...view.actions.map((action) => {
+    const buttons = [...view.actions, ...(view.watch || [])];
+    popActions.replaceChildren(...buttons.map((action) => {
       const control = h('button', { cls: 'crd-btn', text: t(action.label), attrs: { type: 'button' } });
       control.addEventListener('click', () => {
         closePop(true);
@@ -593,7 +594,7 @@
       });
       return control;
     }));
-    popActions.hidden = view.actions.length === 0;
+    popActions.hidden = buttons.length === 0;
     refilling = false;
     if (hadFocus && !pop.contains(document.activeElement)) focusPop();
   }

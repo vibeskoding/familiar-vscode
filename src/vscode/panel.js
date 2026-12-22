@@ -51,6 +51,8 @@ const { PreviewPanel } = require('./panel-preview');
 const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
+const { findTab } = require('./panel-changes');
+const { SessionEvents, TYPES } = require('../core/session-events');
 const { PANEL_MESSAGES: REPORT_MESSAGES } = require('./report');
 
 const VIEW_TYPE = 'familiar.panel';
@@ -105,8 +107,12 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs, sessionEvents = new SessionEvents(), goneReason }) {
     this.context = context;
+    this.sessionEvents = sessionEvents;
+    this.goneReason = goneReason;
+    /** The tabs a dismiss closed (session id to tab state), so that its undo brings them back. */
+    this.dismissed = new Map();
     this.life = life;
     this.data = data;
     this.folders = folders;
@@ -142,10 +148,12 @@ class ChatPanels {
       },
     });
     // The preview tab: a block of a reply, or a file a transcript names when a format draws it.
-    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile });
+    this.preview = new PreviewPanel({ extensionPath: context.extensionPath, openEditor: openFile, goneReason: async (sessionId) => this.goneReason && this.goneReason({ sessionId }) });
+    const attachmentsDir = context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined;
     this.transcripts = new Transcripts({
       stream: this.stream,
       images: this.images,
+      attachmentsDir,
       preview: this.preview,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
@@ -240,7 +248,7 @@ class ChatPanels {
       agentsCount: (entry) => this.agentsPanes.count(entry),
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, rowsOf: (wanted) => this.rowsOf(wanted), fire: (e) => this.events.fire(e), syncControls: (entry) => this.syncControls(entry), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), claimsDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'auto-compact') : undefined, autoCompactOn: () => vscode.workspace.getConfiguration('familiar').get('autoCompact') !== false, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
-      storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
+      storageDir: attachmentsDir,
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
@@ -288,8 +296,8 @@ class ChatPanels {
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
-    // Pasted files stay while their session exists (a sent message names them); only old files of sessions that are gone are removed (30 days).
-    this.composer.sweep((id) => (this.rowsOf(new Set([id])).get(id) || []).length > 0).catch(NOOP);
+    // Pasted files stay while a transcript can show them; only old files that no session names are removed (30 days).
+    this.composer.sweep().catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
       ...this.diffs.register(),
@@ -298,6 +306,7 @@ class ChatPanels {
       this.events,
       this.stream,
       vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('familiar.streaming')) this.stream.syncAll(); }),
+      this.sessionEvents.subscribe((event) => this.onSessionEvent(event)),
       // ---- E3 ----
     ];
   }
@@ -455,11 +464,84 @@ class ChatPanels {
       const entry = this.attach(panel, state);
       // The start of a new session ran in the window that was reloaded: nothing will attach it, so the tab offers Retry.
       if (state.draftId && !state.sessionId) entry.startError = panelCopy.copy('new.err.interrupted');
+      if (state.sessionId) this.closeIfGone(entry).catch(NOOP);
     } catch (e) {
       panel.dispose();
       console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
+  }
+
+  // ---------- the session-change event ----------
+
+  onSessionEvent(event) {
+    if (event.type === TYPES.gone) this.sessionGone(event);
+    else if (event.type === TYPES.back) this.sessionBack(event.sessionId);
+    else if (event.type === TYPES.jobRemoved) this.forgetJob(event.jobId);
+  }
+
+  /** A restored tab whose session was deleted or dismissed while no window was looking closes as soon as that is known. */
+  async closeIfGone(entry) {
+    if (!this.goneReason) return;
+    const { sessionId } = entry.state;
+    const reason = await this.goneReason(entry.state);
+    if (reason && !entry.disposed && entry.state.sessionId === sessionId) this.sessionEvents.gone(sessionId, reason, { purge: true });
+  }
+
+  /** The session was deleted or dismissed: its tab, the viewers opened from it and its changes tab close; `purge` also discards what was held. */
+  sessionGone({ sessionId, purge }) {
+    const entry = this.entries.get(sessionId);
+    if (entry) {
+      if (!purge) this.dismissed.set(sessionId, entry.state);
+      if (entry.changesTitle) this.closeTab(findTab(entry.changesTitle));
+      entry.panel.dispose();
+    } else {
+      this.closeUnrevived(sessionId);
+    }
+    this.images.closeOf(sessionId);
+    this.preview.closeOf(sessionId);
+    if (!purge) return;
+    this.dismissed.delete(sessionId);
+    this.composer.queue.discard(sessionId);
+  }
+
+  /**
+   * A tab restored by a reload and not looked at since has no page and no entry yet, only its title: close it when that title is this session's
+   * and no open tab carries it too. (One that stays is checked when the editor restores it, `closeIfGone`.) O(tabs + rows).
+   */
+  closeUnrevived(sessionId) {
+    // Every listed row, a dismissed one included: the views hide it already, its title is still the tab's.
+    const rows = [...(this.data.sessions || []), ...(this.data.projects || [])].filter((r) => r && r.sessionId === sessionId);
+    if (!rows.length) return;
+    const title = panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session');
+    if ([...this.entries.values()].some((e) => e.state.title === title)) return;
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs || []).filter((t) => t.label === title && t.input && String(t.input.viewType).endsWith(VIEW_TYPE));
+    if (tabs.length === 1) this.closeTab(tabs[0]);
+  }
+
+  closeTab(tab) {
+    if (tab) Promise.resolve(vscode.window.tabGroups.close(tab)).catch(NOOP);
+  }
+
+  sessionBack(sessionId) {
+    const state = this.dismissed.get(sessionId);
+    this.dismissed.delete(sessionId);
+    if (state && !this.entries.has(sessionId)) this.create(state);
+  }
+
+  /** Familiar removed this job itself: a tab that carried it must not read its absence later as a dismiss. */
+  forgetJob(jobId) {
+    for (const entry of this.entries.values()) {
+      if (entry.state.jobId !== jobId) continue;
+      const { jobId: _removed, ...state } = entry.state;
+      entry.state = state;
+      this.post(entry, panelProtocol.message('state', { state }));
+    }
+  }
+
+  /** The messages still held for the chat tab of a session, for the delete and dismiss questions. */
+  queuedCount(sessionId) {
+    return this.composer.queue.countOf(sessionId);
   }
 
   /** The page again, with fresh addresses of its files: the Reload panel button of a page that could not load them. */

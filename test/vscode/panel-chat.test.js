@@ -136,7 +136,7 @@ test('recall: an empty chat answers an empty last page; a draft answers the same
   assert.deepEqual(draft.ofType('recall.page').map((p) => [p.items.length, p.end]), [[0, true]]);
 });
 
-test('recall tail: after the first page, a new message and a rewrite are sent as the changed tail; slash commands are entries; pictures and image marks are not', async () => {
+test('recall tail: after the first page, a new message and a rewrite are sent as the changed tail; slash commands are entries; a picture comes as its token and a chip', async () => {
   const c = new Transcript();
   c.user('one');
   c.text('reply');
@@ -146,9 +146,10 @@ test('recall tail: after the first page, a new message and a rewrite are sent as
   c.add('user', { message: { role: 'user', content: [{ type: 'text', text: 'see [Image #1]' }, { type: 'image', source: { type: 'base64', data: 'AAAA' } }] } });
   await t.grow();
   t.tick();
+  await t.entry.chat.tail;
   const tails = t.ofType('recall.tail');
   assert.equal(tails.length, 1);
-  assert.deepEqual(tails[0].items.map((m) => m.text), ['/model opus', 'see']);
+  assert.deepEqual(tails[0].items.map((m) => [m.text, m.files]), [['/model opus', undefined], ['see [Image #1]', [{ kind: 'image', name: 'image 1', token: 1 }]]]);
   assert.ok(tails[0].from <= tails[0].items[0].i);
 });
 

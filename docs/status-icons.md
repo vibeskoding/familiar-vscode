@@ -46,7 +46,7 @@ All shapes are small circles of the same outer diameter. In the 16 px icon box t
 | Inside fork | The same, with two breaks in the unfilled part of the ring |
 | Outside | A hollow ring |
 | Outside fork | A ring with two breaks |
-| Any, while running | A turning arc; it stands still under reduced motion |
+| Any, while running | A turning arc over a faint full circle, with the centre, diameter and stroke of the hollow ring; it stands still under reduced motion |
 
 ## States
 

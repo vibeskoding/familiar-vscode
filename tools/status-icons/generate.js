@@ -22,12 +22,13 @@ const CENTRE_Y = BOX / 2;
 const RING_WIDTH = 1.5;
 const CUT_WIDTH = 1.6;
 const BREAK_WIDTH = 1.6;
-const ARC_WIDTH = 2.6;
 // Angles in degrees, clockwise from 12 o'clock. The diagonal runs from upper left (315) to lower right (135).
 const DIAGONAL = [315, 135];
 const RING_BREAKS = [310, 130];
 const HALF_RING_BREAKS = [325, 118];
 const ARC = [290, 100];
+// The running mark's full circle, faint behind the arc, so that the eye centres it like the other glyphs (owner, 2026-12-23).
+const TRACK_OPACITY = 0.3;
 
 /** The point at `degrees` and `radius`, as `[x, y]` with two decimals. */
 function at(degrees, radius) {
@@ -60,11 +61,15 @@ const SHAPES = {
 
 const svg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${body}</svg>\n`;
 
-/** The spinning arc; it stands still for a user who prefers reduced motion. */
+/**
+ * The spinning arc over its faint full circle: the circle of the outline glyphs, same centre, diameter and stroke, turned about
+ * that centre. It stands still for a user who prefers reduced motion.
+ */
 function running(colour) {
-  const r = RADIUS - ARC_WIDTH / 2;
+  const r = RADIUS - RING_WIDTH / 2;
   const style = `<style>@keyframes t{to{transform:rotate(360deg)}}.a{transform-origin:${CENTRE_X}px ${CENTRE_Y}px;animation:t 1.5s steps(30) infinite}@media(prefers-reduced-motion:reduce){.a{animation:none}}</style>`;
-  return `${style}<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 0 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${ARC_WIDTH}"/>`;
+  const arc = `<path class="a" d="M${at(ARC[0], r).join(' ')}A${r} ${r} 0 0 1 ${at(ARC[1], r).join(' ')}" fill="none" stroke="${colour}" stroke-width="${RING_WIDTH}"/>`;
+  return `${style}${ring(colour, ` opacity="${TRACK_OPACITY}"`)}${arc}`;
 }
 
 /** `{ "<name>-<theme>.svg": text }` for every image. */

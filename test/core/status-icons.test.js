@@ -157,6 +157,19 @@ test('every glyph leaves 3 px to the tree guide on the box\'s first pixel, with 
   for (const [name, text] of Object.entries(images())) {
     const circles = [...text.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)"/g)];
     for (const c of circles) assert.deepEqual([Number(c[1]), Number(c[2])], [x, y], name);
-    if (!circles.length) assert.match(text, /transform-origin:9\.5px 8px/, `${name}: the arc turns about the same centre`);
+  }
+});
+
+test('the running mark is the outline circle: a faint track and an arc of the same centre, radius and stroke, turned about that centre', () => {
+  const [x, y] = [9.5, 8];
+  const made = images();
+  for (const theme of ['light', 'dark']) {
+    const text = made[`running-${theme}.svg`];
+    const [, radius, width] = /<circle cx="9\.5" cy="8" r="([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)" opacity="0\.3"/.exec(text);
+    assert.ok(made[`outside-idle-${theme}.svg`].includes(`r="${radius}" fill="none"`) && made[`outside-idle-${theme}.svg`].includes(`stroke-width="${width}"`), 'the outline glyph\'s circle');
+    const arc = /<path class="a" d="M([\d.]+) ([\d.]+)A([\d.]+) \3 0 0 1 ([\d.]+) ([\d.]+)" fill="none" stroke="#\w{6}" stroke-width="([\d.]+)"/.exec(text).slice(1).map(Number);
+    assert.deepEqual([arc[2], arc[5]], [Number(radius), Number(width)]);
+    for (const [px, py] of [[arc[0], arc[1]], [arc[3], arc[4]]]) assert.ok(Math.abs(Math.hypot(px - x, py - y) - radius) < 0.01, `${px},${py} on the circle`);
+    assert.match(text, /\.a\{transform-origin:9\.5px 8px;/);
   }
 });

@@ -9,7 +9,7 @@
   max-height: 24em;
   overflow: auto;
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-tx-small-size);
+  font-size: min(var(--familiar-tx-code-size), var(--familiar-editor-font-size));
   white-space: pre;
 }
 
@@ -105,6 +105,13 @@
   width: 2ch;
 }
 
-.data-key {
-  color: var(--familiar-muted);
+/* The source line, where a row starts one. Generated content, so it is never copied. */
+.data-line::before {
+  content: attr(data-n);
+  display: inline-block;
+  width: calc(var(--familiar-src-digits) * 1ch);
+  margin-inline-end: 2ch;
+  color: var(--familiar-line-number);
+  text-align: end;
+  user-select: none;
 }

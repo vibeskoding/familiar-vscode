@@ -56,7 +56,7 @@ function tableView(model, { t, resized }, { full = false } = {}) {
     cell.style.height = `${height}px`;
     return h('tr', { 'aria-hidden': 'true', class: 'data-space' }, cell);
   };
-  const cellClass = (tag, c, text) => [tag === 'th' ? 'align-center' : aligned[c], text.length > LONG_CELL ? 'long' : ''].filter(Boolean).join(' ') || undefined;
+  const cellClass = (tag, c, text) => [aligned[c], text.length > LONG_CELL ? 'long' : ''].filter(Boolean).join(' ') || undefined;
   const cells = (tag, values) => Array.from({ length: columns }, (_, c) => {
     const text = wraps ? values[c] || '' : oneLine(values[c]);
     return h(tag, { text, class: cellClass(tag, c, text) });

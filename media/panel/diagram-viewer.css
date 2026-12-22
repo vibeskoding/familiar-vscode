@@ -95,24 +95,49 @@ body.dgv {
   background: var(--familiar-dg-bg);
 }
 
-/* A drawn node is fitted to the width: its scrollbar has its room before it appears. */
-.dgv-stage:not(.dgv-picture, .dgv-centered) {
-  scrollbar-gutter: stable;
-}
-
 /* A picture is dragged; in a drawn node the pointer selects text. */
 .dgv-picture,
 .dgv-centered {
   cursor: grab;
 }
 
-/* A drawn node keeps its own width; a narrow one sits in the middle. */
+/* Drawn text, tables and trees start at the top left; only pictures are centred. */
 .prv-node {
   box-sizing: border-box;
-  width: fit-content;
   min-width: min-content;
-  margin-inline: auto;
   padding: var(--familiar-dgv-source-pad);
+  text-align: start;
+}
+
+.prv-node pre {
+  margin: 0;
+  font-family: var(--familiar-font-mono);
+  font-size: var(--familiar-editor-font-size);
+  line-height: var(--familiar-editor-line);
+}
+
+/* A table or a tree fills the tab and is its one scrolling box (its rows are drawn as they come into view). */
+.prv-node:has(> .data-view) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.prv-node > .data-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  padding-inline: 0;
+}
+
+.prv-node .data-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  font-size: var(--familiar-editor-font-size);
 }
 
 .dgv-stage.dragging {
@@ -152,5 +177,10 @@ body.dgv {
   overflow: auto;
   background: var(--familiar-code-bg);
   font-family: var(--familiar-font-mono);
-  tab-size: 4;
+  font-size: var(--familiar-editor-font-size);
+  line-height: var(--familiar-editor-line);
+}
+
+.dgv-source code {
+  font: inherit;
 }

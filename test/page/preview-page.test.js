@@ -33,7 +33,7 @@ function startPreviewServer() {
       }));
       return;
     }
-    const m = /^\/(dist\/webview|media\/panel)\/([A-Za-z0-9_.-]+)$/.exec(url.pathname);
+    const m = /^\/(dist\/webview|dist\/webview\/lang|media\/panel)\/([A-Za-z0-9_.-]+)$/.exec(url.pathname);
     const file = m && path.join(browser.REPO, m[1], m[2]);
     if (!file || !fs.existsSync(file)) {
       res.writeHead(404);
@@ -98,10 +98,10 @@ test('a diagram is drawn by the chat page\'s renderer, fitted, zoomed by buttons
     assert.deepEqual(posted, [{ type: 'ready' }]);
     await show();
     assert.match(await page.evaluate("document.querySelector('.dgv-stage img').src"), /^data:image\/svg\+xml/);
-    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].filter((b) => !b.hidden).map((b) => b.textContent)"), ['Zoom out', 'Zoom in', 'Fit', '100%', 'Show source', 'Copy source']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].filter((b) => !b.hidden).map((b) => b.textContent)"), ['Zoom out', 'Zoom in', 'Fit', 'Actual size', 'Show source', 'Copy source']);
     const fit = await widthOf(page);
     const room = await page.evaluate("document.querySelector('.dgv-stage').clientWidth - 32");
-    await press(page, '100%');
+    await press(page, 'Actual size');
     const natural = await widthOf(page);
     assert.ok(Math.abs(fit - Math.min(natural, room)) <= 2, `fitted, never above its natural size: ${fit} of ${natural} in ${room}`);
     await press(page, 'Zoom in');
@@ -126,7 +126,7 @@ test('Show source and back, Copy without a text of its own, and Open in editor o
     await press(page, 'Show source');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage').hidden"), true);
     assert.equal(await page.evaluate("document.querySelector('.dgv-source').textContent"), FLOW);
-    assert.equal(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].slice(0, 4).every((b) => b.disabled)"), true);
+    assert.equal(await page.evaluate("document.querySelector('.dgv-bar .dgv-group').hidden"), true, 'no zoom for text');
     await press(page, 'Show preview');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage').hidden"), false);
     await press(page, 'Copy source');
@@ -144,7 +144,7 @@ test('a live update redraws and keeps a chosen zoom; a broken source shows itsel
   const { page, post, show } = await open();
   try {
     await show();
-    await press(page, '100%');
+    await press(page, 'Actual size');
     await press(page, 'Zoom in');
     const before = await page.evaluate("document.querySelector('.dgv-stage img').src");
     await post(message({ source: `${FLOW}\n  C --> E[Done]` }));
@@ -205,7 +205,7 @@ test('hostile content: source-only types never render, and a hostile diagram run
     }
     await show({ id: 'h', source: 'flowchart LR\n A["<img src=https://evil.test/p.png onerror=window.__xss=3>"] --> B\n click A href "javascript:window.__xss=4"' });
     assert.equal(await page.evaluate("Object.keys(window).filter((k) => k.startsWith('__xss')).length"), 0);
-    assert.equal(await page.evaluate("document.querySelectorAll('.dgv-stage script, .dgv-stage a, .dgv-stage svg, .dgv-source *').length"), 0);
+    assert.equal(await page.evaluate("document.querySelectorAll('.dgv-stage script, .dgv-stage a, .dgv-stage svg, .dgv-source img, .dgv-source script, .dgv-source a, .dgv-source svg').length"), 0);
     assert.equal(await page.evaluate("performance.getEntriesByType('resource').filter((r) => !r.name.startsWith(location.origin) && !r.name.startsWith('data:')).length"), 0);
     await clean(page);
   } finally {
@@ -213,7 +213,7 @@ test('hostile content: source-only types never render, and a hostile diagram run
   }
 });
 
-test('a drawn node keeps its own width, is only made smaller to fit, is selected rather than dragged, runs its own actions and keeps the place on a live update', { skip }, async () => {
+test('a drawn node starts at the top left without zoom, runs its own actions and keeps the place on a live update', { skip }, async () => {
   // The preview script with one format that draws a node (no format of this branch does yet).
   const registry = `
     const format = { name: 'data', trust: 'inline', preview: { render: async (source) => {
@@ -250,24 +250,17 @@ test('a drawn node keeps its own width, is only made smaller to fit, is selected
     const rows = Array.from({ length: 80 }, (_, i) => `row ${i} ${'wide '.repeat(30)}`).join('\n');
     await post(message({ lang: 'csv', source: rows }));
     await page.waitFor("document.querySelector('.prv-node table')", { what: 'the node' });
-    const zoomOf = () => page.evaluate("Number(document.querySelector('.prv-node').style.zoom)");
-    assert.ok((await zoomOf()) < 1, 'made smaller to fit the width');
-    assert.equal(await page.evaluate("(() => { const s = document.querySelector('.dgv-stage'); return s.scrollWidth <= s.clientWidth + 1; })()"), true);
-    assert.equal(await page.evaluate("document.querySelector('.dgv-stage').classList.contains('dgv-picture')"), false);
-    await press(page, '100%');
+    const at = await page.evaluate("(() => { const s = document.querySelector('.dgv-stage').getBoundingClientRect(); const t = document.querySelector('.prv-node table').getBoundingClientRect(); return { x: t.left - s.left, y: t.top - s.top }; })()");
+    assert.ok(at.x <= 16 && at.y <= 16, `top left: ${JSON.stringify(at)}`);
+    assert.equal(await page.evaluate("document.querySelector('.prv-node').style.zoom"), '');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-bar .dgv-group').hidden"), true);
     await page.evaluate("document.querySelector('[data-act=data-more]').click(), true");
     assert.equal(await page.evaluate("document.querySelector('[data-act=data-more]').textContent"), 'all');
     await page.evaluate("document.querySelector('.dgv-stage').scrollTop = 200, true");
     await post(message({ lang: 'csv', source: `${rows}\nlast` }));
     await page.waitFor("document.querySelector('.prv-node').textContent.includes('last')", { what: 'the update' });
-    assert.equal(await zoomOf(), 1);
-    assert.equal(await page.evaluate("document.querySelector('.dgv-stage').scrollTop"), 200);
-    await press(page, 'Fit');
-    await page.evaluate("document.querySelector('.dgv-stage').scrollTop = 150, true");
-    await post(message({ lang: 'csv', source: `${rows}\nmore` }));
-    await page.waitFor("document.querySelector('.prv-node').textContent.includes('more')", { what: 'the second update' });
     await page.frames();
-    assert.equal(await page.evaluate("document.querySelector('.dgv-stage').scrollTop"), 150, 'a fitted node keeps the place too');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-stage').scrollTop"), 200);
   } finally {
     await page.close();
   }
@@ -310,6 +303,61 @@ test('the chat box asks for the preview panel, and a changed source of the block
       { type: 'preview.open', key: 'data:m1:0', lang: 'csv', source: 'a,b' },
       { type: 'preview.update', key: 'data:m1:0', source: 'a,b\n1,2' },
     ]);
+  } finally {
+    await page.close();
+  }
+});
+
+const SETTINGS = `{
+  "model": "opus",
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "sk-synthetic-not-a-real-token-000000",
+    "MAX_TOKENS": 4096
+  },
+  "note": "${'long '.repeat(60)}",
+  "permissions": { "allow": ["Bash(npm test)"] }
+}
+`;
+const settings = { lang: '', name: 'settings.json', file: '/w/settings.json', title: 'settings.json', source: SETTINGS };
+const style = (page, selector, prop) => page.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(prop)}]`);
+
+test('a JSON file: a tree that fills the tab, then a source view; both numbered, coloured, at the editor\'s size, with credentials hidden', { skip }, async () => {
+  const { page, post } = await open({ width: 900, height: 700 });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-editor-font-size', '12px'), true");
+    await post(message(settings));
+    await page.waitFor("document.querySelector('.data-line .hljs-string')", { what: 'the tree' });
+    await shot(page, 'json-tree');
+    const box = await page.evaluate("(() => { const s = document.querySelector('.dgv-stage').getBoundingClientRect(); const t = document.querySelector('.data-scroll').getBoundingClientRect(); return { x: t.left - s.left, y: t.top - s.top, width: t.width / s.width, height: t.height / s.height }; })()");
+    assert.ok(box.x <= 16 && box.y <= 16 && box.width > 0.9 && box.height > 0.9, JSON.stringify(box));
+    assert.equal(await style(page, '.data-scroll', 'fontSize'), '12px');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-bar .dgv-group').hidden"), true);
+    assert.notEqual(await style(page, '.data-line .hljs-string', 'color'), await style(page, '.data-line .hljs-attr', 'color'));
+    const tree = () => page.evaluate("document.querySelector('[role=tree]').textContent");
+    assert.doesNotMatch(await tree(), /synthetic/);
+    assert.match(await tree(), /4096/);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.data-line')].slice(0, 4).map((l) => l.dataset.n)"), ['1', '2', '3', '4']);
+    assert.equal(await page.evaluate("new Set([...document.querySelectorAll('.data-line')].map((l) => l.offsetHeight)).size"), 1, 'rows keep one height');
+    await page.evaluate("document.querySelector('.data-line .src-show').click(), true");
+    assert.match(await tree(), /synthetic/);
+
+    await press(page, 'Show source');
+    await page.waitFor("document.querySelector('.dgv-source .hljs-attr') && document.querySelectorAll('.dgv-source .src-ln').length === 9", { what: 'the numbered, coloured source' });
+    await shot(page, 'json-source');
+    const text = () => page.evaluate("document.querySelector('.dgv-source').textContent");
+    assert.doesNotMatch(await text(), /synthetic/);
+    assert.equal(await style(page, '.dgv-source code', 'fontSize'), '12px');
+    assert.equal(await page.evaluate("(() => { const s = document.querySelector('.dgv-source'); return s.scrollWidth <= s.clientWidth; })()"), true, 'long lines wrap');
+    const rows = await page.evaluate("(() => { const n = [...document.querySelectorAll('.src-ln')].map((e) => ({ top: e.getBoundingClientRect().top, n: e.dataset.n })); return { wrapped: n[7].top - n[6].top, one: n[6].top - n[5].top }; })()");
+    assert.ok(rows.wrapped > rows.one * 1.5, `the number after a wrapped line moves down: ${JSON.stringify(rows)}`);
+    const copied = await page.evaluate("(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.dgv-source code')); return s.toString(); })()");
+    assert.doesNotMatch(copied, /Show/);
+    assert.ok(copied.startsWith('{\n  "model"'), 'no line numbers in a copy');
+    await page.evaluate("document.querySelector('.dgv-source .src-show').click(), true");
+    assert.match(await text(), /sk-synthetic-not-a-real-token-000000/);
+    assert.equal(await text(), SETTINGS);
+    await press(page, 'Show tree');
+    await clean(page);
   } finally {
     await page.close();
   }

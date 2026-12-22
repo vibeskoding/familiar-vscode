@@ -7,6 +7,7 @@
 const { COPY: REPORT } = require('../../core/report-copy');
 const { h, markup } = require('../dom');
 const { svg: icon } = require('../../core/panel-icons');
+const { prepareSource, sourceWord } = require('../source-view');
 
 const MAX_ERROR_CHARS = 140;
 const IMAGE_DATA = /^data:image\//;
@@ -67,6 +68,11 @@ function createShell({ spec, trust = 'inline', env }) {
     const box = h('div', { class: classNames(prefix, 'box'), tabindex: '0', role, 'aria-label': t(strings.aria) });
     figure.classList.add('rnd');
     sourceEl.classList.add('rnd-source');
+    const code = sourceEl.querySelector('code');
+    if (code) {
+      prepareSource(code, source);
+      if (env.colour) env.colour(code, sourceWord(figure.dataset.kind, figure.dataset.lang));
+    }
     figure.prepend(h('div', { class: classNames(prefix, 'actions') }, toggle, expand, copy), status, box);
     figures.add(figure);
 

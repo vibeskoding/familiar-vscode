@@ -350,3 +350,24 @@ test('with the real input channel and a fake terminal: each held message is writ
     t.cleanup();
   }
 });
+
+test('a part that says the panel is not ready makes every message held, and they go out in order once it is', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    input.world.state = 'done';
+    await t.panels.composer.refresh(entry, { maxAgeMs: 0 });
+    let ready = false;
+    queue.notReady = () => !ready;
+    sendMsg(panel, 'early one', 'e1');
+    sendMsg(panel, 'early two', 'e2');
+    await waitFor(() => ids(panel).length === 2, 'both held');
+    assert.deepEqual(input.world.sends, []);
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends, [], 'not ready: the poll writes nothing');
+    ready = true;
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['early one'], 'exactly once, in order, one per turn');
+  } finally {
+    t.cleanup();
+  }
+});

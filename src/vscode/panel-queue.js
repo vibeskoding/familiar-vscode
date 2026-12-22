@@ -33,6 +33,8 @@ class PanelQueue {
     this.timers = timers;
     this.entries = new WeakMap();
     this.live = new Set();
+    /** A later part (the session opening) says a panel is not ready to be written to: messages sent then are held and go out, in order, once it is (the poll sends them). */
+    this.notReady = () => false;
   }
 
   /** The held state of one panel. */
@@ -116,7 +118,7 @@ class PanelQueue {
   async free(entry) {
     const { composer } = this;
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !composer.active || (composer.state(entry).facts || {}).readOnly) return false;
+    if (!sessionId || !composer.active || this.notReady(entry) || (composer.state(entry).facts || {}).readOnly) return false;
     const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
     return Boolean(row) && row.state !== 'working' && !isWaiting(row);
   }
@@ -208,7 +210,7 @@ class PanelQueue {
   shouldHold(entry, text) {
     const held = this.of(entry);
     if (isCommand(text)) return false;
-    if (held.queue.length) return true;
+    if (held.queue.length || this.notReady(entry)) return true;
     // The footer facts the page also sees: a send never waits for a listing (a CLI that hangs must not hold a message back). A turn that began after
     // the last read is written as typed, and the CLI queues it itself.
     return (this.composer.state(entry).facts || {}).working === true;

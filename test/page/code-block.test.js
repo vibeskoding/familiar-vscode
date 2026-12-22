@@ -160,10 +160,11 @@ for (const size of [2000, 20000, 200000]) {
       // Buffered: the long tasks of the load and the first draw count too.
       await page.evaluate(`(() => { window.__long = []; window.__drawn = performance.now(); new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push([Math.round(e.duration), e.startTime > window.__drawn ? 'colouring' : 'load']); }).observe({ type: 'longtask', buffered: true }); return true; })()`);
       const started = Date.now();
-      await page.waitFor("(() => { const c = document.querySelector('.code-body code'); return c.classList.contains('hljs') && (c.querySelector('.hl-piece') ? [...c.childNodes].every((n) => n.nodeType === 1) : Boolean(c.querySelector('.hljs-keyword'))); })()", { what: 'all coloured', ms: 60000 });
-      const got = await page.evaluate("(() => { const c = document.querySelector('.code-body code'); return { text: c.textContent, pieces: c.querySelectorAll('.hl-piece').length, long: window.__long, comments: [...c.querySelectorAll('.hljs-comment')].every((e) => e.textContent.startsWith('/')) }; })()");
-      // The transcript draws the first 200,000 characters of a message and offers the rest ("Show the full text"), so the fence line costs 6 of them.
-      assert.ok(code.startsWith(got.text) && got.text.length > size - 10, `the text is untouched: ${got.text.length} of ${code.length}`);
+      // A block over 40,000 characters is laid out in chunks (renderers/code), each coloured when it comes near the view; a smaller one is one
+      // element. So the reader goes to what is still plain.
+      await page.waitFor("(() => { const c = document.querySelector('.code-body code'); const chunks = c.querySelectorAll(':scope > .code-chunk'); const done = (e) => e.classList.contains('hljs') && (e.querySelector('.hl-piece') ? [...e.childNodes].every((n) => n.nodeType === 1) : Boolean(e.querySelector('.hljs-keyword'))); const left = [...(chunks.length ? chunks : [c])].find((e) => !done(e)); if (left) left.scrollIntoView({ block: 'center' }); return !left; })()", { what: 'all coloured', ms: 60000 });
+      const got = await page.evaluate("(() => { const c = document.querySelector('.code-body code'); return { text: c.textContent, pieces: c.querySelectorAll('.hl-piece, .code-chunk').length, long: window.__long, comments: [...c.querySelectorAll('.hljs-comment')].every((e) => e.textContent.startsWith('/')) }; })()");
+      assert.equal(got.text.trimEnd(), code, 'the text is whole and untouched');
       assert.equal(got.comments, true, 'no piece starts inside a comment');
       assert.ok(size < 20000 || got.pieces > 1, 'a long block is coloured in pieces');
       console.log(`# ${size} characters: ${got.pieces || 1} pieces, coloured in ${Date.now() - started} ms, long tasks [ms, phase] ${JSON.stringify(got.long)}`);

@@ -11,10 +11,21 @@ test.after(h.cleanup);
 const HOOKS = path.resolve('/ext/media/hook');
 const SPOOL = path.resolve('/store/spool/abc');
 
-test('hookCommand: sh on every system but Windows, node on Windows', () => {
+test('hookCommand: sh on every system but Windows, the editor\'s own program on Windows (never a bare node)', () => {
   assert.deepEqual(settings.hookCommand(HOOKS, 'linux'), { command: '/bin/sh', args: [path.join(HOOKS, 'familiar-hook.sh')] });
   assert.deepEqual(settings.hookCommand(HOOKS, 'darwin').command, '/bin/sh');
-  assert.deepEqual(settings.hookCommand(HOOKS, 'win32'), { command: 'node', args: [path.join(HOOKS, 'familiar-hook.js')] });
+  const exe = path.resolve('/apps/Code.exe');
+  assert.deepEqual(settings.hookCommand(HOOKS, 'win32', exe), { command: exe, args: [path.join(HOOKS, 'familiar-hook.js')] });
+  assert.equal(settings.hookCommand(HOOKS, 'win32').command, process.execPath);
+  assert.notEqual(settings.hookCommand(HOOKS, 'win32').command, 'node');
+});
+
+test('buildSettings on Windows runs the editor as Node through the settings env; elsewhere that variable is absent', () => {
+  const exe = path.resolve('/apps/Code.exe');
+  const win = settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, platform: 'win32', execPath: exe });
+  assert.deepEqual(win.env, { FAMILIAR_SPOOL: SPOOL, FAMILIAR_WAIT: '45', ELECTRON_RUN_AS_NODE: '1' });
+  assert.equal(win.hooks.PermissionRequest[0].hooks[0].command, exe);
+  assert.equal('ELECTRON_RUN_AS_NODE' in settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, platform: 'linux' }).env, false);
 });
 
 test('buildSettings: the blocking hook waits for the margin, the other events only log, and nothing sets a permission mode', () => {

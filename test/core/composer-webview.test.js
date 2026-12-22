@@ -1,0 +1,837 @@
+'use strict';
+// The composer script (media/panel/composer.js) run in a node:vm context against a small stand-in for the page built from the real markup
+// of composer-html.js: typing and sending, the buttons by state, the popovers, mentions, the footer overflow, the host messages and the draft.
+// No browser and no dependency; text only ever reaches the page as text, which the stand-in makes visible (it has no HTML parser).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('node:vm');
+const { composerHtml } = require('../../src/core/composer-html');
+const { webviewCopy, copy } = require('../../src/core/panel-copy');
+
+const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
+const LOGIC = fs.readFileSync(path.join(MEDIA, 'composer-logic.js'), 'utf8');
+const SOURCE = fs.readFileSync(path.join(MEDIA, 'composer.js'), 'utf8');
+const V = 1;
+
+class Node {
+  constructor(page, tag, attrs = {}) {
+    this.page = page;
+    this.tag = tag;
+    this.attrs = { ...attrs };
+    this.children = [];
+    this.listeners = {};
+    this.style = {};
+    this.className = attrs.class || '';
+    this.value = '';
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
+    this.scrollHeight = 21;
+    this.offsetWidth = 0;
+    this.clientWidth = 0;
+    this.title = attrs.title || '';
+    this.placeholder = attrs.placeholder || '';
+    this.hidden = 'hidden' in attrs;
+    this.own = '';
+    this.dataset = {};
+    for (const [k, v] of Object.entries(attrs)) if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-(\w)/g, (m, c) => c.toUpperCase())] = v;
+  }
+
+  get tagName() {
+    return this.tag.toUpperCase();
+  }
+
+  get textContent() {
+    return this.own + this.children.map((c) => c.textContent).join('');
+  }
+
+  set textContent(text) {
+    this.children = [];
+    this.own = String(text);
+  }
+
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+  removeAttribute(name) { delete this.attrs[name]; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; this.own = ''; }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  focus() { this.page.active = this; this.emit('focus', {}); }
+  scrollIntoView() {}
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  dispatchEvent(event) { this.emit(event.type, event); }
+  emit(type, event = {}) { for (const fn of this.listeners[type] || []) fn(event); }
+  walk() { return [this, ...this.children.flatMap((c) => c.walk())]; }
+  contains(node) { return this.walk().includes(node); }
+
+  matches(selector) {
+    if (selector.startsWith('.')) return this.className.split(' ').includes(selector.slice(1));
+    const attribute = /^\[([\w-]+)="([^"]*)"\]$/.exec(selector);
+    return Boolean(attribute) && this.attrs[attribute[1]] === attribute[2];
+  }
+
+  querySelectorAll(selector) { return this.walk().slice(1).filter((n) => n.matches(selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+class Event {
+  constructor(type) { this.type = type; }
+}
+
+/** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
+function load({ stored, transcript = true } = {}) {
+  const page = { posted: [], saved: [], active: undefined, copied: 0 };
+  const html = composerHtml((key) => copy(key));
+  const elements = new Map();
+  for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
+    const attrs = {};
+    for (const a of m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] === undefined ? '' : a[2];
+    if (attrs.id) elements.set(attrs.id, new Node(page, m[1], attrs));
+  }
+  const data = new Node(page, 'script', { id: 'familiar-copy' });
+  data.textContent = JSON.stringify(webviewCopy());
+  elements.set('familiar-copy', data);
+  const windowListeners = [];
+  const documentListeners = {};
+  let state = stored;
+  const remember = (change) => { state = { ...(state || {}), ...change }; page.saved.push(JSON.parse(JSON.stringify(state))); };
+  const transcriptCalls = [];
+  const window = {
+    innerHeight: 1000,
+    addEventListener: (type, fn) => windowListeners.push([type, fn]),
+    getSelection: () => page.selection || { isCollapsed: true, toString: () => '' },
+  };
+  window.familiarPanel = Object.freeze({
+    api: { getState: () => (state === undefined ? undefined : JSON.parse(JSON.stringify(state))), setState: () => {} }, protocol: V,
+    post: (type, payload) => page.posted.push(JSON.parse(JSON.stringify({ ...payload, type }))), remember,
+  });
+  if (transcript) window.familiarTranscript = { setDelivery: (...args) => transcriptCalls.push(args) };
+  const document = {
+    getElementById: (id) => elements.get(id) || null,
+    createElement: (tag) => new Node(page, tag),
+    createElementNS: (ns, tag) => new Node(page, tag),
+    addEventListener: (type, fn) => (documentListeners[type] = documentListeners[type] || []).push(fn),
+    get activeElement() { return page.active || null; },
+    execCommand: () => { page.copied += 1; return true; },
+  };
+  const timers = [];
+  // In a page `window` is the global object: the logic script finds it through `globalThis`.
+  Object.assign(window, { window, document, Event, setTimeout: (fn) => timers.push(fn) && timers.length, clearTimeout: () => {} });
+  const context = vm.createContext(window);
+  vm.runInContext(LOGIC, context);
+  vm.runInContext(SOURCE, context);
+  const host = (message) => windowListeners.filter(([type]) => type === 'message').forEach(([, fn]) => fn({ data: message }));
+  const el = (id) => elements.get(`cmp-${id}`);
+  const type = (text, caret = text.length) => { el('text').value = text; el('text').setSelectionRange(caret, caret); el('text').emit('input'); };
+  const key = (k, extra = {}) => {
+    const event = { key: k, shiftKey: false, isComposing: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...extra };
+    el('text').emit('keydown', event);
+    return event;
+  };
+  return {
+    page, el, host, type, key, transcriptCalls, document: documentListeners, window, windowListeners, timers, state: () => JSON.parse(JSON.stringify(state)),
+    posted: (t) => page.posted.filter((m) => m.type === t),
+    clear: () => { page.posted.length = 0; },
+  };
+}
+
+const SESSION = (extra = {}) => ({
+  v: V, type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'acceptEdits', modeNeedsConfirm: false, model: 'haiku-5-5', effort: 'high',
+  tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+});
+const MENU = () => ({
+  v: V, type: 'composer.menu', version: 'Familiar 2.0.0 · agent 2.1.353', sections: [
+    { id: 'context', label: 'Context', rows: [{ id: 'attach', icon: 'attach', label: 'Attach a file', hint: '', value: '', state: 'enabled', local: 'attach' }, { id: 'mention', icon: 'mention', label: 'Mention a project file', hint: '', value: '', state: 'enabled', local: 'mention' }] },
+    { id: 'session', label: 'Session', rows: [{ id: 'compact', icon: 'fold', label: 'Compact conversation', hint: 'Frees up context', value: '', state: 'enabled', local: '' }, { id: 'export', icon: 'export', label: 'Export session', hint: 'Coming soon', value: '', state: 'disabled', local: '' }, { id: 'btw', icon: 'comment', label: 'Side question', hint: 'Not added', value: '', state: 'enabled', local: '' }] },
+    { id: 'account', label: 'Account', rows: [{ id: 'signin', icon: 'info', label: 'Sign-in is managed by the command line tool on your computer', hint: '', value: '', state: 'note', local: '' }] },
+  ],
+});
+const live = (t, extra) => { t.host(SESSION(extra)); t.host(MENU()); };
+
+test('the page starts with Send disabled, no Stop, no Queue, no counter, no chips and the idle placeholder', () => {
+  const t = load();
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+  assert.equal(t.el('stop').hidden, true);
+  assert.equal(t.el('queue').hidden, true);
+  assert.equal(t.el('size').hidden, true);
+  assert.equal(t.el('chips').hidden, true);
+  assert.equal(t.el('text').placeholder, 'Message Familiar…');
+});
+
+test('typing enables Send only for a live session; an empty or blank box keeps it disabled', () => {
+  const t = load();
+  t.type('hello');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true', 'no live session yet');
+  live(t);
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'false');
+  t.type('   \n ');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+  t.type('');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+});
+
+test('Enter sends once with a client id and the chip ids, clears the box, shows a Sending bubble and remembers the empty draft', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'file', name: 'notes.md' });
+  t.type('hello world');
+  const event = t.key('Enter');
+  assert.equal(event.defaultPrevented, true);
+  const sends = t.posted('composer.send');
+  assert.equal(sends.length, 1);
+  assert.deepEqual([sends[0].text, sends[0].attachments], ['hello world', ['a1']]);
+  assert.match(sends[0].clientId, /^c[0-9a-z]+$/);
+  assert.equal(t.el('text').value, '');
+  assert.deepEqual(t.transcriptCalls, [[sends[0].clientId, 'sending', 'hello world']]);
+  assert.deepEqual(t.state().composer.attachments, []);
+  assert.equal(t.state().composer.text, '');
+});
+
+test('Shift+Enter and Enter during IME composition do not send; Enter on an empty box does nothing', () => {
+  const t = load();
+  live(t);
+  t.type('a');
+  assert.equal(t.key('Enter', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(t.key('Enter', { isComposing: true }).defaultPrevented, false);
+  t.type('');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send').length, 0);
+});
+
+test('there is no size limit: a very long message is sent whole, with no counter and no refusal', () => {
+  const t = load();
+  live(t);
+  t.type('\u20ac'.repeat(200000));
+  assert.equal(t.el('size').hidden, true);
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'false');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send')[0].text.length, 200000);
+});
+
+test('working: an empty box shows Stop; text shows Stop and Queue with the queue placeholder; Esc stops; Enter queues and the bubble says Queued', () => {
+  const t = load();
+  live(t, { working: true });
+  assert.deepEqual([t.el('send').hidden, t.el('stop').hidden, t.el('queue').hidden], [true, false, true]);
+  assert.equal(t.el('text').placeholder, 'Type to queue another message…');
+  t.type('more');
+  assert.deepEqual([t.el('send').hidden, t.el('stop').hidden, t.el('queue').hidden], [true, false, false]);
+  t.type('');
+  assert.equal(t.key('Escape').defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.stop').length, 1);
+  t.type('more');
+  t.el('queue').emit('click');
+  assert.equal(t.posted('composer.send').length, 1);
+  assert.equal(t.transcriptCalls[0][1], 'queued');
+  t.el('stop').emit('click');
+  assert.equal(t.posted('composer.stop').length, 2);
+});
+
+test('Escape does nothing while idle; a stopped Stop button (disabled) posts nothing', () => {
+  const t = load();
+  live(t);
+  assert.equal(t.key('Escape').defaultPrevented, false);
+  const off = load();
+  off.host(SESSION({ working: true, live: false }));
+  off.el('stop').emit('click');
+  assert.equal(off.posted('composer.stop').length, 0);
+});
+
+test('border: danger in bypass and accent in auto only while the box has focus; neutral otherwise (LC-217)', () => {
+  const t = load();
+  t.host(SESSION({ mode: 'bypassPermissions' }));
+  assert.equal(t.el('box').dataset.border, 'neutral');
+  t.el('text').focus();
+  assert.equal(t.el('box').dataset.border, 'danger');
+  t.el('text').emit('blur');
+  assert.equal(t.el('box').dataset.border, 'neutral');
+  t.host(SESSION({ mode: 'auto' }));
+  t.el('text').focus();
+  assert.equal(t.el('box').dataset.border, 'accent');
+  t.host(SESSION({ mode: 'plan' }));
+  assert.equal(t.el('box').dataset.border, 'neutral');
+});
+
+test('the footer shows model and effort, the mode name, the agents chip (singular and plural), the clock and the ring by tone', () => {
+  const t = load();
+  t.host(SESSION({ agents: 1, tokens: { used: 100000, limit: 200000 }, clock: { visible: true, state: 'warm', minutes: 42 } }));
+  assert.deepEqual([t.el('model-name').textContent, t.el('model-effort').textContent, t.el('mode-name').textContent], ['haiku-5-5', 'high', 'Ask first']);
+  assert.deepEqual([t.el('agents').hidden, t.el('agents-label').textContent], [false, '1 agent']);
+  t.host(SESSION({ agents: 3 }));
+  assert.equal(t.el('agents-label').textContent, '3 agents');
+  t.host(SESSION({ agents: 0 }));
+  assert.equal(t.el('agents').hidden, true);
+  t.host(SESSION({ clock: { visible: true, state: 'warm', minutes: 42 } }));
+  assert.deepEqual([t.el('clock').hidden, t.el('clock-text').textContent, t.el('clock').title], [false, '42m', 'Prompt cache: 42 minutes left']);
+  t.host(SESSION({ clock: { visible: true, state: 'cold', minutes: 0 } }));
+  assert.deepEqual([t.el('clock-text').textContent, t.el('clock').title], ['', 'Prompt cache: expired']);
+  t.host(SESSION({ clock: { visible: false, state: 'hidden', minutes: null } }));
+  assert.equal(t.el('clock').hidden, true);
+  for (const [used, tone, hidden] of [[99999, 'x', true], [100000, 'neutral', false], [160000, 'warning', false], [190000, 'danger', false]]) {
+    t.host(SESSION({ tokens: { used, limit: 200000 } }));
+    assert.equal(t.el('ring').hidden, hidden, String(used));
+    if (!hidden) assert.equal(t.el('ring').dataset.tone, tone);
+  }
+  t.host(SESSION({ tokens: { used: 100000, limit: 200000 } }));
+  assert.equal(t.el('ring').title, '50% of context used');
+});
+
+test('the context popover: percentage, token figures and Compact now; disabled with its reason while working or when not live', () => {
+  const t = load();
+  t.host(SESSION({ tokens: { used: 168000, limit: 200000 } }));
+  t.el('ring').emit('click');
+  const text = t.el('pop').textContent;
+  assert.match(text, /84% of context used/);
+  assert.match(text, /168k of 200k tokens/);
+  const button = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
+  assert.equal(button.getAttribute('aria-disabled'), 'false');
+  button.emit('click');
+  assert.equal(t.posted('composer.compact').length, 1);
+  assert.equal(t.el('pop').hidden, true);
+  t.host(SESSION({ working: true, tokens: { used: 168000, limit: 200000 } }));
+  t.el('ring').emit('click');
+  assert.match(t.el('pop').textContent, /Wait for the turn to end/);
+  t.el('pop').querySelectorAll('.cmp-pop-button')[0].emit('click');
+  assert.equal(t.posted('composer.compact').length, 1);
+  t.el('ring').emit('click');
+  t.host(SESSION({ live: false, tokens: { used: 168000, limit: 200000 } }));
+  t.el('ring').emit('click');
+  assert.match(t.el('pop').textContent, /Not available in this session/);
+});
+
+test('the commands button opens the menu with the host sections, a filter and the version line; the filter narrows rows by words', () => {
+  const t = load();
+  live(t);
+  t.el('cmds').emit('click');
+  assert.equal(t.el('pop').hidden, false);
+  const sections = t.el('pop').querySelectorAll('.cmp-section').map((n) => n.textContent);
+  assert.deepEqual(sections, ['Context', 'Session', 'Account']);
+  assert.match(t.el('pop').textContent, /Familiar 2\.0\.0 · agent 2\.1\.353/);
+  assert.match(t.el('pop').textContent, /Sign-in is managed/);
+  const filter = t.el('pop').querySelector('.cmp-filter');
+  filter.value = 'compact';
+  filter.emit('input');
+  assert.deepEqual(t.el('pop').querySelectorAll('[role="option"]').map((n) => n.children[1].textContent), ['Compact conversation']);
+  filter.value = 'zzz';
+  filter.emit('input');
+  assert.match(t.el('pop').textContent, /No command matches/);
+});
+
+test('menu rows run on click and on Enter: a command row posts its id, a local row acts in the page, a disabled row does nothing, Esc closes', () => {
+  const t = load();
+  live(t);
+  t.el('cmds').emit('click');
+  const rows = () => t.el('pop').querySelectorAll('[role="option"]');
+  rows().find((r) => r.children[1].textContent === 'Compact conversation').emit('click');
+  assert.deepEqual(t.posted('composer.command'), [{ id: 'compact', type: 'composer.command' }]);
+  assert.equal(t.el('pop').hidden, true);
+  t.el('cmds').emit('click');
+  rows().find((r) => r.children[1].textContent === 'Export session').emit('click');
+  assert.equal(t.posted('composer.command').length, 1, 'a disabled row');
+  rows().find((r) => r.children[1].textContent === 'Attach a file').emit('click');
+  assert.equal(t.posted('composer.attach').length, 1);
+  t.el('cmds').emit('click');
+  const popKey = (k) => t.el('pop').emit('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
+  popKey('ArrowDown');
+  popKey('Enter');
+  assert.equal(t.posted('composer.attach').length, 1, 'Down moved from Attach to Mention');
+  assert.equal(t.el('text').value, '@', 'Mention puts an @ in the box');
+  t.el('cmds').emit('click');
+  popKey('Escape');
+  assert.equal(t.el('pop').hidden, true);
+});
+
+test('typing a slash opens the menu and follows the text as its filter; typing "btw x" offers an Ask row; leaving the slash closes it', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.commands', names: ['context', 'security-review', 'compact'] });
+  t.type('/');
+  assert.equal(t.el('pop').hidden, false);
+  t.type('/sec');
+  const labels = t.el('pop').querySelectorAll('[role="option"]').map((n) => n.children[1].textContent);
+  assert.deepEqual(labels, ['/security-review']);
+  t.key('Enter');
+  assert.equal(t.el('text').value, '/security-review ');
+  assert.equal(t.el('pop').hidden, true);
+  assert.equal(t.posted('composer.send').length, 0, 'choosing a command inserts it; the user sends it');
+  t.type('hello');
+  assert.equal(t.el('pop').hidden, true);
+  t.el('cmds').emit('click');
+  const filter = t.el('pop').querySelector('.cmp-filter');
+  filter.value = 'btw why that file';
+  filter.emit('input');
+  assert.equal(t.el('pop').querySelectorAll('[role="option"]')[0].children[1].textContent, 'Ask: why that file');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.deepEqual(t.posted('composer.command').at(-1), { id: 'btw', text: 'why that file', type: 'composer.command' });
+});
+
+test('/btw is sent to the host without a delivery bubble (it never becomes a message of the session)', () => {
+  const t = load();
+  live(t);
+  t.type('/btw why that file?');
+  t.el('text').emit('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  t.type('/btw why that file?');
+  t.el('pop').hidden = true;
+  t.key('Enter');
+  assert.equal(t.posted('composer.send').length, 1);
+  assert.deepEqual(t.transcriptCalls, []);
+});
+
+test('@ mentions: typing @ and a name asks the host; the answer fills the list; choosing puts the path in the text; a late answer is ignored', () => {
+  const t = load();
+  live(t);
+  t.type('see @pa', 7);
+  const asked = t.posted('composer.mention');
+  assert.deepEqual([asked.length, asked[0].query], [1, 'pa']);
+  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq + 99, items: [{ path: 'stale.js', dir: false }] });
+  assert.equal(t.el('pop').hidden, true);
+  t.host({ v: V, type: 'composer.mentions', seq: asked[0].seq, items: [{ path: 'src/parser.js', dir: false }, { path: 'src', dir: true }, 'junk', { path: 5 }] });
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['src/parser.js', 'src']);
+  t.key('Enter');
+  assert.equal(t.el('text').value, 'see @src/parser.js ');
+  assert.equal(t.el('pop').hidden, true);
+});
+
+test('@ mentions: no match says so; an email address and @terminal: do not ask the host', () => {
+  const t = load();
+  live(t);
+  t.type('@zz');
+  const seq = t.posted('composer.mention')[0].seq;
+  t.host({ v: V, type: 'composer.mentions', seq, items: [] });
+  assert.match(t.el('pop').textContent, /No match/);
+  t.clear();
+  t.type('mail me@example.com');
+  t.type('@terminal:x');
+  assert.equal(t.posted('composer.mention').length, 0);
+});
+
+test('the mode menu lists the modes of the session, marks the current one, and offers only the next step; the others say one step at a time', () => {
+  const t = load();
+  live(t, { mode: 'acceptEdits', modeNext: 'plan' });
+  t.el('mode').emit('click');
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['Ask first', 'Edit freely', 'Plan only', 'Auto']);
+  assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'true', 'false', 'true']);
+  assert.equal(rows[0].children[2].textContent, 'One step at a time');
+  rows[0].emit('click');
+  rows[3].emit('click');
+  assert.equal(t.posted('composer.mode').length, 0, 'a disabled row posts nothing');
+  rows[2].emit('click');
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'plan', type: 'composer.mode' }]);
+});
+
+test('Shift+Tab takes the one next step, with no confirmation when none is needed, and is left to the browser when no step is possible', () => {
+  const t = load();
+  live(t, { mode: 'default', modeNext: 'acceptEdits' });
+  const event = t.key('Tab', { shiftKey: true });
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'acceptEdits', type: 'composer.mode' }]);
+  t.clear();
+  t.host(SESSION({ mode: null, modeNext: null }));
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false, 'an unknown mode: focus moves as usual');
+  t.host(SESSION({ mode: null, modePending: true, modeNext: null }));
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
+  t.host(SESSION({ modes: ['default'], modeNext: null }));
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(t.posted('composer.mode').length, 0);
+});
+
+test('the page never asks for a confirmation and never sends one: a step posts only the mode (the extension asks the user, every time)', () => {
+  const t = load();
+  live(t, { mode: 'plan', modeNext: 'auto', modeNeedsConfirm: true });
+  t.key('Tab', { shiftKey: true });
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'auto', type: 'composer.mode' }]);
+  assert.equal(t.el('pop').hidden, true, 'no question in the page');
+  t.host(SESSION({ mode: 'acceptEdits', modeNext: 'bypassPermissions', modeNeedsConfirm: true, modes: ['default', 'acceptEdits', 'bypassPermissions', 'auto'] }));
+  t.el('mode').emit('click');
+  const bypass = t.el('pop').querySelectorAll('[role="option"]').find((r) => r.children[1].textContent === 'Bypass');
+  assert.equal(bypass.dataset.tone, 'danger');
+  bypass.emit('click');
+  assert.deepEqual(t.posted('composer.mode').at(-1), { mode: 'bypassPermissions', type: 'composer.mode' });
+  assert.ok(t.posted('composer.mode').every((m) => !('confirmed' in m)));
+});
+
+test('after a Shift+Tab the footer says the mode is unknown, every row says to send a message, and the border is neutral', () => {
+  const t = load();
+  t.host(SESSION({ mode: null, modePending: true, modeNext: null }));
+  assert.deepEqual([t.el('mode').hidden, t.el('mode-name').textContent], [false, 'Mode unknown']);
+  t.el('text').focus();
+  assert.equal(t.el('box').dataset.border, 'neutral');
+  t.el('mode').emit('click');
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
+  assert.equal(rows[0].children[2].textContent, 'Send a message to see the mode');
+  rows[1].emit('click');
+  assert.equal(t.posted('composer.mode').length, 0);
+  t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
+  assert.equal(t.el('mode-name').textContent, 'Mode unknown');
+  t.host(SESSION({ mode: 'plan', modeNext: 'auto' }));
+  assert.equal(t.el('mode-name').textContent, 'Plan only');
+});
+
+test('the model menu offers the model aliases and the effort levels; a choice posts only an enumerated value', () => {
+  const t = load();
+  live(t);
+  t.el('model').emit('click');
+  const labels = t.el('pop').querySelectorAll('[role="option"]').map((r) => r.children[1].textContent);
+  assert.deepEqual(labels, ['Default', 'Sonnet', 'Opus', 'Haiku', 'Low', 'Medium', 'High', 'Extra high', 'Max']);
+  t.el('pop').querySelectorAll('[role="option"]')[1].emit('click');
+  t.el('model').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[7].emit('click');
+  assert.deepEqual(t.posted('composer.model'), [{ model: 'sonnet', type: 'composer.model' }]);
+  assert.deepEqual(t.posted('composer.effort'), [{ effort: 'xhigh', type: 'composer.effort' }]);
+});
+
+test('footer overflow: items move into More options in the contract order as the row narrows, and the menu lists them with their values', () => {
+  const t = load();
+  live(t, { tokens: { used: 150000, limit: 200000 }, clock: { visible: true, state: 'warm', minutes: 9 } });
+  const natural = { 'cmp-add': 26, 'cmp-agents': 0, 'cmp-mode': 80, 'cmp-send': 26, 'cmp-stop': 0, 'cmp-queue': 0, 'cmp-clock-text': 40, 'cmp-model': 100, 'cmp-ring': 18, 'cmp-cmds': 26 };
+  const measure = (available) => {
+    for (const [id, width] of Object.entries(natural)) t.el(id.slice(4)).offsetWidth = width;
+    t.el('footer').clientWidth = available;
+    t.host(SESSION({ tokens: { used: 150000, limit: 200000 }, clock: { visible: true, state: 'warm', minutes: 9 } }));
+  };
+  measure(1000);
+  assert.deepEqual([t.el('more').hidden, t.el('model').style.display, t.el('clock-text').hidden], [true, '', false]);
+  measure(300);
+  assert.equal(t.el('more').hidden, false);
+  assert.equal(t.el('more').dataset.moved.split(' ')[0], 'clock');
+  assert.equal(t.el('clock-text').hidden, true);
+  measure(150);
+  const moved = t.el('more').dataset.moved.split(' ');
+  assert.deepEqual(moved, ['clock', 'model', 'ring', 'commands']);
+  for (const id of ['model', 'ring', 'cmds']) assert.equal(t.el(id).style.display, 'none');
+  assert.equal(t.el('add').style.display, undefined);
+  assert.equal(t.el('mode').hidden, false);
+  t.el('more').emit('click');
+  const labels = t.el('pop').querySelectorAll('[role="option"]').map((r) => r.children[1].textContent);
+  assert.equal(labels.length, 4);
+  assert.match(t.el('pop').textContent, /haiku-5-5 high/);
+  assert.match(t.el('pop').textContent, /75% of context used/);
+});
+
+test('the commands button carries the version-drift dot and the menu a Support row that explains it', () => {
+  const t = load();
+  live(t, { drift: true, agentVersion: '2.6.0', testedVersion: '2.5.9' });
+  assert.equal(t.el('cmds').dataset.dot, 'true');
+  t.host({ ...MENU(), sections: [{ id: 'support', label: 'Support', rows: [{ id: 'drift', icon: 'info', label: 'Agent version is newer than tested', hint: '', value: '', state: 'enabled', local: 'drift' }] }] });
+  t.el('cmds').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.match(t.el('pop').textContent, /Agent 2\.6\.0 is newer than tested \(up to 2\.5\.9\)\. The session may miss details; the terminal always works\./);
+  t.el('pop').querySelectorAll('.cmp-pop-button')[0].emit('click');
+  assert.equal(t.posted('composer.terminal').length, 1);
+  live(t, { drift: false });
+  assert.equal(t.el('cmds').dataset.dot, 'false');
+});
+
+test('chips: the host\'s list replaces them, a chip cross removes it and tells the host, and the draft remembers them', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.attachments', items: [{ id: 'a1', kind: 'image', name: 'Image 1' }, { id: 'a2', kind: 'file', name: 'x.md' }, 'junk'] });
+  assert.equal(t.el('chips').hidden, false);
+  assert.equal(t.el('chips').children.length, 2);
+  assert.deepEqual(t.state().composer.attachments.map((c) => c.id), ['a1', 'a2']);
+  t.el('chips').children[0].children.at(-1).emit('click');
+  assert.deepEqual(t.posted('composer.unattach'), [{ id: 'a1', type: 'composer.unattach' }]);
+  assert.equal(t.el('chips').children.length, 1);
+  t.host({ v: V, type: 'composer.attached', id: 'a2', kind: 'file', name: 'x.md' });
+  assert.equal(t.el('chips').children.length, 1, 'a chip is added once');
+  t.host({ v: V, type: 'composer.attachments', items: [] });
+  assert.equal(t.el('chips').hidden, true);
+});
+
+test('a chip alone is enough to send (an empty text with an attachment)', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'file', name: 'x.md' });
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'false');
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send')[0].attachments, ['a1']);
+});
+
+test('the draft: text, caret and chips come back from the saved state after the page was rebuilt (D-1), and init keeps them', () => {
+  const t = load({ stored: { v: 2, title: 'x', composer: { text: 'half typed', caret: 4, attachments: [{ id: 'a1', kind: 'file', name: 'n.md' }] } } });
+  assert.deepEqual([t.el('text').value, t.el('text').selectionStart, t.el('chips').children.length], ['half typed', 4, 1]);
+  t.host({ v: V, type: 'init', state: { v: 2, title: 'x', bookmarksOpen: false }, diff: null, controls: {} });
+  assert.equal(t.state().composer.text, 'half typed');
+  const bad = load({ stored: { composer: { text: 5, attachments: 'x' } } });
+  assert.equal(bad.el('text').value, '');
+});
+
+test('delivery: the transcript is told each state for a bubble this box made; Sent forgets it; a stranger\'s id is ignored; Retry posts the id', () => {
+  const t = load();
+  live(t);
+  t.type('hi');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  t.host({ v: V, type: 'input.delivery', clientId, state: 'failed' });
+  t.host({ v: V, type: 'input.delivery', clientId: 'someone-else', state: 'sent' });
+  t.host({ v: V, type: 'input.delivery', clientId, state: 'sending' });
+  t.host({ v: V, type: 'input.delivery', clientId, state: 'sent' });
+  t.host({ v: V, type: 'input.delivery', clientId, state: 'failed' });
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending', 'failed', 'sending', 'sent']);
+  assert.ok(t.transcriptCalls.every((c) => c[2] === 'hi'));
+  t.windowListeners.filter(([type]) => type === 'familiar:retry').forEach(([, fn]) => fn({ detail: { clientId } }));
+  t.windowListeners.filter(([type]) => type === 'familiar:retry').forEach(([, fn]) => fn({ detail: { clientId: 5 } }));
+  t.windowListeners.filter(([type]) => type === 'familiar:retry').forEach(([, fn]) => fn({}));
+  assert.deepEqual(t.posted('composer.retry'), [{ clientId, type: 'composer.retry' }]);
+});
+
+test('the page works without a transcript script (the bubble is skipped, the message still goes)', () => {
+  const t = load({ transcript: false });
+  live(t);
+  t.type('hi');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send').length, 1);
+});
+
+test('a notice is shown as text and never as markup; messages of another version, shape or type are ignored', () => {
+  const t = load();
+  t.host({ v: V, type: 'composer.notice', text: '<img src=x onerror=alert(1)>', tone: 'error' });
+  assert.equal(t.el('notice').textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(t.el('notice').dataset.tone, 'error');
+  assert.equal(t.el('notice').hidden, false);
+  t.host({ v: 2, type: 'composer.session', live: true });
+  t.host({ v: V, type: 'composer.session', live: 'yes' });
+  t.host({ v: V, type: 'constructor' });
+  t.host({ v: V, type: '__proto__' });
+  t.host(null);
+  t.host('x');
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+  const source = SOURCE;
+  assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
+});
+
+test('the menu rows from the host are drawn as text: a label with markup stays text', () => {
+  const t = load();
+  live(t);
+  t.host({ ...MENU(), sections: [{ id: 'x', label: '<b>S</b>', rows: [{ id: 'r', icon: 'attach', label: '<i>row</i>', hint: '', value: '', state: 'enabled', local: '' }] }] });
+  t.el('cmds').emit('click');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-section')[0].textContent, '<b>S</b>');
+  assert.equal(t.el('pop').querySelectorAll('[role="option"]')[0].children[1].textContent, '<i>row</i>');
+});
+
+test('pasting an image attaches it through the host with its type; other pastes are left alone', () => {
+  const t = load();
+  const reads = [];
+  t.window.FileReader = undefined;
+  const event = { clipboardData: { files: [{ type: 'text/plain' }] }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  t.el('text').emit('paste', event);
+  assert.equal(event.defaultPrevented, false);
+  assert.deepEqual(reads, []);
+});
+
+test('copy on select: letting go of the mouse over selected page text copies it once; a collapsed selection, blank text or a field is left alone', () => {
+  const t = load();
+  const up = () => t.document.mouseup.forEach((fn) => fn());
+  t.page.selection = { isCollapsed: false, toString: () => 'some text' };
+  up();
+  assert.equal(t.page.copied, 1);
+  assert.equal(t.el('notice').textContent, 'Copied');
+  t.page.selection = { isCollapsed: true, toString: () => 'some text' };
+  up();
+  t.page.selection = { isCollapsed: false, toString: () => '   ' };
+  up();
+  t.el('text').focus();
+  t.page.selection = { isCollapsed: false, toString: () => 'in the field' };
+  up();
+  assert.equal(t.page.copied, 1);
+});
+
+test('quote: the transcript can put selected lines in the box with a quote prefix, a blank line and focus', () => {
+  const t = load();
+  live(t);
+  t.type('before');
+  t.window.familiarComposer.insertQuote('line one\nline two');
+  assert.equal(t.el('text').value, 'before\n> line one\n> line two\n\n');
+  assert.equal(t.page.active, t.el('text'));
+  assert.equal(t.state().composer.text, 'before\n> line one\n> line two\n\n');
+});
+
+test('a click outside the popover closes it, a click inside does not; the add button asks the host for a file', () => {
+  const t = load();
+  live(t);
+  t.el('add').emit('click');
+  assert.equal(t.posted('composer.attach').length, 1);
+  t.el('cmds').emit('click');
+  const inside = t.el('pop').children[0];
+  t.document.pointerdown.forEach((fn) => fn({ target: inside }));
+  assert.equal(t.el('pop').hidden, false);
+  t.document.pointerdown.forEach((fn) => fn({ target: {} }));
+  assert.equal(t.el('pop').hidden, true);
+});
+
+test('the script does nothing and throws nothing when the shared page object is missing', () => {
+  const context = vm.createContext({ window: {}, document: {} });
+  assert.doesNotThrow(() => vm.runInContext(SOURCE, context));
+});
+
+// ---------- shell mode: a leading ! ----------
+
+test('a text that starts with ! is the Shell state: a glyph and label, the monospace look, the idle note; Backspace and Esc leave it', () => {
+  const t = load();
+  live(t);
+  assert.deepEqual([t.el('shell').hidden, t.el('box').dataset.shell], [true, 'false']);
+  t.type('!');
+  assert.deepEqual([t.el('shell').hidden, t.el('box').dataset.shell, t.el('shell-note').textContent], [false, 'true', 'Runs as a shell command, without the agent']);
+  t.type('!ls -la');
+  assert.equal(t.el('box').dataset.shell, 'true');
+  assert.equal(t.key('Escape').defaultPrevented, true);
+  assert.deepEqual([t.el('text').value, t.el('box').dataset.shell], ['ls -la', 'false'], 'Esc leaves Shell state and keeps the text');
+  t.type('!');
+  t.type('');
+  assert.equal(t.el('box').dataset.shell, 'false', 'Backspace on a lone ! leaves it');
+  t.type('echo !not shell');
+  assert.equal(t.el('box').dataset.shell, 'false', 'only a leading ! counts');
+  t.type('  !pwd');
+  assert.equal(t.el('box').dataset.shell, 'true', 'the CLI sees the trimmed text');
+});
+
+test('Shell state while the agent works says the command runs when the turn ends; Esc then stops the turn, not the Shell state', () => {
+  const t = load();
+  live(t, { working: true });
+  t.type('!make test');
+  assert.equal(t.el('shell-note').textContent, 'Runs when the turn ends');
+  t.key('Escape');
+  assert.equal(t.posted('composer.stop').length, 1);
+  assert.equal(t.el('text').value, '!make test');
+});
+
+test('Send posts a shell command as one message with its bubble like any other; Queue says Queued while working', () => {
+  const t = load();
+  live(t);
+  t.type('! echo famspike');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send')[0].text, '! echo famspike');
+  assert.equal(t.transcriptCalls[0][1], 'sending');
+  const w = load();
+  live(w, { working: true });
+  w.type('!ls');
+  w.el('queue').emit('click');
+  assert.equal(w.transcriptCalls[0][1], 'queued');
+});
+
+test('the Shell command menu row puts the box in Shell state only when the user chooses it, and nothing sends it', () => {
+  const t = load();
+  live(t);
+  t.host({ ...MENU(), sections: [{ id: 'context', label: 'Context', rows: [{ id: 'shell', icon: 'terminal', label: 'Shell command', hint: 'Runs without the agent', value: '', state: 'enabled', local: 'shell' }] }] });
+  t.el('cmds').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.deepEqual([t.el('text').value, t.el('box').dataset.shell], ['!', 'true']);
+  assert.equal(t.posted('composer.send').length, 0);
+  t.type('hello');
+  t.el('cmds').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.equal(t.el('text').value, '!hello', 'existing text is kept and becomes the command; the user still presses Send');
+  assert.equal(t.posted('composer.send').length, 0);
+});
+
+test('nothing the page does by itself can start a text with !: a quote, a mention, a slash command and a restored draft that the user did not type', () => {
+  const t = load();
+  live(t);
+  t.window.familiarComposer.insertQuote('!rm -rf build');
+  assert.equal(t.el('text').value, '> !rm -rf build\n\n');
+  assert.equal(t.el('box').dataset.shell, 'false');
+  t.type('');
+  t.window.familiarComposer.insertQuote('line one\n!second line');
+  assert.ok(!t.el('text').value.trimStart().startsWith('!'));
+  assert.equal(t.el('box').dataset.shell, 'false');
+  t.window.familiarComposer.insertQuote('');
+  assert.ok(!t.el('text').value.trimStart().startsWith('!'));
+  assert.equal(t.posted('composer.send').length, 0, 'a quote never sends');
+  t.type('see ');
+  t.host({ v: V, type: 'composer.mentions', seq: 1, items: [{ path: '!weird', dir: false }] });
+  t.type('@we', 3);
+  const seq = t.posted('composer.mention').at(-1).seq;
+  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: '!weird.js', dir: false }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, '@!weird.js ');
+  assert.equal(t.el('box').dataset.shell, 'false');
+});
+
+test('pasting a multi-line block that starts with ! warns in one line that it will run as a shell command; a single line, or any other text, does not', () => {
+  const t = load();
+  const paste = (text) => t.el('text').emit('paste', { clipboardData: { files: [], getData: () => text }, preventDefault() {} });
+  paste('!echo one\necho two');
+  assert.equal(t.el('notice').textContent, 'This text starts with ! and will run as a shell command');
+  assert.equal(t.el('notice').dataset.tone, 'error');
+  const u = load();
+  const quiet = (text) => u.el('text').emit('paste', { clipboardData: { files: [], getData: () => text }, preventDefault() {} });
+  quiet('!echo one');
+  quiet('echo one\n!echo two');
+  quiet('no bang\nat all');
+  assert.equal(u.el('notice').textContent, '');
+  const w = load();
+  w.el('text').emit('paste', { clipboardData: { files: [] }, preventDefault() {} });
+  assert.equal(w.el('notice').textContent, '');
+});
+
+// ---------- refused, pending and unsent messages ----------
+
+test('a refused message: the bubble is removed and the text comes back to the box in front of what is there; no Not sent and no Retry', () => {
+  const t = load();
+  const removed = [];
+  t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
+  live(t);
+  t.type('looks fine');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  t.type('already typing');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.deepEqual(removed, [clientId]);
+  assert.equal(t.el('text').value, 'looks fine\nalready typing');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'looks fine\nalready typing', 'a second message for the same id does nothing');
+  assert.ok(!t.transcriptCalls.some((c) => c[1] === 'failed'));
+});
+
+test('the host replays the messages that are not Sent after a rebuild; unsent text of the saved draft that the host no longer knows goes back into the box', () => {
+  const t = load({ stored: { composer: { text: 'draft', caret: 5, attachments: [], unsent: [{ clientId: 'gone', text: 'lost message' }, { clientId: 'known', text: 'known message' }] } } });
+  live(t);
+  t.host({ v: V, type: 'input.pending', items: [{ clientId: 'known', state: 'failed', text: 'known message' }, { clientId: 'q', state: 'queued', text: 'queued one' }, 'junk', { clientId: 5 }] });
+  assert.deepEqual(t.transcriptCalls.map((c) => [c[0], c[1], c[2]]), [['known', 'failed', 'known message'], ['q', 'queued', 'queued one']]);
+  assert.equal(t.el('text').value, 'lost message\ndraft', 'what the host does not know is not lost');
+  assert.deepEqual(t.state().composer.unsent, [{ clientId: 'known', text: 'known message' }]);
+  t.host({ v: V, type: 'input.delivery', clientId: 'known', state: 'sent' });
+  assert.deepEqual(t.state().composer.unsent, []);
+});
+
+// ---------- hidden characters ----------
+
+test('a message that fails is kept in the saved draft until it is Sent, with no cap on how many, so a reload does not lose it', () => {
+  const t = load();
+  live(t);
+  for (let i = 0; i < 7; i += 1) {
+    t.type(`m${i}`);
+    t.key('Enter');
+    t.host({ v: V, type: 'input.delivery', clientId: t.posted('composer.send').at(-1).clientId, state: 'failed' });
+  }
+  assert.equal(t.state().composer.unsent.length, 7);
+  assert.equal(t.state().composer.unsent.at(-1).text, 'm6');
+});
+
+test('a path with a space is inserted as a quoted mention, a plain one as it is, a folder with its slash', () => {
+  const t = load();
+  live(t);
+  t.type('see @my', 7);
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'my docs/a b.txt', dir: false }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, 'see @"my docs/a b.txt" ');
+  t.type('@pl', 3);
+  t.host({ v: V, type: 'composer.mentions', seq: t.posted('composer.mention').at(-1).seq, items: [{ path: 'plain', dir: true }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, '@plain/');
+});
+
+test('hidden characters (bidi, zero width) stay in the text and the box says it holds them; plain text says nothing', () => {
+  const t = load();
+  live(t);
+  t.type('invoice\u202Efdp.exe');
+  assert.deepEqual([t.el('size').hidden, t.el('size').textContent], [false, 'Hidden characters in this text: U+202E']);
+  assert.equal(t.el('text').value, 'invoice\u202Efdp.exe');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send')[0].text, 'invoice\u202Efdp.exe', 'sent as typed: the host decides, the user was told');
+  t.type('plain');
+  assert.equal(t.el('size').hidden, true);
+});

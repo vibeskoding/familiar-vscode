@@ -63,6 +63,28 @@
     return [label, fill(block, card.input)];
   }
 
+  /** Every other field of the request, verbatim, each under its own name (the name is the agent's text too, so it is drawn through `fill`). */
+  function fieldBlocks(card) {
+    const out = [];
+    for (const field of list(card.fields)) {
+      if (!isObject(field)) continue;
+      const label = h('div', { cls: 'crd-label' });
+      fill(label, text(field.name));
+      label.prepend(document.createTextNode(`${t('card.field.label')} `));
+      out.push(label, fill(h('pre', { cls: 'crd-input', attrs: { tabindex: '0' } }), text(field.value)));
+    }
+    return out;
+  }
+
+  /** What an edit card adds under its preview: the note that the preview is cut (when it is), the editor button and the terminal button. */
+  function editActions(card) {
+    if (card.canOpen !== true) return [];
+    const buttons = [button(t('card.edit.open'), 'crd-btn', () => post1('card.open', card))];
+    if (card.partial === true) buttons.push(terminalAction(card));
+    const out = card.partial === true ? [h('p', { cls: 'crd-hint crd-partial', text: t('card.partial') })] : [];
+    return [...out, h('div', { cls: 'crd-actions' }, buttons)];
+  }
+
   function rowsBlock(rows, more, cls) {
     const block = h('div', { cls, attrs: { tabindex: '0' } });
     for (const row of list(rows)) {
@@ -185,7 +207,7 @@
     const plan = isObject(card.plan) ? card.plan : {};
     const note = h('textarea', { cls: 'crd-note', attrs: { rows: '2', maxlength: '2000', placeholder: t('card.note.placeholder'), 'aria-label': t('card.note.placeholder') } });
     note.disabled = busy;
-    const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.plan.open', card));
+    const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
     const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
     const revise = button(t('card.plan.revise'), 'crd-btn', () => choose(card, node, 'revise', { note: note.value }));
     approve.disabled = busy;
@@ -207,9 +229,9 @@
     node.append(h('h3', { cls: 'crd-title', text: card.title }));
     if (card.terminalOnly) node.append(h('div', { cls: 'crd-actions' }, [terminalAction(card)]));
     else {
-      node.append(...metaLine(card), ...inputBlock(card));
+      node.append(...metaLine(card), ...inputBlock(card), ...fieldBlocks(card));
       if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-      node.append(...riskLine(card));
+      node.append(...editActions(card), ...riskLine(card));
       const body = card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
       node.append(...body(card, node, busy));
     }
@@ -223,7 +245,7 @@
   /** The original card, read-only: what it asked, and nothing to press. */
   function readOnlyCard(card) {
     const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(h('h3', { cls: 'crd-title', text: card.title }), ...metaLine(card), ...inputBlock(card));
+    node.append(h('h3', { cls: 'crd-title', text: card.title }), ...metaLine(card), ...inputBlock(card), ...fieldBlocks(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));

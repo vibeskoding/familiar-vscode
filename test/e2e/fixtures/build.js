@@ -44,8 +44,19 @@ const INTERRUPT_TEXT = '[Request interrupted by user]';
  */
 function recordsOf({ sessionId, cwd, title, name, prompt, reply, forkedFrom, ending, extra = [] }) {
   const mark = forkedFrom ? { forkedFrom: { sessionId: forkedFrom, messageUuid: '00000000-0000-4000-8000-000000000000' } } : {};
-  const user = (content, more = {}) => ({ type: 'user', cwd, sessionId, message: { role: 'user', content }, ...more });
-  const assistant = (text, more = {}) => ({ type: 'assistant', cwd, sessionId, message: { role: 'assistant', content: [{ type: 'text', text }] }, ...more });
+  // CLI-shaped records: every prompt and reply has a uuid and the parentUuid of the record before it, so the transcript is a chain (a
+  // record without them is not what the CLI writes, and the panel can only draw it as an unknown item).
+  let count = 0;
+  let previous = null;
+  const link = (record) => {
+    count += 1;
+    const uuid = `${sessionId.slice(0, 24)}${String(count).padStart(12, '0')}`;
+    const linked = { parentUuid: previous, isSidechain: false, uuid, timestamp: new Date(Date.UTC(2026, 11, 1, 10, 0, count)).toISOString(), ...record };
+    previous = uuid;
+    return linked;
+  };
+  const user = (content, more = {}) => link({ type: 'user', cwd, sessionId, message: { role: 'user', content }, ...more });
+  const assistant = (text, more = {}) => link({ type: 'assistant', cwd, sessionId, message: { role: 'assistant', content: [{ type: 'text', text }] }, ...more });
   const after = {
     unanswered: [user('Now add the filter')],
     interrupted: [user(INTERRUPT_TEXT)],

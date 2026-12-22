@@ -15,23 +15,28 @@ const LOG_ONLY_TIMEOUT_S = 10;
 const LOG_EVENTS = Object.freeze(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The program and arguments that run the hook on `platform`: sh where there is one, Node on Windows (a missing `node` is a non-blocking error, so the dialog stays). */
-function hookCommand(hookDir, platform = process.platform) {
+/**
+ * The program and arguments that run the hook on `platform`: sh where there is one. On Windows the program that runs this extension
+ * (`execPath`, with ELECTRON_RUN_AS_NODE set in the settings env), never a bare `node` that the search path could resolve to another
+ * program. If that file is gone (the editor was updated), the hook cannot start: a non-blocking error, so the terminal dialog stays.
+ */
+function hookCommand(hookDir, platform = process.platform, execPath = process.execPath) {
   const file = (name) => path.join(hookDir, name);
-  return platform === 'win32' ? { command: 'node', args: [file('familiar-hook.js')] } : { command: '/bin/sh', args: [file('familiar-hook.sh')] };
+  return platform === 'win32' ? { command: execPath, args: [file('familiar-hook.js')] } : { command: '/bin/sh', args: [file('familiar-hook.sh')] };
 }
 
 /**
  * The settings object: the blocking PermissionRequest hook and the log-only events, each in the CLI's exec form, plus the spool folder
  * in `env`. Throws when a folder is not absolute (a relative path would depend on the session's folder).
  */
-function buildSettings({ spoolDir, hookDir, platform = process.platform, waitSeconds = WAIT_SECONDS }) {
+function buildSettings({ spoolDir, hookDir, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS }) {
   if (!ids.isAbsolutePath(spoolDir) || !ids.isAbsolutePath(hookDir)) throw new Error('the hook folders must be absolute paths');
-  const { command, args } = hookCommand(hookDir, platform);
+  const { command, args } = hookCommand(hookDir, platform, execPath);
   const entry = (event, timeout) => [{ hooks: [{ type: 'command', command, args: [...args, event], timeout }] }];
   const hooks = { PermissionRequest: entry('PermissionRequest', waitSeconds + HOOK_MARGIN_S) };
   for (const event of LOG_EVENTS) hooks[event] = entry(event, LOG_ONLY_TIMEOUT_S);
-  return { env: { FAMILIAR_SPOOL: spoolDir, FAMILIAR_WAIT: String(waitSeconds) }, hooks };
+  const env = { FAMILIAR_SPOOL: spoolDir, FAMILIAR_WAIT: String(waitSeconds), ...(platform === 'win32' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
+  return { env, hooks };
 }
 
 /** Write the settings of session `key` to `<dir>/<key>.json` (mode 0600) and return the path. `key` is a draft or launch id: letters, digits, `_` and `-`. */

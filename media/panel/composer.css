@@ -1,0 +1,463 @@
+/* Familiar chat panel: the composer, its footer and its popovers (layout contract LC-070 to LC-100, LC-181, LC-182).
+   Only the custom properties of src/core/panel-tokens.js and src/core/composer-tokens.js are used: no literal colour, no literal measure. */
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.composer-region {
+  flex: none;
+  box-sizing: border-box;
+  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
+  margin-inline: auto;
+  padding-bottom: var(--familiar-cmp-footer-pad);
+}
+
+.cmp-notice {
+  margin: 0 0 var(--familiar-cmp-pop-gap);
+  padding: 0 var(--familiar-cmp-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-notice[data-tone="error"] {
+  color: var(--familiar-cmp-error);
+}
+
+/* The box: input fill and border, radius 8; the border follows the mode while the box has focus (FC-CMP-10, LC-217). */
+.cmp-box {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
+  border-radius: var(--familiar-cmp-radius);
+  background: var(--familiar-cmp-input-bg);
+}
+
+.cmp-box[data-border="danger"] {
+  border-color: var(--familiar-cmp-danger);
+}
+
+.cmp-box[data-border="accent"] {
+  border-color: var(--familiar-focus);
+}
+
+.cmp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
+}
+
+.cmp-chip-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  box-sizing: border-box;
+  max-width: 100%;
+  height: var(--familiar-cmp-chip-height);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  border-radius: var(--familiar-cmp-chip-radius);
+  background: var(--familiar-cmp-chip-bg);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-chip-item .cmp-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cmp-shell {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-shell-label {
+  color: var(--familiar-fg);
+  font-weight: 600;
+}
+
+/* Shell state: the text is a shell command, drawn in the editor's monospace font smaller than body text (LC-230, LC-231). */
+.cmp-box[data-shell="true"] .cmp-text {
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.85em;
+  line-height: var(--familiar-cmp-code-line);
+}
+
+.cmp-text {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(var(--familiar-cmp-line) + var(--familiar-cmp-text-top));
+  max-height: var(--familiar-cmp-max-height);
+  margin: 0;
+  padding: var(--familiar-cmp-text-top) var(--familiar-cmp-pad-x) 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-font-size);
+  line-height: var(--familiar-cmp-line);
+  overflow-y: auto;
+}
+
+.cmp-text::placeholder {
+  color: var(--familiar-cmp-placeholder);
+}
+
+.cmp-size {
+  box-sizing: border-box;
+  height: var(--familiar-cmp-strip-height);
+  padding: 0 var(--familiar-cmp-pad-x);
+  text-align: end;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-cmp-strip-height);
+}
+
+.cmp-size[data-over="true"] {
+  color: var(--familiar-cmp-error);
+}
+
+/* Footer: 26 high, items 8 apart, the right group last; it never wraps (FC-CMP-11). */
+.cmp-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-footer-gap);
+  box-sizing: border-box;
+  height: var(--familiar-cmp-footer-height);
+  margin: var(--familiar-cmp-footer-pad);
+  white-space: nowrap;
+}
+
+.cmp-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cmp-btn,
+.cmp-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: var(--familiar-cmp-pop-gap);
+  box-sizing: border-box;
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  border: 0;
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-icon);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  cursor: pointer;
+}
+
+.cmp-btn:hover,
+.cmp-chip:hover {
+  background: var(--familiar-hover);
+}
+
+.cmp-btn:focus-visible,
+.cmp-chip:focus-visible,
+.cmp-row:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.cmp-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.cmp-cmds .icon {
+  border: var(--familiar-divider-width) solid var(--familiar-icon);
+  border-radius: var(--familiar-cmp-btn-radius);
+}
+
+.cmp-cmds[data-dot="true"]::after {
+  content: "";
+  position: absolute;
+  width: var(--familiar-cmp-dot);
+  height: var(--familiar-cmp-dot);
+  margin: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-footer-gap);
+  border-radius: 50%;
+  background: var(--familiar-cmp-info);
+}
+
+.cmp-agents {
+  color: var(--familiar-fg);
+}
+
+.cmp-agents .icon {
+  color: var(--familiar-cmp-activity);
+}
+
+.cmp-model {
+  color: var(--familiar-fg);
+}
+
+.cmp-model-effort {
+  color: var(--familiar-muted);
+}
+
+.cmp-clock {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--familiar-cmp-pop-gap);
+  color: var(--familiar-icon);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-clock[data-state="cooling"] .cmp-clock-text,
+.cmp-clock[data-state="cooling"] .icon {
+  color: var(--familiar-cmp-warning);
+}
+
+.cmp-clock-text {
+  color: var(--familiar-muted);
+}
+
+.cmp-mode[data-mode="bypassPermissions"] {
+  color: var(--familiar-cmp-danger);
+}
+
+/* Context ring: a circle, filled clockwise by the share of the context in use. */
+.cmp-ring-svg {
+  transform: rotate(-90deg);
+}
+
+.cmp-ring-track,
+.cmp-ring-fill {
+  stroke-width: 2;
+}
+
+.cmp-ring-track {
+  stroke: var(--familiar-divider);
+}
+
+.cmp-ring-fill {
+  stroke: var(--familiar-muted);
+  stroke-dasharray: 37.7;
+  stroke-dashoffset: 37.7;
+}
+
+.cmp-ring[data-tone="warning"] .cmp-ring-fill {
+  stroke: var(--familiar-cmp-warning);
+}
+
+.cmp-ring[data-tone="danger"] .cmp-ring-fill {
+  stroke: var(--familiar-cmp-error);
+}
+
+/* Send, queue and stop: 26 square, radius 6 (LC-081 to LC-083). */
+.cmp-action {
+  width: var(--familiar-cmp-action-size);
+  height: var(--familiar-cmp-action-size);
+  padding: 0;
+  border-radius: var(--familiar-cmp-action-radius);
+  background: var(--familiar-cmp-button-bg);
+  color: var(--familiar-cmp-button-fg);
+}
+
+.cmp-action:hover {
+  background: var(--familiar-cmp-button-hover);
+}
+
+.cmp-queue {
+  width: auto;
+  padding: 0 var(--familiar-cmp-footer-gap);
+}
+
+.cmp-box[data-mode="bypassPermissions"] .cmp-action {
+  background: var(--familiar-cmp-danger);
+}
+
+/* Popovers: one container, above the box, opened by a button or by typing / or @. */
+.cmp-pop {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + var(--familiar-cmp-pop-gap));
+  z-index: 10;
+  box-sizing: border-box;
+  max-width: var(--familiar-cmp-pop-width);
+  max-height: var(--familiar-cmp-pop-height);
+  display: flex;
+  flex-direction: column;
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg);
+  box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
+}
+
+.cmp-pop[data-kind="small"] {
+  inset-inline: auto;
+  inset-inline-end: 0;
+  width: var(--familiar-cmp-pop-small);
+  padding: var(--familiar-cmp-pad-x);
+}
+
+.cmp-filter {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--familiar-cmp-filter-height);
+  padding: 0 var(--familiar-cmp-pad-x);
+  border: 0;
+  border-bottom: var(--familiar-divider-width) solid var(--familiar-divider);
+  outline: 0;
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-font-size);
+}
+
+.cmp-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cmp-section {
+  box-sizing: border-box;
+  height: var(--familiar-cmp-section-height);
+  padding: 0 var(--familiar-cmp-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+  line-height: var(--familiar-cmp-section-height);
+}
+
+.cmp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  box-sizing: border-box;
+  height: var(--familiar-cmp-row-height);
+  margin: 0 var(--familiar-cmp-row-inset);
+  padding: 0 calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
+  border-radius: var(--familiar-cmp-btn-radius);
+  cursor: pointer;
+}
+
+.cmp-row:hover,
+.cmp-row[aria-selected="true"] {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-row[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.cmp-row[data-tone="danger"] .cmp-row-label {
+  color: var(--familiar-cmp-danger);
+}
+
+.cmp-row-label {
+  flex: none;
+}
+
+.cmp-row-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-row-value {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-note-row {
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-version {
+  flex: none;
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x);
+  text-align: end;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-bar {
+  height: var(--familiar-cmp-bar-height);
+  margin: var(--familiar-cmp-footer-gap) 0;
+  border-radius: calc(var(--familiar-cmp-bar-height) / 2);
+  background: var(--familiar-divider);
+  overflow: hidden;
+}
+
+.cmp-bar-fill {
+  height: 100%;
+  background: var(--familiar-muted);
+}
+
+.cmp-bar[data-tone="warning"] .cmp-bar-fill {
+  background: var(--familiar-cmp-warning);
+}
+
+.cmp-bar[data-tone="danger"] .cmp-bar-fill {
+  background: var(--familiar-cmp-error);
+}
+
+.cmp-pop-button {
+  height: var(--familiar-cmp-btn-size);
+  padding: 0 var(--familiar-cmp-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: var(--familiar-fg);
+  font-family: inherit;
+  font-size: var(--familiar-cmp-small-size);
+  cursor: pointer;
+}
+
+.cmp-pop-button[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.cmp-pop-reason {
+  margin: var(--familiar-cmp-pop-gap) 0 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+@media (forced-colors: active) {
+  .cmp-box {
+    border-color: ButtonText;
+  }
+
+  .cmp-box[data-border="danger"],
+  .cmp-box[data-border="accent"] {
+    border-color: Highlight;
+  }
+
+  .cmp-row[aria-selected="true"] {
+    outline: var(--familiar-focus-width) solid Highlight;
+  }
+}

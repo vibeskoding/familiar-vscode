@@ -161,3 +161,18 @@ nice -n 10 node tools/bench/run.js --dir .cache/bench/tree --json-out .cache/ben
 ```
 
 `.cache/` is git-ignored. Move an old tree to `trash/` before generating into the same name. The unit test `test/tools/bench.test.js` builds a 40-transcript tree and checks the generator (determinism, valid shapes, refusal of the real config folder) and the runner (every phase, the search counts).
+
+## The chat panel transcript (epic E3, 2026-12-22)
+
+The transcript of the Familiar chat panel holds the budgets of the render spike (SPK-P5) in a test, `test/page/budgets.test.js`: headless Chrome 159 on Linux (16 threads, `nice -n 10`, load about 5), the real index and windows, a seeded synthetic transcript of 10,000 records (26.6 MB, 5,000 entries after tool calls are grouped).
+
+| Budget | Limit | Measured (2026-12-22) |
+|---|---|---|
+| Open to the last screen, every show of a tab (index scan, first window, page load, paint) | 1,000 ms | 199 to 227 ms (3 opens); the index scan alone 58 to 67 ms |
+| Live append, main-thread work per turn (user message and reply) | 16 ms | 1.2 to 4.8 ms (script 0.4 to 1.2 ms); host side 1.4 ms median, 2.7 to 8.9 ms worst |
+| Long tasks over 50 ms (open, a pass over the whole 917,000 px list in 81 screens, 150 appends) | 0 | 0 |
+| JS heap after garbage collection | 150 MB | 3.8 MB; 228 elements in the DOM |
+
+Design that holds it (render spike section 4): one pass over the file at open, 15 bytes of index per record, a window of at most 60 items read on demand, a Fenwick tree of heights in the page, 13 to 21 items in the DOM, a bounded payload cache (800 items). The page keeps nothing the user would miss: the scroll position (an anchor entry and an offset) goes to the host and to the saved page state, and a hidden tab's page is rebuilt from the host's index (decision D-1).
+
+Not measured here: the files of more than about 250 MB (the render spike projects the open time past 1 s there; the sidecar index and the tail-first open of the spike report, risks R2, are not built), a headed run with a real compositor (risk R1), Windows and macOS (the test runs on every operating system of the CI matrix that has Chrome or Chromium; a machine without one skips it, with the reason).

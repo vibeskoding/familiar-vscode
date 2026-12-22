@@ -64,13 +64,13 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
   const events = [];
   const listeners = [];
   const entries = new Map();
-  const calls = { terminal: [], plan: [] };
+  const calls = { terminal: [], plan: [], text: [] };
   const panels = {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
     panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life,
-    openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
+    openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
   cards.register(router);
@@ -514,10 +514,16 @@ test('Open terminal and Open plan: the typed event and the seams, only for the r
   sim.start();
   const plan = sim.request('ExitPlanMode', { plan: '# P\n1. a' });
   const cmd = sim.request('Bash', { command: 'ls' });
-  await sim.send('card.plan.open', { id: plan });
-  await sim.send('card.plan.open', { id: cmd });
-  await sim.send('card.plan.open', { id: nextId() });
+  await sim.send('card.open', { id: plan });
+  await sim.send('card.open', { id: cmd });
+  await sim.send('card.open', { id: nextId() });
   assert.deepEqual(sim.calls.plan, ['# P\n1. a']);
+  assert.deepEqual(sim.calls.text, [], 'a command card opens nothing');
+  const file = path.join(CWD, 'e.txt');
+  const edit = sim.request('Edit', { file_path: file, old_string: 'a', new_string: 'b\u202Ec', replace_all: true });
+  await sim.send('card.open', { id: edit });
+  assert.deepEqual(sim.calls.text, [`Edit ${file}\n\n--- edit: replace\na\n--- with\nb⟦U+202E⟧c\n\n\n--- replace_all\ntrue`], 'the whole change, built from the stored request');
+  assert.deepEqual(sim.calls.plan, ['# P\n1. a'], 'an edit is not opened as a plan');
   await sim.send('card.terminal', { id: cmd });
   await sim.send('card.terminal', { id: nextId() });
   assert.deepEqual(sim.calls.terminal, [SID]);
@@ -585,7 +591,7 @@ test('the protocol: every card message type has a handler, and the router refuse
   const sim = setup();
   sim.start();
   assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.')), []);
-  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['card.answer', 'card.plan.open', 'card.retry', 'card.terminal']);
+  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['card.answer', 'card.open', 'card.retry', 'card.terminal']);
   for (const payload of [{ choice: 'once' }, { id: 5, choice: 'once' }, { id: nextId(), choice: 'sudo' }, { id: nextId() }, { id: 'x'.repeat(41), choice: 'once' }, { id: nextId(), choice: 'once', note: 'n'.repeat(2001) }, { id: nextId(), choice: 'once', picks: 7 }]) {
     const result = await sim.send('card.answer', payload);
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));

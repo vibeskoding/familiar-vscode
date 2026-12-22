@@ -67,7 +67,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The page tests need Chrome or Chromium (every runner image has one); without it they fail instead of skipping.
       - name: Test
+        env:
+          FAMILIAR_REQUIRE_BROWSER: '1'
         run: npm test
 
       # The README badges, images, disclaimer and display name, checked once against the live Marketplace and badge

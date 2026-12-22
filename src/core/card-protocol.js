@@ -21,7 +21,7 @@ const INBOUND = Object.freeze({
   },
   'card.retry': { id: { string: CARD_ID_CHARS } },
   'card.terminal': { id: { string: CARD_ID_CHARS } },
-  'card.plan.open': { id: { string: CARD_ID_CHARS } },
+  'card.open': { id: { string: CARD_ID_CHARS } },
 });
 
 /** Host to webview. `card` is built by the host from its own model (card-model.js `present`). */

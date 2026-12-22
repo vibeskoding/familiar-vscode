@@ -6,19 +6,21 @@
 // never throw. The webview never sends a file path or a session id: the host owns both (it knows which panel a message came from).
 const ids = require('./ids');
 const text = require('./text');
+const composer = require('./composer-protocol');
 const card = require('./card-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
 /** Version of the state a panel keeps across a window reload (webview state, validated again by the host). */
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 const MAX_TITLE_CHARS = 200;
 const MAX_FIELD_CHARS = 4096;
 
 /**
- * A field schema: `'boolean'`, `'string'` (at most MAX_FIELD_CHARS), `'uuid'`, `'object'` (a plain object, whose content the sender
- * owns), `{ string: max }`, `{ int: [min, max] }`, `{ enum: [...] }`, `{ shape: { key: schema } }` (a plain object with those keys),
- * `{ nullable: schema }` and `{ optional: schema }` (the key may be missing).
+ * A field schema: `'boolean'`, `'string'` (at most MAX_FIELD_CHARS), `'uuid'`, `'object'` (an opaque plain object: for host to page
+ * messages only, never in an INBOUND schema), `{ string: max }`, `{ int: [min, max] }`, `{ enum: [...] }`, `{ shape: { key: schema } }`
+ * (a plain object with those keys: unknown keys are dropped, at every depth), `{ array: schema, max }`, `{ nullable: schema }` and
+ * `{ optional: schema }` (the key may be missing).
  */
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -29,29 +31,56 @@ const SCALARS = {
   object: isObject,
 };
 
-/** True when `value` fits `spec`. An unknown spec fits nothing (a mistake in a schema shows at once in its test). O(size of the value). */
-function check(spec, value) {
-  if (typeof spec === 'string') return Object.prototype.hasOwnProperty.call(SCALARS, spec) && SCALARS[spec](value);
-  if (!isObject(spec)) return false;
-  if ('optional' in spec) return value === undefined || check(spec.optional, value);
-  if ('nullable' in spec) return value === null || check(spec.nullable, value);
-  if ('string' in spec) return typeof value === 'string' && value.length <= spec.string;
-  if ('int' in spec) return Number.isInteger(value) && value >= spec.int[0] && value <= spec.int[1];
-  if ('enum' in spec) return spec.enum.includes(value);
-  if ('shape' in spec) return isObject(value) && Object.entries(spec.shape).every(([key, inner]) => check(inner, value[key]));
-  return false;
+/** Returned by `sanitize` when a value does not fit its spec (a value can never be this symbol). */
+const MISFIT = Symbol('misfit');
+
+/**
+ * `value` cleaned to `spec`, or MISFIT. A `shape` is rebuilt from its own keys only, so a key the schema does not name never gets
+ * through, however deep it sits (open item O-1 of the E2 decisions); an `array` is rebuilt element by element. An unknown spec
+ * fits nothing (a mistake in a schema shows at once in its test). O(size of the value).
+ */
+function sanitize(spec, value) {
+  if (typeof spec === 'string') return Object.prototype.hasOwnProperty.call(SCALARS, spec) && SCALARS[spec](value) ? value : MISFIT;
+  if (!isObject(spec)) return MISFIT;
+  if ('optional' in spec) return value === undefined ? value : sanitize(spec.optional, value);
+  if ('nullable' in spec) return value === null ? value : sanitize(spec.nullable, value);
+  if ('string' in spec) return typeof value === 'string' && value.length <= spec.string ? value : MISFIT;
+  if ('int' in spec) return Number.isInteger(value) && value >= spec.int[0] && value <= spec.int[1] ? value : MISFIT;
+  if ('enum' in spec) return spec.enum.includes(value) ? value : MISFIT;
+  if ('shape' in spec) return isObject(value) ? pickShape(spec.shape, value) : MISFIT;
+  if ('array' in spec) return sanitizeArray(spec, value);
+  return MISFIT;
 }
 
-/** The payload keys of `schema` taken from `raw`, or undefined when one does not fit its spec. Extra keys are dropped. */
-function pick(schema, raw) {
+function sanitizeArray(spec, value) {
+  if (!Array.isArray(value) || value.length > spec.max) return MISFIT;
+  const out = [];
+  for (const element of value) {
+    const clean = sanitize(spec.array, element);
+    if (clean === MISFIT) return MISFIT;
+    out.push(clean);
+  }
+  return out;
+}
+
+/** The keys of `shape` taken from `raw` (own properties only: a key inherited from a prototype is not something the sender wrote), cleaned; MISFIT when one does not fit. */
+function pickShape(shape, raw) {
   const out = {};
-  for (const [key, spec] of Object.entries(schema)) {
-    // Own properties only: a key inherited from a prototype is not something the sender wrote.
-    const value = Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined;
-    if (!check(spec, value)) return undefined;
+  for (const [key, spec] of Object.entries(shape)) {
+    const value = sanitize(spec, Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined);
+    if (value === MISFIT) return MISFIT;
     if (value !== undefined) out[key] = value;
   }
   return out;
+}
+
+/** True when `value` fits `spec`. O(size of the value). */
+const check = (spec, value) => sanitize(spec, value) !== MISFIT;
+
+/** The payload keys of `schema` taken from `raw`, cleaned, or undefined when one does not fit its spec. Extra keys are dropped at every depth. */
+function pick(schema, raw) {
+  const out = pickShape(schema, raw);
+  return out === MISFIT ? undefined : out;
 }
 
 /** States of the Add folder and New chat buttons: `soon` while the backend of the button is a stub (a later epic), `noLive` without a live chat. */
@@ -59,28 +88,97 @@ const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
 const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
 
-/** Webview to host: the payload schema of each type. */
+/** The popover of History: what the host sends per row, and how many rows one answer holds at most (the list is the newest ones). */
+const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
+const HISTORY_MAX_ROWS = 100;
+const HISTORY_MAX_N = 1000000;
+const HISTORY_ROW = Object.freeze({
+  n: { int: [0, HISTORY_MAX_ROWS - 1] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
+});
+
+// ---- E3 ----
+/** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
+const MAX_INDEX = 10000000;
+/** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
+const MAX_CLIP_CHARS = 67108864;
+const MAX_URL_CHARS = 2048;
+const MAX_ITEMS_PER_MESSAGE = 100;
+/** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
+const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
+/** The cut fields of a row that can be asked for whole: a tool output, a command, a message to another agent, a hook's text, a description. */
+const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
+const EPOCH = { int: [0, 2147483647] };
+const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
+/** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
+const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'missing', 'error']);
+const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
+
+/** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
+  ...composer.INBOUND,
   ready: {},
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
+  'history.query': { query: { string: MAX_TITLE_CHARS } },
+  'history.choose': { n: { int: [0, HISTORY_MAX_ROWS - 1] } },
+  'history.close': {},
   'addDir.pick': {},
   'chat.new': {},
+  // ---- E3 ----
+  'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } } },
+  'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
+  'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
+  'transcript.copy': ITEM,
+  'transcript.open': ITEM,
+  'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
+  'transcript.scroll': { scroll: { shape: SCROLL } },
+  'transcript.link': { url: { string: MAX_URL_CHARS } },
+  'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
+  'transcript.openDiff': { id: { string: 80 } },
+  'changes.files': {},
   ...card.INBOUND,
 });
 
 /** Host to webview. */
 const OUTBOUND = Object.freeze({
+  ...composer.OUTBOUND,
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   title: { title: { string: MAX_TITLE_CHARS } },
+  // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
+  state: { state: 'object' },
   controls: CONTROLS,
+  // ---- E3 ----
+  'transcript.init': {
+    epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
+    from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: 1000 },
+    scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } },
+  },
+  'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
+  'transcript.append': {
+    epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
+    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
+  },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
+  'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
+  'transcript.working': { working: { nullable: { shape: WORKING } } },
+  'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
+  'transcript.reveal': { ...ITEM },
+  history: {
+    query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
+    rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
+  },
   ...card.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */
-const EVENTS = Object.freeze({ addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', ...card.EVENTS });
+const EVENTS = Object.freeze({
+  addDirPicked: 'addDir.picked', newChatRequested: 'chat.newRequested', newChatStarted: 'chat.started', sessionFollowed: 'session.followed', sessionMoved: 'session.moved', ...composer.EVENTS, ...card.EVENTS,
+});
 
 const refused = (reason) => ({ ok: false, reason });
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -115,7 +213,10 @@ function cleanTitle(value, fallback) {
  * Steps from one state version to the next: `MIGRATIONS[n](state)` returns the state of version n + 1. None yet. A change of the state
  * shape bumps STATE_VERSION and adds one step, so a tab saved by the previous version is migrated on restore instead of closed.
  */
-const MIGRATIONS = Object.freeze({});
+const MIGRATIONS = Object.freeze({
+  // Version 2 (D-1): the scroll position of the transcript, so that switching tabs away and back loses nothing (E3).
+  1: (state) => ({ ...state, v: 2, scroll: null }),
+});
 
 /** `raw` brought to STATE_VERSION through `migrations`, or undefined when a step is missing or does not move up by one. O(versions). */
 function migrate(raw, migrations = MIGRATIONS) {
@@ -130,8 +231,9 @@ function migrate(raw, migrations = MIGRATIONS) {
 }
 
 /**
- * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, title, cwd?, bookmarksOpen }`. A panel is either a session
- * (`sessionId`) or an empty new chat (`draftId`). An older version is migrated first. Returns the cleaned state, or undefined when it
+ * The state a panel keeps across a reload: `{ v, sessionId?, draftId?, jobId?, title, cwd?, bookmarksOpen, scroll }`. A panel is either a session
+ * (`sessionId`) or an empty new chat (`draftId`). `jobId` (optional, so the version stays 1) is the background job behind the session:
+ * a `/clear` gives the job a new session id and the tab follows the job. An older version is migrated first. Returns the cleaned state, or undefined when it
  * cannot be trusted (a newer version, a missing step, no identity, a bad id or path); the caller then closes the restored tab. O(fields).
  */
 function parseState(raw, { migrations } = {}) {
@@ -143,12 +245,23 @@ function parseState(raw, { migrations } = {}) {
   if (hasSession && !ids.isSessionId(current.sessionId)) return undefined;
   if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
   if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
+  if (current.jobId !== undefined && !(hasSession && ids.isJobId(current.jobId))) return undefined;
   if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
-  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New chat' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
+  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New session' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
   if (hasSession) state.sessionId = current.sessionId;
   else state.draftId = current.draftId;
   if (current.cwd !== undefined) state.cwd = current.cwd;
+  state.scroll = cleanScroll(current.scroll);
+  const draft = composer.parseDraft(current.composer);
+  if (draft) state.composer = draft;
+  if (current.jobId !== undefined) state.jobId = current.jobId;
   return state;
+}
+
+/** The saved scroll position cleaned to its shape, or null when it is missing or does not fit (the list then starts at the end). */
+function cleanScroll(raw) {
+  const value = raw === undefined || raw === null ? MISFIT : sanitize({ shape: SCROLL }, raw);
+  return value === MISFIT ? null : value;
 }
 
 /** The key one panel is filed under: its session id, or `draft:<id>` for an empty new chat. */
@@ -158,6 +271,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
-  check, message, parseInbound, parseState, migrate, cleanTitle, keyOfState, event,
+  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_MAX_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

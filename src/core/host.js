@@ -167,15 +167,69 @@ async function isDirectory(dir) {
  * aborting it kills the child (SIGKILL) and rejects with code 'ABORT_ERR'; an already aborted one starts nothing that lives on.
  * O(output) time and memory, bounded by `maxBuffer`.
  */
-async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal } = {}) {
+async function run(file, args, { cwd, timeoutMs = EXEC_TIMEOUT_MS, maxBuffer = MAX_BUFFER_BYTES, env, signal, group = false } = {}) {
   if (cwd !== undefined && !await isDirectory(cwd)) throw missingFolderError(cwd);
   const plan = await spawnPlan(file, args);
+  if (group && process.platform !== 'win32') return runInGroup(plan, { cwd, env, maxBuffer, signal, windowsHide: true, shell: false }, timeoutMs);
   const options = { ...plan.options, cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer, signal, windowsHide: true, shell: false };
   return new Promise((resolve, reject) => {
     cp.execFile(plan.file, plan.args, options, (err, stdout, stderr) => {
       if (err) reject(runError(err, stderr, timeoutMs, plan.file));
       else resolve(String(stdout));
     });
+  });
+}
+
+/** Seconds a process group gets to end after SIGTERM before SIGKILL. */
+const GROUP_GRACE_MS = 2000;
+
+/**
+ * `run` for a program that starts children of its own (the CLI starts the user's hook and MCP servers): the program leads its own process
+ * group; on timeout the whole group gets SIGTERM and, after GROUP_GRACE_MS, SIGKILL, and when the program ends the group is ended too, so
+ * nothing it started outlives the call. POSIX only: `run` keeps the single-process kill on Windows.
+ */
+function runInGroup(plan, options, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    // `execFile` does not pass `detached` on, so the group is made with `spawn` and the output is collected here, bounded by maxBuffer.
+    const child = cp.spawn(plan.file, plan.args, { ...plan.options, cwd: options.cwd, env: options.env, signal: options.signal, windowsHide: true, shell: false, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    let bytes = 0;
+    let stderr = '';
+    let failure;
+    let hardKill;
+    const killGroup = (signalName) => {
+      try {
+        process.kill(-child.pid, signalName);
+      } catch {
+        // The group is gone.
+      }
+    };
+    const timer = setTimeout(() => {
+      failure = { code: 'ETIMEDOUT', message: `timed out after ${timeoutMs} ms` };
+      killGroup('SIGTERM');
+      hardKill = setTimeout(() => killGroup('SIGKILL'), GROUP_GRACE_MS);
+    }, timeoutMs);
+    child.stdout.on('data', (data) => {
+      bytes += data.length;
+      if (bytes > options.maxBuffer) {
+        failure = failure || { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', message: 'the program printed more than the allowed output' };
+        killGroup('SIGKILL');
+      } else chunks.push(data);
+    });
+    child.stderr.on('data', (data) => {
+      if (stderr.length < MAX_ERROR_CHARS) stderr += data.toString('utf8');
+    });
+    const finish = (code, err) => {
+      clearTimeout(timer);
+      clearTimeout(hardKill);
+      killGroup('SIGTERM');
+      if (failure) return reject(Object.assign(new Error((failure.code === 'ETIMEDOUT' ? failure.message : String(stderr.trim() || failure.message)).slice(0, MAX_ERROR_CHARS)), { code: failure.code }));
+      if (err) return reject(runError(err, stderr, timeoutMs, plan.file));
+      if (code !== 0) return reject(runError(Object.assign(new Error('exit'), { code }), stderr, timeoutMs, plan.file));
+      return resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    child.on('error', (err) => finish(undefined, err));
+    child.on('close', (code) => finish(code));
   });
 }
 

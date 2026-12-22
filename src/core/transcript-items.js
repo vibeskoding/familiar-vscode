@@ -1,0 +1,384 @@
+'use strict';
+// From parsed transcript records to the plain objects the chat panel draws (no `vscode` import): one item per entry of the index.
+// Everything here is a pure function of the records it is given. A record it cannot read never throws: the item becomes an
+// "unsupported item" (FC-TRN-24). Texts are capped, because the page holds a window of items, not the file; the full text is a
+// separate request (`fullText`).
+//
+// Item shapes (`k`): user, assistant, tools (a group of rows), compact, error, unsupported, large. Every item has `i` (its index)
+// and `id` (the uuid a bookmark keeps) when it has one. Complexity: O(bytes of the records of the item).
+const path = require('path');
+const diffsnip = require('./diffsnip');
+const { E } = require('./transcript-index');
+const { shellRecord } = require('./shell-record');
+const { visibleText, visibleLine } = require('./visible-text');
+
+/** Characters of a message text sent in a window; a longer text carries `cut: true`. */
+const MAX_TEXT = 200000;
+/** Characters of a command, an input value or a command's output sent with a row; the full text is a request. */
+const MAX_FIELD = 4000;
+const MAX_DESC = 300;
+const MAX_THINK_MS = 3600000;
+/** Records of one tools entry that are parsed and drawn as full rows; the calls after them are stubs (kind and file only), at most MAX_STUBS. */
+const MAX_ENTRY_RECORDS = 200;
+const MAX_STUBS = 3000;
+
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = (v) => (typeof v === 'string' ? v : '');
+const cap = (text, max) => (text.length > max ? { text: text.slice(0, max), cut: true } : { text, cut: false });
+
+/** The kind label key of a tool by name (the keys are `tool.kind.*`): read, edit, write, run, search, fetch, agent, message, other. */
+const KIND_OF_TOOL = Object.freeze({
+  Read: 'read', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Write: 'write', Bash: 'run', BashOutput: 'run', KillShell: 'run',
+  Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message',
+});
+const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
+
+/** Plain text of message content: a string, or the text blocks of an array; `images` counts image blocks. */
+function contentText(content) {
+  if (typeof content === 'string') return { text: content, images: 0 };
+  if (!Array.isArray(content)) return { text: '', images: 0 };
+  let images = 0;
+  const texts = [];
+  for (const block of content) {
+    if (!isObject(block)) continue;
+    if (block.type === 'text' && typeof block.text === 'string') texts.push(block.text);
+    else if (block.type === 'image') images += 1;
+  }
+  return { text: texts.join('\n\n'), images };
+}
+
+/** The content blocks of a record's message, as an array (a string content is one text block). */
+function blocksOf(doc) {
+  const content = isObject(doc) && isObject(doc.message) ? doc.message.content : undefined;
+  if (typeof content === 'string') return [{ type: 'text', text: content }];
+  return Array.isArray(content) ? content.filter(isObject) : [];
+}
+
+/** Text of a tool result block (a string or text blocks). */
+function resultText(block) {
+  const c = block && block.content;
+  if (typeof c === 'string') return c;
+  return Array.isArray(c) ? c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n') : '';
+}
+
+const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
+
+/** The one-line description of a tool call, from its input (never the full input). */
+function describeFull(name, input, kind) {
+  const i = isObject(input) ? input : {};
+  const first = (...keys) => keys.map((k) => str(i[k])).find(Boolean) || '';
+  let text;
+  if (kind === 'run') text = first('description', 'command');
+  else if (kind === 'search') text = [first('pattern', 'query', 'path'), i.pattern && i.path ? str(i.path) : ''].filter(Boolean).join(' in ');
+  else if (kind === 'fetch') text = first('url');
+  else if (kind === 'agent') text = [first('subagent_type', 'name'), first('description', 'prompt')].filter(Boolean).join(': ');
+  else if (kind === 'message') text = first('summary', 'type');
+  else text = kind === 'other' ? name : '';
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** The one-line description of a tool call, cut at MAX_DESC (the whole line is `fullPart(.., 'desc')`). */
+const describe = (name, input, kind) => describeFull(name, input, kind).slice(0, MAX_DESC);
+
+/** `{ name, path, dir }` of a file path the tool input names, or undefined. */
+function fileOf(input, cwd) {
+  const p = isObject(input) ? str(input.file_path) || str(input.notebook_path) || str(input.path) : '';
+  if (!p) return undefined;
+  const rel = cwd && p.startsWith(cwd + path.sep) ? p.slice(cwd.length + 1) : p;
+  // The name, the shown path and the path text are what the user reads: hidden and bidirectional characters are made visible. The real
+  // path stays on the object but is not enumerable, so it never leaves the host (the click is resolved here from the transcript).
+  const file = { name: visibleLine(path.basename(p)), path: visibleLine(p), shown: visibleLine(rel) };
+  Object.defineProperty(file, 'raw', { value: p, enumerable: false });
+  return file;
+}
+
+/** The text range of a read: `lines a-b`, from the `offset` and `limit` of the input. */
+function readRange(input) {
+  if (!isObject(input) || !Number.isInteger(input.offset) || input.offset < 1) return undefined;
+  const to = Number.isInteger(input.limit) && input.limit > 0 ? input.offset + input.limit - 1 : undefined;
+  return { from: input.offset, to };
+}
+
+const HOOK_RE = /^([A-Za-z]+(?::[^\s]+)?) hook[^:\n]*:\s*(?:"[^"\n]*":\s*)?([\s\S]*)$/;
+const INTERRUPTED_RE = /^\[Request interrupted by user|doesn't want to proceed|The user rejected|was rejected by the user/i;
+
+/**
+ * Whether a failed result is a refusal and why. **[UNVERIFIED]** the wording the CLI writes for a hook's refusal is matched from
+ * observed transcripts of our own machine, not from a published contract: a result that starts with a hook event name and "hook"
+ * is blocked (with the hook's text), one that says the user declined or interrupted is stopped, any other error is failed.
+ */
+function failure(text) {
+  const hook = HOOK_RE.exec(text.trim());
+  if (hook) return { state: 'blocked', event: hook[1], text: hook[2].trim() };
+  if (INTERRUPTED_RE.test(text.trim())) return { state: 'stopped' };
+  return { state: 'failed' };
+}
+
+/** Rows of one tool call: the row for `block` (a tool_use block) with its result (`res`: `{ block, extra }`) when there is one. */
+function toolRow(block, res, ctx) {
+  const name = str(block.name);
+  const kind = toolKind(name);
+  const input = isObject(block.input) ? block.input : {};
+  const row = { id: str(block.id).slice(0, 80), kind, state: 'pending', desc: describe(name, input, kind) };
+  if (describeFull(name, input, kind).length > MAX_DESC) row.descCut = true;
+  const file = ['read', 'edit', 'write'].includes(kind) ? fileOf(input, ctx.cwd) : undefined;
+  if (file) row.file = file;
+  if (kind === 'read') {
+    const r = readRange(input);
+    if (r) row.range = r;
+    row.desc = '';
+  }
+  const text = res ? resultText(res.block) : '';
+  const extra = res && isObject(res.extra) ? res.extra : {};
+  if (res) {
+    row.state = 'done';
+    if (res.block.is_error === true) Object.assign(row, failureRow(row, text));
+  }
+  if (kind === 'run') commandBody(row, input, text, res);
+  else if (kind === 'edit') editBody(row, input, extra);
+  else if (kind === 'write') writeBody(row, input);
+  else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
+  else if (kind === 'agent') agentTally(row, extra, res);
+  else if (kind === 'message') messageBody(row, input, res);
+  return cleanRow(row);
+}
+
+/** Every text of a row that the user reads is made unable to mislead (visible-text.js). O(row). */
+function cleanRow(row) {
+  row.desc = visibleLine(row.desc);
+  const body = row.body;
+  if (row.hook) {
+    row.hook.text = visibleText(row.hook.text);
+    row.hook.event = visibleLine(row.hook.event);
+  }
+  if (body && body.t === 'cmd') {
+    body.cmd = visibleText(body.cmd);
+    if (body.out !== undefined) body.out = visibleText(body.out);
+  } else if (body && body.t === 'msg') {
+    body.to = visibleLine(body.to);
+    body.text = visibleText(body.text);
+  } else if (body && body.t === 'diff') {
+    for (const r of body.rows) r.text = visibleLine(r.text);
+  }
+  return row;
+}
+
+function failureRow(row, text) {
+  const f = failure(text);
+  const out = { state: f.state };
+  if (f.state === 'blocked') out.hook = { event: f.event, text: f.text.slice(0, MAX_FIELD), cut: f.text.length > MAX_FIELD };
+  return out;
+}
+
+function commandBody(row, input, text, res) {
+  const cmd = cap(str(input.command), MAX_FIELD);
+  const body = { t: 'cmd', cmd: cmd.text, cmdCut: cmd.cut };
+  if (res) {
+    const out = cap(row.hook ? '' : text, MAX_FIELD);
+    body.out = out.text;
+    body.outCut = out.cut;
+    body.lines = lineCount(text);
+    if (body.lines && row.state === 'done') row.lines = body.lines;
+  }
+  row.body = body;
+  row.open = row.state === 'blocked';
+}
+
+function editBody(row, input, extra) {
+  const edits = Array.isArray(input.edits) ? input.edits.map((e) => ({ old: str(e && e.old_string), new: str(e && e.new_string) })) : [{ old: str(input.old_string), new: str(input.new_string) }];
+  const snip = diffsnip.snippet({ patch: extra.structuredPatch, edits });
+  row.add = snip.added;
+  row.del = snip.removed;
+  row.body = { t: 'diff', rows: snip.rows, more: snip.more };
+  row.open = true;
+}
+
+function writeBody(row, input) {
+  const snip = diffsnip.writePreview(str(input.content));
+  row.add = snip.added;
+  row.body = { t: 'diff', rows: snip.rows, more: snip.more };
+}
+
+function agentTally(row, extra, res) {
+  if (!res) return;
+  const tally = {};
+  if (Number.isFinite(extra.totalTokens)) tally.tokens = extra.totalTokens;
+  if (Number.isFinite(extra.totalToolUseCount)) tally.tools = extra.totalToolUseCount;
+  if (Number.isFinite(extra.totalDurationMs)) tally.ms = extra.totalDurationMs;
+  row.tally = tally;
+}
+
+function messageBody(row, input, res) {
+  const text = cap(str(input.message) || str(input.content), MAX_FIELD);
+  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut };
+  row.open = true;
+  row.queued = Boolean(res) && row.state === 'done';
+}
+
+/** Rows of a tools entry from its parsed records. O(blocks). */
+function toolRows(docs, ctx, { limit = docs.length, base = 0 } = {}) {
+  const results = new Map();
+  for (const { doc } of docs) {
+    for (const block of blocksOf(doc)) {
+      if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') results.set(block.tool_use_id, { block, extra: doc.toolUseResult });
+    }
+  }
+  const rows = [];
+  // Rows come from the first `limit` records only (the ones after them are read to find results); `ri` is the row's place among all the
+  // blocks of the group, which is how the page names it when it asks for its full text or its file.
+  docs.slice(0, limit).forEach(({ doc, time, nextTime }) => {
+    for (const block of blocksOf(doc)) {
+      let row;
+      if (block.type === 'tool_use' || block.type === 'server_tool_use' || block.type === 'mcp_tool_use') row = toolRow(block, results.get(block.id), ctx);
+      else if (block.type === 'thinking' || block.type === 'redacted_thinking') row = thinkRow(time, nextTime);
+      if (row) rows.push({ ...row, ri: base + rows.length });
+    }
+  });
+  // A result too large to parse (over the render cap) belongs to the first call still without one.
+  for (const { big, size } of docs) {
+    const open = big ? rows.find((r) => r.state === 'pending') : undefined;
+    if (open) Object.assign(open, { state: 'done', big: size });
+  }
+  return rows;
+}
+
+function thinkRow(time, nextTime) {
+  const ms = time && nextTime && nextTime > time && nextTime - time <= MAX_THINK_MS ? nextTime - time : undefined;
+  return { kind: 'think', state: 'done', ...(ms === undefined ? {} : { ms }) };
+}
+
+/**
+ * The item of entry `entry` (`{ kind, last }`) at index `i`. `docs` are its records in file order: `{ doc, size, big, time, nextTime }`
+ * with `doc` null for a record that was too large or not JSON. `id` is the bookmark id of the entry. `ctx` is `{ cwd, typeName }`.
+ */
+function buildItem(i, entry, docs, id, ctx = {}) {
+  const base = { i, ...(id ? { id } : {}) };
+  const first = docs[0] || {};
+  if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0) };
+  if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
+  if (entry.kind === E.USER) return { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
+  if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
+  if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
+  if (entry.kind === E.SHELL) return shellItem(base, docs) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.TOOLS) return { ...base, k: 'tools', ts: first.time, ...groupRows(docs, ctx) };
+  return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
+}
+
+/** Rows of a group: full rows for the parsed records, then stubs for the calls the index saw but the host did not parse (`ctx.stubs`). */
+function groupRows(docs, ctx) {
+  const stubs = Array.isArray(ctx.stubs) ? ctx.stubs : [];
+  const rows = toolRows(docs, ctx);
+  if (stubs.length) for (const row of rows) if (row.state === 'pending') row.state = 'done';
+  for (const s of stubs.slice(0, MAX_STUBS)) {
+    const row = { kind: toolKind(s.name), state: 'done', stub: true };
+    if (s.path) row.file = { name: visibleLine(path.basename(s.path)), path: visibleLine(s.path), shown: visibleLine(s.path) };
+    rows.push(row);
+  }
+  return { rows, more: Math.max(0, stubs.length - MAX_STUBS), recs: ctx.recsTotal, parsed: ctx.parsed };
+}
+
+/** The command and output of a `!` shell command, from its records `[input, output]` (either may be missing). Null when neither is a shell record. */
+function shellItem(base, docs) {
+  let command;
+  let output;
+  for (const { doc } of docs) {
+    const record = shellRecord(isObject(doc) && isObject(doc.message) ? doc.message.content : undefined);
+    if (record && record.kind === 'input' && command === undefined) command = record.command;
+    else if (record && record.kind === 'output' && output === undefined) output = record;
+  }
+  if (command === undefined && output === undefined) return null;
+  const cmd = cap(visibleText(command === undefined ? '' : command), MAX_FIELD);
+  const out = cap(visibleText(output ? output.stdout : ''), MAX_FIELD);
+  const err = cap(visibleText(output ? output.stderr : ''), MAX_FIELD);
+  return {
+    ...base, k: 'shell', ts: (docs[0] || {}).time, command: cmd.text, cmdCut: cmd.cut, pending: output === undefined,
+    stdout: out.text, stdoutCut: out.cut, stdoutLines: lineCount(output ? output.stdout : ''), stderr: err.text, stderrCut: err.cut, stderrLines: lineCount(output ? output.stderr : ''),
+  };
+}
+
+function capped(key, text) {
+  const c = cap(text, MAX_TEXT);
+  return { [key]: c.text, cut: c.cut };
+}
+
+function userText(doc) {
+  const { text, images } = contentText(isObject(doc.message) ? doc.message.content : undefined);
+  return { ...capped('text', text), images };
+}
+
+function assistantText(doc) {
+  return blocksOf(doc).filter((b) => b.type === 'text').map((b) => str(b.text)).join('\n\n');
+}
+
+/** The compaction divider: figures from the boundary record (`compactMetadata`), the summary text from the record after it. */
+function compaction(docs) {
+  const meta = isObject(docs[0].doc.compactMetadata) ? docs[0].doc.compactMetadata : {};
+  const summary = docs[1] && docs[1].doc ? contentText(isObject(docs[1].doc.message) ? docs[1].doc.message.content : undefined).text : '';
+  const num = (v) => (Number.isInteger(v) && v >= 0 ? v : undefined);
+  const out = { auto: meta.trigger === 'auto', ...capped('summary', summary) };
+  if (num(meta.preTokens) !== undefined) out.before = meta.preTokens;
+  if (num(meta.postTokens) !== undefined) out.after = meta.postTokens;
+  return out;
+}
+
+/** The full stdout (row 0) or stderr (row 1) of a shell entry, made visible; undefined when there is none. */
+function fullShell(docs, rowIndex) {
+  for (const { doc } of docs) {
+    const record = shellRecord(isObject(doc) && isObject(doc.message) ? doc.message.content : undefined);
+    if (record && record.kind === 'output') return visibleText(rowIndex === 0 ? record.stdout : rowIndex === 1 ? record.stderr : '');
+  }
+  return undefined;
+}
+
+/** The complete text of the reply or message of an entry (what Copy takes), not capped. */
+function fullText(entryKind, docs) {
+  const first = docs[0] && docs[0].doc;
+  if (!first) return '';
+  return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
+}
+
+/** The complete result text of row `rowIndex` of the group whose records are `docs`, or undefined. */
+function fullResult(docs, rowIndex, ctx = {}) {
+  const rows = toolRows(docs, ctx);
+  const row = rows[rowIndex];
+  if (!row || !row.id) return undefined;
+  for (const { doc } of docs) {
+    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block));
+  }
+  return undefined;
+}
+
+/**
+ * The whole text of one cut field of the first tool call in `docs`, made visible: `msg` (the body of a message to another agent), `hook` (the
+ * text a hook returned when it blocked the call) or `desc` (the one-line description). Undefined when there is none.
+ */
+function fullPart(docs, part) {
+  for (const { doc } of docs) {
+    for (const block of blocksOf(doc)) {
+      if (block.type !== 'tool_use' || !isObject(block.input)) continue;
+      if (part === 'msg') return visibleText(str(block.input.message) || str(block.input.content));
+      if (part === 'desc') return visibleLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
+      if (part === 'hook') {
+        for (const { doc: later } of docs) {
+          for (const b of blocksOf(later)) if (b.type === 'tool_result' && b.tool_use_id === block.id) {
+            const f = failure(resultText(b));
+            return f.state === 'blocked' ? visibleText(f.text) : undefined;
+          }
+        }
+        return undefined;
+      }
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The complete command of the first tool call in `docs`, made visible; undefined when there is none. */
+function fullCommand(docs) {
+  for (const { doc } of docs) for (const block of blocksOf(doc)) if (block.type === 'tool_use' && isObject(block.input)) return visibleText(str(block.input.command));
+  return undefined;
+}
+
+module.exports = { toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };

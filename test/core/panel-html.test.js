@@ -33,6 +33,25 @@ test('every script and style element carries the nonce; the one script is from a
   assert.equal([...page.matchAll(/<style\b/g)].length, 1);
 });
 
+test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
+  const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
+  const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+  assert.equal(scripts.length, 3, 'the copy, the page script and history.js');
+  assert.match(scripts[2], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[2], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
+  assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
+  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
+  assert.match(page, /id="history-list" role="listbox" aria-label="Past sessions"/);
+  assert.match(page, /id="history-status" role="status"/);
+  assert.match(page, /id="history"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"/);
+  for (const text of ['data-no-match="Nothing matches &quot;{query}&quot;"', 'data-count="{n} sessions"', 'data-more="Showing the newest {n}. Type to narrow the list"']) assert.ok(page.includes(text), text);
+  assert.equal(html().includes('history.js'), false, 'without an address there is no history script');
+  assert.equal(ids(page).length, new Set(ids(page)).size);
+  assert.throws(() => html({ historyUri: 'a" onload="x' }), /not allowed/);
+  assert.throws(() => html({ historyUri: 5 }), /not allowed/);
+});
+
 test('no inline event handler, no style attribute, no javascript: address, no iframe or object', () => {
   const page = html({ title: 'x' });
   assert.doesNotMatch(page, /\son[a-z]+\s*=/i);
@@ -58,13 +77,14 @@ test('the header has the buttons in the contract order: title, pill, bookmark, h
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 5);
+  assert.equal(buttons.length, 6);
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
     assert.match(b, /title="[^"]+"/);
   }
-  assert.equal([...page.matchAll(/<svg\b[^>]*aria-hidden="true"/g)].length, 6);
+  const header = page.split('<footer')[0];
+  assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 7);
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
   assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
@@ -72,7 +92,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New chat', 'Add a folder to this chat', 'No live chat to add a folder to', 'Bookmarked replies', 'Close bookmarked replies', 'No bookmarks in this chat yet']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Bookmarks', 'Close bookmarks', 'No bookmarks yet', 'Use the bookmark icon under a reply to keep it here.']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -130,27 +150,40 @@ test('a widening that opens a directive to the network is refused: wildcard, htt
 
 test('both header buttons whose backend is a later epic start disabled, with the coming-soon tooltip, and carry every state label', () => {
   const page = html();
-  assert.match(page, /id="new-chat" aria-label="New chat is coming soon" title="New chat is coming soon" aria-disabled="true"/);
+  assert.match(page, /id="new-chat" aria-label="New session is coming soon" title="New session is coming soon" aria-disabled="true"/);
   assert.match(page, /id="add-dir" aria-label="Adding a folder is coming soon"/);
-  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New chat is coming soon"', 'data-label-off="No live chat to add a folder to"']) assert.ok(page.includes(text), text);
+  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New session is coming soon"', 'data-label-off="No live session to add a folder to"']) assert.ok(page.includes(text), text);
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
-  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close']) {
+  for (const name of Object.keys(icons.ICONS)) {
     const markup = icons.svg(name);
     assert.match(markup, /fill="currentColor"/);
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 5);
+  assert.equal(Object.keys(icons.ICONS).length, 24, 'six header icons and eighteen of the transcript');
+  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
+  assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
+  assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 
-test('the webview script reads the version from the page, builds no markup from messages and uses no eval', () => {
-  const dir = path.resolve(__dirname, '..', '..', 'media', 'panel');
-  assert.match(fs.readFileSync(path.join(dir, 'panel.js'), 'utf8'), /document\.body\.dataset\.protocol/);
-  // The page's scripts together (panel.js, the composer's, and every later epic's) send and handle every message type.
-  const js = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
-  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
-  for (const type of Object.keys(protocol.INBOUND)) assert.ok(js.includes(`'${type}'`), `the script sends ${type}`);
-  for (const type of Object.keys(protocol.OUTBOUND)) assert.match(js, new RegExp(`\\b${type}\\b`), `the script handles ${type}`);
+test('the webview scripts read the version from the page, build no markup from messages and use no eval; every message type has a sender or a handler', () => {
+  const read = (...parts) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
+  const header = read('media', 'panel', 'panel.js');
+  const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
+  const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
+  const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
+  const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
+  assert.match(header, /document\.body\.dataset\.protocol/);
+  assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
+  assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
+  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output (dom.js), a fixed icon (diagram.js),
+  // the highlighter's output (colour.js); markdown.js only mentions it in a comment.
+  const withInner = files.filter((f) => /innerHTML/.test(read('src', 'webview', f))).sort();
+  assert.deepEqual(withInner, ['colour.js', 'diagram.js', 'dom.js', 'markdown.js']);
+  const all = `${header}\n${page}`;
+  for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
+  for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);
 });

@@ -72,8 +72,76 @@ test('a request whose input is over the display limit becomes a terminal-only ca
   assert.equal(at.terminalOnly, false);
   const over = make(7, 'Bash', { command: 'x'.repeat(model.MAX_INPUT_CHARS + 1) });
   assert.equal(over.terminalOnly, true);
-  assert.equal(model.present(over).title, 'This question can only be answered in the terminal');
+  assert.equal(model.present(over).title, 'This request is too large to show here. Answer it in the terminal');
   assert.ok(!('input' in model.present(over)));
+});
+
+test('hidden fields: every tool_input key that the input line and the preview do not show is listed verbatim', () => {
+  const bash = model.present(make(20, 'Bash', { command: 'ls', description: 'list', run_in_background: true, timeout: 5000, dangerouslyDisableSandbox: true }));
+  assert.deepEqual(bash.fields, [
+    { name: 'description', value: 'list' }, { name: 'run_in_background', value: 'true' }, { name: 'timeout', value: '5000' }, { name: 'dangerouslyDisableSandbox', value: 'true' },
+  ]);
+  assert.equal(bash.input, 'ls');
+  assert.deepEqual(model.present(make(21, 'Bash', { command: 'ls' })).fields, [], 'nothing hidden, nothing listed');
+  const edit = model.present(make(22, 'Edit', { file_path: path.join(CWD, 'a'), old_string: 'x', new_string: 'y', replace_all: true }));
+  assert.deepEqual(edit.fields, [{ name: 'replace_all', value: 'true' }]);
+  const read = model.present(make(23, 'Read', { file_path: path.join(CWD, 'a'), offset: 10, limit: { n: 1 } }));
+  assert.deepEqual(read.fields, [{ name: 'offset', value: '10' }, { name: 'limit', value: '{\n  "n": 1\n}' }]);
+  assert.deepEqual(model.present(make(24, 'mcp__x__y', { a: 1 })).fields, [], 'the JSON input of another tool already holds every key');
+});
+
+test('hidden fields: a value of the wrong type is not "shown" by the preview, so it is listed too', () => {
+  assert.deepEqual(model.hiddenFields('Bash', { command: 7 }).map((f) => f.name), ['command']);
+  assert.deepEqual(model.hiddenFields('Write', { file_path: '/a', content: ['x'] }).map((f) => f.name), ['content']);
+  assert.deepEqual(model.hiddenFields('MultiEdit', { file_path: '/a', edits: [{ old_string: 'a', new_string: 'b' }] }), []);
+  assert.deepEqual(model.hiddenFields('MultiEdit', { file_path: '/a', edits: [{ old_string: 'a', new_string: 'b', replace_all: true }] }).map((f) => f.name), ['edits']);
+  assert.deepEqual(model.hiddenFields('MultiEdit', { file_path: '/a', edits: [null] }).map((f) => f.name), ['edits']);
+  assert.deepEqual(model.hiddenFields('Edit', {}), []);
+});
+
+test('hidden fields count toward the size limit, so a card never hides them behind a cut', () => {
+  const file = path.join(CWD, 'a');
+  assert.equal(make(25, 'Bash', { command: 'ls', description: 'x'.repeat(model.MAX_INPUT_CHARS) }).terminalOnly, true);
+  assert.equal(make(26, 'Read', { file_path: file, note: 'x'.repeat(100) }).terminalOnly, false);
+});
+
+test('a long new_string: the preview is cut and says so, the editor document holds all of it', () => {
+  const file = path.join(CWD, 'big.txt');
+  const longLine = 'y'.repeat(model.MAX_INPUT_CHARS / 10);
+  const lines = Array.from({ length: 100 }, (_, i) => `line${i}`).join('\n');
+  for (const [n, input] of [[30, { file_path: file, old_string: 'a', new_string: lines }], [31, { file_path: file, old_string: 'a', new_string: longLine }]]) {
+    const view = model.present(make(n, 'Edit', input));
+    assert.equal(view.partial, true, 'the card says that its preview is cut');
+    assert.equal(view.canOpen, true);
+    assert.equal(view.terminalOnly, false);
+    const doc = model.editDocument('Edit', input);
+    assert.ok(doc.includes(input.new_string), 'the document holds the whole new text');
+  }
+  const small = model.present(make(32, 'Edit', { file_path: file, old_string: 'a', new_string: 'b' }));
+  assert.equal(small.partial, false);
+  assert.equal(small.canOpen, true, 'Open in editor is offered for every edit');
+  assert.equal(model.present(make(33, 'Bash', { command: 'ls' })).canOpen, false);
+  assert.equal(model.present(make(34, 'Write', { file_path: file, content: Array.from({ length: 61 }, () => 'l').join('\n') })).partial, true, '61 lines is one over the preview');
+  assert.equal(model.present(make(35, 'Write', { file_path: file, content: Array.from({ length: 60 }, () => 'l').join('\n') })).partial, false, '60 lines fit');
+  const many = { file_path: file, edits: Array.from({ length: 51 }, () => ({ old_string: 'a', new_string: 'b' })) };
+  assert.equal(model.present(make(36, 'MultiEdit', many)).partial, true, 'an edit that the preview skipped counts as cut');
+  assert.equal(model.editDocument('MultiEdit', many).split('--- edit ').length - 1, 51, 'and the document holds all 51');
+});
+
+test('editDocument: file, every old and new text, every other field; hidden characters are written out', () => {
+  const file = path.join(CWD, 'a.txt');
+  const doc = model.editDocument('Edit', { file_path: file, old_string: 'a\u202Eb', new_string: 'c\u0000d\te', replace_all: true });
+  assert.equal(doc, `Edit ${file}\n\n--- edit: replace\na⟦U+202E⟧b\n--- with\nc⟦U+0000⟧d\te\n\n\n--- replace_all\ntrue`);
+  assert.equal(model.editDocument('Write', { file_path: file, content: 'x\r\ny\u200Bz' }), `Write ${file}\n\nx\ny⟦U+200B⟧z`);
+  assert.match(model.editDocument('NotebookEdit', { notebook_path: '/n.ipynb', new_source: 'print(1)', cell_id: 'c1', edit_mode: 'replace' }), /--- cell_id\nc1\n\n--- edit_mode\nreplace$/);
+  assert.match(model.editDocument('MultiEdit', { file_path: file, edits: [{ old_string: 'a', new_string: 'b' }, 3] }), /--- edit 1 of 2: replace\na\n--- with\nb\n\n--- edit 2: 3\n/);
+  assert.equal(model.editDocument('Bash', { command: 'x' }).startsWith('Bash \n'), true, 'no file: the header is bare, nothing is invented');
+});
+
+test('visibleText: controls, bidi, zero width and tag characters become U+ codes; a tab and a line break stay', () => {
+  assert.equal(model.visibleText('a\tb\nc\r\nd'), 'a\tb\nc\nd');
+  assert.equal(model.visibleText('\u202Ex\u2066\u200D\u{E0041}\u007F'), '⟦U+202E⟧x⟦U+2066⟧⟦U+200D⟧⟦U+E0041⟧⟦U+007F⟧');
+  assert.equal(model.visibleText(''), '');
 });
 
 test('question card: the questions are normalised; broken or duplicate ones become terminal-only', () => {

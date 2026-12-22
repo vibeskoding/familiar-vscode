@@ -7,6 +7,7 @@ const nodePath = require('path');
 const text = require('./text');
 const hook = require('./hook-protocol');
 const risk = require('./card-risk');
+const logic = require('./card-logic');
 const { copy } = require('./card-copy');
 
 /** A request whose input text is longer than this is not drawn (it would never be cut): the terminal dialog answers it instead. */
@@ -61,6 +62,26 @@ function countSteps(plan) {
 
 const cut = (line) => (line.length > PREVIEW_LINE_CHARS ? `${line.slice(0, PREVIEW_LINE_CHARS)}…` : line);
 
+/** The top level keys of each tool's input that the card's input line and preview show in full, when their value is a string. */
+const SHOWN_STRINGS = Object.freeze({
+  Bash: ['command'], PowerShell: ['command'], Read: ['file_path'], Write: ['file_path', 'content'], Edit: ['file_path', 'old_string', 'new_string'], MultiEdit: ['file_path'], NotebookEdit: ['notebook_path', 'new_source'],
+});
+const isPlainEdit = (e) => isObject(e) && typeof e.old_string === 'string' && typeof e.new_string === 'string' && Object.keys(e).every((k) => k === 'old_string' || k === 'new_string');
+
+/**
+ * Every `tool_input` field that the input line and the preview do not show, as `[{ name, value }]` with the value verbatim (a string as it is,
+ * anything else as indented JSON). The user must see all of what they allow: a flag such as `run_in_background`, `replace_all` or a
+ * `description` is never left out. O(size of the input).
+ */
+function hiddenFields(toolName, toolInput) {
+  const shown = new Set((SHOWN_STRINGS[toolName] || []).filter((k) => typeof toolInput[k] === 'string'));
+  if (toolName === 'MultiEdit' && Array.isArray(toolInput.edits) && toolInput.edits.every(isPlainEdit)) shown.add('edits');
+  return Object.keys(toolInput).filter((k) => !shown.has(k)).map((name) => ({ name, value: typeof toolInput[name] === 'string' ? toolInput[name] : JSON.stringify(toolInput[name], null, 2) }));
+}
+
+/** `value` with each hidden or control character written as `⟦U+XXXX⟧` (a tab stays a tab), so no character in a document is invisible. O(length). */
+const visibleText = (value) => logic.segments(value).map((p) => (p.chip === '0009' ? '\t' : p.chip ? `⟦U+${p.chip}⟧` : p.text)).join('');
+
 /** A short preview of what an edit tool writes: the new text as added lines (and the old text of an edit as removed lines), and the count of added lines. */
 function editPreview(toolName, toolInput) {
   const parts = [];
@@ -72,33 +93,55 @@ function editPreview(toolName, toolInput) {
   const rows = [];
   let added = 0;
   let more = 0;
+  let partial = toolName === 'MultiEdit' && Array.isArray(toolInput.edits) && toolInput.edits.length > MAX_MULTI_EDITS;
   for (const part of parts) {
     for (const [kind, value] of [['-', part.del], ['+', part.add]]) {
       if (typeof value !== 'string' || !value) continue;
       for (const line of lines(value.replace(/\r?\n$/, ''))) {
         if (kind === '+') added += 1;
+        if (line.length > PREVIEW_LINE_CHARS) partial = true;
         if (rows.length < PREVIEW_LINES) rows.push({ k: kind, text: cut(line) });
         else more += 1;
       }
     }
   }
-  return { rows, more, added };
+  return { rows, more, added, partial: partial || more > 0 };
 }
 
-/** `{ title, input, preview?, meta? }` of a permission request, or undefined when it is too large to draw. */
+/**
+ * The whole change of an edit request as plain text for an editor tab: the file, then every old and new text in full, then every other
+ * field (nothing is cut). Hidden and control characters are written out (`visibleText`). O(size of the input).
+ */
+function editDocument(toolName, toolInput) {
+  const target = risk.targetOf(toolName, toolInput);
+  const text = (value) => (typeof value === 'string' ? visibleText(value) : '');
+  const pair = (label, e) => `--- ${label}: replace\n${text(e.old_string)}\n--- with\n${text(e.new_string)}\n`;
+  const out = [`${toolName} ${text(target)}`, ''];
+  if (toolName === 'Write') out.push(text(toolInput.content));
+  else if (toolName === 'Edit') out.push(pair('edit', toolInput));
+  else if (toolName === 'MultiEdit' && Array.isArray(toolInput.edits)) {
+    toolInput.edits.forEach((e, i) => out.push(isObject(e) ? pair(`edit ${i + 1} of ${toolInput.edits.length}`, e) : `--- edit ${i + 1}: ${visibleText(JSON.stringify(e))}\n`));
+  } else if (toolName === 'NotebookEdit') out.push(text(toolInput.new_source));
+  for (const field of hiddenFields(toolName, toolInput)) out.push(`\n--- ${visibleText(field.name)}\n${visibleText(field.value)}`);
+  return out.join('\n');
+}
+
+/** `{ title, input, fields, preview?, meta?, partial?, risks, edit }` of a permission request, or undefined when it is too large to draw. */
 function permissionBody(request, folders) {
   const { toolName, toolInput } = request;
   const target = risk.targetOf(toolName, toolInput);
   const command = risk.rawCommand(toolName, toolInput);
   const edit = hook.EDIT_TOOLS.includes(toolName) && target !== undefined;
   const input = command !== undefined ? command : target !== undefined ? target : JSON.stringify(toolInput, null, 2);
-  if (input.length > MAX_INPUT_CHARS) return undefined;
-  const body = { input };
+  const fields = command !== undefined || target !== undefined ? hiddenFields(toolName, toolInput) : [];
+  if (input.length + fields.reduce((n, f) => n + f.name.length + f.value.length, 0) > MAX_INPUT_CHARS) return undefined;
+  const body = { input, fields };
   if (command !== undefined) body.title = copy('card.cmd.title');
   else if (edit) {
     const preview = editPreview(toolName, toolInput);
     body.title = copy('card.edit.title', { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS) || target });
     body.preview = { rows: preview.rows, more: preview.more };
+    body.partial = preview.partial;
     body.meta = { file: text.cleanDisplay(nodePath.basename(target), TITLE_CHARS), folder: text.cleanDisplay(nodePath.dirname(target), TITLE_CHARS), added: copy('card.edit.added', { n: preview.added }) };
   } else body.title = copy('card.tool.title', { tool: text.cleanDisplay(toolName, 60) });
   body.risks = risk.risks({ toolName, toolInput, cwd: request.cwd, folders });
@@ -122,12 +165,12 @@ const optionsOf = (edit) => [
 function build({ id, request, folders = [] }) {
   const kind = hook.kindOf(request.toolName);
   const card = { id, sessionId: request.sessionId, kind, toolName: request.toolName, request, state: 'pending', outcome: undefined, client: undefined, t: idMs(id), terminalOnly: false, view: undefined, subject: '' };
-  const fallback = () => ({ ...card, terminalOnly: true, view: { title: copy('card.term.only') }, subject: text.cleanDisplay(request.toolName, SUBJECT_CHARS) });
+  const fallback = (why = 'card.term.only') => ({ ...card, terminalOnly: true, view: { title: copy(why) }, subject: text.cleanDisplay(request.toolName, SUBJECT_CHARS) });
   if (kind === 'permission') {
     const body = permissionBody(request, folders);
-    if (!body) return fallback();
+    if (!body) return fallback('card.too.large');
     card.subject = text.cleanDisplay(body.input, SUBJECT_CHARS);
-    card.view = { title: body.title, input: body.input, preview: body.preview, meta: body.meta, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };
+    card.view = { title: body.title, input: body.input, fields: body.fields, preview: body.preview, meta: body.meta, partial: body.partial === true, canOpen: body.edit, risks: body.risks.map((r) => copy(`card.risk.${r}`)), options: optionsOf(body.edit) };
     return card;
   }
   if (kind === 'question') {
@@ -139,7 +182,8 @@ function build({ id, request, folders = [] }) {
     return card;
   }
   const plan = typeof request.toolInput.plan === 'string' ? request.toolInput.plan : '';
-  if (!plan || plan.length > MAX_INPUT_CHARS) return fallback();
+  if (!plan) return fallback();
+  if (plan.length > MAX_INPUT_CHARS) return fallback('card.too.large');
   const steps = countSteps(plan);
   const all = lines(plan);
   const title = steps === undefined ? copy('card.plan.title') : `${copy('card.plan.title')} · ${copy('card.plan.steps', { n: steps })}`;
@@ -269,5 +313,5 @@ class CardStore {
 }
 
 module.exports = {
-  MAX_INPUT_CHARS, PENDING_STATES, idMs, normalizeQuestions, countSteps, editPreview, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
+  MAX_INPUT_CHARS, PENDING_STATES, idMs, normalizeQuestions, countSteps, editPreview, hiddenFields, editDocument, visibleText, build, present, outcomeText, questionAnswers, parsePicks, outcomeOf, CardStore,
 };

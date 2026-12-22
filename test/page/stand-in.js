@@ -1,0 +1,95 @@
+'use strict';
+// The host as the page sees it, for the browser tests: the real TranscriptSession and the real protocol messages, answering `ready`,
+// `transcript.want`, `transcript.scroll`, `transcript.bookmark` and the rest the way panel-transcript.js does, with the VS Code calls
+// (editor, clipboard, browser) recorded instead of made. Not a mock of the page: the page is the real built script.
+const panelCopy = require('../../src/core/panel-copy');
+const protocol = require('../../src/core/panel-protocol');
+const { TranscriptSession } = require('../../src/core/transcript-session');
+
+class StandIn {
+  constructor({ file, cwd = '/w/repo', scroll = null, working = null, bookmarks = [] }) {
+    this.session = new TranscriptSession({ file, cwd });
+    this.scroll = scroll;
+    this.working = working;
+    this.bookmarks = new Set(bookmarks);
+    this.seq = 0;
+    this.received = [];
+    this.calls = { links: [], clips: [], copies: [], files: [], opens: [] };
+    this.page = undefined;
+    this.queue = Promise.resolve();
+  }
+
+  /** Attach to `page` and answer what it posts. */
+  attach(page) {
+    this.page = page;
+    return (message) => {
+      this.received.push(message);
+      this.queue = this.queue.then(() => this.handle(message)).catch((err) => { this.failure = err; });
+    };
+  }
+
+  async handle(msg) {
+    const { session } = this;
+    if (msg.type === 'ready') {
+      const started = Date.now();
+      await session.refresh();
+      this.indexMs = Date.now() - started;
+      await this.sendInit();
+    } else if (msg.type === 'transcript.want') {
+      if (msg.epoch !== session.epoch) return;
+      const { from, items } = await session.window(msg.from, msg.to);
+      await this.page.post(protocol.message('transcript.items', { epoch: msg.epoch, from, items }));
+    } else if (msg.type === 'transcript.scroll') {
+      this.scroll = msg.scroll;
+    } else if (msg.type === 'transcript.link') {
+      this.calls.links.push(msg.url);
+    } else if (msg.type === 'transcript.clip') {
+      this.calls.clips.push(msg.text);
+    } else if (msg.type === 'transcript.copy') {
+      this.calls.copies.push(await session.textOf(msg.item));
+    } else if (msg.type === 'transcript.full') {
+      const text = await session.resultOf(msg.item, msg.row, msg.part);
+      if (text !== undefined) await this.page.post(protocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, ...(msg.part ? { part: msg.part } : {}), text }));
+    } else if (msg.type === 'transcript.rows') {
+      const { rows, next } = await session.rowsPage(msg.item, msg.from, msg.to);
+      await this.page.post(protocol.message('transcript.rowsPage', { epoch: msg.epoch, item: msg.item, from: msg.from, rows, ...(next === undefined ? {} : { next }) }));
+    } else if (msg.type === 'transcript.file') {
+      this.calls.files.push(await session.fileOf(msg.item, msg.row));
+    } else if (msg.type === 'transcript.open') {
+      this.calls.opens.push(msg.item);
+    } else if (msg.type === 'transcript.bookmark') {
+      if (session.index.entryOfUuid(msg.id) < 0) return;
+      if (this.bookmarks.has(msg.id)) this.bookmarks.delete(msg.id);
+      else this.bookmarks.add(msg.id);
+      await this.page.post(protocol.message('transcript.bookmarks', { ids: [...this.bookmarks] }));
+    }
+  }
+
+  async sendInit() {
+    const { session } = this;
+    const body = await session.initPayload(this.scroll);
+    this.seq = 0;
+    await this.page.post(protocol.message('transcript.init', {
+      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working,
+    }));
+  }
+
+  /** The file grew: read it and send the changed tail as the host does. Resolves the update result. */
+  async grew() {
+    const result = await this.session.refresh();
+    if (result.reset) {
+      await this.sendInit();
+      return result;
+    }
+    this.seq += 1;
+    await this.page.post(protocol.message('transcript.append', await this.session.appendPayload(result.from, this.seq)));
+    return result;
+  }
+
+  async idle() {
+    await this.queue;
+    if (this.failure) throw this.failure;
+  }
+}
+
+module.exports = { StandIn };

@@ -48,15 +48,16 @@ class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
    * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook. Seams:
-   * `openTerminal(sessionId)`, `openPlan(markdown)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
+   * `openTerminal(sessionId)`, `openPlan(markdown)`, `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
    */
-  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, now = Date.now, spoolOptions = {} }) {
+  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {} }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
     this.life = life;
     this.openTerminal = openTerminal || (() => undefined);
     this.openPlan = openPlan;
+    this.openText = openText;
     this.now = now;
     this.spoolOptions = spoolOptions;
     this.recs = new Map();
@@ -72,6 +73,11 @@ class PanelCards {
     return path.join(this.root, 'spool');
   }
 
+  /** One small file per session that was started from a draft: `<sessionId>` holds the key of the spool folder made for that draft. */
+  get bindRoot() {
+    return path.join(this.root, 'bind');
+  }
+
   get settingsRoot() {
     return path.join(this.root, 'settings');
   }
@@ -82,7 +88,7 @@ class PanelCards {
       .on('card.answer', (entry, msg) => this.answer(entry, msg))
       .on('card.retry', (entry, msg) => this.retry(entry, msg))
       .on('card.terminal', (entry, msg) => this.terminal(entry, msg))
-      .on('card.plan.open', (entry, msg) => this.planOpen(entry, msg));
+      .on('card.open', (entry, msg) => this.open(entry, msg));
     if (this.panels.onEmit) {
       this.subscription = this.panels.onEmit((event) => {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
@@ -109,7 +115,7 @@ class PanelCards {
   }
 
   sweepOld() {
-    for (const root of [this.spoolRoot, this.settingsRoot]) {
+    for (const root of [this.spoolRoot, this.settingsRoot, this.bindRoot]) {
       let names = [];
       try {
         names = fs.readdirSync(root);
@@ -133,7 +139,7 @@ class PanelCards {
   /** The spool folder of `entry`'s session, when one was made for it (by `sessionSettings`); undefined otherwise. */
   spoolDirOf(entry) {
     if (!this.storageDir) return undefined;
-    for (const key of [entry.state.sessionId, entry.state.draftId]) {
+    for (const key of [entry.state.sessionId, entry.state.draftId, this.boundKey(entry.state.sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
       const dir = path.join(this.spoolRoot, key);
       try {
@@ -143,6 +149,39 @@ class PanelCards {
       }
     }
     return undefined;
+  }
+
+  /** The spool folder key that `adopt` linked to `sessionId`, or undefined. O(1): one small read. */
+  boundKey(sessionId) {
+    if (typeof sessionId !== 'string' || !KEY.test(sessionId)) return undefined;
+    try {
+      const key = fs.readFileSync(path.join(this.bindRoot, sessionId), 'utf8').trim();
+      return KEY.test(key) ? key : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * A draft tab became the tab of its session (the CLI picks the session id, so the folder made for the draft is linked to it, and the link
+   * survives a window reload). The record and the spool of the draft stay; they move to the tab's new key.
+   */
+  adopt(entry, oldKey, launchKey) {
+    const sessionId = entry.state.sessionId;
+    if (this.storageDir && KEY.test(sessionId || '') && KEY.test(launchKey || '')) {
+      try {
+        ensureFolder(this.bindRoot);
+        fs.writeFileSync(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
+      } catch {
+        // No link: after a reload this tab shows "approvals appear in the terminal"; nothing else is lost.
+      }
+    }
+    const rec = this.recs.get(oldKey);
+    if (rec) {
+      this.recs.delete(oldKey);
+      this.recs.set(entry.key, rec);
+    }
+    this.refresh(entry);
   }
 
   /** The record of `entry`; its spool starts the first time a folder exists for its session. */
@@ -405,17 +444,26 @@ class PanelCards {
     return this.openTerminal(rec.sessionId);
   }
 
-  planOpen(entry, msg) {
+  /** "Open plan" and "Open in editor": the whole text of a plan, or the whole change of an edit request, in an editor tab. Both are built from the stored request. */
+  open(entry, msg) {
     const rec = this.recOf(entry);
     const item = rec && rec.store.get(msg.id);
-    if (!item || item.kind !== 'plan' || typeof item.request.toolInput.plan !== 'string') return undefined;
-    return this.openPlan(item.request.toolInput.plan);
+    if (!item) return undefined;
+    if (item.kind === 'plan' && typeof item.request.toolInput.plan === 'string') return this.openPlan(item.request.toolInput.plan);
+    if (item.kind === 'permission' && hook.EDIT_TOOLS.includes(item.toolName)) return this.openText(card.editDocument(item.toolName, item.request.toolInput));
+    return undefined;
   }
 }
 
 /** The plan as an untitled Markdown document in the editor (FC-CRD-04). The text is shown, never run; no path from the request is opened. */
 async function openPlanDocument(markdown) {
   const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: markdown });
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+/** The change of an edit request as an untitled plain text tab; its text is shown, never run. */
+async function openTextDocument(content) {
+  const doc = await vscode.workspace.openTextDocument({ language: 'plaintext', content });
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 

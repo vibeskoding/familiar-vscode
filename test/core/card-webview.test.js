@@ -348,6 +348,44 @@ test('a question card posts the picks as bit masks, the other texts as JSON, and
   assert.deepEqual(skip.posted, [{ id: ID(2), choice: 'skip', type: 'card.answer' }]);
 });
 
+test('other fields of the request are drawn verbatim under their own names, control and bidi characters as chips', () => {
+  const page = load();
+  page.upsert(permission(1, { fields: [{ name: 'run_in_background', value: 'true' }, { name: 'desc\u202Eription', value: 'a\u0000b' }, 'junk', null, { name: 5, value: 5 }] }));
+  const card = page.article(1);
+  const labels = card.byClass('crd-label').map((n) => n.textContent);
+  assert.equal(labels[0], 'Written by the agent');
+  assert.equal(labels[1], 'Also sent: run_in_background');
+  assert.equal(labels[2], 'Also sent: descU+202Eription');
+  const blocks = card.byClass('crd-input');
+  assert.equal(blocks[1].textContent, 'true');
+  assert.equal(blocks[2].byClass('crd-chip')[0].attrs['aria-label'], 'Control character U+0000');
+  assert.equal(blocks.length, 4, 'a field that is not an object is skipped; one with a wrong typed value draws an empty block, never markup');
+  assert.doesNotThrow(() => page.upsert(permission(2, { fields: 'x' })));
+});
+
+test('an edit card offers Open in editor; a cut preview says so and adds Open terminal; a whole preview adds no note', () => {
+  const page = load();
+  page.upsert(permission(1, { title: 'Make this change to a?', canOpen: true, partial: false, preview: { rows: [{ k: '+', text: 'x' }], more: 0 } }));
+  const whole = page.article(1);
+  assert.equal(whole.byClass('crd-partial').length, 0);
+  const only = whole.byClass('crd-actions').find((n) => n.children.some((b) => b.textContent === 'Open in editor'));
+  assert.deepEqual(only.children.map((b) => b.textContent), ['Open in editor']);
+  only.children[0].click();
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
+
+  page.upsert(permission(2, { title: 'Make this change to a?', canOpen: true, partial: true, preview: { rows: [{ k: '+', text: 'x' }], more: 40 } }));
+  const cut = page.article(2);
+  assert.equal(cut.byClass('crd-partial')[0].textContent, 'Part of this change is cut in this view. Open it in the editor to read all of it, or answer in the terminal');
+  const actions = cut.byClass('crd-actions').find((n) => n.children.some((b) => b.textContent === 'Open in editor'));
+  assert.deepEqual(actions.children.map((b) => b.textContent), ['Open in editor', 'Open terminal']);
+  actions.children[1].click();
+  assert.deepEqual(page.posted.pop(), { id: ID(2), type: 'card.terminal' });
+
+  const bash = load();
+  bash.upsert(permission(3));
+  assert.equal(bash.article(3).byClass('crd-actions').every((n) => !n.children.some((b) => b.textContent === 'Open in editor')), true, 'a command card has no editor button');
+});
+
 test('a plan card: Open plan, Approve plan, and Keep planning with the note; Esc keeps planning', () => {
   const page = load();
   page.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', terminalOnly: false, title: 'Plan ready for review · 2 steps', plan: { rows: ['1. a', '2. b'], more: 3 } });
@@ -357,7 +395,7 @@ test('a plan card: Open plan, Approve plan, and Keep planning with the note; Esc
   const [open, approve, revise] = card.byClass('crd-actions')[0].children;
   assert.deepEqual([open, approve, revise].map((b) => b.textContent), ['Open plan', 'Approve plan', 'Keep planning']);
   open.click();
-  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.plan.open' });
+  assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
   card.byClass('crd-note')[0].value = 'smaller steps';
   revise.click();
   assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'revise', note: 'smaller steps', type: 'card.answer' });

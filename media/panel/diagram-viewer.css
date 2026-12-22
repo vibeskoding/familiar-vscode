@@ -36,6 +36,10 @@ body.dgv {
   gap: var(--familiar-dgv-bar-gap);
 }
 
+.dgv-group[hidden] {
+  display: none;
+}
+
 .dgv-button {
   min-height: var(--familiar-dgv-button-height);
   padding: 0 var(--familiar-dgv-button-pad);
@@ -101,6 +105,7 @@ body.dgv {
   user-select: none;
 }
 
+.dgv-stage img[hidden],
 .dgv-stage[hidden],
 .dgv-source[hidden] {
   display: none;

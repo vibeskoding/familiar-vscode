@@ -84,7 +84,7 @@ class Event {
 
 /** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
 function load({ stored, transcript = true } = {}) {
-  const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [] };
+  const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [], deleted: 0 };
   const html = composerHtml((key) => copy(key));
   const elements = new Map();
   for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
@@ -121,11 +121,18 @@ function load({ stored, transcript = true } = {}) {
     get activeElement() { return page.active || null; },
     // `insertText` edits the box like the browser does (replaces the selection, moves the caret, fires `input`), and records that the box's undo history was kept; anything else is the copy command.
     execCommand: (command, ui, value) => {
-      if (command !== 'insertText') {
+      if (command !== 'insertText' && command !== 'delete') {
         page.copied += 1;
         return true;
       }
       const box = elements.get('cmp-text');
+      if (command === 'delete') {
+        box.value = box.value.slice(0, box.selectionStart) + box.value.slice(box.selectionEnd);
+        box.setSelectionRange(box.selectionStart, box.selectionStart);
+        page.deleted += 1;
+        box.emit('input');
+        return true;
+      }
       box.value = box.value.slice(0, box.selectionStart) + value + box.value.slice(box.selectionEnd);
       const caret = box.selectionStart + value.length;
       box.setSelectionRange(caret, caret);
@@ -708,12 +715,13 @@ function pictureLoad() {
 }
 const png = (name = 'p.png') => ({ type: 'image/png', size: 3, name });
 const chipLabels = (t) => chipTexts(t);
-const thumbOf = (t, i) => t.el('chips').children[i].children[0];
+/** The picture of chip `i` (inside its view button). */
+const thumbOf = (t, i) => t.el('chips').children[i].children[0].children[0];
 
 test('a pasted picture is on screen at the moment of the paste: its token in the text, its chip, its thumbnail; the host has not answered yet', async () => {
   const t = pictureLoad();
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   assert.deepEqual(chipLabels(t), ['Image 1']);
   assert.equal(t.posted('composer.pasteImage').length, 0, 'nothing was sent yet, and nothing waited');
   await settle();
@@ -787,7 +795,7 @@ test('Send posts the pictures in the order of their tokens, the text as typed; a
   assert.deepEqual(sent.attachments, ['a3', 'a1']);
   assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['a2']);
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.equal(t.el('text').value, '[Image #1]', 'a new message starts at 1');
+  assert.equal(t.el('text').value, '[Image #1] ', 'a new message starts at 1');
 });
 
 test('a send waits for the host to name a picture that is still on its way, then goes; a refused picture loses its chip and token', async () => {
@@ -811,7 +819,7 @@ test('a send waits for the host to name a picture that is still on its way, then
 test('a picture the page already dropped is dropped at the host too when its answer comes; a picked file the page never saw gets the next token', async () => {
   const t = pictureLoad();
   t.host({ v: V, type: 'composer.attached', id: 'p1', kind: 'image', name: 'Image 7' });
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   t.host({ v: V, type: 'composer.attached', id: 'ghost', kind: 'image', name: 'x', ref: 'rnone' });
   assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['ghost']);
   assert.deepEqual(chipLabels(t), ['Image 1']);
@@ -824,7 +832,7 @@ test('a paste whose files list is empty but whose items hold a file still attach
   const event = { clipboardData: { files: [], items: [{ kind: 'file', getAsFile: () => file }, { kind: 'string', getAsFile: () => null }], getData: () => '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
   t.el('text').emit('paste', event);
   assert.equal(event.defaultPrevented, true);
-  assert.equal(t.el('text').value, '[Image #1]');
+  assert.equal(t.el('text').value, '[Image #1] ');
   await settle();
   assert.equal(thumbOf(t, 0).tag, 'svg', 'HEIC does not decode here: the glyph stays, the chip and token are there');
   assert.equal(t.posted('composer.dropFile')[0].name, 'a.heic', 'a type the host does not know as an image goes as a file');
@@ -833,7 +841,63 @@ test('a paste whose files list is empty but whose items hold a file still attach
 test('the box keeps its own undo history: the token is inserted with insertText', () => {
   const t = pictureLoad();
   t.el('text').emit('paste', pasteOf([png()]));
-  assert.deepEqual(t.page.inserted, ['[Image #1]']);
+  assert.deepEqual(t.page.inserted, ['[Image #1] ']);
+});
+
+/** Two pictures pasted and named, the text 'a [Image #1] b [Image #2] c' with the caret at `caret`. */
+async function twoPictures(caret) {
+  const t = pictureLoad();
+  t.el('text').emit('paste', pasteOf([png(), png()]));
+  await settle();
+  t.posted('composer.pasteImage').forEach((m, i) => t.host({ v: V, type: 'composer.attached', id: `a${i + 1}`, kind: 'image', name: 'x', ref: m.ref }));
+  const text = 'a [Image #1] b [Image #2] c';
+  t.type(text, caret);
+  return t;
+}
+
+test('Backspace and Delete next to a token remove the whole token in one step of the box\'s own undo; the chip goes with it; the other token keeps its number', async () => {
+  const t = await twoPictures(12);
+  assert.equal(t.key('Backspace').defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a b [Image #2] c', 'the token and one of the two spaces that met');
+  assert.equal(t.page.deleted, 1, 'one execCommand delete: one undo step');
+  assert.deepEqual(chipLabels(t), ['Image 2'], 'its chip is gone, the other keeps its number');
+  assert.equal(t.el('text').selectionStart, 2);
+  const u = await twoPictures(14);
+  assert.equal(u.key('Delete').defaultPrevented, false, 'a space after the caret: the browser deletes it');
+  const v = await twoPictures(15);
+  assert.equal(v.key('Delete').defaultPrevented, true, 'the caret just before the second token');
+  assert.equal(v.el('text').value, 'a [Image #1] b c');
+  const w = await twoPictures(20);
+  assert.equal(w.key('Backspace').defaultPrevented, true, 'inside a token');
+  assert.equal(w.el('text').value, 'a [Image #1] b c');
+});
+
+test('Ctrl+Backspace on the token (also after the space that follows it) and Ctrl+Delete remove the whole token; a word with no token is left to the browser', async () => {
+  const t = await twoPictures(13);
+  assert.equal(t.key('Backspace', { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a b [Image #2] c');
+  const u = await twoPictures(15);
+  assert.equal(u.key('Backspace', { ctrlKey: true }).defaultPrevented, false, 'the word before is "b": not a token');
+  const v = await twoPictures(14);
+  assert.equal(v.key('Delete', { ctrlKey: true }).defaultPrevented, true);
+  assert.equal(v.el('text').value, 'a [Image #1] b c');
+  const w = await twoPictures(2);
+  assert.equal(w.key('Delete', { ctrlKey: true }).defaultPrevented, true, 'at the start of the first token');
+  assert.equal(w.key('Backspace', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(w.key('a').defaultPrevented, false);
+});
+
+test('a selection that covers part of a token grows to the whole token after the mouse or Shift+arrows; a plain selection stays; delete of a selection takes the tokens it touches', async () => {
+  const t = await twoPictures(0);
+  t.el('text').setSelectionRange(7, 18);
+  t.el('text').emit('mouseup', {});
+  assert.deepEqual([t.el('text').selectionStart, t.el('text').selectionEnd], [2, 25], 'from inside the first token to inside the second: both whole');
+  t.el('text').setSelectionRange(0, 1);
+  t.el('text').emit('keyup', { key: 'ArrowRight', shiftKey: true });
+  assert.deepEqual([t.el('text').selectionStart, t.el('text').selectionEnd], [0, 1]);
+  t.el('text').setSelectionRange(5, 8);
+  assert.equal(t.key('Backspace').defaultPrevented, true);
+  assert.equal(t.el('text').value, 'a  b [Image #2] c', 'a selection is deleted as it is, grown over the token');
 });
 
 // ---------- drag and drop ----------
@@ -899,7 +963,7 @@ test('a thumbnail from the host replaces the glyph of its image chip; a picture 
   const drawn = [];
   const canvas = { getContext: () => ({ drawImage: (...args) => drawn.push(args) }), toDataURL: () => 'data:image/png;base64,TTT' };
   t.host({ v: V, type: 'composer.attached', id: 'i1', kind: 'image', name: 'Image 1' });
-  assert.equal(t.el('chips').children[0].children[0].tag, 'svg');
+  assert.equal(t.el('chips').children[0].children[0].children[0].tag, 'svg');
   const original = t.window.document.createElement;
   t.window.document.createElement = (tag) => (tag === 'canvas' ? canvas : original(tag));
   t.host({ v: V, type: 'composer.thumb', id: 'i1', mime: 'image/png', data: 'QUJD' });
@@ -907,7 +971,7 @@ test('a thumbnail from the host replaces the glyph of its image chip; a picture 
   images[0].listeners.load();
   assert.deepEqual([canvas.width, canvas.height], [48, 42]);
   assert.equal(drawn.length, 1);
-  const thumb = t.el('chips').children[0].children[0];
+  const thumb = t.el('chips').children[0].children[0].children[0];
   assert.deepEqual([thumb.tag, thumb.getAttribute('src'), thumb.getAttribute('alt')], ['img', 'data:image/png;base64,TTT', '']);
   t.host({ v: V, type: 'composer.thumb', id: 'gone', mime: 'image/png', data: 'QUJD' });
   assert.equal(images.length, 1, 'no chip, no picture is even decoded');

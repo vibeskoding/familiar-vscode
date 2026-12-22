@@ -78,9 +78,10 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
+    this.images = images;
     this.life = life;
     this.input = input;
     this.agentsCount = agentsCount;
@@ -118,6 +119,7 @@ class PanelComposer {
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
       .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
       .on('composer.dropFile', (e, m) => this.dropFile(e, m))
+      .on('composer.view', (e, m) => this.viewImage(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
@@ -680,6 +682,30 @@ class PanelComposer {
     const extension = attachments.imageExtension(bytes);
     const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
     if (mime && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, mime, data: bytes.toString('base64') }));
+  }
+
+  /**
+   * A click on the thumbnail of an attached picture: open it in the separate image viewer. `ids` are the message's pictures in token order; only
+   * ids of this panel's attached pictures count, the file is read here (any size) and checked by its first bytes, and the page never names a path.
+   */
+  viewImage(entry, msg) {
+    if (!this.images) return;
+    const items = this.state(entry).attachments.items;
+    const listed = [...new Set([...msg.ids, msg.id])].filter((id) => items.has(id) && items.get(id).kind === 'image');
+    const n = listed.indexOf(msg.id) + 1;
+    if (!n) return;
+    const load = async (k) => {
+      const file = items.get(listed[k - 1]) && items.get(listed[k - 1]).path;
+      const stat = file ? await fs.promises.stat(file).catch(() => undefined) : undefined;
+      if (!stat || !stat.isFile()) return undefined;
+      const bytes = await fs.promises.readFile(file);
+      const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === attachments.imageExtension(bytes));
+      return mime ? { mime, data: bytes.toString('base64') } : undefined;
+    };
+    this.images.open({ n, count: listed.length, load, back: () => {
+      if (entry.panel) entry.panel.reveal(undefined, false);
+      this.panels.post(entry, panelProtocol.message('composer.focus'));
+    } });
   }
 
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */

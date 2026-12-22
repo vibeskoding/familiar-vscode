@@ -37,6 +37,7 @@ const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
 const { DiagramViewer } = require('./panel-diagram');
+const { ImageViewer } = require('./panel-image');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -97,7 +98,10 @@ class ChatPanels {
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.bookmarks = new Bookmarks(context.globalState);
+    // The picture viewer: one separate tab beside the chat, reused for every picture (a sent one or an attached one).
+    this.images = new ImageViewer({ extensionPath: context.extensionPath });
     this.transcripts = new Transcripts({
+      images: this.images,
       post: (entry, message) => this.post(entry, message),
       update: (entry, patch) => this.update(entry, patch),
       rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
@@ -154,6 +158,7 @@ class ChatPanels {
       },
     }).attach(this.router);
     this.composer = new PanelComposer({
+      images: this.images,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },
         git: new GitInfo(gitOptions),
@@ -622,6 +627,7 @@ class ChatPanels {
     this.bookmarkPanes.dispose();
     this.sideQuestions.dispose();
     this.diagrams.dispose();
+    this.images.dispose();
     this.composer.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);

@@ -111,6 +111,26 @@
   object-fit: cover;
 }
 
+.cmp-chip-item .cmp-view {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-cmp-thumb-radius);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cmp-chip-item .cmp-view:disabled {
+  cursor: default;
+}
+
+.cmp-chip-item .cmp-view:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .cmp-chip-item .cmp-btn {
   flex: none;
   width: var(--familiar-cmp-chip-cross);

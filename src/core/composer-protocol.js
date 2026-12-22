@@ -55,6 +55,8 @@ const INBOUND = Object.freeze({
   // A drop: the `file:` URIs of what the editor handed over (the host checks each one), or the bytes of a file the page could only read.
   'composer.dropUris': { uris: { array: { string: MAX_URI_CHARS }, max: MAX_LIST } },
   'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
+  // Open an attached picture in the separate image viewer: its id, and the ids of the message's pictures in token order (for Previous and Next).
+  'composer.view': { id: { string: MAX_ID_CHARS }, ids: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },

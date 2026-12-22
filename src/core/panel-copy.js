@@ -118,6 +118,7 @@ const COPY = Object.freeze({
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',
   'trn.attach.n': 'Image {n}',
+  'trn.attach.open': 'Open image {n}',
   'trn.pinned.aria': 'Your last message, pinned',
   'trn.list.aria': 'Session transcript',
   'trn.reply.aria': 'Reply',
@@ -183,6 +184,16 @@ const COPY = Object.freeze({
   'dgv.copied': 'Copied',
   'dgv.stage': 'Diagram. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%.',
   'dgv.error': 'The diagram could not be shown.',
+  // The separate image viewer (an editor tab beside the chat; it reuses the diagram panel's controls and their strings).
+  'imv.title': 'Image {n} of {count}',
+  'imv.title.one': 'Image',
+  'imv.prev': 'Previous image',
+  'imv.next': 'Next image',
+  'imv.counter': '{n} of {count}',
+  'imv.stage': 'Image. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%, left and right for the other images, Escape to close.',
+  'imv.missing': 'This image is no longer in the session file, so it cannot be shown.',
+  'imv.error': 'The image could not be shown.',
+  'imv.loading': 'Loading the image…',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -310,4 +321,12 @@ function viewerCopy() {
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => key.startsWith('dgv.') && !key.startsWith('dgv.type.')));
 }
 
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, viewerCopy };
+/** The diagram panel's zoom strings that the image viewer shares (it has no source view and no copy button). */
+const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);
+
+/** The strings of the separate image viewer: the shared zoom strings and its own `imv.` keys (the tab title keys are read by the host only). */
+function imageViewerCopy() {
+  return Object.fromEntries(Object.entries(COPY).filter(([key]) => IMAGE_VIEWER_SHARED.includes(key) || (key.startsWith('imv.') && key !== 'imv.title' && key !== 'imv.title.one')));
+}
+
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, viewerCopy, imageViewerCopy };

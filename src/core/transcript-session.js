@@ -291,6 +291,14 @@ class TranscriptSession {
     }
   }
 
+  /** How many pictures the prompt at entry `i` has (0 for anything else), as its item says. */
+  async imageCountOf(i) {
+    const ix = this.index;
+    if (!Number.isInteger(i) || i < 0 || i >= ix.size || ix.entries[i].kind !== E.USER) return 0;
+    const { items: found } = await this.window(i, i + 1);
+    return found[0] && found[0].k === 'user' ? found[0].images || 0 : 0;
+  }
+
   /** Picture `n` (1-based) of the prompt at entry `i` as `{ mime, data }` (base64), or undefined: not a prompt, no such picture, or its bytes are not in the transcript. */
   imageOf(i, n) {
     return this.locked(async () => {

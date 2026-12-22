@@ -157,8 +157,9 @@
     const start = Math.min(el.text.selectionStart, value.length);
     const end = Math.min(el.text.selectionEnd, value.length);
     const next = logic.insertToken(value, start, end, n);
-    const piece = next.text.slice(start, next.text.length - (value.length - end));
+    const piece = next.text.slice(start, next.caret);
     el.text.focus();
+    el.text.setSelectionRange(start, next.replaceEnd);
     if (document.execCommand && document.execCommand('insertText', false, piece)) return;
     // Without `execCommand` the box loses its own undo history, but nothing else.
     el.text.value = next.text;
@@ -183,6 +184,18 @@
     else if (chip.ref) cancelled.add(chip.ref);
   }
 
+  /** The picture of an image chip as a button: a click or Enter opens it larger in the image viewer (the host reads the file; a picture the host has not named yet cannot be opened). */
+  function viewButton(chip, picture) {
+    const label = t('cmp.chip.view');
+    const open = h('button', { cls: 'cmp-view', attrs: { type: 'button', 'aria-label': label, title: label } }, [picture]);
+    open.disabled = !chip.id;
+    open.addEventListener('click', () => {
+      const ids = logic.tokenNumbers(el.text.value).map((n) => chips.find((c) => c.token === n)).filter((c) => c && c.id).map((c) => c.id);
+      post('composer.view', { id: chip.id, ids: [...new Set(ids)] });
+    });
+    return open;
+  }
+
   /** The chips above the text: the editor context first (selection, then file), then what was attached. O(chips). */
   function renderChips() {
     const nodes = [];
@@ -193,7 +206,8 @@
     if (context && context.file && !dropped.has('file')) nodes.push(chipItem(icon('file'), context.file.name, t('cmp.file.drop'), () => dropped.add('file')));
     for (const chip of visibleChips()) {
       const thumb = chip.kind === 'image' ? thumbs.get(chipKey(chip)) : undefined;
-      const visual = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
+      const picture = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
+      const visual = chip.kind === 'image' ? viewButton(chip, picture) : picture;
       nodes.push(chipItem(visual, chip.token ? t('cmp.image', { n: chip.token }) : chip.name, t('cmp.chip.remove'), () => removeChip(chip)));
     }
     el.chips.hidden = nodes.length === 0;
@@ -875,7 +889,35 @@
 
   const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'Meta'];
 
+  /**
+   * A picture token is one unit for the delete keys: Backspace, Delete and, with Ctrl or Alt, the word keys remove the whole `[Image #N]` when the
+   * key reaches into it (the chip goes with it: it is only shown while its token is in the text). `execCommand('delete')` keeps the change one step
+   * of the box's own undo. Returns true when it took the key.
+   */
+  function deleteToken(event) {
+    if ((event.key !== 'Backspace' && event.key !== 'Delete') || event.isComposing || event.shiftKey || event.metaKey) return false;
+    const range = logic.atomicRange(el.text.value, el.text.selectionStart, el.text.selectionEnd, event.key, event.ctrlKey || event.altKey);
+    if (!range) return false;
+    event.preventDefault();
+    el.text.setSelectionRange(range.start, range.end);
+    if (document.execCommand && document.execCommand('delete')) return true;
+    const value = el.text.value;
+    el.text.value = value.slice(0, range.start) + value.slice(range.end);
+    el.text.setSelectionRange(range.start, range.start);
+    onInput();
+    return true;
+  }
+
+  /** A selection that covers part of a token takes in the whole token (after a mouse selection or Shift with the arrow keys). */
+  function snapSelection() {
+    const { selectionStart: start, selectionEnd: end } = el.text;
+    if (start === end) return;
+    const grown = logic.growOverTokens(el.text.value, start, end);
+    if (grown.start !== start || grown.end !== end) el.text.setSelectionRange(grown.start, grown.end, el.text.selectionDirection);
+  }
+
   function onKeydown(event) {
+    if (deleteToken(event)) return;
     const leave = leaveNext;
     if (!MODIFIER_KEYS.includes(event.key)) leaveNext = false;
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
@@ -1199,7 +1241,11 @@
     leaveNext = false;
     renderBorder();
   });
-  el.text.addEventListener('keyup', () => saveDraft());
+  el.text.addEventListener('keyup', () => {
+    snapSelection();
+    saveDraft();
+  });
+  el.text.addEventListener('mouseup', snapSelection);
   el.send.addEventListener('click', () => !isOff(el.send) && send());
   el.queue.addEventListener('click', () => !isOff(el.queue) && send());
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));

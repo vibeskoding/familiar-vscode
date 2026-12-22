@@ -417,3 +417,34 @@ test('our paste wrapper lines are not drawn, only the two tag lines with the id 
     await done();
   }
 });
+
+test('a thumbnail in a sent bubble is a button: a click or Enter asks the host to open that picture larger (item and position), at 320, 400 and 600 px, inline and loose', { skip }, async () => {
+  for (const width of [320, 400, 600]) {
+    const t = new Transcript();
+    t.user('compare [Image #1] and [Image #2]\n@/data/paste-0000000000000001.png\n@/data/paste-0000000000000002.png\n@/data/paste-0000000000000003.png');
+    for (const n of [1, 2, 3]) t.add('attachment', { attachment: { type: 'file', filename: `/data/paste-000000000000000${n}.png`, content: { type: 'image', file: { base64: PNG_8X4, type: 'image/png' } } } });
+    t.text('ok');
+    const { page, stand, done } = await open(t, { width });
+    try {
+      const posted = [];
+      const inner = page.onMessage;
+      page.onMessage = (m) => { posted.push(m); return inner(m); };
+      await page.waitFor("document.querySelectorAll('.chip .thumb img').length === 3", { what: 'three thumbnails' });
+      assert.equal(await q(page, "[...document.querySelectorAll('.chip')].every((c) => c.tagName === 'BUTTON' && c.type === 'button')"), true, 'buttons, so Tab reaches them and Enter and Space press them');
+      assert.deepEqual(await q(page, "[...document.querySelectorAll('.chip')].map((c) => c.getAttribute('aria-label'))"), ['Open image 3', 'Open image 1', 'Open image 2'], 'the loose picture sits above the text');
+      assert.equal(await q(page, "document.querySelectorAll('.bubble-text .chip').length"), 2, 'two by token');
+      assert.equal(await q(page, "document.querySelectorAll('.bubble .chips .chip').length"), 1, 'one loose');
+      await q(page, "document.querySelectorAll('.chip')[2].click(), true");
+      assert.deepEqual(posted.filter((m) => m.type === 'transcript.view').map((m) => [m.item, m.n]), [[0, 2]]);
+      await q(page, "document.querySelectorAll('.chip')[0].focus(), true");
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      assert.deepEqual(posted.filter((m) => m.type === 'transcript.view').map((m) => [m.item, m.n]), [[0, 2], [0, 3]], 'Enter on the focused chip');
+      assert.ok(stand);
+      const box3 = await box(page, '.chip');
+      assert.ok(box3.h >= 23 && box3.h <= 24, `chip height ${box3.h}`);
+    } finally {
+      await done();
+    }
+  }
+});

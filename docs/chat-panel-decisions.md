@@ -35,9 +35,34 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** Workspace trust covers the folders open in a window and nothing else; a repository can name commands in its own configuration, attributes and hooks (see [the guide](guide.md#the-changes-count-in-the-familiar-panel)). Reading other repositories needs a consent per folder, which is a product decision for the owner and a security review, not part of E2.
 
+## D-4. The input channel attaches per send burst and keeps no terminal across idle time (2026-12-22)
+
+**Decision.** The panel types into a session through a hidden terminal (`hideFromUser: true`) that runs `claude attach <job id>`. The terminal is created on the first send, waits 1 s, and is disposed 8 s after the session was last used and is not working; a terminal the user asked to see (Open in terminal) is kept until the user closes it. Writes are only the frames of `src/core/input-frames.js`: one bracketed paste plus CR, Esc, Ctrl+U, Enter and Shift+Tab. There is no frame for `/exit`, `/quit`, Left, Ctrl+Z, Ctrl+D or Ctrl+C, and a write that is not a frame throws.
+
+**Why.** Recommendation R1 of the input spike (spikes/io/REPORT.md, 2026-12-22): a terminal that someone detached turns into agent view, and the next paste would start a new background session. A short-lived terminal removes that, and findings S1 (input lost within 150 ms of creation) and S2 (a restored draft glued to the next paste) are handled once, at the start of a burst.
+
+**Consequence.** The first message after an idle period costs about 1 s. A message is confirmed in the transcript within 1.5 s or sent once more after Ctrl+U; a message typed while the agent works is written once and never repeated, because the CLI queues it and a second write would queue it twice. Commands are sent only when they are in the session's own list (`claude -p "/context" --output-format stream-json --verbose --no-session-persistence`, run without a model turn, kept 10 minutes per folder), so `/access` can never complete to `/access-review`.
+
+**Decided by** the brief of E4 (2026-12-22).
+
+## D-5. The composer's rules live in one file that the page and the host both load (2026-12-22)
+
+**Decision.** `media/panel/composer-logic.js` holds the pure rules (sanitising, the 102,400-byte limit, button states, the border rule, the footer overflow order, the menu filter, figure formatting). The page loads it as a plain script; `src/core/composer-logic.js` re-exports it for the host and the tests.
+
+**Why.** The page is not bundled and `src/` is not shipped, so a rule needed on both sides would otherwise exist twice and drift. The host still re-checks the limit and sanitises again: the page's check is a courtesy.
+
+## D-6. The host owns every path; the page names an attachment by an id (2026-12-22)
+
+**Decision.** A file picked with + stays in the host (`AttachmentSet`); the page gets `{ id, kind, name }` and sends the ids. A pasted image is checked by its first bytes against its declared type, capped at 5 MiB and written with mode 0600 under the extension's storage, and deleted with its chip or its panel. A saved draft keeps the chips (id, kind, name) but not the paths, so after a window reload the text and the cursor return and the chips do not.
+
+**Why.** The protocol's rule that the webview never sends a path (E2) keeps a compromised page from making the host mention or read a file it did not pick.
+
 ## Open items
 
 | Id | Item | Owner and when |
 |---|---|---|
 | O-1 | **Closed in E3 (2026-12-22).** `pick` now rebuilds every `shape` and `array` from the keys its schema names (`sanitize`), at every depth, and a test fails if any inbound schema uses the opaque `object`. Original text: `pick` in `src/core/panel-protocol.js` kept unknown keys inside a nested value: a payload field of kind `object` or `shape` is checked for the keys the schema names and passed on whole. Today no inbound message has such a field and the host sends only its own objects, so nothing reaches the host or the page that the sender did not already control. The first inbound message with a nested payload (E3 entry ids, E4 prompt parts, E5 card answers) must strip unknown nested keys, or its schema must list every key, before it ships. | E3, with the first nested inbound schema; the appsec delta review of that epic checks it |
 | O-2 | The widening of the Content-Security-Policy accepts only `data:`, `blob:`, `'self'` and the page's own source. A directive E3 needs beyond `img-src` and `font-src` is a new entry in `EXTRA_DIRECTIVES`, reviewed by appsec. | E3 |
+| O-4 | Real-CLI check of the input channel, 2026-12-22 (CLI 2.1.348, my own haiku sessions `famspike-e4-*`, a tmux pane as the terminal; all stopped and removed). **Confirmed:** one bracketed paste is a message (about 300 ms to the transcript); `/context` leaves `system/local_command` records and no user record; a message typed while the agent works leaves `queue-operation` `enqueue`, then `dequeue`; Esc stops (about 450 ms); `/model sonnet` and `/effort low` run with an argument and no dialog; `/add-dir` ran with no dialog for a sibling folder (the spike saw the trust dialog for another folder, so the Enter path is covered by tests and the spike only). **Not confirmable from outside the screen:** the mode. The transcript shows it only with the next prompt (`permissionMode` on user records), and the order of Shift+Tab modes is not documented (one press from Bypass reached Auto). The picker therefore says "Mode change sent" and never claims a mode; the footer shows the real one after the next message. The mobile spike SPK-28 owns a verified mechanism. | E9 real-CLI leg; SPK-28 |
+| O-5 | Settings that shape the composer (send key, Esc to stop, suggestions, context threshold, attach selection and open file) are not built; the contract's defaults hold. Esc and Shift+Tab are always on in the box. | E8 |
+| O-6 | Shift+Tab in the box cycles the mode (contract P2-082), so it cannot move focus backwards from the box; Esc then Tab leaves it. The accessibility review of E9 decides whether another key is needed. | E9 |

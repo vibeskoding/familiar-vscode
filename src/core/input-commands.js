@@ -23,7 +23,7 @@ const NEVER_SENT = Object.freeze([
 const DIALOG = Object.freeze([
   'usage', 'cost', 'stats', 'status', 'help', 'config', 'mcp', 'model', 'effort', 'memory', 'permissions', 'hooks', 'skills', 'tasks', 'theme',
   'rewind', 'changelog', 'goal', 'powerup', 'ide', 'mobile', 'passes', 'autocompact', 'plugin', 'sandbox', 'login', 'logout', 'keybindings',
-  'terminal-setup', 'upgrade', 'vim', 'voice', 'statusline', 'tui', 'focus', 'color', 'import', 'feedback', 'bug', 'chrome', 'radio',
+  'terminal-setup', 'upgrade', 'fast', 'vim', 'voice', 'statusline', 'tui', 'focus', 'color', 'import', 'feedback', 'bug', 'chrome', 'radio',
 ]);
 /** Run by paste with output in the transcript and no model turn (P4 class R-text). */
 const TEXT = Object.freeze([
@@ -66,6 +66,13 @@ function parseInit(output) {
 }
 
 /**
+ * True when `name` may be sent: it is in the session's own list (`registry`, a Set), or it is a command that runs in an attached session but
+ * is left out of the headless list (the terminal-only commands such as /add-dir, /status, /cost; observed 2026-12-22: the list had 285 names
+ * and no /add-dir). A name in neither is not sent: the CLI could complete it to another command (/access to /access-review).
+ */
+const isKnown = (name, registry) => Boolean(registry && registry.has(name)) || TEXT_SET.has(name) || DIALOG_SET.has(name);
+
+/**
  * What typing `text` would do, for a text that starts with a slash: `{ ok: true, name, cls }` when the first word is a command of the
  * session's own list (`registry`, a Set of names) and may be sent, else `{ ok: false, reason }` with `blocked` (never sent), `unknown`
  * (not in the list: the CLI could complete it to another command, so it is not sent) or `unavailable`. Text without a slash is `{ ok: true }`.
@@ -76,7 +83,7 @@ function check(text, registry) {
   const name = found[1];
   const cls = classify(name);
   if (cls === CLASS.NEVER) return { ok: false, reason: 'blocked', name };
-  if (!registry || !registry.has(name)) return { ok: false, reason: 'unknown', name };
+  if (!isKnown(name, registry)) return { ok: false, reason: 'unknown', name };
   return cls === CLASS.UNAVAILABLE ? { ok: false, reason: 'unavailable', name } : { ok: true, name, cls };
 }
 
@@ -115,4 +122,4 @@ class CommandRegistry {
   }
 }
 
-module.exports = { CLASS, NEVER_SENT, DIALOG, TEXT, UNAVAILABLE, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };
+module.exports = { isKnown, CLASS, NEVER_SENT, DIALOG, TEXT, UNAVAILABLE, MAX_COMMANDS, LIST_TTL_MS, classify, parseInit, check, CommandRegistry };

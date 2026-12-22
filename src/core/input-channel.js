@@ -29,7 +29,8 @@ const STEP_POLL_MS = 500;
 /** The bound of a terminal step: the user may take this long over a dialog. */
 const STEP_MAX_MS = 10 * 60 * 1000;
 const STOP_RETRY_MS = 1000;
-const MODE_WAIT_MS = 800;
+/** Time between two Shift+Tab presses, so the CLI draws each one. */
+const MODE_PRESS_GAP_MS = 250;
 const TRACK_POLL_MS = 1000;
 
 const isDialog = (row) => Boolean(row) && /dialog/i.test(String(row.waitingFor || ''));
@@ -293,26 +294,23 @@ class InputChannel {
   }
 
   /**
-   * Move the session's permission mode to `target`, which must be one of `modes` (the session's own, in the CLI's order): Shift+Tab
-   * once per step, each confirmed by a `permission-mode` record. Stops at the first press that changes nothing visible.
-   * Resolves `{ status: 'set' | 'unconfirmed' | 'noLive' | 'refused', mode? }`.
+   * Ask the CLI for permission mode `target`, one of `modes` (the CLI's order): Shift+Tab once per step from the mode the transcript last
+   * showed. **The result is not confirmed**: observed 2026-12-22, the transcript gets a new mode only with the next prompt, not when the key
+   * is pressed, and the CLI's own order of modes is not documented, so the steps follow the order given. The caller says so and the footer
+   * shows the real mode once the next message is written. Resolves `{ status: 'sent', steps }`, `noLive` or `refused`.
    */
   async setMode(sessionId, target, modes) {
     if (!Array.isArray(modes) || !modes.includes(target)) return refused('mode');
     const got = await this.ensure(sessionId);
-    if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'unconfirmed' };
+    if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
     try {
-      let current = probes.sessionInfo(await this.records(sessionId)).mode;
-      for (let press = 0; press < modes.length && current !== target; press += 1) {
-        const before = current;
+      const from = modes.indexOf(probes.sessionInfo(await this.records(sessionId)).mode);
+      const steps = from < 0 ? 1 : (modes.indexOf(target) - from + modes.length) % modes.length;
+      for (let press = 0; press < steps; press += 1) {
+        if (press) await this.sleep(MODE_PRESS_GAP_MS);
         this.write(got.entry, frames.KEYS.cycleMode);
-        current = await this.until(async () => {
-          const mode = probes.sessionInfo(await this.records(sessionId)).mode;
-          return mode !== before ? mode : undefined;
-        }, MODE_WAIT_MS, POLL_MS);
-        if (!current) return { status: 'unconfirmed' };
       }
-      return current === target ? { status: 'set', mode: current } : { status: 'unconfirmed', mode: current };
+      return { status: 'sent', steps };
     } finally {
       this.touch(sessionId);
     }

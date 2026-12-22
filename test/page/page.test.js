@@ -1122,6 +1122,25 @@ test('action row colours (F5): the glyphs and the time are #989899 in the dark k
   }
 });
 
+test('LC-240: scrolled to the end, the last reply\'s glyph centre is 61 above the composer top (53 clear)', { skip }, async () => {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  for (let n = 0; n < 12; n += 1) {
+    t.user(`question ${n}`);
+    t.text(`answer ${n}`);
+  }
+  const { page, done } = await open(t, { width: 600, height: 400 });
+  try {
+    await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); sc.scrollTop = sc.scrollHeight; return true; })()");
+    await page.frames();
+    await page.waitFor("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1; })()", { what: 'the end' });
+    const got = await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); const rows = document.querySelectorAll('.actions-row'); const g = rows[rows.length - 1].querySelector('svg').getBoundingClientRect(); const end = sc.getBoundingClientRect().bottom; return { centre: end - (g.top + g.bottom) / 2, clear: end - g.bottom }; })()");
+    assert.ok(Math.abs(got.centre - 61) < 0.6, `glyph centre ${got.centre} above the end`);
+    assert.ok(Math.abs(got.clear - 53) < 0.6, `clear ${got.clear}`);
+  } finally {
+    await done();
+  }
+});
+
 test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {

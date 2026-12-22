@@ -617,6 +617,10 @@ figure.diagram {
 }
 
 /* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
+.tx-item.reply:has(> .actions-row.always) {
+  padding-bottom: var(--familiar-tx-action-end-extra);
+}
+
 .actions-row:not(.always) {
   position: absolute;
   inset-inline: 0;

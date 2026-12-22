@@ -112,13 +112,13 @@ class Transcripts {
   /** The runtime of one panel (created on first use). */
   runtime(entry) {
     if (entry.tx) return entry.tx;
-    const { sessionId, cwd } = entry.state;
+    const { cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
     const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
     tx.tail = new Tail({
       session,
-      resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
+      resolve: () => resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: session.file }),
       onUpdate: (result) => {
         tx.errored = false;
         this.pushUpdate(entry, tx, result).catch(() => this.fail(entry));
@@ -146,6 +146,21 @@ class Transcripts {
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
     if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     await tx.tail.start();
+    if (entry.disposed || !entry.ready) return;
+    await this.sendInit(entry, tx);
+  }
+
+  /**
+   * The tab's session changed under it (`/clear`: a new session id, a new transcript file, or the same file rewritten): read the new
+   * conversation, never the old one. The old position means nothing there, so the page starts at the end. Time: one lookup and one read.
+   */
+  async follow(entry) {
+    const tx = entry.tx;
+    if (!tx) return;
+    const { scroll, ...state } = entry.state;
+    entry.state = state;
+    tx.inited = false;
+    await tx.tail.retarget();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);
   }

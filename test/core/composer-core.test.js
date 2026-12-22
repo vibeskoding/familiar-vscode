@@ -155,7 +155,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
-    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
+    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
     tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
@@ -212,6 +212,16 @@ test('sessionPayload: after a Shift+Tab the mode is unknown until a prompt writt
   const shown = [...before, { type: 'user', timestamp: new Date(T0 + 6000).toISOString(), permissionMode: 'acceptEdits', message: { content: 'x' } }];
   const after = sessionInfo.sessionPayload({ row, records: shown, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 });
   assert.deepEqual([after.mode, after.modePending], ['acceptEdits', false]);
+});
+
+test('sessionPayload: waiting is true only for a live job that names what it waits for or reports status waiting; an idle blocked job and a saved session are not waiting', () => {
+  const base = { id: 'aa000001', kind: 'background', pid: 5, state: 'blocked', sessionId: SID, cwd: '/w' };
+  const waiting = (row) => sessionInfo.sessionPayload({ row, records: [], nowMs: T0, extensionVersion: '' }).waiting;
+  assert.equal(waiting({ ...base, waitingFor: 'permission prompt' }), true);
+  assert.equal(waiting({ ...base, status: 'waiting' }), true);
+  assert.equal(waiting({ ...base, status: 'idle' }), false, 'the normal idle session waits for its next message, not for an answer');
+  assert.equal(waiting({ ...base, waitingFor: '' }), false);
+  assert.equal(waiting(undefined), false);
 });
 
 test('context limit: a session over 200,000 tokens is a large-window session; the ring never reads above 100 percent of a limit the data contradicts', () => {

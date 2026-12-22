@@ -1,5 +1,5 @@
 'use strict';
-// The one way a message reaches the user: a VS Code notification, never a modal (operating-system) dialog. Text that
+// The one way a message reaches the user: a VS Code notification; a modal dialog only where a contract rule asks for one (`modal`). Text that
 // comes from a session title, a folder name, a transcript or the CLI is untrusted: a notification renders
 // `[text](command:...)` as a link and control or bidi characters can spoof it. Every message and every detail passes
 // through here, so no call site can forget to clean it.
@@ -10,6 +10,8 @@ const MAX_MESSAGE_CHARS = 1000;
 /** A question unanswered this long is no: a later click from the bell would act on a list or a check that is out of date. */
 const CONFIRM_TIMEOUT_MS = 60000;
 const MAX_DETAIL_LINE_CHARS = 500;
+/** A modal dialog stays until it is answered or cancelled and cannot be missed, so it has no expiry of its own (the largest timer delay); `life` still ends it with the extension. */
+const MODAL_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** `message` as one clean line in which no Markdown link can form. */
 const message = (value) => text.forNotice(value, MAX_MESSAGE_CHARS);
@@ -60,17 +62,17 @@ function deadline(ms, life) {
 }
 
 /**
- * A question with several action buttons, always as a VS Code notification and never as an operating-system dialog (Familiar
- * shows no modal at all). Resolves the label of the chosen button, or undefined when the notification was closed or nobody
+ * A question with several action buttons, as a VS Code notification (a modal dialog of the host only with `options.modal`). Resolves the label of the chosen button, or undefined when the notification was closed or nobody
  * answered within `timeoutMs` (60 s): no answer means no decision, and a click after that only says the question expired. The
  * timer is cleared as soon as the question is answered, and with `options.life` (Lifecycle) it also ends when the extension is
  * disposed. VS Code renders the first button as the primary one and the others as
  * secondary (notificationsViewer.ts: `secondary: i > 0`), so list the preferred action first. `options.detail` (optional) goes
  * along as the dialog option (VS Code shows it only for modal messages; tests read it there). `options.severity`: `warn` (default) or `info`.
+ * `options.modal` shows a modal dialog of the host instead (only the mode steps of the chat panel use it, FC-CMP-16): it cannot be missed and does not expire.
  * O(buttons) time and space.
  */
-async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detail: detailText, severity = 'warn', life } = {}) {
-  const options = detailText === undefined ? [] : [{ detail: detail(detailText) }];
+async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detail: detailText, severity = 'warn', life, modal = false } = {}) {
+  const options = detailText === undefined && !modal ? [] : [{ ...(modal ? { modal: true } : {}), ...(detailText === undefined ? {} : { detail: detail(detailText) }) }];
   let expired = false;
   const wait = deadline(timeoutMs, life);
   const answer = Promise.resolve(vscode.window[SEVERITY_METHOD[severity]](message(question), ...options, ...buttons)).then((choice) => {
@@ -93,7 +95,8 @@ async function choose(question, buttons, { timeoutMs = CONFIRM_TIMEOUT_MS, detai
  * notification has no separate detail. Resolves true only when the button was chosen within `timeoutMs`; closing the
  * notification, or no answer in time, is no.
  */
-async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS, life } = {}) {
+async function confirm(question, detailText, button, { timeoutMs = CONFIRM_TIMEOUT_MS, life, modal = false } = {}) {
+  if (modal) return (await choose(question, [button], { timeoutMs: MODAL_TIMEOUT_MS, detail: detailText, life, modal })) === button;
   const detailString = String(detailText === undefined || detailText === null ? '' : detailText);
   const lines = detailString.split('\n').map((l) => l.trim()).filter(Boolean);
   const folded = [question, ...lines.map(sentence)].join(' ');

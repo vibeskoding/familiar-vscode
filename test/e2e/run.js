@@ -11,6 +11,7 @@
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
 // every test passes and kept when one fails.
+const cp = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -26,6 +27,8 @@ const { removeTreeBestEffort } = require('../support/remove-tree');
 const REPO = path.resolve(__dirname, '..', '..');
 // Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
 const CHAT_PANEL_STUB = path.join(__dirname, 'fixtures', 'chat-panel-stub');
+// Runs test/e2e/dialog-suite in a window without --extensionTestsPath: VS Code refuses modal dialogs in a window that has it (skipDialogs).
+const DIALOG_RUNNER = path.join(__dirname, 'fixtures', 'dialog-runner');
 const RESTORE_WINDOW_MS = 3000;
 const E2E_CACHE = path.join(REPO, '.cache', 'e2e');
 // Linux: software rendering and no sandbox (the sandbox helper needs root-owned permissions the unpacked build lacks).
@@ -43,6 +46,9 @@ const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-
 // FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
 const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 5 * 60 * 1000;
 const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
+const DIALOG_WATCHDOG_MS = 4 * 60 * 1000;
+const DIALOG_POLL_MS = 500;
+const DIALOG_EXIT_MS = 10000;
 const RUN_WATCHDOG_MS = 12 * 60 * 1000;
 const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;
 const ABORT_STEP_MS = 10000;
@@ -172,6 +178,62 @@ async function runReloadCheck(vscodeExecutablePath, root) {
   }
 }
 
+/**
+ * The dialog suite, in a window started like a user's (no test runner flag, so VS Code shows real modal dialogs) with fixtures/dialog-runner,
+ * which runs test/e2e/dialog-suite and writes dialog-done.json. Resolves true when every test passed; prints the suite's report lines.
+ */
+async function runDialogSuite(vscodeExecutablePath, root) {
+  const dir = path.join(root, 'dialog');
+  fs.mkdirSync(dir, { recursive: true });
+  const fixture = buildFixture(dir);
+  const port = await freePort();
+  const logsPath = path.join(fixture.userData, 'logs');
+  const logFile = path.join(dir, 'dialog-report.txt');
+  const args = [
+    ...launchArgs(fixture, port, logsPath),
+    `--extensionDevelopmentPath=${REPO}`,
+    `--extensionDevelopmentPath=${CHAT_PANEL_STUB}`,
+    `--extensionDevelopmentPath=${DIALOG_RUNNER}`,
+  ];
+  const env = {
+    ...process.env,
+    ...windowEnv(fixture),
+    FAMILIAR_E2E_DIALOG_RUN: '1',
+    FAMILIAR_E2E_SUITE_DIR: path.join(__dirname, 'dialog-suite'),
+    FAMILIAR_E2E_REPORT: 'results-dialog.txt',
+    FAMILIAR_E2E_LOG_FILE: logFile,
+    FAMILIAR_E2E_ONLY: '',
+    FAMILIAR_E2E_FEATURES: process.env.FAMILIAR_E2E_FEATURES || '',
+    FAMILIAR_E2E_FIXTURE: JSON.stringify({ ...fixture, debugPort: port, logsPath }),
+  };
+  trace(root, 'launcher: starting the dialog-suite window');
+  const child = cp.spawn(vscodeExecutablePath, args, { env, stdio: 'ignore' });
+  const stop = () => new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    const force = setTimeout(() => child.kill('SIGKILL'), DIALOG_EXIT_MS);
+    child.once('exit', () => { clearTimeout(force); resolve(); });
+    return child.kill('SIGTERM');
+  });
+  const marker = path.join(dir, 'dialog-done.json');
+  try {
+    const end = Date.now() + DIALOG_WATCHDOG_MS;
+    while (!fs.existsSync(marker)) {
+      if (Date.now() > end) throw new Error(`the dialog suite did not finish within ${DIALOG_WATCHDOG_MS / 1000} s`);
+      if (child.exitCode !== null) throw new Error(`the dialog-suite window exited (${child.exitCode}) before the suite finished`);
+      await new Promise((resolve) => setTimeout(resolve, DIALOG_POLL_MS));
+    }
+    const result = JSON.parse(fs.readFileSync(marker, 'utf8'));
+    if (fs.existsSync(logFile)) console.log(fs.readFileSync(logFile, 'utf8').trimEnd());
+    if (!result.ok) console.error(`The dialog suite failed: ${result.error}`);
+    return result.ok;
+  } catch (e) {
+    console.error(`not ok dialog suite: ${e.message}`);
+    return false;
+  } finally {
+    await stop();
+  }
+}
+
 async function main() {
   if (!fs.existsSync(path.join(REPO, 'dist', 'extension.js'))) throw new Error('dist/extension.js is missing: run `npm run build` first');
   fs.mkdirSync(E2E_CACHE, { recursive: true });
@@ -189,14 +251,16 @@ async function main() {
 
   // One window at a time: the second one starts after the first has ended.
   const only = process.env.FAMILIAR_E2E_ONLY;
-  const suitePassed = only === 'reload' ? true : await runSuite(vscodeExecutablePath, root);
+  const suitePassed = only === 'reload' || only === 'dialog' ? true : await runSuite(vscodeExecutablePath, root);
   if (suitePassed === 'hung') {
     // The window may still be open: no second window until someone has looked at the logs.
     console.error(`End-to-end run failed (hung window); kept ${root} (progress.log, hung-window.png, logs).`);
     process.exit(1);
   }
   const reloadPassed = only && only !== 'reload' ? true : await runReloadCheck(vscodeExecutablePath, path.join(root, 'reload'));
-  if (!suitePassed || !reloadPassed) {
+  // The dialog suite runs on a full run, or when selected with FAMILIAR_E2E_ONLY=dialog.
+  const dialogPassed = only && only !== 'dialog' ? true : await runDialogSuite(vscodeExecutablePath, root);
+  if (!suitePassed || !reloadPassed || !dialogPassed) {
     console.error(`End-to-end run failed; kept ${root} (results.txt, logs, screenshots).`);
     process.exit(1);
   }

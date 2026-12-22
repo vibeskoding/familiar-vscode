@@ -36,9 +36,13 @@ function line(data, failed) {
 async function run() {
   const fixture = JSON.parse(process.env.FAMILIAR_E2E_FIXTURE);
   const only = process.env.FAMILIAR_E2E_ONLY;
-  const names = fs.readdirSync(__dirname).filter((f) => f.endsWith('.e2e.js') && (!only || only.split(',').some((part) => f.includes(part)))).sort();
-  const files = names.map((f) => path.join(__dirname, f));
-  const report = path.join(fixture.root, 'results.txt');
+  // The dialog suite (../dialog-suite) runs in a window without a test runner flag, so VS Code can show real modal dialogs: the extension in
+  // fixtures/dialog-runner calls this with FAMILIAR_E2E_SUITE_DIR, a report name and a log file the launcher prints afterwards.
+  const dir = process.env.FAMILIAR_E2E_SUITE_DIR || __dirname;
+  const logFile = process.env.FAMILIAR_E2E_LOG_FILE;
+  const names = fs.readdirSync(dir).filter((f) => f.endsWith('.e2e.js') && (!only || only.split(',').some((part) => f.includes(part)))).sort();
+  const files = names.map((f) => path.join(dir, f));
+  const report = path.join(fixture.root, process.env.FAMILIAR_E2E_REPORT || 'results.txt');
   const failures = [];
   const expected = names.reduce((sum, name) => sum + roundsOf(name), 0);
   trace(fixture.root, `suite: entry reached, ${names.length} file(s)`);
@@ -47,6 +51,7 @@ async function run() {
   const done = new Promise((resolve) => {
     const finish = (failed) => (data) => {
       console.log(line(data, failed));
+      if (logFile) fs.appendFileSync(logFile, `${line(data, failed)}\n`);
       if (data.nesting === TOP_LEVEL) trace(fixture.root, `suite: ${failed ? 'failed' : 'finished'} ${data.name}`);
       if (failed) {
         failures.push(data.name);

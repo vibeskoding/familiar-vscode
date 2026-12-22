@@ -116,3 +116,20 @@ test('only a version whose dialog was read is driven, and only where a screen ca
   assert.equal(make('2.1.349', 'linux'), false);
   assert.equal(make(undefined, 'linux'), false);
 });
+
+test('security: each Enter, digit and arrow carries a look that fails once another screen is over the dialog', async () => {
+  const { state, io } = cli();
+  const press = io.press;
+  const looks = [];
+  io.press = async (key, onScreen) => {
+    if (key === ESC) return press(key);
+    looks.push([key, await onScreen()]);
+    const view = state.view;
+    state.view = 'prompt';
+    looks.push([key, await onScreen()]);
+    state.view = view;
+    return press(key);
+  };
+  assert.equal(await driveRewind(io, { first: 'two', choice: 'both' }), 'done');
+  assert.deepEqual(looks, [KEYS.up, KEYS.up, KEYS.enter, '1'].flatMap((key) => [[key, true], [key, false]]));
+});

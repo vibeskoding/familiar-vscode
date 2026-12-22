@@ -118,6 +118,12 @@ class PanelInput {
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
       // `fresh` marks the read that guards a write; it must reach the listing.
       agentRow: (sessionId, options) => this.agentRow(sessionId, { fresh: Boolean(options && options.fresh) }),
+      // Read before every rewind key; a job file that cannot be read refuses the key.
+      jobNeeds: async (jobId) => {
+        const read = await sources.readJobState(this.configDir, jobId);
+        if (!read) throw new Error('the job file cannot be read');
+        return read.job.needs;
+      },
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,

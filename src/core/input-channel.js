@@ -102,9 +102,9 @@ class InputChannel {
    * at once instead of opening one (audit R2); it goes when the turn has ended. Off, the terminal goes with the last operation.
    * `sleep(ms)`, `now()` and `timers` are test seams.
    */
-  constructor({ openTerminal, probe, agentRow, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
+  constructor({ openTerminal, probe, agentRow, jobNeeds, checkText = async () => ({ ok: true }), onDelivery = () => {}, onStep = () => {}, now = Date.now,
     keepWhileWorking = false, sleep, timers = { set: setTimeout, clear: clearTimeout } }) {
-    this.deps = { openTerminal, probe, agentRow, checkText, onDelivery, onStep };
+    this.deps = { openTerminal, probe, agentRow, jobNeeds, checkText, onDelivery, onStep };
     this.now = now;
     this.timers = timers;
     this.sleeping = new Set();
@@ -786,7 +786,9 @@ class InputChannel {
 
   /**
    * Run `drive(press)` against the session's terminal: the rewind of rewind-screen.js. Only an idle session is started on; before each key the
-   * row is read again and a turn that began stops the drive, as does anything that waits other than the CLI's own dialog. Sends queue behind
+   * row is read again and a turn that began stops the drive, as does anything that waits other than the CLI's own dialog. A prompt the CLI
+   * listed as that dialog is caught by two more looks: the job's `needs` line (`jobNeeds(jobId)`) must not ask for an approval, and a key other
+   * than Esc is written only while `press(bytes, onScreen)` still finds the screen it acts on. Any look that fails refuses. Sends queue behind
    * it. Resolves what `drive` resolves, or `busy`, `waiting`, `noLive` or `failed`.
    */
   async rewind(sessionId, drive) {
@@ -804,13 +806,17 @@ class InputChannel {
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
     const refuse = (refusal) => Object.assign(new Error(refusal), { refusal });
     let started = false;
-    return drive(async (bytes) => {
+    return drive(async (bytes, onScreen) => {
       const row = await this.row(sessionId, BEFORE_WRITE);
       if (!row) throw refuse('noLive');
       if (row.state === 'working') throw refuse('busy');
       // After the first key only the rewind's own dialog may be what waits (CLI 2.1.348 reports it as "dialog open" on every screen of it): a
       // permission prompt or a question that opens meanwhile would take Enter or a digit as its answer.
       if (isWaiting(row) && (!started || row.waitingFor !== 'dialog open')) throw refuse('waiting');
+      const needs = await this.within(this.deps.jobNeeds(row.jobId), ROW_MS).catch(() => { throw refuse('waiting'); });
+      if (String(needs || '').startsWith('approve ')) throw refuse('waiting');
+      // Esc only ever rejects; Enter, a digit or an arrow needs the rewind screen it was meant for, looked at last, right before the write.
+      if (bytes !== frames.KEYS.escape && !(onScreen && await onScreen())) throw refuse('waiting');
       started = true;
       this.write(got.entry, bytes);
     });

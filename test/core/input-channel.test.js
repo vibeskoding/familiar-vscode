@@ -19,7 +19,7 @@ const iso = (t) => new Date(t).toISOString();
 /** A channel on fakes. `world` holds the pretend CLI: what a write does to the transcript and to the agent row. */
 function setup({ state = 'done', records = [], registry = new Set(['context', 'status', 'add-dir', 'compact', 'model']), keep = false, ready } = {}) {
   const clock = { t: T0 };
-  const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined };
+  const world = { records: [...records], row: { jobId: 'aa000001', cwd: CWD, state, waitingFor: undefined }, accept: () => true, dialogOnPaste: false, closeDialogAfterPolls: undefined, polls: 0, onEsc: undefined, needs: undefined };
   const log = { writes: [], opened: [], shown: 0, hidden: 0, disposed: 0, steps: [], screens: [], deliveries: [], at: [] };
   const timers = { handles: new Map(), n: 0, set(fn, ms) { this.n += 1; const id = this.n; this.handles.set(id, { fn: () => { this.handles.delete(id); fn(); }, ms }); return id; }, clear(h) { this.handles.delete(h); } };
   let closed = false;
@@ -51,6 +51,10 @@ function setup({ state = 'done', records = [], registry = new Set(['context', 's
         if (world.polls > world.closeDialogAfterPolls) world.row.waitingFor = undefined;
       }
       return world.row && { ...world.row };
+    },
+    jobNeeds: async () => {
+      if (world.needs instanceof Error) throw world.needs;
+      return world.needs;
     },
     checkText: async (_id, text) => cmd.check(text, registry),
     onDelivery: (sessionId, clientId, deliveryState) => log.deliveries.push([clientId, deliveryState]),
@@ -1001,9 +1005,12 @@ test('a late first write: the check before the second write sees the message and
   started.channel.dispose();
 });
 
+/** The screen a key acts on is there. */
+const onScreen = async () => true;
+
 /** A drive that presses the keys it is given, as rewind-screen.js does, and ends `done`. */
 const drive = (...keys) => async (press) => {
-  for (const key of keys) await press(key);
+  for (const key of keys) await press(key, onScreen);
   return 'done';
 };
 
@@ -1012,7 +1019,7 @@ test('rewind: an idle session is driven, its own open dialog (waiting) does not 
   const result = await channel.rewind(SID, async (press) => {
     await press(ESC);
     world.row.waitingFor = 'dialog open';
-    await press(frames.KEYS.up);
+    await press(frames.KEYS.up, onScreen);
     return 'done';
   });
   assert.equal(result, 'done');
@@ -1043,11 +1050,11 @@ test('rewind: a prompt that opens after the list is read gets no Enter and no di
       const result = await channel.rewind(SID, async (press) => {
         await press(ESC);
         world.row.waitingFor = 'dialog open';
-        await press(frames.KEYS.up);
+        await press(frames.KEYS.up, onScreen);
         // The list is read; a prompt opens before the next key. Without a name for it, the raw row still says it waits.
         world.row.waitingFor = waitingFor;
         if (!waitingFor) world.row.row = { status: 'waiting' };
-        await press(key);
+        await press(key, onScreen);
         return 'done';
       });
       assert.equal(result, 'waiting', `${waitingFor}`);
@@ -1070,6 +1077,26 @@ test('a prompt that opens while the input box is being cleared gets no paste, on
     assert.equal(result.status, clears === 'first' ? 'refused' : 'failed', clears);
     assert.deepEqual(log.writes, clears === 'first' ? [frames.KEYS.clearLine] : [paste('hello'), frames.KEYS.clearLine]);
     channel.dispose();
+  }
+});
+
+test('security: a prompt the CLI lists as the rewind dialog gets no Enter and no digit: the job line, or the screen, refuses it', async () => {
+  const cases = [['approve Bash: rm x', true], ['approve plan', true], [new Error('unreadable'), true], [undefined, false], [undefined, undefined]];
+  for (const [needs, screen] of cases) {
+    for (const key of [frames.KEYS.enter, '1']) {
+      const { channel, log, world } = setup();
+      const result = await channel.rewind(SID, async (press) => {
+        await press(ESC);
+        world.row.waitingFor = 'dialog open';
+        await press(frames.KEYS.up, onScreen);
+        world.needs = needs;
+        await press(key, screen === undefined ? undefined : async () => screen);
+        return 'done';
+      });
+      assert.equal(result, 'waiting', `${needs} ${screen}`);
+      assert.deepEqual(log.writes, [ESC, frames.KEYS.up], `${needs} ${screen} ${JSON.stringify(key)}`);
+      channel.dispose();
+    }
   }
 });
 

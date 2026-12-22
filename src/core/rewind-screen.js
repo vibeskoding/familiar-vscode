@@ -3,7 +3,8 @@
 // Esc twice at an empty prompt opens the list ("Restore the code and/or conversation to the point before…", one row per prompt, "(current)"
 // last), with a draft in the box the first pair only clears it; Enter opens "Restore to the point before you sent this message:" with the
 // message quoted and numbered choices, and a digit chooses at once. After a restore the CLI puts the old message back in its prompt box and
-// writes nothing to the transcript. Every key is pressed only after the screen showed what it will act on. Another version: not driven.
+// writes nothing to the transcript. Every key is pressed only after the screen showed what it will act on, and a key other than Esc only
+// after a second look right before it is written. Another version: not driven.
 const { sessionScreen, READABLE } = require('./session-screen');
 const { SIGNED_VERSIONS } = require('./dialog-signatures');
 const { ESC, KEYS, REWIND_GAP_MS } = require('./input-frames');
@@ -82,8 +83,8 @@ function dialogOf(rows) {
 }
 
 /**
- * Drive the rewind to the prompt whose first line is `first`, `skip` prompts with that same line further down. `io`: `press(bytes)` writes a
- * known frame (throws when the session may no longer take keys), `look(match)` resolves the first value of `match(rows)` or undefined,
+ * Drive the rewind to the prompt whose first line is `first`, `skip` prompts with that same line further down. `io`: `press(bytes, onScreen)`
+ * writes a known frame (throws when the session may no longer take keys; `onScreen()` says whether the screen a non-Esc key acts on is still there), `look(match)` resolves the first value of `match(rows)` or undefined,
  * `sleep`, `now`. Resolves `done`, `noDialog`, `notFound`, `noOption` (the CLI does not offer `choice` there) or `unconfirmed`; on every
  * result but `done` and `unconfirmed` the dialog is closed again. O(prompts after the target) screen reads.
  */
@@ -96,6 +97,8 @@ async function driveRewind(io, { first, skip = 0, choice }) {
       await io.sleep(POLL_MS);
     }
   };
+  /** For `press`: true while `match` still finds what the key is meant for. */
+  const still = (match) => async () => await io.look((rows) => (match(rows) ? true : undefined)) === true;
   const escTwice = async () => {
     await io.press(ESC);
     await io.sleep(REWIND_GAP_MS);
@@ -122,21 +125,25 @@ async function driveRewind(io, { first, skip = 0, choice }) {
       if (left === 0) break;
       left -= 1;
     }
-    await io.press(KEYS.up);
     const at = list.key;
+    await io.press(KEYS.up, still((rows) => listOf(rows)?.key === at));
     list = await until((rows) => {
       const next = listOf(rows);
       return next && next.key !== at ? next : undefined;
     });
     if (!list) return close('notFound');
   }
-  await io.press(KEYS.enter);
+  const chosen = list.key;
+  await io.press(KEYS.enter, still((rows) => listOf(rows)?.key === chosen));
   const confirm = await until(confirmOf);
   if (!confirm) return close('notFound');
   if (!confirm.quote.length || !sameLine(confirm.quote[0], first)) return close('notFound');
   const digit = confirm.options[choice];
   if (!digit) return close('noOption');
-  await io.press(digit);
+  await io.press(digit, still((rows) => {
+    const now = confirmOf(rows);
+    return Boolean(now && now.options[choice] === digit && now.quote.length && sameLine(now.quote[0], first));
+  }));
   const draft = await until((rows) => (dialogOf(rows) === undefined && !rows.some((r) => r.text.includes('Restoring…')) ? draftOf(rows) : undefined));
   if (draft === undefined) return 'unconfirmed';
   // The old message is back in the CLI's box: left there, the next send from the panel would be appended to it.

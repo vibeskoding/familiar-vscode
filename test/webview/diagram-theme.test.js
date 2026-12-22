@@ -1,0 +1,63 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { themeVariables, themeCss, fontFamily, tokenReader, COLOUR_VARIABLES } = require('../../src/webview/diagram-theme');
+const { COLOURS, SIZES } = require('../../src/core/diagram-tokens');
+const tokens = require('../../src/core/panel-tokens');
+
+const reader = (values) => (name) => values[name] || '';
+const DARK = { 'dg-bg': '#1C1D1E', 'dg-node-fill': '#2A2B2C', 'dg-node-border': '#7E7E7F', 'dg-text': '#BFBFBF', 'dg-line': '#7E7E7F', 'dg-actor-line': '#7E7E7F', 'dg-signal': '#BFBFBF', 'dg-note-fill': '#2A2B2C', 'dg-note-border': '#7E7E7F', 'dg-font-size': '14px', 'chat-font-family': '"Segoe UI", sans-serif' };
+
+test('themeVariables: every mapped variable is filled from its token; the reference mapping of the measured table holds', () => {
+  const v = themeVariables(reader(DARK), true);
+  assert.equal(v.darkMode, true);
+  for (const name of ['primaryColor', 'mainBkg', 'actorBkg']) assert.equal(v[name], '#2A2B2C', name);
+  for (const name of ['primaryBorderColor', 'actorBorder', 'lineColor', 'actorLineColor']) assert.equal(v[name], '#7E7E7F', name);
+  for (const name of ['primaryTextColor', 'textColor', 'actorTextColor', 'signalColor', 'signalTextColor']) assert.equal(v[name], '#BFBFBF', name);
+  for (const name of ['background', 'edgeLabelBackground']) assert.equal(v[name], '#1C1D1E', name);
+  assert.equal(v.fontSize, '14px');
+  assert.equal(v.fontFamily, '"Segoe UI", sans-serif');
+  assert.equal(v.dropShadow, 'none');
+});
+
+test('themeVariables: a token that resolves to nothing is left out (the library keeps its default); light is not dark', () => {
+  const v = themeVariables(reader({ 'dg-text': ' #111 ' }), false);
+  assert.equal(v.darkMode, false);
+  assert.equal(v.textColor, '#111');
+  assert.equal('primaryColor' in v, false);
+  assert.equal('fontSize' in v, false);
+});
+
+test('every token the theme reads exists, with a theme-variable fallback; the dark kind has the measured value of each colour it maps', () => {
+  const used = new Set(Object.values(COLOUR_VARIABLES));
+  const fixed = tokens.FIXED['body.vscode-dark:not(.vscode-high-contrast)'];
+  for (const name of used) {
+    assert.ok(name in COLOURS, `${name} in COLOURS`);
+    assert.match(COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+  }
+  for (const name of ['dg-bg', 'dg-node-fill', 'dg-node-border', 'dg-text', 'dg-line', 'dg-actor-line', 'dg-signal']) assert.ok(name in fixed, `${name} measured in dark`);
+  assert.ok('dg-font-size' in SIZES && 'dg-node-radius' in SIZES);
+});
+
+test('fontFamily: a clean list passes; anything with a brace, a semicolon, a url or nothing falls back to sans-serif', () => {
+  assert.equal(fontFamily(reader({ 'chat-font-family': "-apple-system, 'Segoe UI', sans-serif" })), "-apple-system, 'Segoe UI', sans-serif");
+  assert.equal(fontFamily(reader({ 'chat-font-family': 'x; background: url(https://evil.test/f)' })), 'sans-serif');
+  assert.equal(fontFamily(reader({ 'chat-font-family': 'a}b' })), 'sans-serif');
+  assert.equal(fontFamily(reader({})), 'sans-serif');
+});
+
+test('themeCss: rounded nodes, the border and line widths from the tokens, and no shadow; nothing without tokens but the shadow rule', () => {
+  const css = themeCss(reader({ 'dg-node-radius': '4px', 'dg-node-border-width': '1px', 'dg-line-width': '1.5px' }));
+  assert.match(css, /rx: 4px; ry: 4px/);
+  assert.match(css, /stroke-width: 1px/);
+  assert.match(css, /stroke-width: 1\.5px/);
+  assert.match(css, /filter: none !important/);
+  assert.doesNotMatch(themeCss(reader({})), /rx:|stroke-width/);
+  assert.doesNotMatch(css, /url\(|@import|expression/i);
+});
+
+test('tokenReader reads the computed custom property of the body', () => {
+  const win = { getComputedStyle: () => ({ getPropertyValue: (name) => (name === '--familiar-dg-line' ? '#7E7E7F' : '') }) };
+  assert.equal(tokenReader({}, win)('dg-line'), '#7E7E7F');
+  assert.equal(tokenReader({}, win)('dg-text'), '');
+});

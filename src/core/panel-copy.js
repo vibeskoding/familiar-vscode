@@ -102,6 +102,8 @@ const COPY = Object.freeze({
   'trn.copy': 'Copy',
   'trn.quote': 'Quote',
   'trn.copied': 'Copied',
+  'trn.sel.aria': 'Selection actions',
+  'trn.sel.side': 'Side question',
   'trn.bookmark': 'Bookmark this reply',
   'trn.bookmark.off': 'Remove bookmark',
   'trn.scrollEnd': 'Jump to latest',
@@ -123,7 +125,6 @@ const COPY = Object.freeze({
   'trn.reply.aria': 'Reply',
   'trn.message.aria': 'Your message',
   'trn.rewind': 'Rewind to here',
-  'trn.edit': 'Edit and resend',
   'trn.act.off': 'Stop the turn first',
   'trn.newContent': 'New messages below',
   'trn.compact': 'Conversation compacted · {before} → {after} tokens',
@@ -154,14 +155,36 @@ const COPY = Object.freeze({
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
   'code.copy': 'Copy code',
-  'code.mermaid.source': 'Source',
-  'code.mermaid.preview': 'Preview',
+  'code.mermaid.showSource': 'Show source',
+  'code.mermaid.showDiagram': 'Show diagram',
+  'code.mermaid.expand': 'Open the diagram in a separate panel',
+  'code.mermaid.copy': 'Copy diagram source',
   'code.mermaid.drawing': 'Drawing diagram…',
   'code.mermaid.error': 'Diagram error: {message}',
-  'code.mermaid.large': 'Large diagram ({n} nodes). The preview may be slow.',
-  'code.mermaid.show': 'Show preview',
-  'code.mermaid.many': 'Preview not drawn automatically.',
-  'code.mermaid.dense': 'Dense diagram ({n} connections). The preview may be slow.',
+  // The separate diagram panel (an editor tab): its title, its controls and its one error line.
+  'dgv.title': 'Diagram',
+  'dgv.type.flowchart': 'Flowchart',
+  'dgv.type.sequence': 'Sequence diagram',
+  'dgv.type.class': 'Class diagram',
+  'dgv.type.state': 'State diagram',
+  'dgv.type.er': 'ER diagram',
+  'dgv.type.gantt': 'Gantt chart',
+  'dgv.type.pie': 'Pie chart',
+  'dgv.type.journey': 'User journey',
+  'dgv.type.git': 'Git graph',
+  'dgv.type.mindmap': 'Mind map',
+  'dgv.type.timeline': 'Timeline',
+  'dgv.zoomIn': 'Zoom in',
+  'dgv.zoomOut': 'Zoom out',
+  'dgv.fit': 'Fit',
+  'dgv.actual': '100%',
+  'dgv.level': '{n}%',
+  'dgv.showSource': 'Show source',
+  'dgv.showDiagram': 'Show diagram',
+  'dgv.copy': 'Copy source',
+  'dgv.copied': 'Copied',
+  'dgv.stage': 'Diagram. Drag to pan, Ctrl or Cmd with the wheel to zoom, plus and minus to zoom, 0 to fit, 1 for 100%.',
+  'dgv.error': 'The diagram could not be shown.',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -257,8 +280,6 @@ const WEBVIEW_KEYS = Object.freeze([
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
-  // The running agents' elapsed time, counted on by the composer page.
-  'fmt.time.s', 'fmt.time.ms', 'fmt.time.hm',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
@@ -287,4 +308,9 @@ function transcriptCopy() {
   return { strings, verbs: [...WORKING_VERBS] };
 }
 
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy };
+/** The strings of the separate diagram panel, by key (every `dgv.` key except the type names, which only the host reads). */
+function viewerCopy() {
+  return Object.fromEntries(Object.entries(COPY).filter(([key]) => key.startsWith('dgv.') && !key.startsWith('dgv.type.')));
+}
+
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, viewerCopy };

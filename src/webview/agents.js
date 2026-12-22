@@ -1,12 +1,16 @@
 'use strict';
-// Familiar chat panel, webview side: the Agents pane (contract FC-AGT-01 to 03, ours; the owner added the live figures and the last action
-// of each row on 2026-12-22). It lists the main agent, every sub-agent (helpers indented under the one that started them) and, in a
-// second section, every background command; the selected row shows its prompt and tool calls (an agent) or its output (a command).
-// The pane shares one slot with the Bookmarks pane: opening one closes the other. It talks to the host only through the typed
-// `agents.*` messages (src/core/agents-protocol.js); a row is named by its opaque `ref`. Every string reaches the page as text. The
-// elapsed time of a running row is counted here between two answers (one timer, only while the pane is open and something runs).
-// Time: O(rows drawn) per answer; at most ROWS_PAGE rows are drawn until "Show earlier agents" adds a page.
-const { h } = require('./dom');
+// Familiar chat panel, webview side: the Agents popup (a centred modal dialog; owner request of 2026-12-22, a deviation from the side pane
+// of contract FC-AGT-01). It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first,
+// finished ones muted) and, in a second list, every background command (read-only). Choosing a row opens its detail under it: the prompt
+// and tool calls of an agent, the output of a command. The dialog is built on the first open, so a page that never opens it pays no DOM.
+// It talks to the host only through the typed `agents.*` messages (src/core/agents-protocol.js); a row is named by its opaque `ref`. Every
+// string reaches the page as text. Updates are reconciled by ref (a row node is patched, never rebuilt), so a second-by-second update
+// neither flickers nor takes the focus; the elapsed time of a running row is counted here between two host answers, and nothing in the
+// update path reads layout. Modal: the rest of the panel is `inert` while the dialog is open, Tab wraps inside it, Esc and a click on the
+// backdrop close it, and the focus returns to the control that opened it. Time: O(rows drawn) per answer; at most ROWS_PAGE rows are
+// drawn until "Show earlier agents" adds a page (every row stays reachable).
+const { h, markup } = require('./dom');
+const { svg } = require('../core/panel-icons');
 const { tallyText } = require('./render');
 const format = require('../core/panel-format');
 
@@ -14,6 +18,7 @@ const ROWS_PAGE = 200;
 const TICK_MS = 1000;
 const CALLS_PAGE = 50;
 const FINISHED = new Set(['done', 'failed', 'stopped']);
+const FOCUSABLE = 'button:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), [tabindex="0"]';
 
 /** `{ open(), close(), isOpen() }`. `t` is the page's copy lookup (an unknown key gives nothing, never the raw key). */
 function mountAgents({ panel, t: lookup }) {
@@ -21,92 +26,210 @@ function mountAgents({ panel, t: lookup }) {
     const text = lookup(key, vars);
     return text === key ? '' : text;
   };
-  const pane = document.getElementById('agents-pane');
-  const body = document.getElementById('agents-body');
   const root = document.getElementById('panel');
-  const closeButton = document.getElementById('agents-close');
-  if (!pane || !body || !root || !panel) return undefined;
+  if (!root || !panel) return undefined;
   const { post } = panel;
 
-  const ui = { open: false, rows: [], rowsAt: 0, selected: undefined, detail: undefined, output: undefined, limit: ROWS_PAGE, calls: CALLS_PAGE, tick: undefined, running: 0, wantFocus: false };
-  const nodes = new Map();
-
-  const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
-  const list = h('div', { class: 'agt-list', role: 'list' });
-  const empty = h('p', { class: 'agt-empty', role: 'status', hidden: true });
-  const detail = h('div', { class: 'agt-detail', role: 'region', hidden: true });
-  body.append(list, empty, detail, live);
+  const ui = { open: false, rows: [], rowsAt: 0, selected: undefined, detail: undefined, output: undefined, limit: ROWS_PAGE, calls: CALLS_PAGE, tick: undefined, running: 0, opener: undefined, wantFocus: false, detailSig: '' };
+  /** Row entries by ref: `{ item, button, name, task, last, tally, cache }`. */
+  const entries = new Map();
+  let dom;
 
   const rowOf = (ref) => ui.rows.find((r) => r.ref === ref);
   const stateWord = (row) => t(row.kind === 'main' ? `agt.main.${row.state}` : `agt.state.${row.state}`);
-  const labelOf = (row) => (row.kind === 'main' ? t('agt.main') : row.label);
+  const nameOf = (row) => (row.kind === 'main' ? t('agt.main') : row.kind === 'command' ? row.task || row.label : row.label);
+  const taskOf = (row) => (row.kind === 'agent' ? row.task : '');
 
-  /** The text of a row's title: "label: task" for an agent, the command for a command. */
-  function titleOf(row) {
-    if (row.kind === 'main') return t('agt.main');
-    if (row.kind === 'command') return row.task || row.label;
-    return row.task ? `${row.label}: ${row.task}` : row.label;
-  }
-
-  /** The right-hand figures: tokens, tools and time joined by a dot, a missing figure left out; a command shows its time and state. */
+  /** The figures at the right: elapsed time first, then tokens and tools; a command shows its time and state. A missing figure is left out with its dot. */
   function tallyOf(row, now) {
-    const ms = row.ms === undefined ? undefined : row.state === 'running' ? row.ms + (now - ui.rowsAt) : row.ms;
-    if (row.kind === 'main') return ms === undefined ? '' : format.duration(ms, t);
-    if (row.kind === 'command') return [ms === undefined ? '' : format.duration(ms, t), t(`agt.cmd.state.${row.state}`)].filter(Boolean).join(' · ');
-    return tallyText({ tokens: row.tokens, tools: row.tools, ms }, t);
+    const ms = row.ms === undefined ? undefined : row.state === 'running' || row.state === 'working' ? row.ms + (now - ui.rowsAt) : row.ms;
+    const time = ms === undefined ? '' : format.duration(ms, t);
+    if (row.kind === 'main') return time;
+    if (row.kind === 'command') return [time, t(`agt.cmd.state.${row.state}`)].filter(Boolean).join(' · ');
+    return [time, tallyText({ tokens: row.tokens, tools: row.tools }, t)].filter(Boolean).join(' · ');
   }
 
-  function rowNode(row) {
-    const tally = h('span', { class: 'agt-tally', text: tallyOf(row, Date.now()) });
-    const title = h('span', { class: `agt-title${row.kind === 'command' ? ' code-text' : ''}`, title: titleOf(row), text: titleOf(row) });
-    const last = row.last ? h('span', { class: 'agt-last muted', title: row.last, text: t('agt.last', { text: row.last }) }) : undefined;
-    const node = h('button', {
-      type: 'button', class: `agt-row${last ? ' two' : ''}`, 'data-ref': row.ref, 'data-kind': row.kind, 'data-state': row.state,
-      'aria-current': String(row.ref === ui.selected), tabindex: '-1',
-      'aria-label': t('agt.row.aria', { label: row.kind === 'command' ? row.label : labelOf(row), state: stateWord(row) }),
-    }, h('span', { class: 'agt-mark', 'data-state': row.state, 'aria-hidden': 'true' }), h('span', { class: 'agt-main' }, title, last), tally);
-    // The indent is a custom property set through the CSSOM (the page's policy refuses a style attribute).
-    if (row.depth > 1) node.style.setProperty('--agt-depth', String(row.depth - 1));
-    return node;
+  // ---------- building (once, on the first open) ----------
+
+  function build() {
+    const title = h('h2', { class: 'agt-title', id: 'agents-title', text: t('agt.title') });
+    const count = h('span', { class: 'agt-count', hidden: true });
+    // The icon is fixed path data (panel-icons.js), set through the page's one markup helper like every other icon.
+    const close = h('button', { type: 'button', class: 'icon-button agt-close', 'aria-label': t('agt.close'), title: t('agt.close') }, markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    const head = h('div', { class: 'agt-head' }, title, count, close);
+    const listA = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.list.aria') });
+    const heading = h('h3', { class: 'agt-section', text: t('agt.bg'), hidden: true });
+    const listC = h('div', { class: 'agt-list', role: 'list', 'aria-label': t('agt.bg') });
+    const more = h('button', { type: 'button', class: 'link-button agt-more', 'data-act': 'more', text: t('agt.earlier'), hidden: true });
+    const empty = h('p', { class: 'agt-empty', role: 'status', text: t('agt.empty'), hidden: true });
+    const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+    const scroll = h('div', { class: 'agt-scroll' }, empty, listA, heading, listC, more);
+    const dialog = h('div', { class: 'agt-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agents-title', tabindex: '-1' }, head, scroll, live);
+    const layer = h('div', { class: 'agt-layer', hidden: true }, dialog);
+    root.append(layer);
+    dom = { layer, dialog, count, close, listA, listC, heading, more, empty, live, scroll };
+    wire();
   }
 
-  function sectionHeader() {
-    return h('div', { class: 'agt-section', role: 'presentation', text: t('agt.bg') });
+  function wire() {
+    const { layer, dialog, close, scroll } = dom;
+    close.addEventListener('click', () => closeDialog());
+    // A click on the backdrop closes; a press that started inside the dialog (a text selection that ends outside) does not.
+    let pressedBackdrop = false;
+    layer.addEventListener('pointerdown', (event) => { pressedBackdrop = event.target === layer; });
+    layer.addEventListener('click', (event) => {
+      if (event.target === layer && pressedBackdrop) closeDialog();
+      pressedBackdrop = false;
+    });
+    dialog.addEventListener('keydown', onKey);
+    scroll.addEventListener('click', onClick);
+  }
+
+  function onKey(event) {
+    if (event.key === 'Tab') {
+      const stops = [...dom.dialog.querySelectorAll(FOCUSABLE)].filter((node) => !node.hidden && !node.closest('[hidden]'));
+      if (!stops.length) {
+        event.preventDefault();
+        dom.dialog.focus();
+        return;
+      }
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const at = document.activeElement;
+      if (event.shiftKey && (at === first || at === dom.dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && at === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    const current = event.target.closest && event.target.closest('.agt-row');
+    if (!current || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const all = [...dom.dialog.querySelectorAll('.agt-row')];
+    const at = all.indexOf(current);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.max(0, Math.min(all.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+    event.preventDefault();
+    for (const node of all) node.tabIndex = node === all[next] ? 0 : -1;
+    all[next].focus();
+  }
+
+  function onClick(event) {
+    if (event.target.closest('[data-act="more"]')) {
+      ui.limit += ROWS_PAGE;
+      renderList();
+      return;
+    }
+    const button = event.target.closest('.agt-row');
+    if (button) {
+      select(button.dataset.ref);
+      return;
+    }
+    const target = event.target.closest('[data-act]');
+    const row = rowOf(ui.selected);
+    if (!target || !row) return;
+    const act = target.dataset.act;
+    if (act === 'transcript') post('agents.transcript', { ref: row.ref });
+    else if (act === 'terminal') post('composer.terminal');
+    else if (act === 'calls-earlier') {
+      ui.calls += CALLS_PAGE;
+      renderDetail();
+    } else if (act === 'output-refresh') post('agents.output', { ref: row.ref, ...(ui.output ? { bytes: ui.output.bytes } : {}) });
+    else if (act === 'output-earlier' && ui.output) post('agents.output', { ref: row.ref, bytes: Math.max(ui.output.bytes * 4, ui.output.bytes + 1) });
+  }
+
+  // ---------- the rows (reconciled by ref) ----------
+
+  function makeEntry(row) {
+    const name = h('span', { class: 'agt-name' });
+    const task = h('span', { class: 'agt-task' });
+    const last = h('span', { class: 'agt-last muted', hidden: true });
+    const tally = h('span', { class: 'agt-tally' });
+    const mark = h('span', { class: 'agt-mark', 'aria-hidden': 'true' });
+    const button = h('button', { type: 'button', class: 'agt-row', 'data-ref': row.ref, 'aria-expanded': 'false', tabindex: '-1' }, mark, h('span', { class: 'agt-main' }, h('span', { class: 'agt-line' }, name, task), last), tally);
+    const item = h('div', { class: 'agt-item', role: 'listitem' }, button);
+    return { item, button, mark, name, task, last, tally, cache: {} };
+  }
+
+  /** Set `node[prop]` only when the value changed: an unchanged row costs no DOM write. */
+  function put(entry, key, node, prop, value) {
+    if (entry.cache[key] === value) return;
+    entry.cache[key] = value;
+    node[prop] = value;
+  }
+
+  function patch(entry, row, now) {
+    const kind = row.kind === 'command' ? ' code-text' : '';
+    put(entry, 'name', entry.name, 'textContent', nameOf(row));
+    put(entry, 'task', entry.task, 'textContent', taskOf(row));
+    put(entry, 'cls', entry.name, 'className', `agt-name${kind}`);
+    put(entry, 'lastText', entry.last, 'textContent', row.last ? t('agt.last', { text: row.last }) : '');
+    put(entry, 'lastHidden', entry.last, 'hidden', !row.last);
+    put(entry, 'tally', entry.tally, 'textContent', tallyOf(row, now));
+    entry.button.dataset.state = row.state;
+    entry.button.dataset.kind = row.kind;
+    entry.mark.dataset.state = row.state;
+    put(entry, 'aria', entry.button, 'ariaLabel', t('agt.row.aria', { label: row.kind === 'main' ? t('agt.main') : nameOf(row), state: stateWord(row) }));
+    entry.button.setAttribute('aria-expanded', String(row.ref === ui.selected));
+    entry.item.style.setProperty('--agt-depth', String(Math.max(0, row.depth - 1)));
+  }
+
+  /** Make `container` hold exactly the `wanted` nodes, in order, moving only what is out of place. O(nodes). */
+  function place(container, wanted) {
+    let cursor = container.firstChild;
+    for (const node of wanted) {
+      if (node === cursor) cursor = cursor.nextSibling;
+      else container.insertBefore(node, cursor);
+    }
+    while (cursor) {
+      const next = cursor.nextSibling;
+      cursor.remove();
+      cursor = next;
+    }
   }
 
   function renderList() {
-    // Drawing replaces the rows: the focus returns to the same row, so an update never takes it away from a keyboard user.
-    const focused = list.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.ref : undefined;
-    nodes.clear();
+    if (!dom) return;
+    const focused = dom.dialog.contains(document.activeElement) && document.activeElement.dataset ? document.activeElement.dataset.ref : undefined;
+    const now = Date.now();
     const drawn = ui.rows.slice(0, ui.limit);
-    const kids = [];
-    let section = false;
+    const only = drawn.length === 1 && drawn[0].kind === 'main';
+    const agents = [];
+    const commands = [];
+    const keep = new Set();
     for (const row of drawn) {
-      if (row.kind === 'command' && !section) {
-        section = true;
-        kids.push(sectionHeader());
+      if (only) break;
+      let entry = entries.get(row.ref);
+      if (!entry) {
+        entry = makeEntry(row);
+        entries.set(row.ref, entry);
       }
-      const node = rowNode(row);
-      nodes.set(row.ref, node);
-      kids.push(node);
+      keep.add(row.ref);
+      patch(entry, row, now);
+      (row.kind === 'command' ? commands : agents).push(entry.item);
     }
-    if (ui.rows.length > drawn.length) kids.push(h('button', { type: 'button', class: 'link-button agt-more', 'data-act': 'more', text: t('agt.earlier') }));
-    list.replaceChildren(...kids);
-    if (focused && nodes.has(focused)) nodes.get(focused).focus();
-    const stops = [...nodes.values()];
-    const current = nodes.get(ui.selected) || stops[0];
-    for (const node of stops) node.tabIndex = node === current ? 0 : -1;
-    empty.hidden = ui.running > 0 || ui.rows.some((r) => r.kind !== 'main');
-    empty.textContent = t('agt.empty');
+    for (const ref of [...entries.keys()]) if (!keep.has(ref)) entries.delete(ref);
+    place(dom.listA, agents);
+    place(dom.listC, commands);
+    dom.heading.hidden = commands.length === 0;
+    dom.listC.hidden = commands.length === 0;
+    dom.listA.hidden = agents.length === 0;
+    dom.empty.hidden = !only && ui.rows.some((r) => r.kind !== 'main');
+    dom.more.hidden = ui.rows.length <= drawn.length;
+    dom.count.hidden = ui.running <= 0;
+    dom.count.textContent = String(ui.running);
+    const current = entries.get(focused) || entries.get(ui.selected) || entries.values().next().value;
+    for (const entry of entries.values()) entry.button.tabIndex = entry === current ? 0 : -1;
+    if (focused && entries.has(focused) && document.activeElement !== entries.get(focused).button) entries.get(focused).button.focus();
   }
 
-  /** Update the figures of the running rows only (the one-second tick). */
+  /** The one-second tick: only the figures of the drawn running rows change; unchanged text is not written. */
   function tickFigures() {
     const now = Date.now();
     for (const row of ui.rows) {
-      const node = nodes.get(row.ref);
-      if (!node || (row.state !== 'running' && row.state !== 'working')) continue;
-      node.querySelector('.agt-tally').textContent = tallyOf(row, now);
+      const entry = entries.get(row.ref);
+      if (entry && (row.state === 'running' || row.state === 'working')) put(entry, 'tally', entry.tally, 'textContent', tallyOf(row, now));
     }
   }
 
@@ -119,7 +242,7 @@ function mountAgents({ panel, t: lookup }) {
     ui.tick = undefined;
   }
 
-  // ---------- the detail ----------
+  // ---------- the detail (inside the chosen row's item) ----------
 
   function stopBlock(row) {
     if (row.state !== 'running' || row.kind === 'main') return undefined;
@@ -142,9 +265,7 @@ function mountAgents({ panel, t: lookup }) {
 
   function agentDetail(row, info) {
     const kids = [h('div', { class: 'agt-label muted', text: t('agt.prompt') }), h('pre', { class: 'agt-prompt', tabindex: '0', text: info.prompt === null ? t('agt.prompt.none') : info.prompt }), ...callsBlock(info)];
-    const actions = [];
-    if (info.canOpen) actions.push(h('button', { type: 'button', class: 'agt-btn', 'data-act': 'transcript', text: t('agt.transcript') }));
-    if (actions.length) kids.push(h('div', { class: 'agt-actions' }, actions));
+    if (info.canOpen) kids.push(h('div', { class: 'agt-actions' }, h('button', { type: 'button', class: 'agt-btn', 'data-act': 'transcript', text: t('agt.transcript') })));
     kids.push(stopBlock(row));
     return kids;
   }
@@ -163,33 +284,56 @@ function mountAgents({ panel, t: lookup }) {
     return kids;
   }
 
-  function renderDetail() {
-    const row = rowOf(ui.selected);
-    detail.hidden = !row || row.kind === 'main';
-    detail.replaceChildren();
-    if (detail.hidden) return;
-    detail.setAttribute('aria-label', t('agt.detail.aria'));
+  /** The shape of the detail: when it is unchanged only the text of a command's output is patched, so a live output keeps its scroll position. */
+  function detailSignature(row) {
     const info = ui.detail && ui.detail.ref === row.ref ? ui.detail : undefined;
-    const kids = row.kind === 'command' ? commandDetail(row) : info ? agentDetail(row, info) : [h('p', { class: 'muted', text: '…' })];
-    detail.append(...kids.flat().filter(Boolean));
+    const out = ui.output && ui.output.ref === row.ref ? ui.output : undefined;
+    return [row.ref, row.kind, row.state === 'running', info ? `${info.calls.length}:${info.canOpen}:${info.prompt}` : '-', ui.calls, out ? `${out.state}:${out.more}:${out.bytes}` : '-'].join('|');
   }
 
-  function select(ref, { focus = false } = {}) {
-    if (!rowOf(ref)) return;
-    const changed = ui.selected !== ref;
-    ui.selected = ref;
-    if (changed) {
-      ui.detail = undefined;
-      ui.output = undefined;
-      ui.calls = CALLS_PAGE;
+  let detailNode;
+  function renderDetail() {
+    if (detailNode) {
+      detailNode.remove();
+      detailNode = undefined;
     }
-    for (const [key, node] of nodes) {
-      node.setAttribute('aria-current', String(key === ref));
-      node.tabIndex = key === ref ? 0 : -1;
+    ui.detailSig = '';
+    const row = rowOf(ui.selected);
+    const entry = row && entries.get(row.ref);
+    if (!row || !entry || row.kind === 'main') return;
+    const info = ui.detail && ui.detail.ref === row.ref ? ui.detail : undefined;
+    const kids = row.kind === 'command' ? commandDetail(row) : info ? agentDetail(row, info) : [h('p', { class: 'muted', text: '…' })];
+    detailNode = h('div', { class: 'agt-detail', role: 'region', 'aria-label': t('agt.detail.aria') }, ...kids.flat().filter(Boolean));
+    entry.item.append(detailNode);
+    ui.detailSig = detailSignature(row);
+  }
+
+  /** Redraw the detail only when its shape changed; otherwise patch the output text in place. */
+  function refreshDetail() {
+    const row = rowOf(ui.selected);
+    if (!row || row.kind === 'main') {
+      renderDetail();
+      return;
     }
-    if (focus && nodes.get(ref)) nodes.get(ref).focus();
+    if (detailNode && detailSignature(row) === ui.detailSig) {
+      const pre = detailNode.querySelector('.agt-output');
+      const out = ui.output && ui.output.ref === row.ref ? ui.output : undefined;
+      if (pre && out && pre.textContent !== out.text.replace(/\n$/, '')) pre.textContent = out.text.replace(/\n$/, '');
+      return;
+    }
     renderDetail();
-    if (changed) askDetail();
+  }
+
+  function select(ref) {
+    if (!rowOf(ref)) return;
+    const same = ui.selected === ref;
+    ui.selected = same ? undefined : ref;
+    ui.detail = undefined;
+    ui.output = undefined;
+    ui.calls = CALLS_PAGE;
+    for (const [key, entry] of entries) entry.button.setAttribute('aria-expanded', String(key === ui.selected));
+    renderDetail();
+    if (!same) askDetail();
   }
 
   function askDetail() {
@@ -204,11 +348,12 @@ function mountAgents({ panel, t: lookup }) {
   function announce(previous) {
     const before = new Map(previous.map((r) => [r.ref, r.state]));
     for (const row of ui.rows) {
-      if (row.kind !== 'main' && before.get(row.ref) === 'running' && FINISHED.has(row.state)) live.textContent = t('agt.finished', { label: row.label });
+      if (row.kind !== 'main' && before.get(row.ref) === 'running' && FINISHED.has(row.state)) dom.live.textContent = t('agt.finished', { label: nameOf(row) });
     }
   }
 
   function onRows(msg) {
+    if (!dom) return;
     const previous = ui.rows;
     ui.rows = msg.rows;
     ui.rowsAt = Date.now();
@@ -222,32 +367,33 @@ function mountAgents({ panel, t: lookup }) {
     renderList();
     const row = rowOf(ui.selected);
     if (row) {
-      const info = ui.detail;
       // A running agent's detail is read again only when its tool count moved (it reads the whole file); a command's output each answer.
       if (row.kind === 'command' && row.state === 'running') askDetail();
-      else if (row.kind === 'agent' && row.state === 'running' && info && info.total !== row.tools) askDetail();
+      else if (row.kind === 'agent' && row.state === 'running' && ui.detail && ui.detail.total !== row.tools) askDetail();
     }
-    renderDetail();
-    if (ui.wantFocus && nodes.size) {
+    refreshDetail();
+    if (ui.wantFocus && entries.size) {
       ui.wantFocus = false;
-      [...nodes.values()][0].focus();
+      [...entries.values()][0].button.focus();
+    } else if (ui.wantFocus && !dom.empty.hidden) {
+      ui.wantFocus = false;
     }
     if (ui.rows.some((r) => r.state === 'running' || r.state === 'working')) startTick();
     else stopTick();
   }
 
   const handlers = {
-    'agents.show': () => open(),
+    'agents.show': () => openDialog(),
     'agents.rows': onRows,
     'agents.detail'(msg) {
       if (msg.ref !== ui.selected) return;
       ui.detail = msg;
-      renderDetail();
+      refreshDetail();
     },
     'agents.outputText'(msg) {
       if (msg.ref !== ui.selected) return;
       ui.output = msg;
-      renderDetail();
+      refreshDetail();
     },
   };
 
@@ -259,82 +405,56 @@ function mountAgents({ panel, t: lookup }) {
 
   // ---------- opening and closing ----------
 
-  function open() {
-    if (ui.open) return;
-    const bookmarks = document.getElementById('pane');
-    if (bookmarks && !bookmarks.hidden) document.getElementById('pane-close').click();
-    ui.open = true;
-    pane.hidden = false;
-    root.dataset.pane = 'open';
-    ui.limit = ROWS_PAGE;
-    post('agents.open', { open: true });
-    list.setAttribute('aria-label', t('agt.list.aria'));
-    renderList();
-    ui.wantFocus = true;
+  /** The panel's own regions go inert while the dialog is open: no focus, no click and no assistive-technology reach outside it. */
+  const setInert = (on) => {
+    for (const child of root.children) if (child !== dom.layer) child.inert = on;
+  };
+
+  function onDocKey(event) {
+    // Esc closes even when the focus is not inside the dialog (it is on the body after a click on the backdrop's edge).
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeDialog();
+    }
   }
 
-  /** `restore`: put the focus back on the chip that opened the pane. */
-  function close({ restore = false, keepSlot = false } = {}) {
+  function openDialog() {
+    if (ui.open) return;
+    if (!dom) build();
+    ui.opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : undefined;
+    ui.open = true;
+    dom.layer.hidden = false;
+    setInert(true);
+    ui.limit = ROWS_PAGE;
+    ui.wantFocus = true;
+    post('agents.open', { open: true });
+    renderList();
+    dom.dialog.focus();
+    document.addEventListener('keydown', onDocKey);
+  }
+
+  function closeDialog() {
     if (!ui.open) return;
     ui.open = false;
-    pane.hidden = true;
-    if (!keepSlot) root.dataset.pane = 'closed';
+    dom.layer.hidden = true;
+    setInert(false);
     stopTick();
+    document.removeEventListener('keydown', onDocKey);
     post('agents.open', { open: false });
-    if (restore) {
-      const chip = document.getElementById('cmp-agents');
-      if (chip && !chip.hidden) chip.focus();
-    }
+    // Back to the control that opened it (the chip, or the box when the Command menu row did); the chip may have left the footer meanwhile.
+    const chip = document.getElementById('cmp-agents');
+    const target = ui.opener && ui.opener.isConnected && !ui.opener.hidden ? ui.opener : chip && !chip.hidden ? chip : document.getElementById('cmp-text');
+    ui.opener = undefined;
+    if (target && typeof target.focus === 'function') target.focus();
   }
 
-  closeButton.addEventListener('click', () => close({ restore: true }));
-  pane.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      close({ restore: true });
-      return;
-    }
-    const current = event.target.closest && event.target.closest('.agt-row');
-    if (!current || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const all = [...nodes.values()];
-    const at = all.indexOf(current);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : Math.max(0, Math.min(all.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
-    event.preventDefault();
-    for (const node of all) node.tabIndex = node === all[next] ? 0 : -1;
-    all[next].focus();
-  });
-
-  list.addEventListener('click', (event) => {
-    const more = event.target.closest('[data-act="more"]');
-    if (more) {
-      ui.limit += ROWS_PAGE;
-      renderList();
-      return;
-    }
-    const node = event.target.closest('.agt-row');
-    if (node) select(node.dataset.ref, { focus: true });
-  });
-
-  detail.addEventListener('click', (event) => {
-    const target = event.target.closest('[data-act]');
-    const row = rowOf(ui.selected);
-    if (!target || !row) return;
-    const act = target.dataset.act;
-    if (act === 'transcript') post('agents.transcript', { ref: row.ref });
-    else if (act === 'terminal') post('composer.terminal');
-    else if (act === 'calls-earlier') {
-      ui.calls += CALLS_PAGE;
-      renderDetail();
-    } else if (act === 'output-refresh') post('agents.output', { ref: row.ref, ...(ui.output ? { bytes: ui.output.bytes } : {}) });
-    else if (act === 'output-earlier' && ui.output) post('agents.output', { ref: row.ref, bytes: Math.max(ui.output.bytes * 4, ui.output.bytes + 1) });
-  });
-
-  // The Bookmarks pane took the slot: this pane leaves without clearing the slot's mark (the Bookmarks pane has just set it).
+  // The Bookmarks pane opens from the header, which is inert while the dialog is open; a programmatic open still closes the dialog.
   window.addEventListener('familiar:pane', (event) => {
-    if (event.detail && event.detail.open) close({ keepSlot: true });
+    if (event.detail && event.detail.open) closeDialog();
   });
   window.addEventListener('pagehide', stopTick);
 
-  return { open, close, isOpen: () => ui.open };
+  return { open: openDialog, close: closeDialog, isOpen: () => ui.open };
 }
 
 module.exports = { mountAgents };

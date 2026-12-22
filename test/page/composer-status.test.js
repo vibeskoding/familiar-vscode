@@ -1,11 +1,12 @@
 'use strict';
-// The status row under the composer box and the running-agents list above the text, in a real browser at 320, 400 and 600 px: branch with a glyph,
-// pull request, background tasks, the context figures; one line that never wraps (FC-CMP-11 spirit), what does not fit dropped in order; the
-// agents list (three rows, "N more", collapsible, counting on every second); clicks post the actions. Skipped, with the reason, when no Chrome is found.
+// The status row under the composer box in a real browser at 320, 400 and 600 px: branch with a glyph, pull request, background tasks, the context
+// figures; one line that never wraps (FC-CMP-11 spirit), what does not fit dropped in order; clicks post the actions. The agents appear only as the
+// footer chip (no list above the text, owner 2026-12-22). Skipped, with the reason, when no Chrome is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -26,13 +27,11 @@ test.after(async () => {
 });
 
 const SESSION = (extra = {}) => ({
-  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'bypassPermissions', modes: ['default', 'bypassPermissions'], modePending: false, modeNext: 'default', modeNeedsConfirm: false,
-  model: 'claude-sonnet-5-5', effort: 'low', tokens: { used: 90000, limit: 1000000 }, ctx: '90k/1M 9%', agents: 3, tasks: 11, ringAt: 50, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+  type: 'composer.session',
+  ...composerSession({ mode: 'bypassPermissions', modes: ['default', 'bypassPermissions'], modeNext: 'default', model: 'claude-sonnet-5-5', effort: 'low', tokens: { used: 90000, limit: 1000000 }, ctx: '90k/1M 9%', agents: 3, tasks: 11, ...extra }),
 });
 const GIT = (extra = {}) => ({ type: 'composer.git', branch: { name: 'main', detached: false }, pr: { number: 15, state: 'OPEN' }, ...extra });
-const AGENTS = (n, extra = {}) => ({ type: 'composer.agents', rows: Array.from({ length: n }, (_, i) => ({ name: `panel-e${i + 9}`, task: 'Running the E2E suite per the plan and the long task text that must be cut with an ellipsis', ms: 2376000 + i * 1000, tally: '235.6k', ...extra })) });
-
-async function open(width, { session = {}, git = GIT(), agents } = {}) {
+async function open(width, { session = {}, git = GIT() } = {}) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   const sent = [];
   page.onMessage = (m) => sent.push(m);
@@ -41,7 +40,6 @@ async function open(width, { session = {}, git = GIT(), agents } = {}) {
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(SESSION(session));
   if (git) await page.post(git);
-  if (agents) await page.post(agents);
   await page.frames();
   return { page, sent };
 }
@@ -134,45 +132,15 @@ test('status row: clicks post the actions (copy the branch, open the pull reques
 });
 
 for (const width of [320, 400, 600]) {
-  test(`agents list at ${width} px: three rows and "N more", each on one line with the tally never cut; more opens all; the head folds the list`, { skip }, async () => {
-    const { page } = await open(width, { agents: AGENTS(5) });
+  test(`agents at ${width} px: only the footer chip, with its count; no list above the text; the click asks the host to open the agents view`, { skip }, async () => {
+    const { page, sent } = await open(width, { session: { agents: 17 } });
     try {
-      const view = () => page.evaluate(`(() => {
-        const rows = [...document.querySelectorAll('#cmp-alist-rows .cmp-agent-row')];
-        const more = document.getElementById('cmp-alist-more'); const head = document.getElementById('cmp-alist-head'); const list = document.getElementById('cmp-alist');
-        const meta = rows.map((r) => r.querySelector('.cmp-agent-meta'));
-        return { hidden: list.hidden, rows: rows.length, heights: rows.map((r) => r.getBoundingClientRect().height), metaCut: meta.map((m) => m.scrollWidth > m.clientWidth), metaText: meta.map((m) => m.textContent),
-          taskCut: rows.map((r) => { const t = r.querySelector('.cmp-agent-task'); return t.scrollWidth > t.clientWidth; }), more: more.hidden ? null : more.textContent, moreLabel: more.getAttribute('aria-label'), count: document.getElementById('cmp-alist-count').textContent,
-          expanded: head.getAttribute('aria-expanded'), rowsHidden: document.getElementById('cmp-alist-rows').hidden, name: rows[0] && rows[0].querySelector('.cmp-agent-name').textContent,
-          inBox: document.getElementById('cmp-box').contains(list), before: list.compareDocumentPosition(document.getElementById('cmp-text')) & Node.DOCUMENT_POSITION_FOLLOWING ? 'above the text' : 'below', docScroll: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth };
-      })()`);
-      let v = await view();
-      assert.equal(v.hidden, false);
-      assert.equal(v.before, 'above the text');
-      assert.equal(v.inBox, true);
-      assert.equal(v.rows, 3);
-      assert.equal(v.count, '5');
-      assert.equal(v.more, '2 more');
-      assert.equal(v.moreLabel, 'Show 2 more running agents');
-      assert.equal(v.name, 'panel-e9');
-      assert.ok(v.heights.every((h) => h <= 20), `one line each: ${v.heights}`);
-      assert.deepEqual(v.metaCut, [false, false, false], 'the time and the tally are never cut');
-      assert.deepEqual(v.taskCut, [true, true, true], 'the task is cut with an ellipsis');
-      assert.equal(v.metaText[0], '39m 36s · ↓ 235.6k tokens');
-      assert.ok(v.docScroll <= v.viewport);
-      await page.evaluate("document.getElementById('cmp-alist-more').click(), true");
-      v = await view();
-      assert.equal(v.rows, 5, 'no limit once opened');
-      assert.equal(v.more, 'Show fewer');
-      await page.evaluate("document.getElementById('cmp-alist-head').click(), true");
-      v = await view();
-      assert.equal(v.expanded, 'false');
-      assert.equal(v.rowsHidden, true);
-      assert.equal(v.more, null);
-      await page.evaluate("document.getElementById('cmp-alist-head').click(), true");
-      assert.equal((await view()).rowsHidden, false);
-      await page.post({ type: 'composer.agents', rows: [] });
-      assert.equal((await view()).hidden, true, 'no agent runs: no list');
+      const r = await page.evaluate(`(() => { const chip = document.getElementById('cmp-agents'); const b = chip.getBoundingClientRect(); const box = document.getElementById('cmp-box').getBoundingClientRect();
+        return { hidden: chip.hidden, label: document.getElementById('cmp-agents-label').textContent, inFooter: document.getElementById('cmp-footer').contains(chip), list: document.querySelectorAll('.cmp-alist, .cmp-agent-row').length, inside: b.right <= box.right + 0.5 && b.left >= box.left - 0.5, tag: chip.tagName }; })()`);
+      assert.deepEqual([r.hidden, r.label, r.inFooter, r.list, r.inside, r.tag], [false, '17 agents', true, 0, true, 'BUTTON']);
+      await page.evaluate("document.getElementById('cmp-agents').click(), true");
+      await page.frames();
+      assert.deepEqual(sent.filter((m) => m.type === 'composer.command').map((m) => m.id), ['agents']);
       assert.deepEqual(await page.evaluate('window.__errors'), []);
     } finally {
       await page.close();
@@ -180,29 +148,10 @@ for (const width of [320, 400, 600]) {
   });
 }
 
-test('agents list: the elapsed time counts on every second with no new message; fewer than a minute, hours; names and tasks are text', { skip }, async () => {
-  const rows = [{ name: '<b>x</b>', task: '<i>t</i>', ms: 59500, tally: '12' }, { name: 'long', task: 'run', ms: 7500000 }, { name: 'none', task: '' }];
-  const { page } = await open(600, { agents: { type: 'composer.agents', rows } });
-  try {
-    const meta = () => page.evaluate("[...document.querySelectorAll('.cmp-agent-meta')].map((m) => m.textContent)");
-    const first = await meta();
-    assert.deepEqual(first.slice(1), ['2h 5m', '']);
-    assert.ok(first[0].startsWith('59s') || first[0].startsWith('1m 0s'), first[0]);
-    await page.waitFor("document.querySelector('.cmp-agent-meta').textContent.startsWith('1m ')", { ms: 4000, what: 'the time to move on' });
-    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-alist b, #cmp-alist i:not(.x)').length"), 0, 'text, never markup');
-    assert.equal(await page.evaluate("document.querySelector('.cmp-agent-name').textContent"), '<b>x</b>');
-  } finally {
-    await page.close();
-  }
-});
-
 test('a message of the wrong shape changes nothing', { skip }, async () => {
-  const { page } = await open(600, { agents: AGENTS(2) });
+  const { page } = await open(600);
   try {
     await page.post({ type: 'composer.git', branch: 5, pr: 'x' });
-    await page.post({ type: 'composer.agents', rows: 'x' });
-    await page.post({ type: 'composer.agents', rows: [null, 5, { name: 1 }] });
-    assert.equal(await page.evaluate("document.querySelectorAll('.cmp-agent-row').length"), 0, 'invalid rows are dropped');
     assert.equal((await probe(page)).kids.some((k) => k.id === 'cmp-branch'), false);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {

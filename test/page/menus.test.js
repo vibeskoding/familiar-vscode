@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const browser = require('./browser');
 const menu = require('../../src/core/composer-menu');
+const { composerSession } = require('../support/composer-session');
 const { ROWS } = menu;
 
 const executable = browser.findBrowser();
@@ -33,8 +34,8 @@ test.after(async () => {
 
 const EVENTS = new Set(Object.values(ROWS).flat().map((r) => r.action.event).filter(Boolean));
 const SESSION = {
-  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'], modePending: false, modeNext: 'acceptEdits',
-  modeNeedsConfirm: false, model: 'opus-5', effort: 'high', tokens: null, agents: 2, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+  type: 'composer.session',
+  ...composerSession({ modes: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'], modeNext: 'acceptEdits', model: 'opus-5', agents: 2 }),
 };
 
 /** Values of a light Visual Studio Code theme, so that a screenshot shows borders, fills and switches as the editor draws them (the test page has no theme). */

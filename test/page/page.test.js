@@ -225,7 +225,7 @@ test('code colouring: a language file is loaded only for a block that needs it, 
   }
 });
 
-test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Source and Preview switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
+test('FC-TRN-26: a diagram draws as an image on first sight and loads the library then; Show source and Show diagram switch; the choice survives a redraw; a bad diagram selects Source with one error line', { skip }, async () => {
   const t = new Transcript();
   t.user('draw');
   t.text('```mermaid\ngraph TD; A-->B;\n```\n\n```mermaid\ngraph TD; A-->\n```\n');
@@ -241,7 +241,7 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.equal(bad[0], 'source', 'a diagram that does not parse selects Source');
     assert.match(bad[1], /^Diagram error: .+/);
     assert.ok(bad[1].length <= 'Diagram error: '.length + 140, 'one line of at most 140 characters');
-    await click(page, 'figure.diagram [data-seg="source"]', 0);
+    await click(page, 'figure.diagram .diagram-toggle', 0);
     assert.equal(await page.evaluate("document.querySelectorAll('figure.diagram')[0].dataset.view"), 'source');
     assert.match((await text(page, 'figure.diagram .diagram-source'))[0], /graph TD; A-->B;/);
     // A re-render of the same item (a new window of items for it) keeps the choice.
@@ -254,32 +254,6 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
     assert.deepEqual(stand.calls.clips, ['graph TD; A-->B;'], 'Copy copies the source, never the picture');
   } finally {
     await done();
-  }
-});
-
-test('FC-TRN-26: a diagram of 201 nodes is held back with its message and a Show preview button; 200 draw at once', { skip }, async () => {
-  const flow = (n) => `graph LR\n${Array.from({ length: n }, (_, i) => `N${i}`).join('\n')}\n`;
-  const t = new Transcript();
-  t.user('big');
-  t.text(`\`\`\`mermaid\n${flow(201)}\`\`\`\n`);
-  const { page, done } = await open(t);
-  try {
-    await page.waitFor("document.querySelector('figure.diagram .diagram-status').dataset.state === 'gated'", { what: 'the gate', ms: 30000 });
-    assert.match((await text(page, 'figure.diagram .diagram-status'))[0], /^Large diagram \(201 nodes\)\. The preview may be slow\./);
-    assert.equal(await count(page, 'figure.diagram img'), 0);
-    assert.deepEqual(await text(page, 'figure.diagram .diagram-status button'), ['Show preview']);
-  } finally {
-    await done();
-  }
-  const exact = new Transcript();
-  exact.user('big');
-  exact.text(`\`\`\`mermaid\n${flow(200)}\`\`\`\n`);
-  const second = await open(exact);
-  try {
-    await second.page.waitFor("document.querySelector('figure.diagram img')", { what: 'the 200-node diagram', ms: 60000 });
-    assert.equal(await count(second.page, 'figure.diagram .diagram-status button'), 0);
-  } finally {
-    await second.done();
   }
 });
 
@@ -532,29 +506,6 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
   }
 });
 
-test('FC-CMP-13: a selection in the transcript offers Quote and hands the text to the composer; a selection elsewhere or none offers nothing', { skip }, async () => {
-  const { t } = sample();
-  const { page, done } = await open(t);
-  try {
-    await page.evaluate("window.__quotes = []; window.familiarComposer = { insertQuote: (text) => window.__quotes.push(text) }, true");
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true);
-    await page.evaluate("(() => { const p = document.querySelector('.md p'); getSelection().selectAllChildren(p); return true; })()");
-    await page.waitFor("!document.querySelector('.tx-quote').hidden", { what: 'the quote button' });
-    assert.deepEqual(await text(page, '.tx-quote'), ['Quote']);
-    await click(page, '.tx-quote');
-    const quotes = await page.evaluate('window.__quotes');
-    assert.equal(quotes.length, 1);
-    assert.match(quotes[0], /^Here is bold, code, a link and a table:$/);
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden && getSelection().isCollapsed"), true);
-    await page.evaluate("(() => { getSelection().selectAllChildren(document.querySelector('.header .title')); return true; })()");
-    await page.frames();
-    await page.frames();
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').hidden"), true, 'a selection outside the transcript offers nothing');
-  } finally {
-    await done();
-  }
-});
-
 test('the pinned prompt shows while its bubble is above the view and hides at the top', { skip }, async () => {
   const t = new Transcript();
   t.user('Pinned question about the parser');
@@ -615,6 +566,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
         bars: document.querySelectorAll('.pinned-bar').length, tag: bar.tagName, lines: Math.round(text.getBoundingClientRect().height / line),
         clipped: text.scrollHeight > text.clientHeight, border: s.borderTopWidth, anchor: document.getElementById('tx-pinned').offsetHeight,
         top: bar.getBoundingClientRect().top - document.getElementById('tx-scroller').getBoundingClientRect().top,
+        chevron: !!bar.querySelector('.pinned-chev'),
         fade: getComputedStyle(bar.parentElement.querySelector('.pinned-mask'), '::after').backgroundImage,
         cover: (() => { const m = bar.parentElement.querySelector('.pinned-mask').getBoundingClientRect(); const b = bar.getBoundingClientRect(); const a = document.getElementById('tx-scroller').getBoundingClientRect(); return { above: Math.round(b.top - m.top), side: Math.round(b.left - m.left), top: Math.round(m.top - a.top) }; })(),
       };
@@ -623,6 +575,7 @@ test('the sticky prompt is one bubble: two lines at most, opaque, no border, and
     assert.equal(m.tag, 'BUTTON');
     assert.equal(m.lines, 2, 'clamped to two lines');
     assert.equal(m.clipped, true, 'the overflow is cut');
+    assert.equal(m.chevron, true, 'a prompt cut to two lines shows the chevron');
     assert.equal(m.border, '0px', 'no second border under the header divider');
     assert.equal(m.anchor, 0, 'the anchor takes no room, so nothing shifts when it appears or leaves');
     assert.ok(m.top > 0, `a gap above the bubble: ${m.top}`);
@@ -648,6 +601,14 @@ test('the next prompt pushes the sticky one out and then replaces it; only one i
     await page.waitFor(`${BAR} && /Second question/.test(${BAR}.textContent)`, { what: 'the second prompt pinned' });
     assert.equal(await count(page, '.pinned-bar'), 1);
     assert.equal(await page.evaluate(PUSH), 0);
+    const short = await page.evaluate(`(() => {
+      const bar = ${BAR}.getBoundingClientRect();
+      const wrap = ${BAR}.parentElement.getBoundingClientRect();
+      return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
+    })()`);
+    assert.equal(short.hugs, true, 'a short prompt hugs its text');
+    assert.equal(short.right, 0, 'right-aligned on the column edge');
+    assert.equal(short.chevron, false, 'a prompt that fits shows no chevron');
   } finally {
     await done();
   }
@@ -745,7 +706,6 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
     await click(page, '.group-head');
     await page.frames();
     assert.doesNotMatch(await everyString(page, 'body *:not(script)'), RAW_KEY, 'after the copy arrived and the items are drawn');
-    assert.equal(await page.evaluate("document.querySelector('.tx-quote').textContent"), 'Quote');
   } finally {
     await page.close();
   }
@@ -803,8 +763,16 @@ test('shell mode: a command the user ran is a user-initiated row: $ and the comm
     assert.deepEqual(await text(page, '.shell-box .prompt'), ['$', '$']);
     assert.deepEqual(await text(page, '.shell-box code'), ['ls -la', 'true'], 'shown without the space the CLI left in front of it');
     assert.deepEqual(await text(page, '.shell-label'), ['Output', 'Errors'], 'the second command has no output at all, so no part is drawn');
+    assert.equal(await count(page, '.shell-part .out'), 0, 'both parts are closed by default (FC-SHL-11, E9-B3)');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('button.shell-label')].map((b) => b.getAttribute('aria-expanded'))"), ['false', 'false']);
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
+    assert.equal(await count(page, '.shell-part.err .out'), 1, 'the chevron opens the part');
+    assert.equal(await count(page, '.shell-part:not(.err) .out'), 0, 'the other part stays closed');
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
     assert.match((await text(page, '.shell-part:not(.err) .out'))[0], /^line 0\n/);
-    assert.equal(await count(page, '.shell-part.err .out'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) button.shell-label').getAttribute('aria-expanded')"), 'true');
     assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) .out').classList.contains('clipped')"), true, 'long output is folded');
     assert.deepEqual(await text(page, '.shell-part [data-act="more-out"]'), ['8 more lines']);
     await click(page, '.shell-part [data-act="more-out"]');
@@ -822,6 +790,10 @@ test('shell mode: the output is untrusted: markup stays text, terminal escapes a
   t.add('user', { message: { role: 'user', content: `<bash-stdout>\u001b[31m<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>\u001b]0;title\u0007${'x'.repeat(5000)}</bash-stdout><bash-stderr>\u001b[0m</bash-stderr>` } });
   const { page, done } = await open(t);
   try {
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
     assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     const shown = (await text(page, '.shell-part:not(.err) .out'))[0];
@@ -868,24 +840,6 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
       assert.doesNotMatch(svg, /url\(\s*['"]?https?:/i, 'no remote url in the style');
     }
     assert.deepEqual((await page.evaluate('window.__csp')).filter((v) => /^img-src/.test(v)), [], 'nothing asked the browser for a remote picture');
-  } finally {
-    await done();
-  }
-});
-
-test('appsec F-3: a reply of 400 diagrams draws at most 3 on its own, the rest wait behind Show preview, and the page stays responsive', { skip }, async () => {
-  const t = new Transcript();
-  t.user('many');
-  t.text(Array.from({ length: 400 }, (_, i) => `\`\`\`mermaid\ngraph TD; A${i}-->B${i};\n\`\`\``).join('\n\n'));
-  const { page, done } = await open(t);
-  try {
-    await new Promise((r) => setTimeout(r, 2500));
-    const drawn = await count(page, 'figure.diagram img');
-    assert.ok(drawn <= 3, `${drawn} drawn without a click`);
-    assert.ok((await count(page, 'figure.diagram .diagram-status[data-state="gated"]')) >= 1);
-    const started = Date.now();
-    await page.evaluate('1');
-    assert.ok(Date.now() - started < 200, 'the page answers');
   } finally {
     await done();
   }
@@ -1339,7 +1293,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
-    assert.equal(await opacity(page, '.msg-acts', 0), '0');
+    assert.equal(await opacity(page, '.rewind', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
     assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
@@ -1348,13 +1302,13 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await stand.idle();
     assert.equal(stand.received.find((m) => m.type === 'transcript.rewind').item, 2, 'the item index of the second user message');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
-    await page.waitFor("getComputedStyle(document.querySelector('.msg-acts')).opacity === '1'", { what: 'the rewind icon on hover' });
+    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
     assert.equal(Math.round(time.top - bubble.bottom), 9);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
-    await page.waitFor("getComputedStyle(document.querySelectorAll('.msg-acts')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }

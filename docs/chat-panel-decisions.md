@@ -58,7 +58,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Records the index skips (system, attachment, progress, `isMeta`) never end a tool group; a group parses its first 200 records and counts the rest from the index; the page draws 100 rows | TL F-1, F-2 and F-10; a long agent turn is one group |
 | Shell mode (`!`): two user records, `<bash-input>` then `<bash-stdout><bash-stderr>`, are one user-initiated row. `shellRecord(content)` is a pure function of the content (for the shared corpus). The command is exact (the CLI strips only the `!`); the display trims one space. Stdout and stderr are two folded parts, an empty one is dropped, no exit status exists | Real CLI 2.1.348 shape from panel-e4 |
 | Text that comes from a transcript and is shown (file names, paths, commands, output, hook text, diff lines) shows escapes and bidi characters as `<U+XXXX>` tokens | Spoofing (appsec F-6) and terminal escapes in shell output |
-| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen, at most 3 per reply without a click; dense diagrams wait behind Show preview | Appsec F-2 and F-3 |
+| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen (the first limits of 3 per reply, 200 nodes and 500 ms were lifted on 2026-12-22, see the diagram box section) | Appsec F-2 and F-3 |
 | Code over 2,000 characters stays plain (the cost of one block grows with the square of its length: 4,000 characters took 400 ms on this machine) | Appsec F-4 |
 | Undo of a bookmark removal lasts 8 seconds; handlers failing tell the page once; a network or device path is never opened; a project folder that is a link is not followed | TL F-11, TL F-6, appsec F-8 and F-9 |
 | Browser tests moved to `test/page/`, run one file at a time, and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1` (CI) | TL F-8 |
@@ -216,7 +216,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
-| Refused on open | A session the Claude Code panel holds (see D-16), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
+| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
 | `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)
@@ -349,7 +349,7 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 ## D-W3-agents. Agents pane, inline agent transcripts and background output (wave 3, 2026-12-22)
 
-**Decision.** The agents chip and the Agents row of the Command menu open an Agents pane in the Bookmarks pane's slot (`#agents-pane`, same frame; opening one closes the other). It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first) and, in a section, every background command, each with a status mark, tokens, tools, elapsed time and, on a second line, the last action. The selected row shows its prompt and tool calls (an agent) or its output (a command). An Agent row of the conversation expands to the agent's own transcript. The chip count is the running agents plus running commands (the main agent is not counted).
+**Decision.** The agents chip and the Agents row of the Command menu open the Agents view as a centred modal popup (owner request, 2026-12-22: "the modal popup is good and clean"; deviation DV-A9 from the side pane of FC-AGT-01 in contract 0.3, which the first version of this wave built). The Bookmarks and Workflow runs panes keep their pane form. It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first) and, in a section, every background command, each with a status mark, tokens, tools, elapsed time and, on a second line, the last action. The selected row shows its prompt and tool calls (an agent) or its output (a command). An Agent row of the conversation expands to the agent's own transcript. The chip count is the running agents plus running commands (the main agent is not counted).
 
 | Part | Decision | Why |
 |---|---|---|
@@ -374,3 +374,38 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Why.** The owner asked for inline code to stand out more ("block ini harus lebih terhighlight"): a deliberate deviation from the 1:1 default, decided by the orchestrator on 2026-12-22. Contrast: fill 1.5:1 and border 3.3:1 on the dark panel, text 9.7:1 on the fill. The code is the wrapping chip of `fix/inline-code` (a fixed chip height clipped list items).
 
 **Undo.** Set `inline-code-bg` back to `#28292A` in `FIXED` (one line) and drop the border role.
+
+**The popup (2026-12-22, `feat/ui-agents-modal`).**
+
+| Part | Decision | Why |
+|---|---|---|
+| Shape | A layer over the whole panel holding one dialog: `role="dialog"`, `aria-modal`, 480 wide but never wider than the panel minus 32, at most 80 % high with an inner scroll, one border, the surface, radius and shadow tokens of the composer popovers (each with a `var()` fallback). It works at 320 px: figures drop under the name instead of being cut. | Owner request; sized to its content. |
+| Modal | The panel's other regions are `inert` while it is open (no focus, no click, no reach for assistive technology), Tab wraps, Esc closes from anywhere, the close cross and a click on the backdrop close it, and the focus returns to the control that opened it (the chip, else the box). | One mechanism (`inert`) instead of a hand-made trap. |
+| DOM | Built on the first open and never at rest (the page is over its element canary); rows are reconciled by ref, so a row node is patched and never rebuilt. | Keeps the DOM small; no flicker, no focus loss. |
+| Live | The host re-reads every second while the popup is open and sends only a change; the page counts a running row's elapsed time itself once a second and writes only text that changed. Nothing in the update path reads layout. | Owner request: real time. |
+| Detail | Choosing a row opens its detail inside that row's own item (prompt and tool calls, or the output), so the popup stays one surface; a live output is patched in place and keeps its scroll position. | One level of chrome. |
+| Size | 200 rows are drawn, "Show earlier agents" adds 200 more; no row is refused. | Owner: no limits; the DOM stays bounded by the user's choice. |
+
+## D-bubble. The user bubble has one icon, Rewind to here (2026-12-22, reverses an earlier change)
+
+**Decision.** A user bubble carries one icon: Rewind to here (LC-037, glyph 16, centre 16 left of the bubble and 19 below its top, a hover box, dimmed at rest, shown on hover and on keyboard `:focus-visible`). A click starts the existing rewind: Esc twice and the terminal, where the CLI's own dialog asks what to rewind; while the agent works it is disabled with "Stop the turn first". The Edit and resend icon, the two-button column, the message menu idea and the `trn.edit` copy are removed.
+
+**Why.** The owner, 2026-12-22: the reference has one icon, and a second one under it was an extra nobody asked for ("don't invent extras"). It reverses the earlier decision of the same day (wave 3, ui-bubble) that added an Edit and resend icon under Rewind to satisfy FC-TRN-20.
+
+**What the user still has.** Rewinding through the CLI dialog. Whether the dialog puts the old prompt back into the CLI's own prompt box is the CLI's behaviour, which Familiar does not control or verify (UNVERIFIED here); Familiar's own box is not filled by it.
+
+**Also in this change (DOM budget, no visible change).** The icon and the time under a bubble are built when the pointer or focus first reaches it, a bubble is one tab stop (`tabindex 0`, contract focus ring) and the icon follows it in the tab order, and a short message is one element. The time stays available to a screen reader as the bubble's `aria-description`.
+
+**Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).
+
+## Mermaid box and separate diagram panel (2026-12-22, owner: "Mermaid, clean, can be enlarged in a separate panel")
+
+| Part | Decision | Why |
+|---|---|---|
+| Box | A rounded box (radius 7, 1 px border, fill a step lighter than the panel) with three actions at the top right: "Show source" (an underlined link that toggles the drawing and the source text in the same box and then says "Show diagram"), Expand and Copy (the source, never the picture). The drawing is centred at its own size and shrinks only to the box width. Measured from the reference (LC-279 to LC-285); the dark values are in `FIXED` (`dg-*`), every other theme kind resolves theme variables (unmeasured). | Owner directive: match the reference 1:1 by default |
+| Theme | One function (`src/webview/diagram-theme.js`) turns the `--familiar-dg-*` tokens, read from the computed style, into the Mermaid `base` theme variables and a short style text (rounded nodes, line widths, no shadow). | Mermaid needs real colours, not `var()`; one place for the dark, light and high-contrast kinds |
+| Limits lifted | No node, edge, time or per-reply limits, and Mermaid's own `maxTextSize` and `maxEdges` are raised to the largest safe integer (they are in the `secure` list, so a diagram cannot change them). The first inline zoom (1x to 8x) is gone: Expand is the way to see a diagram larger. | Owner directive: no artificial limits |
+| Timing | A diagram is drawn only when it is on screen and the browser is idle, one at a time, with a yield to the browser before the parse and before the draw; a drawn source and theme is cached (24 entries, a memory bound). A fence that is still open (a cut or streaming message) shows its source and is drawn once, after its closing fence. A render error shows the source and one line. **Known limit:** Mermaid draws on the main thread, so one very large diagram can hold the page while it is laid out; a worker cannot be used (the library needs a document) and an iframe would need `frame-src` in the policy. | A click between two diagrams is always handled |
+| Expand | The page posts `diagram.open { url, source }` only from a click (or Enter on the focused box). The host checks the address again (`isDiagramUrl`: the data prefix, an SVG start, encoded characters only), derives the tab title from the diagram (its front matter or `title` line, else its type, else "Diagram") and opens ONE `familiar.diagram` webview panel in an editor tab beside the chat (`ViewColumn.Beside`, current window). A second diagram **reuses** that tab (title and content replaced, tab revealed in its own column); closing the tab and expanding again opens a new one. | Reuse keeps the editor area calm; one tab per diagram is a follow-up if the owner wants it |
+| Panel page | `core/diagram-viewer.js` and `dist/webview/diagram-viewer.js`: the drawing in an `<img>` (so no script, style or link of a diagram can run), zoom out and in (buttons, plus and minus keys, Ctrl or Cmd with the wheel, 5% to 3200%: a bound the browser forces), the level, Fit (key 0), 100% (key 1), pan by dragging, scrollbars and arrow keys, Show source and Copy source (the host holds the source, so the page sends no text). Our own design: the reference shows only the glyph. | |
+| Panel CSP | `default-src 'none'; style-src <webview source> 'nonce-N'; script-src 'nonce-N'; base-uri 'none'; form-action 'none'; img-src data:` (the chat page's own `policy()` with the one widening `img-src data:`). No `connect-src`, `font-src`, `frame-src`, `blob:` or remote source. The script and the token style carry a fresh nonce per panel; no inline handler or style attribute. | As narrow as the chat page |

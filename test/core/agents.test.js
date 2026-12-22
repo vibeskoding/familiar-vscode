@@ -292,7 +292,7 @@ test('agents.css uses only tokens that exist and no literal colour; every agt. s
   const used = new Set([...css.matchAll(/var\((--familiar-[a-z0-9-]+)/g)].map((m) => m[1]));
   const known = new Set(Object.keys(tokens.ALL).map(tokens.prop));
   assert.deepEqual([...used].filter((name) => !known.has(name)), [], 'every custom property of the stylesheet is a token');
-  assert.ok(!/\b\d+(\.\d+)?px\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'no literal length');
+  assert.ok(!/\b\d+(\.\d+)?px\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@container \([^)]*\)/g, '')), 'no literal length (a container query width aside)');
   const pages = ['agents.js', 'agent-sub.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'webview', f), 'utf8')).join('\n');
   const asked = new Set([...pages.matchAll(/\bt\(\s*[`']((?:agt)\.[a-z.]+)/g)].map((m) => m[1]));
   for (const name of pages.matchAll(/`(agt\.[a-z.]+)\.\$\{/g)) asked.add(`${name[1]}.`);

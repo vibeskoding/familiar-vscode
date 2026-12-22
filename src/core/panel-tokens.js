@@ -91,13 +91,16 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '9px',
-  'tx-cell-pad-y': '4.5px',
-  'tx-cell-pad-x': '11px',
+  'tx-table-radius': '8px',
+  'tx-cell-pad-y': '3.4px',
+  'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
   'tx-chip-radius': '4px',
-  // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
+  // A file mention in a sent message (LC-272): radius 4, 4 each side; the height (16.7) is the text line's content area.
+  'tx-mention-radius': '4px',
+  'tx-mention-pad-x': '4px',
+  // Inline code chip height (LC-040), the th row of a table (LC-268: 27.2 high), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-th-pad-y': '3px',
   'tx-bubble-max': '85%',
@@ -110,7 +113,6 @@ const SIZES = Object.freeze({
   // the pinned prompt (LC-243: 6), and the thin transcript scrollbar (LC-006, LC-247: thumb 5, no arrow buttons).
   'tx-end-clear': '45px',
   'tx-table-after-gap': '12px',
-  'tx-pinned-clear': '6px',
   'tx-group-height': '29px',
   'tx-group-mark': '7px',
   'tx-group-mark-center': '7px',
@@ -179,10 +181,14 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  // The stuck prompt is the user's bubble held at the top (LC-263 to LC-265): two lines at most, 11.7 below the header divider, a chevron
+  // 17.3 from the right edge (centre); the text under it is hidden for 3.9, then ramps in linearly to full at 20.6 (sampled, LC-265).
   'tx-pinned-lines': '2',
-  'tx-pinned-top': '8px',
-  'tx-pinned-fade': '10px',
+  'tx-pinned-top': '11.7px',
+  'tx-pinned-hold': '3.9px',
+  'tx-pinned-fade': '20.6px',
+  'tx-pinned-chev-end': '10.3px',
+  'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',
@@ -190,8 +196,6 @@ const SIZES = Object.freeze({
   'tx-todo-ring': '1.5px',
   'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
-  'tx-diagram-min': '120px',
-  'tx-diagram-max': '320px',
   // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
   'history-margin': '4%',
   'history-max-height': '320px',
@@ -202,6 +206,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
+  'sel-height': '28px',
+  'sel-gap': '6px',
+  'sel-margin': '8px',
+  'sel-pad': '2px',
+  'sel-button-pad': '8px',
+  'sel-button-gap': '4px',
+  'sel-layer': '4',
 });
 
 /** Colour roles (layout contract section 11): theme variables only. */
@@ -214,6 +226,10 @@ const COLOURS = Object.freeze({
   'code-text': 'var(--vscode-foreground)',
   'table-fill': 'var(--vscode-sideBar-background)',
   'table-border': 'var(--vscode-editorWidget-border)',
+  'table-divider': 'var(--vscode-editorWidget-border)',
+  'table-head-divider': 'var(--vscode-editorWidget-border)',
+  'table-text': 'var(--vscode-foreground)',
+  'table-head-text': 'var(--vscode-foreground)',
   'scrollbar-thumb': 'var(--vscode-scrollbarSlider-background)',
   'scrollbar-thumb-hover': 'var(--vscode-scrollbarSlider-hoverBackground)',
   'scrollbar-thumb-active': 'var(--vscode-scrollbarSlider-activeBackground)',
@@ -241,6 +257,10 @@ const COLOURS = Object.freeze({
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
+  // The sent bubble (LC-286) and a file mention in it (LC-272); in a dark theme the sampled values of FIXED replace these (the mention text is the link colour).
+  'bubble-bg': 'var(--vscode-editorWidget-background)',
+  'mention-bg': 'var(--vscode-textPreformat-background)',
+  'mention-text': 'var(--vscode-textLink-foreground)',
   'widget-border': 'var(--vscode-editorWidget-border)',
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
@@ -295,6 +315,9 @@ const PANE_OVERLAY_BELOW_PX = 640;
 const FIXED = Object.freeze({
   'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
     text: '#D6D6D6',
+    'bubble-bg': '#232425', // LC-286: ours #202122 was dE 0.9 off
+    'mention-bg': '#27343A', // LC-272, LC-286
+    'mention-text': '#73CAF3', // LC-286 (fixed)
     'text-strong': '#E9E9E9',
     'code-text': '#DEDEDE',
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
@@ -305,6 +328,10 @@ const FIXED = Object.freeze({
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
     'inline-code-text': '#F2F2F2',
     'table-border': '#323334',
+    'table-divider': '#333334', // LC-286: row dividers
+    'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
+    'table-text': '#C9C9C9',
+    'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
     'cmp-bypass-border': '#F75C66',
@@ -323,6 +350,17 @@ const FIXED = Object.freeze({
     'hl-variable': '#9CDCFE',
     'hl-property': '#9CDCFE',
     'hl-meta': '#4EC9B0',
+    // Mermaid box and drawing (colour-samples LC-285, pixel-sampled in 2026 Dark): no theme variable is within dE 3 of the edge grey or the underline.
+    'dg-bg': '#1C1D1E',
+    'dg-border': '#323334',
+    'dg-node-fill': '#2A2B2C',
+    'dg-node-border': '#7E7E7F',
+    'dg-text': '#BFBFBF',
+    'dg-line': '#7E7E7F',
+    'dg-actor-line': '#7E7E7F',
+    'dg-signal': '#BFBFBF',
+    'dg-action': '#989899',
+    'dg-underline': '#79797A',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
@@ -346,8 +384,9 @@ const motionTokens = require('./motion-tokens');
 const sessionTokens = require('./session-tokens');
 const sqTokens = require('./sq-tokens');
 const agentsTokens = require('./agents-tokens');
+const diagramTokens = require('./diagram-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS, ...diagramTokens.SIZES, ...diagramTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 

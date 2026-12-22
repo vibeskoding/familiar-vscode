@@ -4,9 +4,11 @@
 // text; the Markdown of a reply is rendered from a closed list of tags (markdown.js); a link is opened by the host after a check.
 // The page keeps nothing the user would miss: the scroll position goes to the host and to the page's saved state (decision D-1), and a
 // hidden panel's page is destroyed and rebuilt from the host's index.
+const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { mountSelectionBar } = require('./selection-bar');
 const { mountAgents } = require('./agents');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
@@ -104,7 +106,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   function build() {
     colourer = createColourer({ assets, nonce });
-    diagrams = createDiagrams({ assets, nonce, t });
+    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
     agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
@@ -184,6 +186,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
+    const label = bar.querySelector('.pinned-text');
+    if (label.scrollHeight > label.clientHeight) {
+      bar.classList.add('clamped');
+      bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
+    }
   }
 
   // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).
@@ -197,10 +204,21 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
 
+  let workingPhase;
+
   function renderWorking() {
-    tail.querySelector('.working')?.remove();
+    const kept = tail.querySelector('.working');
+    // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
+    if (kept && ui.working && workingPhase === ui.working.phase && tick !== undefined) {
+      if (tail.lastChild !== kept) tail.append(kept);
+      list.syncNow();
+      if (list.stick) list.scrollToEnd();
+      return;
+    }
+    kept?.remove();
     stopTimers();
     if (!ui.working) return;
+    workingPhase = ui.working.phase;
     const startedAt = ui.working.since || Date.now();
     const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
     let verb = ui.working.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
@@ -228,18 +246,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (verbTimer !== undefined) clearInterval(verbTimer);
     tick = undefined;
     verbTimer = undefined;
-  }
-
-  let editWaiting = -1;
-
-  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
-  function startEdit(item) {
-    editWaiting = -1;
-    const composer = window.familiarComposer;
-    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
-    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
-    composer.beginEdit(text);
-    post('transcript.rewind', { epoch, item });
   }
 
   /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
@@ -320,7 +326,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
-      quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
       ui.pics.clear();
@@ -365,7 +370,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
-      if (editWaiting === msg.item) startEdit(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -400,7 +404,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
-      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+      list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
         if (off) node.setAttribute('aria-disabled', 'true');
@@ -485,6 +489,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    'shell-part': (target) => {
+      const key = `s${itemOf(target)}:${target.dataset.row}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
     notice: (target) => {
       const key = `n${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);
@@ -510,19 +520,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
-    },
-    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
-    // A message the window cut is read whole first, so the box never gets half of it.
-    edit: (target) => {
-      if (target.getAttribute('aria-disabled') === 'true') return;
-      const item = itemOf(target);
-      const entry = list.itemAt(item);
-      if (!entry) return;
-      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
-      else {
-        editWaiting = item;
-        post('transcript.full', { epoch, item, row: 0 });
-      }
     },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
@@ -604,10 +601,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (act) act(target);
   });
 
-  // The icons of a user bubble exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icons follow it in the order.
+  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
-    if (bubble && !bubble.querySelector('.msg-acts') && !bubble.closest('.pending')) bubble.prepend(itemRenderer.userActs());
+    if (!bubble || bubble.closest('.pending')) return;
+    itemRenderer.reachUser(bubble, list.itemAt(Number(bubble.parentElement.dataset.i)));
   };
   el.scroller.addEventListener('mouseover', reachBubble);
   el.scroller.addEventListener('focusin', reachBubble);
@@ -617,43 +615,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.scroller.focus({ preventScroll: true });
   });
 
-  // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
+  // ---------- selection toolbar: Copy, Quote (FC-CMP-13) and Side question for the text selected in the transcript ----------
 
-  // The label is set when the copy arrives (`transcript.init`): until then there is no string to show, and a raw key must never reach the page.
-  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true });
-  root.append(quoteButton);
-  let quoteText = '';
-  let quotePending = false;
-
-  function updateQuote() {
-    quotePending = false;
-    const selection = window.getSelection();
-    const composer = window.familiarComposer;
-    const inside = selection && !selection.isCollapsed && el.rows.contains(selection.anchorNode) && el.rows.contains(selection.focusNode);
-    quoteText = inside ? selection.toString().trim() : '';
-    if (!quoteText || !composer || typeof composer.insertQuote !== 'function') {
-      quoteButton.hidden = true;
-      return;
-    }
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    const box = root.getBoundingClientRect();
-    quoteButton.textContent = t('trn.quote');
-    quoteButton.hidden = false;
-    quoteButton.style.top = `${Math.max(0, rect.bottom - box.top + 4)}px`;
-    quoteButton.style.left = `${Math.max(0, Math.min(rect.right - box.left, box.width - quoteButton.offsetWidth))}px`;
-  }
-
-  document.addEventListener('selectionchange', () => {
-    if (quotePending) return;
-    quotePending = true;
-    requestAnimationFrame(updateQuote);
-  });
-  // The selection is read before the click moves focus, so a click on the button never loses what was selected.
-  quoteButton.addEventListener('mousedown', (event) => event.preventDefault());
-  quoteButton.addEventListener('click', () => {
-    if (quoteText) window.familiarComposer.insertQuote(quoteText);
-    window.getSelection().removeAllRanges();
-    quoteButton.hidden = true;
+  let sideQuestion;
+  const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
+  const selectionBar = mountSelectionBar({
+    root, rows: el.rows, scroller: el.scroller, t, post,
+    composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
+    side: () => sideQuestion,
+    ensureIcon: panel.ensureIcon,
+    gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
   // ---------- code size (OD-7), theme, lifecycle ----------
@@ -682,6 +653,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
+    selectionBar.dispose();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
     list.dispose();
@@ -693,7 +665,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
-  mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({ panel, t });
 }());

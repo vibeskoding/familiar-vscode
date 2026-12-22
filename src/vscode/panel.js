@@ -151,8 +151,9 @@ class ChatPanels {
     try {
       panel.title = state.title;
       this.attach(panel, state);
-    } catch {
+    } catch (e) {
       panel.dispose();
+      console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
   }
@@ -167,8 +168,9 @@ class ChatPanels {
     try {
       panel = vscode.window.createWebviewPanel(VIEW_TYPE, state.title, { viewColumn: vscode.ViewColumn.Active }, { ...this.webviewOptions(), retainContextWhenHidden: false });
       return this.attach(panel, state);
-    } catch {
+    } catch (e) {
       if (panel) panel.dispose();
+      console.error('Familiar panel: a tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
       return undefined;
     }

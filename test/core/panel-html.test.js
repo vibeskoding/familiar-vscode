@@ -87,7 +87,8 @@ test('an untrusted title is escaped in text and attributes (markup, quotes, ampe
 test('a weak nonce, a webview source that is not one source token, or an address that could leave its attribute is refused', () => {
   for (const nonce of ['', 'short', 'a'.repeat(15), 'a'.repeat(65), 'has space aaaaaaaaaaaa', "quote'aaaaaaaaaaaaaaa", undefined]) assert.throws(() => html({ nonce }), /nonce/, String(nonce));
   const bad = ['a" onload="x', "a' b", 'a>b', 'a;b', 'a,b', '', ' ', undefined, 5, "'unsafe-inline'", 'https://x.net unsafe-eval',
-    'https://a.net https://b.net', 'https://a.net\nhttps://b.net', 'https://a.net\t', ' https://a.net', 'https://a.net ', '*', 'https:', 'file:', 'data:'];
+    'https://a.net\nhttps://b.net', 'https://a.net\t', ' https://a.net', 'https://a.net ', 'https://a.net  https://b.net', '*', 'https:', 'file:', 'data:',
+    "'self' *", "'self' https:", "'self' 'unsafe-inline'", 'a b c d e'];
   for (const cspSource of bad) assert.throws(() => html({ cspSource }), /not allowed/, `cspSource ${JSON.stringify(cspSource)}`);
   for (const key of ['scriptUri', 'styleUri']) {
     for (const value of ['a" onload="x', "a' b", 'a>b', 'a b', 'a;b', undefined, 5]) assert.throws(() => html({ [key]: value }), /not allowed/, `${key} ${value}`);
@@ -95,6 +96,9 @@ test('a weak nonce, a webview source that is not one source token, or an address
   assert.doesNotThrow(() => html({ nonce: 'a'.repeat(16) }));
   assert.doesNotThrow(() => html({ nonce: 'a'.repeat(64) }));
   assert.doesNotThrow(() => html({ cspSource: 'https://file%2B.vscode-resource.vscode-cdn.net' }));
+  // The value VS Code gives today: a list of `'self'` and its resource origin (the 2.0 panel showed "could not load" before this).
+  assert.doesNotThrow(() => html({ cspSource: "'self' https://*.vscode-cdn.net" }));
+  assert.doesNotThrow(() => html({ cspSource: 'https://a.net https://b.net' }));
 });
 
 test('the policy can be widened for images and fonts only, with data:, blob:, \'self\' and the page\'s own source, and nothing else', () => {

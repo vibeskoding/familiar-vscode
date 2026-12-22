@@ -25,6 +25,19 @@ const SOURCE_TOKEN = /^[A-Za-z0-9*.:/_+%@-]+$/;
  * bare scheme (`https:`, `file:`) are refused, not split or trimmed, because the page's own source must name one origin.
  */
 const isSourceToken = (value) => typeof value === 'string' && SOURCE_TOKEN.test(value) && !/unsafe/i.test(value) && value !== '*' && !value.endsWith(':');
+/** At most this many tokens in the webview's own source list (VS Code gives one or two, e.g. `'self' https://*.vscode-cdn.net`). */
+const MAX_SOURCE_TOKENS = 4;
+
+/**
+ * The webview's own `cspSource` as its tokens, or undefined when it is not a short list of CSP sources: tokens separated by single
+ * spaces, each `'self'` or one source token as `isSourceToken` defines it; no newline, tab, leading or trailing space. O(length).
+ */
+function sourceTokens(value) {
+  if (typeof value !== 'string' || value === '' || /[^\x21-\x7e ]/.test(value) || value !== value.trim() || value.includes('  ')) return undefined;
+  const tokens = value.split(' ');
+  if (tokens.length > MAX_SOURCE_TOKENS) return undefined;
+  return tokens.every((t) => t === "'self'" || isSourceToken(t)) ? tokens : undefined;
+}
 
 /**
  * The policy: nothing by default; scripts only with the nonce; styles from the extension's own folder and the nonce'd tokens.
@@ -40,7 +53,7 @@ function policy(cspSource, nonce, extra = {}) {
     "base-uri 'none'",
     "form-action 'none'",
   ];
-  const allowed = [...EXTRA_SOURCES, cspSource];
+  const allowed = [...EXTRA_SOURCES, ...(sourceTokens(cspSource) || [])];
   for (const [name, sources] of Object.entries(extra)) {
     if (!EXTRA_DIRECTIVES.includes(name) || !Array.isArray(sources) || !sources.length || !sources.every((t) => allowed.includes(t))) {
       throw new Error(`the policy cannot be widened with ${name}`);
@@ -57,13 +70,13 @@ function iconButton({ id, icon, label, extra = '' }) {
 
 /**
  * The HTML of one panel. `title` is the session label shown until the `init` message arrives. Throws when the nonce is not a
- * random-looking token, `cspSource` is not one CSP source token, or an address holds anything that could leave its attribute.
+ * random-looking token, `cspSource` is not a short list of CSP source tokens, or an address holds anything that could leave its attribute.
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
 function buildHtml({ cspSource, nonce, scriptUri, styleUri, title, copy = webviewCopy(), lang = 'en', csp = {} }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
-  if (!isSourceToken(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
+  if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   for (const value of [scriptUri, styleUri]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({

@@ -135,7 +135,7 @@ for (const width of [320, 400, 600, 900]) {
   });
 }
 
-test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is pill, add folder, approvals, bookmark, history, new session', { skip }, async () => {
+test('the add-folder button keeps the 30 pitch to the approvals button when the pill is hidden; the focus order is pill, add folder, approvals, decisions, bookmark, history, new session', { skip }, async () => {
   const page = await open(600, { diff: null });
   try {
     const add = await rect(page, '#add-dir');
@@ -145,8 +145,10 @@ test('the add-folder button keeps the 30 pitch to the approvals button when the 
     await page.frames();
     const shown = await rect(page, '#add-dir');
     near(shown.cx, add.cx, 0.1, 'the buttons do not move when the pill shows (it takes the title\'s room)');
+    await page.post({ type: 'digest.counts', v: 1, waiting: 2, decided: 5, scanning: false, enabled: true });
+    await page.frames();
     const order = await page.evaluate("[...document.querySelectorAll('.header button')].filter((b) => !b.hidden && getComputedStyle(b).display !== 'none').map((b) => b.id)");
-    assert.deepEqual(order.slice(0, 6), ['pill', 'add-dir', 'approvals', 'bookmark', 'history', 'new-chat']);
+    assert.deepEqual(order.slice(0, 7), ['pill', 'add-dir', 'approvals', 'decisions', 'bookmark', 'history', 'new-chat']);
     assert.equal(await page.evaluate("document.querySelectorAll('.header [tabindex]').length"), 0, 'no positive tabindex reorders them');
   } finally {
     await page.close();

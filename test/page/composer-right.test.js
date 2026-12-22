@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const browser = require('./browser');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -37,9 +38,8 @@ test.after(async () => {
 });
 
 const SESSION = (extra = {}) => ({
-  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'bypassPermissions', modes: ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'],
-  modePending: false, modeNext: 'auto', modeNeedsConfirm: false, model: 'opus-4', effort: 'high', tokens: null, agents: 0,
-  clock: { visible: true, state: 'warm', minutes: 60 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+  type: 'composer.session',
+  ...composerSession({ mode: 'bypassPermissions', modes: ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], modeNext: 'auto', clock: { visible: true, state: 'warm', minutes: 60 }, ...extra }),
 });
 
 async function open(width, theme = 'vscode-dark', extraClass = '') {

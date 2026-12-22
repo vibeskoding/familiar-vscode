@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -26,8 +27,8 @@ test.after(async () => {
 });
 
 const SESSION = (extra = {}) => ({
-  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'bypassPermissions', modes: ['default', 'bypassPermissions'], modePending: false, modeNext: 'default', modeNeedsConfirm: false,
-  model: 'claude-sonnet-5-5', effort: 'low', tokens: { used: 90000, limit: 1000000 }, ctx: '90k/1M 9%', agents: 3, tasks: 11, ringAt: 50, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+  type: 'composer.session',
+  ...composerSession({ mode: 'bypassPermissions', modes: ['default', 'bypassPermissions'], modeNext: 'default', model: 'claude-sonnet-5-5', effort: 'low', tokens: { used: 90000, limit: 1000000 }, ctx: '90k/1M 9%', agents: 3, tasks: 11, ...extra }),
 });
 const GIT = (extra = {}) => ({ type: 'composer.git', branch: { name: 'main', detached: false }, pr: { number: 15, state: 'OPEN' }, ...extra });
 const AGENTS = (n, extra = {}) => ({ type: 'composer.agents', rows: Array.from({ length: n }, (_, i) => ({ name: `panel-e${i + 9}`, task: 'Running the E2E suite per the plan and the long task text that must be cut with an ellipsis', ms: 2376000 + i * 1000, tally: '235.6k', ...extra })) });

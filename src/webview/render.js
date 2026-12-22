@@ -12,6 +12,9 @@ const format = require('../core/panel-format');
 const OUTPUT_LINES = 12;
 /** Rows a click on "Show more" adds to a group. */
 const MORE_ROWS = 100;
+/** A message that is one slash command with its arguments (LC-033: drawn in monospace). */
+const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
+
 /** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
 const CLAMP_MIN_CHARS = 90;
 
@@ -53,15 +56,24 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   const messageText = (item, key) => (ui.full.has(`${item.i}:msg`) ? ui.full.get(`${item.i}:msg`) : item[key]);
   const fullMessageButton = (item) => (item.cut && !ui.full.has(`${item.i}:msg`) ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full-msg', text: t('trn.showFull') }) : undefined);
 
+  /** An agent that works cannot be rewound or edited (FC-TRN-20): the button stays in the tab order, says why, and does nothing. */
+  function actButton(act, label, glyph) {
+    const off = Boolean(ui.working);
+    return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
+  }
+
+  /** One attachment chip (LC-035): a thumbnail box and its label. The transcript carries the image count only, never its bytes, so the box is a placeholder. */
+  const attachChip = (n) => h('span', { class: 'chip' }, h('span', { class: 'thumb', 'aria-hidden': 'true' }), h('span', { text: t('trn.attach.n', { n }) }));
+
   function user(item) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
-    const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
-    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
+    const chips = Array.from({ length: item.images || 0 }, (_, n) => attachChip(n + 1));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
-      rewind,
+      actButton('rewind', t('trn.rewind'), 'discard'),
+      actButton('edit', t('trn.edit'), 'edit'),
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
-      h('div', { class: 'bubble-text', text }),
+      h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}`, text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
   }

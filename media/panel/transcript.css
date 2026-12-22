@@ -231,6 +231,12 @@
   padding-top: var(--familiar-tx-turn-gap);
 }
 
+/* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
+.tx-item.user + .tx-item.user,
+.tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  padding-top: var(--familiar-tx-user-gap);
+}
+
 .tx-item.reply {
   position: relative;
 }
@@ -302,7 +308,10 @@
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
   height: var(--familiar-tx-chip-row-height);
-  padding-inline-end: var(--familiar-tx-chip-pad-x);
+  padding-inline: var(--familiar-tx-chip-inset) var(--familiar-tx-chip-pad-x);
+  /* The text box breaks anywhere to fit; a chip must not shrink under its thumbnail and label (they overlapped). */
+  overflow-wrap: normal;
+  white-space: nowrap;
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-bg);
   color: var(--familiar-muted);
@@ -361,10 +370,15 @@
 }
 
 .delivery {
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
+  line-height: var(--familiar-tx-note-line);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
+}
+
+.delivery:empty {
+  display: none;
 }
 
 .delivery[data-state="failed"] {
@@ -381,9 +395,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--familiar-tx-chip-pad-x);
-  margin-top: var(--familiar-tx-chip-pad-x);
+  margin-top: var(--familiar-tx-note-gap);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-tiny-size);
+  line-height: var(--familiar-tx-note-line);
 }
 
 /* ----- reply text (LC-030 to LC-032, LC-047) ----- */

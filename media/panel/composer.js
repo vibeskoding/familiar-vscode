@@ -807,7 +807,11 @@
     if (bubble) {
       pending.set(clientId, text);
       if (session.working) queued.add(clientId);
-      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
+      // The box's own thumbnails go with the waiting bubble, so its [Image #N] tokens draw as chips with a picture before the transcript holds the files.
+      const pics = {};
+      for (const chip of shown) if (chip.token && thumbs.has(chipKey(chip))) pics[chip.token] = thumbs.get(chipKey(chip));
+      for (const chip of shown) if (chip.token && !(chip.token in pics)) pics[chip.token] = '';
+      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text, pics);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
     const order = logic.tokenNumbers(text);

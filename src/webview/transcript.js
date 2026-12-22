@@ -299,8 +299,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
   }
 
+  /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
+  const pendingPics = new Map();
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
-  function setDelivery(clientId, state, text) {
+  function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
     if (state === 'sent' || state === 'gone') {
       removeDelivery(clientId);
@@ -312,7 +315,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       placePending(bubble);
     }
     bubble.dataset.state = state;
-    if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
+    if (isObject(pics)) pendingPics.set(clientId, pics);
+    if (typeof text === 'string') {
+      const box = bubble.querySelector('.bubble-text');
+      if (itemRenderer) box.replaceChildren(...itemRenderer.pendingParts(text, pendingPics.get(clientId)));
+      else box.textContent = text;
+    }
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
@@ -330,6 +338,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    pendingPics.delete(clientId);
     renderQueueBar();
   }
 

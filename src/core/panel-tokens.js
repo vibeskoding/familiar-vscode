@@ -86,6 +86,13 @@ const SIZES = Object.freeze({
   'tx-bubble-radius': '12px',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
+  // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
+  // bubble in a 14 high line (the body line of 21 left them 14 and 18 away).
+  'tx-user-gap': '10px',
+  'tx-note-line': '14px',
+  'tx-note-gap': '4px',
+  // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
+  'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
   // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
   'tx-code-size': '11px',

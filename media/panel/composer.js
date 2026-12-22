@@ -826,7 +826,9 @@
       const pics = {};
       for (const chip of shown) if (chip.token && thumbs.has(chipKey(chip))) pics[chip.token] = thumbs.get(chipKey(chip));
       for (const chip of shown) if (chip.token && !(chip.token in pics)) pics[chip.token] = '';
-      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text, pics);
+      const waiting = [clientId, session.working ? 'queued' : 'sending', text];
+      if (Object.keys(pics).length) waiting.push(pics);
+      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
     }
     // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
     const order = logic.tokenNumbers(text);

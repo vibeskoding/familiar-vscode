@@ -618,8 +618,9 @@ figure.diagram {
   opacity: 1;
 }
 
-.bookmark.on {
-  color: var(--familiar-accent);
+.actions-row .bookmark[aria-pressed="true"] {
+  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark stays in the icon colour (LC-048). */
+  color: var(--familiar-icon);
 }
 
 .bookmark .solid,

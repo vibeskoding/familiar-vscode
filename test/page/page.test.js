@@ -1141,13 +1141,13 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   const { t } = sample();
   const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
   try {
-    await page.evaluate("document.documentElement.style.setProperty('--vscode-textLink-foreground', 'rgb(0, 120, 212)'), true");
-    const shown = () => page.evaluate("[...document.querySelectorAll('.bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-icon-foreground', 'rgb(204, 204, 204)'), true");
+    const shown = () => page.evaluate("[...document.querySelectorAll('.actions-row .bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
     assert.deepEqual(await shown(), ['glyph outline']);
     await click(page, '[data-act="bookmark"]');
-    await page.waitFor("document.querySelector('.bookmark').classList.contains('on')", { what: 'the bookmark set' });
+    await page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
     assert.deepEqual(await shown(), ['glyph solid']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.bookmark .solid svg')).fill"), 'rgb(0, 120, 212)');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the icon colour (LC-048), not the accent');
     await shot(page, 'bookmark-on');
   } finally {
     await done();

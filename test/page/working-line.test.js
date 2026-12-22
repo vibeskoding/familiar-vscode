@@ -160,17 +160,15 @@ test('working line: the timer has equal-width digits and a fixed slot, so a long
 });
 
 for (const width of WIDTHS) {
-  test(`banner above the composer at ${width} px: padded, text on the composer's text edge, clear of the border`, { skip }, async () => {
+  test(`banner above the composer at ${width} px: 12 padded (LC-245), 6 clear of the border, inside the width`, { skip }, async () => {
     const page = await open(width);
     try {
       const g = await page.evaluate(GEOMETRY);
       assert.equal(g.noticeHidden, false);
       assert.ok(Math.abs(g.notice.left - g.box.left) <= SLACK, 'the banner starts on the composer left edge');
       assert.ok(g.notice.right <= g.box.right + SLACK, 'the banner stays inside the composer width');
-      assert.ok(g.noticeStyle.padTop >= 4, `vertical padding ${g.noticeStyle.padTop}`);
-      const textEdge = g.notice.left + g.noticeStyle.padLeft;
-      assert.ok(Math.abs(textEdge - (g.text.left + g.boxPad)) <= 1.5, `banner text at ${textEdge}, composer text at ${g.text.left + g.boxPad}`);
-      assert.ok(g.box.top - g.notice.bottom >= 8, `${g.box.top - g.notice.bottom} between the banner and the composer border`);
+      assert.equal(g.noticeStyle.padLeft, 12, 'the glyph starts 12 inside the box left edge');
+      assert.ok(Math.abs(g.box.top - g.notice.bottom - 6) <= SLACK, `${g.box.top - g.notice.bottom} between the banner and the composer border (LC-245: 6)`);
       assert.ok(g.notice.right <= g.viewport, 'no sideways overflow');
       assert.notEqual(g.noticeStyle.color, 'rgb(204, 204, 204)', 'the banner is muted, not foreground');
     } finally {

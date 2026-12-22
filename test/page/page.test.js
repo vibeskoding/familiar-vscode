@@ -1108,13 +1108,15 @@ test('Show the full text: a message to another agent, a hook text and a tool des
   }
 });
 
-test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order pill, bookmark, history, add folder, new session, and no Files edited button', { skip }, async () => {
+test('the header: the buttons are 28 square with centres 30 apart (LC-020, LC-021), in the order add folder (ours, outermost), pill, bookmark, history, new session, and no Files edited button (Q-21)', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t, { width: 900 });
   try {
     await page.post({ type: 'init', state: { title: 'Docs sweep' }, diff: { added: '+589', removed: '−77', aria: 'a', tip: 't' }, controls: { addDir: 'enabled', newChat: 'enabled' } });
     const boxes = JSON.parse(await page.evaluate("JSON.stringify([...document.querySelectorAll('.header .actions > button')].map((b) => { const r = b.getBoundingClientRect(); return [b.id, r.width, r.height, r.left + r.width / 2]; }))"));
-    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'add-dir', 'new-chat']);
+    assert.deepEqual(boxes.map((b) => b[0]), ['bookmark', 'history', 'new-chat']);
+    const addDir = JSON.parse(await page.evaluate("JSON.stringify((() => { const r = document.getElementById('add-dir').getBoundingClientRect(); return [r.width, r.height, r.right <= document.getElementById('pill').getBoundingClientRect().left]; })())"));
+    assert.deepEqual(addDir, [28, 28, true], 'add folder is 28 square and left of the pill');
     for (const [id, width, height] of boxes) assert.deepEqual([width, height], [28, 28], `${id} is 28 square`);
     for (let i = 1; i < boxes.length; i += 1) assert.equal(boxes[i][3] - boxes[i - 1][3], 30, `${boxes[i][0]} is 30 from the one before`);
     assert.equal(await count(page, '#edited-files'), 0);
@@ -1375,7 +1377,7 @@ test('TOL-P5: blocked badge 58 wide on the column edge with no visible chevron, 
     await page.evaluate("document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), true");
     const geo = await page.evaluate(`(() => { const g = document.querySelector('.tx-item.group').getBoundingClientRect(); const b = document.querySelector('.badge').getBoundingClientRect(); const rows = [...document.querySelectorAll('.row')]; const edit = rows[1]; const blk = edit.querySelector('.block').getBoundingClientRect(); const next = rows[2].getBoundingClientRect(); return { w: b.width, right: b.right - g.left, ghost: getComputedStyle(document.querySelector('.chev.ghost')).opacity, meta: getComputedStyle(rows[2].querySelector('.meta')).color, gap: (next.top + next.height / 2) - blk.bottom }; })()`);
     assert.equal(geo.w, 58);
-    assert.equal(geo.right, 775);
+    assert.equal(geo.right, 767);
     assert.equal(geo.ghost, '0');
     assert.equal(geo.meta, 'rgb(157, 157, 157)');
     assert.ok(Math.abs(geo.gap - 25.5) < 0.6, `block bottom to next row centre ${geo.gap}`);

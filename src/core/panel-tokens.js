@@ -17,25 +17,29 @@ const SIZES = Object.freeze({
   'target-min': '24px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
-  // Transcript column (LC-002, LC-004): capped near 775, the area minus about 25 on each side below the cap.
-  'column-max': '775px',
+  // Transcript column (LC-002, LC-004, LC-275): capped at 767 (the reference column measured 1.01 times narrower than the old 775), the area minus about 25 on each side below the cap.
+  'column-max': '767px',
   'column-margin': '25px',
   // Header (LC-010 to LC-023, LC-025).
-  'header-height': '36px',
-  'header-title-size': '13px',
+  // LC-276: the header block is 34.4 in the reference against 35.6 measured for our 36; LC-274: title 14, weight 600.
+  'header-height': '35px',
+  'header-title-size': '14px',
   'header-title-weight': '600',
-  'header-pill-height': '22px',
+  'header-pill-height': '23px',
   'header-pill-pad-x': '5px',
   'header-pill-radius': '4px',
   'header-pill-size': '12px',
   'header-figure-gap': '8px',
-  'header-pill-gap': '6px',
+  // LC-276: pill right edge to the bookmark glyph centre 18.3 (a 14 half button plus 4); the add-folder button sits left of the pill (Q-21): its 2 right margin
+  // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
+  'header-pill-gap': '4px',
+  'header-pill-gap-before': '2px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
   'header-icon-size': '16px',
   // Distance of the last glyph centre from the column edge (LC-012), and with the pane open from the panel edge (LC-025).
-  'header-glyph-inset-column': '7px',
+  'header-glyph-inset-column': '6px',
   'header-glyph-inset-wide': '28px',
   'header-title-inset-wide': '11px',
   // Bookmarks pane (LC-120, LC-121).
@@ -234,6 +238,10 @@ const COLOURS = Object.freeze({
   bg: 'var(--vscode-editor-background)',
   divider: 'var(--vscode-panel-border)',
   'pill-border': 'var(--vscode-editorWidget-border)',
+  // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
+  'header-divider': 'var(--vscode-panel-border)',
+  'header-pill-border': 'var(--vscode-editorWidget-border)',
+  'pill-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
   added: 'var(--vscode-gitDecoration-addedResourceForeground)',
   removed: 'var(--vscode-gitDecoration-deletedResourceForeground)',
   hover: 'var(--vscode-toolbar-hoverBackground)',
@@ -317,6 +325,9 @@ const FIXED = Object.freeze({
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'header-divider': '#252526', // LC-276: the reference header divider; panel-border #2A2B2C is dE > 3 away
+    'header-pill-border': '#252526', // LC-276
+    'pill-added': '#86C69D', // LC-276: the added figure of the pill; gitDecoration #73C991 measured darker
     'table-fill': '#1C1D1E',
     'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel

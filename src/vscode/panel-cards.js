@@ -373,6 +373,8 @@ class PanelCards {
   /** Tell the page how the button stands; an unchanged state (or `force`, a page that was just built) is sent once only. */
   syncApprovals(rec, force = false) {
     if (rec.disposed) return;
+    // The tab's badge and the header button read the same rule (approvals.needsYou) at the same moment, so they cannot disagree.
+    if (this.panels.mark) this.panels.mark(rec.entry, 'cards', approvals.needsYou(rec.store.pendingCount()));
     const payload = this.approvalsOf(rec);
     const key = JSON.stringify(payload);
     if (!force && key === rec.approvals) return;

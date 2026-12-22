@@ -687,6 +687,12 @@ class PanelComposer {
     this.track();
   }
 
+  /** The page is about to be given `items`: the ids of the waiting bubbles they replace. */
+  settle(entry, items) {
+    const sessionId = entry.state.sessionId;
+    return sessionId && typeof this.input.drawn === 'function' ? this.input.drawn(sessionId, items) : [];
+  }
+
   /** A terminal step began (the terminal is in front) or ended (back to the panel, which is shown again). */
   onStep(sessionId, what) {
     const entry = this.panels.entries.get(sessionId);

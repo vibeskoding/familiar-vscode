@@ -388,7 +388,7 @@ function thinkRow(time, nextTime) {
 function buildItem(i, entry, docs, id, ctx = {}) {
   const base = { i, ...(id ? { id } : {}) };
   const first = docs[0] || {};
-  if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0), rec: docs.find((d) => d.big).rec };
+  if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0), rec: docs.find((d) => d.big).rec, ...(entry.kind === E.USER ? { prompt: true, ts: first.time } : {}) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
   if (entry.kind === E.USER) return interruptItem(base, first) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };

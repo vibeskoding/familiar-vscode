@@ -124,6 +124,8 @@ const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string:
 const RECALL_PAGE_MAX = 500;
 
 // ---- E3 ----
+/** The ids of the waiting bubbles the items of a transcript message replace. */
+const SETTLED = { array: { string: 64 }, max: 1000 };
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
@@ -234,11 +236,12 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
+    settled: { optional: SETTLED },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
-    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
+    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
   },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },

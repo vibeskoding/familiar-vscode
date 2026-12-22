@@ -66,6 +66,8 @@ function transcript() {
   t.result(b.id, lines(41));
   const blocked = t.tool('Bash', { command: `rm -rf build && ${LONG_COMMAND}`, description: `Clean the build folder first. ${LONG_COMMAND} && ${LONG_COMMAND}` });
   t.result(blocked.id, `PreToolUse:Bash hook error: ${'Commands that delete files need a ticket id in the message. '.repeat(120)}`, { isError: true });
+  const blockedEdit = t.tool('Edit', { file_path: '/workspace/.env', old_string: 'A=1', new_string: 'A=2' });
+  t.result(blockedEdit.id, 'PreToolUse:Edit hook error: ' + 'Environment files are read only for agents. '.repeat(120), { isError: true });
   const quick = t.tool('Bash', { command: 'ls', description: 'List files' });
   t.result(quick.id, 'a\nb\nc');
   const agent = t.tool('Agent', { description: 'Check hooks', prompt: 'Check it', subagent_type: 'general-purpose' });
@@ -275,9 +277,11 @@ const COLOURS = `(() => {
   const badge = q('.badge.blocked');
   const rowEnd = (e) => e.closest('.row-line').getBoundingClientRect().right;
   const box = (e) => e.getBoundingClientRect();
-  const add = q('.diff-row.add code');
+  const gaps = [...document.querySelectorAll('.badge.blocked')].map((b) => ({ kind: b.closest('.row').dataset.kind, gap: rowEnd(b) - box(b).right }));
+  const add = q('.block.diff[data-file$=".js"] .diff-row.add code');
   const del = q('.diff-row.del .mk');
   return {
+    gaps,
     badge: badge ? { w: box(badge).width, h: box(badge).height, bg: cs(badge, 'backgroundColor'), ink: cs(badge, 'color'), size: cs(badge, 'fontSize'), gap: rowEnd(badge) - box(badge).right, dot: cs(badge.closest('.row').querySelector('.dot'), 'backgroundColor') } : null,
     head: (() => { const h = [...document.querySelectorAll('.group-head')].find((x) => x.querySelector('.blocked-count')); return h ? { mark: cs(h.querySelector('.mark'), 'backgroundColor'), count: cs(h.querySelector('.blocked-count'), 'color') } : null; })(),
     card: { cmd: cs(q('.block.cmd'), 'backgroundColor'), edge: cs(q('.block.cmd'), 'borderTopColor'), hook: cs(q('.hook'), 'backgroundColor'), diff: cs(q('.block.diff'), 'backgroundColor'), diffEdge: cs(q('.block.diff'), 'borderTopColor') },
@@ -305,6 +309,8 @@ for (const width of WIDTHS) {
       assert.equal(m.badge.ink, 'rgb(225, 192, 141)');
       assert.equal(m.badge.dot, 'rgb(225, 192, 141)');
       assert.ok(Math.abs(m.badge.gap) <= 0.5, `the pill ends ${m.badge.gap} from the row end`);
+      assert.ok(m.gaps.some((g) => g.kind === 'edit') && m.gaps.length >= 2, 'a blocked Edit row and a blocked Bash row are drawn');
+      for (const g of m.gaps) assert.ok(Math.abs(g.gap) <= 0.5, `the ${g.kind} row's pill ends ${g.gap} from the row end`);
       assert.ok(m.head, 'the group header counts the blocked call');
       assert.equal(m.head.count, 'rgb(225, 192, 141)');
       assert.equal(m.card.cmd, 'rgb(28, 29, 30)');

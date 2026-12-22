@@ -109,6 +109,8 @@ const SIZES = Object.freeze({
   'tx-bubble-radius': '12px',
   // A slash command in a sent bubble (LC-033, N-73): the editor's monospace face at weight 600.
   'tx-slash-weight': '600',
+  // Inline code and file chips keep the normal weight inside bold text, headings and table heads (owner, 2026-12-22).
+  'tx-inline-code-weight': '400',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
   // A user bubble right after another one (no measured value, ours): 10, inside the 5 to 10 of LC-038. A waiting message's caption and the queue bar sit 4 under the
@@ -264,9 +266,10 @@ const SIZES = Object.freeze({
   'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   // Task list popover under the header button (ours; owner order 2026-12-22): about 360 wide (the Bookmarks pane's 362), 8 from the panel edges, 4 under the button; the surface is the History popover's.
-  'todo-pop-width': '362px',
-  'todo-pop-margin': '8px',
-  'todo-pop-gap': '4px',
+  // Every popover under the header (History, Decisions, task list, approvals, session menu): one width and one anchor rule (panel.js `placePopover`).
+  'pop-width': '520px',
+  'pop-margin': '8px',
+  'pop-gap': '4px',
   'todo-pop-pad': '8px',
   'todo-mark-dot': '6px',
   'todo-mark-dot-inset': '3px',
@@ -274,11 +277,10 @@ const SIZES = Object.freeze({
   'tx-todo-mark': '14px',
   'tx-todo-ring': '1.5px',
   'tx-status-pad': '24px',
-  // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
+  // History popover (LC-106, LC-107): the search row 41; its size and anchor are those of every header popover (`pop-width`).
   'history-margin': '4%',
   'history-max-height': '320px',
   'history-search-height': '41px',
-  'history-row-height': '35px',
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
@@ -290,7 +292,6 @@ const SIZES = Object.freeze({
   'appr-dot-size-pending': '8px',
   'appr-dot-inset': '2px',
   'appr-dot-ring': '1.5px',
-  'appr-pop-width': '320px',
   'appr-pop-gap': '8px',
   // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
   'sel-height': '28px',
@@ -356,8 +357,9 @@ const COLOURS = Object.freeze({
   // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
   // contrast colour, else the progress bar colour, for every other kind.
   activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
-  // The accent border of a pending permission, question or plan card (N-54): the activity role's value, kept in step by panel-brand.test.js.
-  'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
+  // Needs input (N-54): the border of a pending permission, question or plan card and the approvals button's pending dot. Yellow, as the needs-input
+  // session bullet (owner, 2026-12-22: orange means running); FIXED in dark and light, the theme's warning colour elsewhere.
+  'crd-accent': 'var(--vscode-editorWarning-foreground)',
   green: 'var(--vscode-charts-green)',
   'done-ink': 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
@@ -396,6 +398,7 @@ const COLOURS = Object.freeze({
   'diff-del': 'var(--vscode-diffEditor-removedLineBackground)',
   'diff-add-word': 'var(--vscode-diffEditor-insertedTextBackground)',
   'diff-del-word': 'var(--vscode-diffEditor-removedTextBackground)',
+  'hit-bg': 'var(--vscode-editor-findMatchHighlightBackground)',
   'badge-bg': 'var(--vscode-badge-background)',
   'badge-fg': 'var(--vscode-badge-foreground)',
   'kbd-bg': 'var(--vscode-keybindingLabel-background)',
@@ -538,7 +541,7 @@ const FIXED = Object.freeze({
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
-    'crd-accent': '#FF9A1F',
+    'crd-accent': '#EBC000',
     // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
     'agt-surface': '#1D1E1F',
     'agt-border': '#373839',
@@ -551,7 +554,12 @@ const FIXED = Object.freeze({
     'agt-tree': '#414243',
     'agt-divider': '#2E2F30',
     'done-ink': '#5FB983', // a done state of a reply action (bookmarked, copied): the same green as a finished agent
-    'agt-done': '#5FB983',
+    'agt-idle': '#8B6CF0',
+    'agt-running': '#F27B21',
+    'agt-input': '#EBC000',
+    'agt-done': '#40A34D',
+    'agt-killed': '#E24C4B',
+    'agt-archived': '#8E8E8E',
     'agt-box-fill': '#171819',
     'agt-box-border': '#323334',
     'agt-prompt-fill': '#2E2E2F',
@@ -592,7 +600,8 @@ const FIXED = Object.freeze({
     // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
-    'crd-accent': '#BA6C00',
+    'crd-accent': '#8A6D00',
+    'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
   }),
 });
 

@@ -422,4 +422,4 @@ function createContext(storageDir, seed = {}) {
   };
 }
 
-module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, REPO, MANIFEST };
+module.exports = { SWITCHES_ON, createFake, installFake, createContext, FakeEmitter, FakeTabInputWebview, FakeWebviewPanel, REPO, MANIFEST };

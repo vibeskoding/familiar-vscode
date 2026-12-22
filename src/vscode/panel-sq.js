@@ -9,6 +9,7 @@ const { host } = require('../core');
 const sideQuestion = require('../core/side-question');
 const panelProtocol = require('../core/panel-protocol');
 const composerProtocol = require('../core/composer-protocol');
+const panelTrust = require('../core/panel-trust');
 const { cliMessage, isTrusted } = require('./cli');
 
 /** One question may take this long: a large session on a slow model (every spawn has a timeout). */
@@ -18,13 +19,14 @@ const NOOP = () => undefined;
 class PanelSideQuestion {
   /**
    * `panels` is `{ post(entry, message), entries (Map by session id), onEmit(listener) }` of the container; `composer` the `PanelComposer`
-   * (told that this handles the `sideQuestion` event); `claudePath()` the program; `life` the timers and the abort signal. Seams: `runner`,
+   * (told that this handles the `sideQuestion` event); `claudePath()` the program; `trustOf(cwd)` the folder rule of panel-trust; `life` the timers and the abort signal. Seams: `runner`,
    * `trusted`, `clipboard`.
    */
-  constructor({ panels, composer, claudePath, life, runner = host.run, trusted = isTrusted, clipboard = vscode.env.clipboard }) {
+  constructor({ panels, composer, claudePath, trustOf, life, runner = host.run, trusted = isTrusted, clipboard = vscode.env.clipboard }) {
     this.panels = panels;
     this.composer = composer;
     this.claudePath = claudePath;
+    this.trustOf = trustOf;
     this.life = life;
     this.runner = runner;
     this.trusted = trusted;
@@ -73,9 +75,12 @@ class PanelSideQuestion {
     if (text && text.trim()) await this.ask(entry, text);
   }
 
-  /** Why the popup cannot ask now, or null. */
+  /**
+   * Why the popup cannot ask now, or null. The question runs the CLI with `-p` in the session's folder, which skips the CLI's own trust
+   * dialog and starts the folder's hooks and MCP servers, so it needs a trusted window AND a trusted folder, as the command probe does.
+   */
   reasonOf(entry) {
-    if (!this.trusted()) return 'offline';
+    if (!this.trusted() || this.trustOf(entry.state.cwd) !== panelTrust.TRUSTED) return 'offline';
     const facts = entry.composer && entry.composer.facts;
     return facts && facts.readOnly ? 'readonly' : null;
   }

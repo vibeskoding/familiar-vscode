@@ -28,7 +28,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const LABELS = ['Open in Terminal', 'Rename Session…', 'Dismiss Background', 'Change Directory…', 'Add Directory…', 'Manage Directory…', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session…'];
+const LABELS = ['Open in Terminal', 'Rename Session', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
 const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled' };
 
@@ -170,10 +170,10 @@ test('Manage Directory: a dialog with the primary and added directories, live, w
     const rows = () => page.evaluate("[...document.querySelectorAll('#dirs-list li')].map((li) => [...li.children].map((c) => c.textContent))");
     await page.post({ type: 'dirs', primary: '/work/app', rows: [] });
     await page.frames();
-    assert.deepEqual(await rows(), [['/work/app', 'Primary directory (change it with Change Directory)'], ['', 'No added directories']]);
-    await page.post({ type: 'dirs', primary: '/work/app', rows: [{ path: '/x <img>', source: 'session' }, { path: '/y', source: 'settings' }] });
+    assert.deepEqual(await rows(), [['/work/app', 'Primary'], ['No added directories']]);
+    await page.post({ type: 'dirs', primary: '/work/app', rows: [{ path: '/x <img>', source: 'session' }, { path: '/home/u/y', short: '~/y', source: 'settings' }] });
     await page.frames();
-    assert.deepEqual((await rows()).slice(1), [['/x <img>', 'Added to this session'], ['/y', 'Listed in settings (additionalDirectories)']]);
+    assert.deepEqual((await rows()).slice(1), [['/x <img>', 'This session'], ['~/y', 'From settings']]);
     assert.equal(await page.evaluate("document.querySelectorAll('#dirs-list img').length"), 0, 'a path is text');
     assert.match(await page.evaluate("document.getElementById('dirs-hint').textContent"), /\/permissions.*Workspace/);
     assert.equal(await page.evaluate("document.getElementById('cmp-text').closest('[inert]') !== null"), true, 'the rest of the panel is inert while it is open');

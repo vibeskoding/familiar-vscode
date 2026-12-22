@@ -11,6 +11,7 @@ const { ids, host } = require('../core');
 const diffrebuild = require('../core/diffrebuild');
 const panelCopy = require('../core/panel-copy');
 const panelTrust = require('../core/panel-trust');
+const { mayReach } = require('../core/safe-path');
 const sources = require('../core/sources');
 const { forNotice, sanitizeError } = require('../core/text');
 const notify = require('./notify');
@@ -169,7 +170,8 @@ class PanelDiffs {
         if (!diff) continue;
         const [left, right] = [this.store.put(diff.before), this.store.put(diff.after)].map((k) => this.store.uriOf(k, diff.file));
         const created = group.ops[0].created && group.ops[0].tool === 'Write';
-        resources.push([vscode.Uri.file(diff.file), created ? undefined : left, right]);
+        // The label is a file the editor may look at: a network file outside the session's folders is named by the rebuilt text instead.
+        resources.push([mayReach(diff.file, this.rootsOf(entry)) ? vscode.Uri.file(diff.file) : right, created ? undefined : left, right]);
       }
       return resources.length ? { resources, total: planned.files.size } : undefined;
     } catch {

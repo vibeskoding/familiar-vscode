@@ -264,25 +264,40 @@ test('check: an array spec takes a plain array of at most max items that each fi
   for (const bad of [undefined, null, 'x', {}, { length: 1, 0: 1 }, 5]) assert.equal(protocol.check(spec, bad), false, String(bad));
 });
 
-test('history: the page asks with words, an optional row count and a row number only; the host answers with the rows asked for, in pages', () => {
+test('history: the page asks with words, an optional row count and an entry index only; the host answers with rows that carry a role, a snippet and its marks', () => {
   assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: 'docs', extra: 1 }).msg, { v: 1, type: 'history.query', query: 'docs' });
   assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.query', query: '' }).ok, true);
   assert.equal(protocol.parseInbound({ v: 1, type: 'history.query', query: 'x'.repeat(5000) }).ok, true, 'a long search is not refused');
   assert.equal(protocol.parseInbound({ v: 1, type: 'history.query', query: '', rows: 300 }).msg.rows, 300);
   for (const rows of [0, -1, 1.5, '1']) assert.equal(protocol.parseInbound({ v: 1, type: 'history.query', query: '', rows }).ok, false, String(rows));
   assert.equal(protocol.parseInbound({ v: 1, type: 'history.query' }).reason, 'payload');
-  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.choose', n: 99 }).ok, true);
-  for (const n of [-1, 1.5, '1', null, undefined, NaN]) assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n }).ok, false, String(n));
-  assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', n: 0, sessionId: SID }).msg.sessionId, undefined, 'the page never names a session');
+  assert.deepEqual(protocol.parseInbound({ v: 1, type: 'history.choose', i: 99 }).ok, true);
+  for (const i of [-1, 1.5, '1', null, undefined, NaN]) assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', i }).ok, false, String(i));
+  assert.equal(protocol.parseInbound({ v: 1, type: 'history.choose', i: 0, sessionId: SID }).msg.sessionId, undefined, 'the page never names a session');
   assert.equal(protocol.parseInbound({ v: 1, type: 'history.close' }).ok, true);
-  const rows = (n) => Array.from({ length: n }, (_, i) => ({ n: i, label: `s${i}`, time: '5m', folder: 'docs' }));
-  const answer = (extra) => protocol.message('history', { query: '', state: 'ready', total: 100, rows: rows(100), ...extra });
+  const row = (n, extra) => ({ n, i: n * 2, role: 'you', label: `m${n}`, marks: [], lead: false, trail: false, pics: 0, time: '09:05', tip: '2026-12-22 09:05 +07:00', ...extra });
+  const rows = (n) => Array.from({ length: n }, (_, k) => row(k));
+  const answer = (extra) => protocol.message('history', { query: '', state: 'ready', mode: 'recent', more: false, rows: rows(100), ...extra });
   assert.equal(answer().rows.length, 100);
-  assert.equal(answer({ rows: rows(1000), total: 1000 }).rows.length, 1000, 'more pages, more rows');
+  assert.equal(answer({ rows: rows(1000) }).rows.length, 1000, 'more pages, more rows');
   assert.throws(() => answer({ state: 'done' }), /does not fit/);
-  assert.throws(() => answer({ rows: [{ n: 0, label: 'x'.repeat(201), time: '', folder: '' }] }), /does not fit/);
-  assert.doesNotThrow(() => answer({ rows: [{ n: 100, label: 'x', time: '', folder: '' }] }));
-  assert.deepEqual(protocol.message('history', { query: 'q', state: 'loading', total: 0, rows: [] }).rows, []);
+  assert.throws(() => answer({ mode: 'other' }), /does not fit/);
+  assert.throws(() => answer({ rows: [row(0, { role: 'tool' })] }), /does not fit/);
+  assert.throws(() => answer({ rows: [row(0, { marks: [[1, 2, 3]] })] }), /does not fit/);
+  assert.doesNotThrow(() => answer({ rows: [row(0, { role: 'ai', marks: [[0, 2], [5, 9]], lead: true, trail: true, pics: 2 })], state: 'searching', mode: 'search' }));
+  assert.deepEqual(protocol.message('history', { query: 'q', state: 'loading', mode: 'recent', more: false, rows: [] }).rows, []);
+});
+
+test('recall: the page asks for pages of its earlier messages; the host sends pages and the changed tail', () => {
+  assert.equal(protocol.parseInbound({ v: 1, type: 'recall.want', below: null, count: 100 }).ok, true);
+  assert.equal(protocol.parseInbound({ v: 1, type: 'recall.want', below: 41, count: 100 }).msg.below, 41);
+  for (const bad of [{ below: -1, count: 1 }, { below: 1.5, count: 1 }, { below: 1, count: 501 }, { below: 1 }, { count: 5 }]) assert.equal(protocol.parseInbound({ v: 1, type: 'recall.want', ...bad }).ok, false, JSON.stringify(bad));
+  const item = { i: 3, text: 'caf\u00e9\nline two' };
+  assert.deepEqual(protocol.message('recall.page', { below: null, items: [item], end: false, extra: 1 }).items, [item]);
+  assert.deepEqual(protocol.message('recall.tail', { from: 3, items: [item] }).from, 3);
+  assert.throws(() => protocol.message('recall.page', { below: null, items: [{ i: -1, text: '' }], end: true }), /does not fit/);
+  assert.equal(protocol.message('transcript.reveal', { epoch: 1, item: 4, terms: ['cafe'] }).terms[0], 'cafe');
+  assert.equal(protocol.message('transcript.reveal', { epoch: 1, item: 4 }).terms, undefined, 'the terms are optional (a bookmark jump has none)');
 });
 
 test('the state message carries the whole state for the page to save', () => {

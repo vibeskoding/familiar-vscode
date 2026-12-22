@@ -6,9 +6,11 @@
 // edited in place, or removed with an undo. Only the window that holds the session for writing sends (a read-only panel never does).
 const logic = require('../core/composer-logic');
 const attachments = require('../core/composer-attachments');
+const path = require('path');
+const { createClaims } = require('../core/auto-compact-claims');
 const panelProtocol = require('../core/panel-protocol');
 const protocol = require('../core/composer-protocol');
-const { SendQueue } = require('../core/send-queue');
+const { SendQueue, mergeSaved } = require('../core/send-queue');
 const { isWaiting } = require('../core/input-channel');
 const { NOOP } = require('./lifecycle');
 
@@ -42,6 +44,8 @@ class PanelQueue {
     this.timers = timers;
     this.entries = new WeakMap();
     this.live = new Set();
+    /** One claim per item written, shared by every window, so an item two windows hold is written once. */
+    this.claims = createClaims(composer.claimsDir ? path.join(composer.claimsDir, 'queue') : undefined);
     /** A tab with no session yet (a new session that is starting, or that failed to start) is not ready: messages sent then are held and go out, in order, once it is (the poll sends them). */
     this.notReady = (entry) => !entry.state.sessionId;
   }
@@ -50,7 +54,7 @@ class PanelQueue {
   of(entry) {
     let held = this.entries.get(entry);
     if (!held) {
-      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0 };
+      held = { queue: new SendQueue(), outbox: new Map(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0, base: new Map(), dispatching: new Set() };
       this.entries.set(entry, held);
       this.live.add(entry);
     }
@@ -68,14 +72,24 @@ class PanelQueue {
 
   // ---------- keeping it ----------
 
+  /** Where the items of this tab are kept: its session, else its draft (a new session that is still starting survives a reload). */
+  keyOf(entry) {
+    return entry.state.sessionId || (entry.state.draftId ? `draft:${entry.state.draftId}` : undefined);
+  }
+
   /** The page is ready: read what was held for this session (once), and draw it. */
   onReady(entry) {
     const held = this.of(entry);
-    const sessionId = entry.state.sessionId;
-    if (!held.loaded && sessionId && this.memento) {
+    const key = this.keyOf(entry);
+    if (!held.loaded && key && this.memento) {
       held.loaded = true;
-      const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
-      if (Array.isArray(saved)) this.load(entry, new SendQueue(saved).list()).catch(NOOP);
+      const saved = (this.memento.get(QUEUE_KEY) || {})[key];
+      if (Array.isArray(saved)) {
+        const list = new SendQueue(saved).list();
+        held.base = new Map(list.map((i) => [i.id, i.sentAt !== undefined || i.unconfirmed === true]));
+        held.baseKey = key;
+        this.load(entry, list).catch(NOOP);
+      }
     }
     this.post(entry);
     this.watch(entry);
@@ -87,14 +101,28 @@ class PanelQueue {
   }
 
   async save(entry) {
-    const sessionId = entry.state.sessionId;
-    if (!this.memento || !sessionId) return;
+    const key = this.keyOf(entry);
+    if (!this.memento || !key) return;
     const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
-    const { queue, outbox } = this.of(entry);
-    const items = [...queue.toJSON(), ...outbox.values()];
-    if (items.length) map[sessionId] = items;
-    else delete map[sessionId];
-    await this.memento.update(QUEUE_KEY, map);
+    const held = this.of(entry);
+    // The base describes what is stored under one key: a draft that became a session starts from none, or its items would count as lost.
+    const known = held.baseKey === key ? held.base : new Map();
+    const { items, lost, base } = mergeSaved(known, Array.isArray(map[key]) ? map[key] : [], [...held.queue.toJSON(), ...held.outbox.values()]);
+    held.base = base;
+    held.baseKey = key;
+    if (items.length) map[key] = items;
+    else delete map[key];
+    // Once the draft is a session, what was kept for the draft is dropped.
+    if (entry.state.sessionId && entry.draftKey) delete map[entry.draftKey];
+    const stored = this.memento.update(QUEUE_KEY, map);
+    if (lost.length) {
+      for (const id of lost) {
+        held.queue.remove(id);
+        held.outbox.delete(id);
+      }
+      this.post(entry);
+    }
+    await stored;
   }
 
   changed(entry) {
@@ -104,8 +132,23 @@ class PanelQueue {
   }
 
   /** The draft of this tab became a session: what was held is now kept under its id and goes out when it is free. */
-  attached(entry) {
+  attached(entry, draftId) {
+    entry.draftKey = `draft:${draftId}`;
     this.of(entry).loaded = true;
+    this.changed(entry);
+  }
+
+  /** The tab's job went on under a new session id (`/clear`): what was held goes with the tab, and the copy under the old id goes. */
+  moved(entry, from) {
+    const held = this.of(entry);
+    if (this.memento && from) {
+      const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+      const { items } = mergeSaved(held.base, map[from] || [], []);
+      if (items.length) map[from] = items;
+      else delete map[from];
+      this.memento.update(QUEUE_KEY, map).then(NOOP, NOOP);
+    }
+    held.base = new Map();
     this.changed(entry);
   }
 
@@ -119,6 +162,8 @@ class PanelQueue {
     const held = this.of(entry);
     const written = saved.filter((i) => i.sentAt !== undefined);
     for (const item of saved.filter((i) => i.sentAt === undefined)) held.queue.add(item);
+    // The machine that waited for the compaction is gone with the window that had it.
+    held.queue.compactionFailed();
     for (const item of written) held.outbox.set(item.id, item);
     this.changed(entry);
     if (!written.length) return;
@@ -131,6 +176,7 @@ class PanelQueue {
         composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
         composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'queued', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
         composer.input.adopt(sessionId, item.id, item.text, item.sentAt);
+        composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
       } else this.unconfirmed(entry, item.id);
     }
     this.changed(entry);
@@ -208,7 +254,7 @@ class PanelQueue {
     held.releasing = true;
     try {
       const first = held.queue.first();
-      // The failed message waits for its compaction: if that failed it stays, and the user sends, edits or removes it.
+      // The failed message waits for its compaction.
       if (!first || first.afterCompaction || first.unconfirmed) return;
       // An item held with the Queue button waits for the end of the turn; any other one goes in as soon as the session can take it.
       if (!(await this.free(entry, { duringTurn: !first.manual }))) return;
@@ -222,12 +268,36 @@ class PanelQueue {
   // ---------- sending an item ----------
 
   /** Take `id` out of the queue and write it through the normal send path; an item that was refused goes back where it was. */
-  async dispatch(entry, id) {
+  async dispatch(entry, id, { again = false } = {}) {
+    const held = this.of(entry);
+    if (held.dispatching.has(id) || !held.queue.has(id)) return;
+    held.dispatching.add(id);
+    try {
+      const sessionId = entry.state.sessionId;
+      // The user's own resend of a message that was not confirmed replaces the claim of the first try.
+      if (again) await this.claims.release(sessionId, id);
+      if ((await this.claims.take(sessionId, id)) === 'taken') {
+        // Another window wrote it: it leaves this one, and stays as that window stored it.
+        held.queue.remove(id);
+        held.base.delete(id);
+        this.post(entry);
+        return;
+      }
+      await this.write(entry, id);
+    } finally {
+      held.dispatching.delete(id);
+    }
+  }
+
+  async write(entry, id) {
     const { composer } = this;
     const held = this.of(entry);
     const sessionId = entry.state.sessionId;
     const gone = held.queue.remove(id);
-    if (!gone) return;
+    if (!gone) {
+      await this.claims.release(sessionId, id);
+      return;
+    }
     const { item } = gone;
     this.sending(entry, item);
     this.changed(entry);
@@ -235,11 +305,13 @@ class PanelQueue {
     const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
     composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
     composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
     const sending = composer.input.send(sessionId, full, { clientId: item.id });
     composer.track();
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
       // Nothing was written: the item goes back in its place, and the page draws it as queued again.
+      await this.claims.release(sessionId, item.id);
       composerState.pending.delete(item.id);
       this.forget(entry, item.id);
       held.queue.add(item, gone.index);
@@ -257,8 +329,10 @@ class PanelQueue {
 
   async sendNow(entry, id) {
     const held = this.of(entry);
-    if (!held.queue.has(id) || !entry.state.sessionId || !this.composer.active) return;
-    await this.dispatch(entry, id);
+    const facts = this.composer.state(entry).facts;
+    const item = held.queue.list().find((i) => i.id === id);
+    if (!item || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
+    await this.dispatch(entry, id, { again: item.unconfirmed === true });
   }
 
   edit(entry, id, text) {
@@ -348,6 +422,10 @@ class PanelQueue {
 
   compacted(entry) {
     if (this.of(entry).queue.compacted()) this.changed(entry);
+  }
+
+  compactionFailed(entry) {
+    if (this.of(entry).queue.compactionFailed()) this.changed(entry);
   }
 
   dispose() {

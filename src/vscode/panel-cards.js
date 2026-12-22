@@ -101,7 +101,8 @@ class PanelCards {
     this.openSettings = () => vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.cards');
     this.keyAnswers = () => Boolean(answers && answers.enabled());
     const files = terminalFiles || (configDir ? new SessionFiles(configDir) : undefined);
-    this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
+    this.terminalCards = answers && files ? new TerminalCards({ files, records: answers.records, open: answers.open, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
+    this.openCalls = answers && answers.open;
     this.waiting = answers ? new WaitingCards({ ...answers, life, now, push: (rec, item) => this.push(rec, item), foldersOf: (rec, request) => this.foldersOf(rec, request) }) : undefined;
   }
 
@@ -532,7 +533,8 @@ class PanelCards {
 
   /** Twin of a request: the same tool with the same input already waiting in this tab (the hook runs twice for a session that has both the user-scope hook and its own settings file). */
   twinOf(rec, item) {
-    return rec.store.pending().find((c) => c.source !== 'waiting' && c.id !== item.id && c.state === 'pending' && c.toolName === item.toolName && c.inputDigest === item.inputDigest);
+    return rec.store.pending().find((c) => c.source !== 'waiting' && c.id !== item.id && c.state === 'pending' && c.toolName === item.toolName && c.inputDigest === item.inputDigest
+      && c.request.agentId === item.request.agentId && c.request.cwd === item.request.cwd);
   }
 
   deliver(rec, found) {
@@ -547,6 +549,7 @@ class PanelCards {
     item.digest = found.digest;
     item.stamp = found.stamp;
     item.inputDigest = spoolAuth.digestOf(JSON.stringify(request.toolInput));
+    item.agent = request.agentType;
     const twin = this.twinOf(rec, item);
     if (twin) {
       this.cancel(rec, found.id);
@@ -554,10 +557,19 @@ class PanelCards {
     }
     rec.store.add(item);
     this.push(rec, item);
+    if (request.agentId) this.nameAgent(rec, item).catch(() => undefined);
     // This window shows the card, so a hook that waits for a sign of life (the terminal plugin) may keep waiting for the answer.
     if (this.spool) this.spool.acknowledge(found.id, found.digest).catch(() => undefined);
     this.syncNotice(rec);
     this.panels.fire(panelProtocol.event(cardProtocol.EVENTS.cardPending, { sessionId: request.sessionId, id: found.id }));
+  }
+
+  /** Show the sub-agent by the name it was given, once its file is read (until then its type). */
+  async nameAgent(rec, item) {
+    const name = this.openCalls && await this.openCalls.agentName(item.sessionId, item.request.agentId);
+    if (!name || rec.disposed) return;
+    item.agent = name;
+    this.push(rec, item);
   }
 
   /** A request file is gone: the card of a decision we wrote reads Answered when the hook took it, else the hook's own end event decides. */
@@ -616,14 +628,15 @@ class PanelCards {
   /** A state event of the session: a tool that ran means someone answered in the terminal; a stopped turn expires what is still open. */
   onState(rec, event) {
     if ((event.ev === 'PostToolUse' || event.ev === 'PostToolUseFailure') && event.tool) {
-      const open = rec.store.oldestOpen(event.tool, event.t === undefined ? this.now() : Math.floor(event.t / 1e6));
+      const open = rec.store.oldestOpen(event.tool, event.t === undefined ? this.now() : Math.floor(event.t / 1e6), event.agent);
       if (open) {
         this.cancel(rec, open.id);
         this.finish(rec, open.id, () => rec.store.elsewhere(open.id, copyTable.copy(CLIENT.terminal)));
       }
     } else if (event.ev === 'Stop' || event.ev === 'Interrupt' || event.ev === 'PermissionDenied') {
       for (const open of rec.store.pending()) {
-        if (open.state !== 'pending' || open.source === 'waiting') continue;
+        // The main turn can end while a background agent still waits, so only the asker's own end expires its card.
+        if (open.state !== 'pending' || open.source === 'waiting' || open.request.agentId !== event.agent) continue;
         this.cancel(rec, open.id);
         this.finish(rec, open.id, () => rec.store.expired(open.id));
       }

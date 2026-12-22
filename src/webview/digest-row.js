@@ -95,8 +95,8 @@ function createRowKit(env) {
       return button;
     });
     const group = h('div', { class: 'dgs-options', role: 'group', 'aria-label': t('digest.options.aria', { id: idOf(row) }) }, nodes);
-    if (longLabel) group.append(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'labels-toggle', 'data-fid': 'labels-toggle', 'aria-expanded': String(!clampLabels), text: clampLabels ? t('digest.text.more') : t('digest.text.less') }));
-    if (more > 0) group.append(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'more-options', 'data-fid': 'more', text: t('digest.more', { n: Math.min(view.OPTION_PAGE, more) }) }));
+    if (longLabel) group.append(h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'labels-toggle', 'data-fid': 'labels-toggle', 'aria-expanded': String(!clampLabels), text: clampLabels ? t('digest.text.more') : t('digest.text.less') }));
+    if (more > 0) group.append(h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'more-options', 'data-fid': 'more', text: t('digest.more', { n: Math.min(view.OPTION_PAGE, more) }) }));
     // "Something else..." (or "Reply..." when the question has no options) is the way out when no option fits.
     group.append(h('button', {
       type: 'button', class: 'dgs-btn dgs-outline', 'data-act': 'other', 'data-fid': 'other', tabindex: rove === shown.length ? '0' : '-1',
@@ -111,7 +111,7 @@ function createRowKit(env) {
   function reasonBlock(row, entry) {
     const key = row.why === 'ended' ? 'digest.disabled.ended' : 'digest.disabled.waiting';
     const kids = [h('p', { class: 'dgs-why', id: entry.whyId, text: t(key) })];
-    if (view.draftOption(row) !== undefined) kids.push(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'draft', 'data-fid': 'draft', text: t('digest.draft') }));
+    if (view.draftOption(row) !== undefined) kids.push(h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'draft', 'data-fid': 'draft', text: t('digest.draft') }));
     return kids;
   }
 
@@ -127,11 +127,11 @@ function createRowKit(env) {
     const open = ui.expanded.has(`${row.key}:text`);
     const node = drawText(h('div', { class: `dgs-text dgs-md${long && !open ? ' dgs-clamp' : ''}` }), row.text);
     const kids = [node];
-    if (long) kids.push(h('button', { type: 'button', class: `link-button dgs-link dgs-more${open ? '' : ' dgs-more-end'}`, 'data-act': 'text-toggle', 'data-fid': 'text-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
+    if (long) kids.push(h('button', { type: 'button', class: 'mini-button dgs-link dgs-more', 'data-act': 'text-toggle', 'data-fid': 'text-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
     return h('div', { class: 'dgs-bodytext' }, kids);
   }
 
-  /** The meta line: id, age and a muted tag on the left; Undo and Seen as small text buttons at the right (decisions that stand). */
+  /** The meta line: id, age and a muted tag on the left; Undo and Seen as small buttons at the right (decisions that stand). */
   function metaLine(row, now, entry) {
     entry.age = ageEl(row, now);
     const kids = [h('span', { class: 'dgs-id' }, fill(h('span'), idOf(row))), h('span', { class: 'dgs-sep', 'aria-hidden': 'true', text: '·' }), entry.age];
@@ -154,11 +154,11 @@ function createRowKit(env) {
   function decidedActions(row) {
     const kids = [];
     if (row.undoable) {
-      const undo = h('button', { type: 'button', class: 'dgs-act', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
+      const undo = h('button', { type: 'button', class: 'mini-button dgs-act', 'data-act': 'undo', 'data-fid': 'undo', text: t('digest.undo') });
       if (row.undoText) undo.title = t('digest.sends', { text: row.undoText });
       kids.push(undo);
     }
-    kids.push(h('button', { type: 'button', class: 'dgs-act', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
+    kids.push(h('button', { type: 'button', class: 'mini-button dgs-act', 'data-act': 'seen', 'data-fid': 'seen', text: t('digest.seen') }));
     return h('div', { class: 'dgs-acts' }, kids);
   }
 
@@ -166,8 +166,8 @@ function createRowKit(env) {
     if (row.state === 'queued') return h('p', { class: 'dgs-state', text: t('digest.state.queued') });
     if (row.state !== 'failed') return undefined;
     return h('p', { class: 'dgs-state dgs-failed' }, t('digest.state.failed'), ' ',
-      h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'retry', 'data-fid': 'retry', text: t('digest.retry') }),
-      h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'decisions', 'aria-label': REPORT.reportLabel }));
+      h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'retry', 'data-fid': 'retry', text: t('digest.retry') }),
+      h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'decisions', 'aria-label': REPORT.reportLabel }));
   }
 
   /** The whole answer of an answered row (the summary line is one line; nothing is cut, a long answer is clamped with Show more). */
@@ -176,7 +176,7 @@ function createRowKit(env) {
     const open = ui.expanded.has(`${row.key}:answer`);
     const long = view.isLong(row.answer);
     const kids = [textEl('p', `dgs-line dgs-answer${long && !open ? ' dgs-clamp' : ''}`, row.answer)];
-    if (long) kids.push(h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'answer-toggle', 'data-fid': 'answer-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
+    if (long) kids.push(h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'answer-toggle', 'data-fid': 'answer-toggle', 'aria-expanded': String(open), text: open ? t('digest.text.less') : t('digest.text.more') }));
     return kids;
   }
 

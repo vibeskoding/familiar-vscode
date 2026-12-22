@@ -100,3 +100,17 @@ test('time: a very long command is linear', () => {
   bash(`echo ${'a '.repeat(100000)}`);
   assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 1500);
 });
+
+// R-2: these commands took seconds to minutes before; the bound is far above the linear cost and far below the old one.
+test('security: blank lines, repeated find and repeated -exec are read in linear time', () => {
+  for (const command of [`true${'\n'.repeat(100000)}echo`, 'find '.repeat(20000), `find . ${'-exec '.repeat(20000)}`]) {
+    const started = performance.now();
+    risk.deletes(command);
+    assert.ok(performance.now() - started < 250, `${command.slice(0, 20).trim()}: ${Math.round(performance.now() - started)} ms`);
+  }
+});
+
+test('security: the linear patterns keep their verdicts', () => {
+  for (const command of ['x; > f', ' : > f', 'a\n\n> f', 'find . -delete', 'find . -name x -delete', 'find .\n-delete', 'ls && find . -delete', 'git  clean -fd', 'find . -exec rm {} +']) assert.equal(risk.deletes(command), true, command);
+  for (const command of ['a >> f', 'find . -name x', 'find .; echo -delete', 'find . | grep -- -delete', 'echo -delete find']) assert.equal(risk.deletes(command), false, command);
+});

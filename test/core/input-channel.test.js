@@ -966,7 +966,7 @@ test('Stop sends the second Esc only while the turn still runs: a turn that ende
   channel.dispose();
 });
 
-test('a late first write: the check before the second write sees the message and does not write it again; a turn that started counts as arrival', async () => {
+test('a late first write: the check before the second write sees the message and does not write it again; a turn that started without the message is Queued', async () => {
   const late = setup();
   late.world.accept = () => false;
   const write = late.terminal.write;
@@ -996,7 +996,7 @@ test('a late first write: the check before the second write sees the message and
     const row = await o2(...args);
     return n >= 3 ? { ...row, state: 'working' } : row;
   };
-  assert.equal((await started.channel.send(SID, 'x')).status, 'sent');
+  assert.equal((await started.channel.send(SID, 'x')).status, 'queued');
   assert.equal(started.log.writes.filter((w) => w === paste('x')).length, 1);
   started.channel.dispose();
 });
@@ -1289,6 +1289,64 @@ test('a Queued message of a session that no longer works is Not sent after 15 s,
   world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'gone' } });
   await channel.poll();
   assert.deepEqual(sentIds(log), ['g1']);
+  assert.equal(channel.tracking, false);
+  channel.dispose();
+});
+
+// N-1: `send` removes invisible characters, so the folder checked would not be the folder added.
+test('security: addDir refuses a folder that sanitize would turn into another one, and writes nothing', async () => {
+  const { channel, log } = setup();
+  for (const hidden of ['\u{E0001}', '\u{E007F}']) assert.deepEqual(await channel.addDir(SID, `${OUTSIDE}${hidden}`), { status: 'refused', reason: 'path' });
+  assert.equal(log.writes.length, 0);
+  channel.dispose();
+});
+
+test('a mid-turn record stamped before the send settles the message: the poll says Sent, the page is told to take the bubble, once', async () => {
+  const { channel, log, clock } = setup({ state: 'working' });
+  channel.track('k1', { text: 'hello', queued: true, sessionId: SID });
+  const item = { k: 'user', id: 'a1', i: 3, text: 'hello', ts: clock.t - 164 };
+  assert.deepEqual(channel.drawn(SID, [item]), ['k1']);
+  assert.deepEqual(log.deliveries, [['k1', 'queued'], ['k1', 'sent']]);
+  assert.deepEqual(channel.drawn(SID, [item]), []);
+  channel.dispose();
+});
+
+test('a message the poll saw first still has its bubble taken when the transcript draws it', async () => {
+  const { channel, world, clock } = setup();
+  channel.track('k1', { text: 'hello', queued: true, sessionId: SID });
+  world.records.push({ type: 'user', uuid: 'u1', timestamp: iso(clock.t), message: { content: 'hello' } });
+  await channel.reconcile(SID);
+  assert.equal(channel.tracking, false);
+  assert.deepEqual(channel.drawn(SID, [{ k: 'user', id: 'u1', i: 0, text: 'hello', ts: clock.t }]), ['k1']);
+  channel.dispose();
+});
+
+test('a task notification leaves a waiting message waiting', async () => {
+  const { channel, world, clock, log } = setup();
+  channel.track('k1', { text: 'hello', queued: true, sessionId: SID });
+  world.records.push({ type: 'user', uuid: 'n1', timestamp: iso(clock.t), origin: { kind: 'task-notification' }, promptSource: 'system', message: { content: '<task-notification></task-notification>' } });
+  await channel.poll();
+  assert.deepEqual(log.deliveries, [['k1', 'queued']]);
+  channel.dispose();
+});
+
+test('a poll that is still reading is not joined by a second one, and only messages that may still show keep the poll', async () => {
+  const { channel, world } = setup();
+  let reads = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  channel.deps.probe = async () => {
+    reads += 1;
+    await gate;
+    return world.records;
+  };
+  channel.track('k1', { text: 'hello', sessionId: SID });
+  const first = channel.poll();
+  await channel.poll();
+  release();
+  await first;
+  assert.equal(reads, 1);
+  channel.delivery.failed('k1');
   assert.equal(channel.tracking, false);
   channel.dispose();
 });

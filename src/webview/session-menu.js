@@ -73,6 +73,7 @@ function mountSessionMenu({ root, post, protocol }) {
 
   function open(at) {
     menu.hidden = false;
+    window.familiarPanel.placePopover(menu, button, 'content');
     button.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', onOutside, true);
     post('menu.open');
@@ -112,29 +113,36 @@ function mountSessionMenu({ root, post, protocol }) {
 
   const modal = createModal({ root, layer, dialog, fallback: () => button, onHide: () => post('dirs.close') });
 
-  function row(path, note) {
+  /** One directory on one line: the short path (the whole one in the tooltip) and a small badge that says where it comes from. */
+  function row(path, { short, badge, tip } = {}) {
     const node = document.createElement('li');
     node.className = 'dirs-row';
     const name = document.createElement('span');
-    name.textContent = path;
-    const label = document.createElement('span');
-    label.className = 'dirs-note';
-    label.textContent = note;
-    node.append(name, label);
+    name.className = 'dirs-path';
+    name.textContent = short || path;
+    name.title = tip ? `${path}\n${tip}` : path;
+    node.append(name);
+    if (badge) {
+      const label = document.createElement('span');
+      label.className = 'dirs-note';
+      label.textContent = badge;
+      label.title = tip || '';
+      node.append(label);
+    }
     return node;
   }
 
   function fill(msg) {
     if (!modal.isOpen() || !Array.isArray(msg.rows)) return;
-    const primary = msg.primary ? [row(msg.primary, dialog.dataset.primary)] : [];
-    const added = msg.rows.map((r) => row(String(r.path), r.source === 'settings' ? dialog.dataset.settings : dialog.dataset.session));
-    const none = added.length ? [] : [row('', dialog.dataset.none)];
+    const primary = msg.primary ? [row(String(msg.primary), { short: msg.primaryShort, badge: dialog.dataset.primary, tip: dialog.dataset.primaryTip })] : [];
+    const added = msg.rows.map((r) => row(String(r.path), { short: r.short, badge: r.source === 'settings' ? dialog.dataset.settings : dialog.dataset.session }));
+    const none = added.length ? [] : [row(dialog.dataset.none)];
     list.replaceChildren(...primary, ...added, ...none);
   }
 
   function showDirs() {
     close(false);
-    list.replaceChildren(row('', dialog.dataset.loading));
+    list.replaceChildren(row(dialog.dataset.loading));
     modal.show();
     dialog.focus();
     post('dirs.open');

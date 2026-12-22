@@ -13,7 +13,7 @@
   const el = { region: byId('crd'), notice: byId('crd-notice'), list: byId('crd-list'), bar: byId('crd-bar'), barText: byId('crd-bar-text'), review: byId('crd-review'), live: byId('crd-live') };
   const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
-  const KINDS = ['permission', 'question', 'plan'];
+  const KINDS = ['permission', 'question', 'plan', 'notice'];
   const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent', 'checking', 'unconfirmed', 'stale', 'gone'];
   const OPEN_STATES = ['pending', 'sending', 'notSent', 'checking', 'unconfirmed'];
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
@@ -92,6 +92,9 @@
   }
 
   // ---------- the parts of an open card ----------
+
+  /** Which sub-agent asked; the name is the agent's own text, so it goes in as text only. */
+  const askerLine = (card) => (text(card.asker) ? [h('p', { cls: 'crd-meta crd-asker', text: card.asker })] : []);
 
   function inputBlock(card) {
     if (typeof card.input !== 'string') return [];
@@ -332,6 +335,8 @@
       if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
       return item;
     });
+    // With no Allow here, the terminal is the other way to answer.
+    if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
     node.addEventListener('keydown', (event) => {
       const deny = keys.find((key) => key !== 'once');
@@ -357,13 +362,13 @@
     const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
-    node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    node.append(header, ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     node.append(...editActions(card), ...riskLine(card));
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
     node.append(...body(card, node, busy));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
-      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'link-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }
     return node;
   }
@@ -371,7 +376,7 @@
   /** The original card, read-only: what it asked, and nothing to press. */
   function readOnlyCard(card) {
     const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(head(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    node.append(head(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));
@@ -549,6 +554,7 @@
     isOpen = true;
     fillPop();
     pop.hidden = false;
+    window.familiarPanel.placePopover(pop, apprBtn);
     apprBtn.setAttribute('aria-expanded', 'true');
     focusPop();
   }

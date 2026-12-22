@@ -3,9 +3,9 @@
 // configuration, its attributes) can name commands, so a count is computed only for a folder that Visual Studio Code's workspace
 // trust covers: the window is trusted and the folder lies inside one of the folders open in it. VS Code's trust is per window and
 // has no way to ask about a folder that is not open, so such a folder counts as not trusted.
-const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const { realpathNoShare } = require('./safe-path');
 
 const TRUSTED = 'ok';
 /** The window is in Restricted Mode. */
@@ -38,11 +38,12 @@ function folderTrust(cwd, { workspaceTrusted, folders, platform = process.platfo
  * repository above a trusted sub-folder, or one reached through a symbolic link, does not count as trusted. A path that cannot be
  * resolved is not trusted. O(folders) file system calls.
  */
-async function rootTrusted(root, folders, { platform = process.platform, realpath = fs.promises.realpath } = {}) {
-  const top = await realpath(root).catch(() => undefined);
+async function rootTrusted(root, folders, { platform = process.platform, realpath = realpathNoShare } = {}) {
+  // A repository's `.git` can name a folder on a share: it is not gone to, and so not trusted.
+  const top = await realpath(root, folders).catch(() => undefined);
   if (!top) return false;
   const p = pathModuleOf(platform);
-  const real = await Promise.all(folders.map((f) => realpath(f).catch(() => undefined)));
+  const real = await Promise.all(folders.map((f) => realpath(f, [f]).catch(() => undefined)));
   return real.some((f) => f !== undefined && ids.isInside(top, f, p));
 }
 

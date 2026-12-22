@@ -123,6 +123,8 @@ module.exports = {
   info: show('showInformationMessage'),
   warn: showProblem('warning', 'showWarningMessage'),
   error: showProblem('error', 'showErrorMessage'),
+  /** A warning that asks for the user's attention and is no problem (a session needs input): never recorded, no Report button. */
+  attention: show('showWarningMessage'),
   REPORT,
   setProblems(log) {
     problems = log;

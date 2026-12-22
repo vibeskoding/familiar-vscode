@@ -161,13 +161,19 @@ function startServer({ title = 'Session', composer = false, cards = false, extra
   let origin;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    // An empty document of the same origin, for a test that writes the page into it as Visual Studio Code does.
+    if (url.pathname === '/empty') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!DOCTYPE html><title>empty</title>');
+      return;
+    }
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(buildHtml({
         ...extra, cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, historyUri: `${origin}/media/panel/history.js`, motionUri: `${origin}/media/panel/motion.css`, agentsStyleUri: `${origin}/media/panel/agents.css`, csp: { 'img-src': ['data:'] },
         sqStyleUri: `${origin}/media/panel/sq.css`,
         cardUris: cards ? { logic: `${origin}/media/panel/card-logic.js`, script: `${origin}/media/panel/cards.js`, style: `${origin}/media/panel/cards.css` } : {},
-        composerUris: composer ? { logic: `${origin}/media/panel/composer-logic.js`, script: `${origin}/media/panel/composer.js`, style: `${origin}/media/panel/composer.css` } : {},
+        composerUris: composer ? { logic: `${origin}/media/panel/composer-logic.js`, recall: `${origin}/media/panel/composer-recall.js`, script: `${origin}/media/panel/composer.js`, style: `${origin}/media/panel/composer.css` } : {},
         transcript: { scriptUri: `${origin}/dist/webview/transcript.js`, styleUri: `${origin}/media/panel/transcript.css`, assetBase: `${origin}/dist/webview` },
       }));
       return;
@@ -273,6 +279,7 @@ async function openPage(browser, server, { width = 1000, height = 800, dpr = 1, 
 async function load(page) {
   await page.send('Page.navigate', { url: `${page.server.origin}/` });
   await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the page scripts' });
+  await page.waitFor('document.documentElement.dataset.ready', { what: 'the reveal of the page' });
 }
 
 /**

@@ -22,30 +22,32 @@ test('the policy forbids everything by default and allows scripts only with the 
   assert.match(page, /<meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-/);
 });
 
-test('every script and style element carries the nonce; the one script is from a file, and the copy is a data block', () => {
+test('every script and style element carries the nonce; one script is from a file, one is the boot script in the head, and the copy is a data block', () => {
   const page = html();
   const all = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
   for (const script of all) assert.match(script, new RegExp(`nonce="${NONCE}"`));
   const scripts = all.filter((s) => !/type="application\/json"/.test(s));
-  assert.equal(scripts.length, 1);
-  assert.match(scripts[0], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
+  assert.equal(scripts.length, 2);
+  assert.doesNotMatch(scripts[0], /src=/, 'the boot script is inline');
+  assert.ok(page.indexOf(scripts[0]) < page.indexOf('<link'), 'before the stylesheets');
+  assert.match(scripts[1], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/panel\.js"/);
   for (const style of page.matchAll(/<style\b[^>]*>/g)) assert.match(style[0], new RegExp(`nonce="${NONCE}"`));
-  assert.equal([...page.matchAll(/<style\b/g)].length, 1);
+  assert.equal([...page.matchAll(/<style\b/g)].length, 2, 'the tokens and the critical boot rules');
 });
 
 test('the History popover is in the header after the buttons, named, closed, and its script carries the nonce and loads from a file', () => {
   const page = html({ historyUri: 'https://x.vscode-cdn.net/media/panel/history.js' });
   const scripts = [...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
-  assert.equal(scripts.length, 4, 'the copy, the cards\' copy, the page script and history.js');
-  assert.match(scripts[3], new RegExp(`nonce="${NONCE}"`));
-  assert.match(scripts[3], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
+  assert.equal(scripts.length, 5, 'the boot script, the copy, the cards\' copy, the page script and history.js');
+  assert.match(scripts[4], new RegExp(`nonce="${NONCE}"`));
+  assert.match(scripts[4], /src="https:\/\/x\.vscode-cdn\.net\/media\/panel\/history\.js"/);
   assert.ok(page.indexOf('id="history-pop"') > page.indexOf('id="new-chat"') && page.indexOf('id="history-pop"') < page.indexOf('id="column"'), 'inside the header');
-  assert.match(page, /id="history-pop" role="dialog" aria-label="Past sessions" hidden/);
-  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search past sessions"/);
-  assert.match(page, /id="history-list" role="listbox" aria-label="Past sessions"/);
+  assert.match(page, /id="history-pop" role="dialog" aria-label="Chat history" hidden/);
+  assert.match(page, /id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="Search this chat…"/);
+  assert.match(page, /id="history-list" role="listbox" aria-label="Chat history"/);
   assert.match(page, /id="history-status" role="status"/);
   assert.match(page, /id="history"[^>]*aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"/);
-  for (const text of ['data-no-match="Nothing matches &quot;{query}&quot;"', 'data-count="{n} sessions"', 'data-more="Showing the newest {n}. Type to narrow the list"']) assert.ok(page.includes(text), text);
+  for (const text of ['data-no-match="Nothing in this chat matches &quot;{query}&quot;"', 'data-count="{n} messages"', 'data-count-more="{n}+ messages"', 'data-you="You"', 'data-ai="AI"']) assert.ok(page.includes(text), text);
   assert.equal(html().includes('history.js'), false, 'without an address there is no history script');
   assert.equal(ids(page).length, new Set(ids(page)).size);
   assert.throws(() => html({ historyUri: 'a" onload="x' }), /not allowed/);
@@ -92,7 +94,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Session actions', 'Close bookmarks']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'Chat history', 'New session', 'Session actions', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -161,7 +163,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 36, 'three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  assert.equal(Object.keys(icons.ICONS).length, 37, 'our own picture marker of the History list, three own glyphs of the queue item (bin, pencil, arrow up), our own decisions fork of the header button, five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
   for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
@@ -173,7 +175,7 @@ test('the webview scripts read the version from the page, build no markup from m
   const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
   const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
   const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
-  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
+  const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts, read('src', 'core', 'panel-boot.js')].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);

@@ -140,8 +140,8 @@ function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} 
     const label = h('label', { class: 'qi-label', for: 'qi-field', text: t('queue.edit.label') });
     const field = h('textarea', { class: 'qi-field', id: 'qi-field', rows: '6', spellcheck: 'false' });
     const files = h('div', { class: 'qi-files', role: 'list', 'aria-label': t('queue.edit.files'), hidden: true });
-    const save = h('button', { type: 'button', class: 'qi-save', text: t('queue.edit.save') });
-    const cancel = h('button', { type: 'button', class: 'qi-cancel', text: t('queue.edit.cancel') });
+    const save = h('button', { type: 'button', class: 'dgs-btn dgs-rec qi-save', text: t('queue.edit.save') });
+    const cancel = h('button', { type: 'button', class: 'dgs-btn qi-cancel', text: t('queue.edit.cancel') });
     const body = h('div', { class: 'agt-scroll qi-body' }, label, field, files, h('div', { class: 'qi-buttons' }, cancel, save));
     const box = h('div', { class: 'agt-dialog qi-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'qi-title', tabindex: '-1' }, h('div', { class: 'agt-head' }, title, close), body);
     const layer = h('div', { class: 'agt-layer qi-layer', hidden: true }, box);

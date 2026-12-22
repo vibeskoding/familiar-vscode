@@ -5,7 +5,7 @@
 // `currentColor`. The decisions (timing, who holds, which slot) are in src/core/session-state.js.
 const { h } = require('./dom');
 const { COPY: REPORT } = require('../core/report-copy');
-const { statusLine, nextChangeMs, slotState, LIVE_LINE_MS } = require('../core/session-state');
+const { statusLine, nextChangeMs, slotState, FLASH_MS, LIVE_LINE_MS } = require('../core/session-state');
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -84,7 +84,7 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
   /** The one error that takes the bar's place: what went wrong, Retry and Report. The text in the box stays. */
   function paintFailure(sentence, feature, code) {
     status.append(h('div', { class: 'status-body', text: sentence }), button('st.retry', () => post('transcript.retry'), 'ses-retry'),
-      h('button', { type: 'button', class: 'link-button report-link', 'data-report': feature, 'data-report-code': code, 'aria-label': REPORT.reportLabel }));
+      h('button', { type: 'button', class: 'mini-button report-link', 'data-report': feature, 'data-report-code': code, 'aria-label': REPORT.reportLabel }));
   }
 
   function paintStatus() {
@@ -144,6 +144,13 @@ function createSessionStates({ status, bar, region, box, t, post, focusComposer 
     paintSlot();
     if (had) focusComposer();
   }
+
+  // The boot layer is leaving (panel-boot.js): a wait it was already showing goes on here, with no blank frame between.
+  window.addEventListener('familiar:revealed', (event) => {
+    if (!isWaiting(view.status) || !event.detail || event.detail.waited < FLASH_MS) return;
+    since = Date.now() - event.detail.waited;
+    paintLine();
+  });
 
   return {
     /** The transcript's status (`ready`, `empty`, `loading`, `starting`, `startFailed`, `missing`, `error`) with its row count. */

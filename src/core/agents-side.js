@@ -9,6 +9,7 @@ const path = require('path');
 const { readLines, openRegular } = require('./util');
 const { toolKind, describeFull, contentText, toolRows } = require('./transcript-items');
 const { visibleLine, visibleText } = require('./visible-text');
+const { MainLedger } = require('./agents-ledger');
 
 const FILE_NAME = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/;
 const META_MAX_BYTES = 65536;
@@ -68,7 +69,7 @@ class SideFiles {
   async refresh(id, file) {
     let entry = this.agents.get(id);
     if (!entry) {
-      entry = { id, file, meta: undefined, offset: 0, tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(), size: 0 };
+      entry = { id, file, meta: undefined, offset: 0, size: 0, ...empty(file) };
       this.agents.set(id, entry);
       entry.meta = await readMeta(path.join(this.dir, `agent-${id}.meta.json`));
     }
@@ -83,14 +84,23 @@ class SideFiles {
     } catch {
       return;
     }
-    if (size < entry.offset) Object.assign(entry, { offset: 0, tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set() });
+    if (size < entry.offset) Object.assign(entry, { offset: 0, ...empty(file) });
     entry.size = size;
     if (size === entry.offset) return;
     const state = {};
-    for await (const line of readLines(file, { start: entry.offset, state })) fold(entry, line);
+    for await (const line of readLines(file, { start: entry.offset, state })) {
+      fold(entry, line);
+      entry.shells.take(line);
+    }
     entry.offset = state.offset;
   }
 }
+
+/** The summary of a file nothing was read from; `shells` collects the agent's own background commands. */
+const empty = (file) => ({
+  tools: new Set(), ctx: undefined, model: undefined, firstAt: NaN, lastAt: NaN, last: undefined, spawned: new Set(),
+  shells: new MainLedger({ file, side: true }),
+});
 
 /** Fold one line into a summary: first and last time, the tool calls (a set of ids), the context size, the last action, the calls that started other agents. */
 function fold(entry, line) {
@@ -270,4 +280,4 @@ function shown(k, text) {
   return { k, text: visibleText(cut ? text.slice(0, ITEM_CHARS) : text), ...(cut ? { cut: true } : {}) };
 }
 
-module.exports = { SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };
+module.exports = { readMeta, SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };

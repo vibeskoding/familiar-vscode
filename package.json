@@ -179,7 +179,13 @@
       },
       {
         "command": "familiar.panel.history",
-        "title": "Show History",
+        "title": "Show Chat History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
+        "command": "familiar.switchSession",
+        "title": "Switch Session…",
         "category": "Familiar",
         "icon": "$(history)"
       },
@@ -196,17 +202,17 @@
       },
       {
         "command": "familiar.moveToFolder",
-        "title": "Change Directory…",
+        "title": "Change Directory",
         "category": "Familiar"
       },
       {
         "command": "familiar.addDirectory",
-        "title": "Add Directory…",
+        "title": "Add Directory",
         "category": "Familiar"
       },
       {
         "command": "familiar.manageDirectory",
-        "title": "Manage Directory…",
+        "title": "Manage Directory",
         "category": "Familiar"
       },
       {
@@ -223,12 +229,12 @@
       },
       {
         "command": "familiar.rename",
-        "title": "Rename Session…",
+        "title": "Rename Session",
         "category": "Familiar"
       },
       {
         "command": "familiar.moveToGroup",
-        "title": "Move to Group…",
+        "title": "Move to Group",
         "category": "Familiar"
       },
       {
@@ -298,7 +304,7 @@
       },
       {
         "command": "familiar.deletePermanently",
-        "title": "Delete Session…",
+        "title": "Delete Session",
         "category": "Familiar",
         "icon": "$(trash)"
       },
@@ -1160,7 +1166,7 @@
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. On by default in the development line; turn it off here. Read from your user settings only (a workspace cannot set it)."
+          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. While more than one call of a session (its sub-agents included) has no result, the card has no button and offers the terminal. On by default in the development line; turn it off here. Read from your user settings only (a workspace cannot set it)."
         },
         "familiar.cards.terminalSessions": {
           "type": "boolean",
@@ -1220,7 +1226,7 @@
             "Name Z → A",
             "Last active, newest first",
             "Last active, oldest first",
-            "Status: needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound (then by name)",
+            "Status: needs input, killed, running, done, idle, archived (then by name)",
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
@@ -1256,7 +1262,7 @@
     "colors": [
       {
         "id": "familiar.otherFolder",
-        "description": "Bullet of a Claude session whose folder is not open in this window and does not overlap it.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF9A1F",
           "light": "#E86A00",
@@ -1266,7 +1272,7 @@
       },
       {
         "id": "familiar.needsInput",
-        "description": "Bullet of a Claude session that waits for your input.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#E8C200",
           "light": "#946B00",
@@ -1276,7 +1282,7 @@
       },
       {
         "id": "familiar.failed",
-        "description": "Bullet of a Claude session that stopped or failed.",
+        "description": "No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid.",
         "defaults": {
           "dark": "#FF3B3B",
           "light": "#E00000",

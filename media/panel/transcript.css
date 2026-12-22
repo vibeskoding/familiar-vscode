@@ -316,6 +316,38 @@
   font-weight: var(--familiar-tx-slash-weight);
 }
 
+/* Quote lines of the user's own text (bubble, waiting bubble, pinned prompt): a left bar and a tint, the `>` kept for Copy but not drawn. */
+.user-quote,
+.pinned-quote {
+  display: block;
+  margin: 0;
+  padding-inline: var(--familiar-tx-chip-pad-x);
+  border-inline-start: 3px solid var(--familiar-quote-border);
+  /* A light wash of the text colour, so it shows on the bubble fill in every theme. */
+  background: color-mix(in srgb, var(--familiar-fg) 8%, transparent);
+  color: var(--familiar-muted);
+}
+
+.quote-mark {
+  font-size: 0;
+  /* Or its own line box would push the text of the line down and space the quoted lines wider than the others. */
+  line-height: 0;
+}
+
+/* In the pinned bar each part is one line: the line clamp does not count the lines of a block inside it, so the height is capped instead. */
+.pinned-text:has(> .pinned-quote) {
+  display: block;
+  max-height: calc(var(--familiar-tx-pinned-lines) * 1lh);
+}
+
+.pinned-quote,
+.pinned-rest {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Attachment chips (LC-035): a thumbnail box and a 12 px muted label, the row 8 clear of the text. */
 .chips {
   display: flex;
@@ -681,6 +713,7 @@ code.inline {
   overflow-wrap: anywhere;
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
+  font-weight: var(--familiar-tx-inline-code-weight);
   line-height: var(--familiar-tx-chip-line);
   vertical-align: baseline;
 }

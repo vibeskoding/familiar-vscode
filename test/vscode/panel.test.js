@@ -302,17 +302,16 @@ test('the router handles every message type of the protocol (a new inbound type 
   }
 });
 
-test('one label rule: a session opened from History keeps its tab title when the views redraw (no flip), and a rename follows', async () => {
+test('one label rule: a session opened from Switch Session keeps its tab title when the views redraw (no flip), and a rename follows', async () => {
   const rows = {
     projects: [{ sessionId: sid(10), title: 'ai title', lastActivity: NOW - MIN, cwd: DOCS }],
     sessions: [{ sessionId: sid(10), name: 'Docs sweep', kind: 'background', updatedAt: NOW - 2 * MIN, cwd: DOCS }],
   };
   const t = setup({ rows });
   try {
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => panel.got('history').some((m) => m.state === 'ready'), 'the list');
-    panel.send({ v: 1, type: 'history.choose', n: 0 });
+    await t.open(1);
+    const [entry] = await t.panels.sessions.historyList();
+    await t.panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd });
     await waitFor(() => t.all.length === 2, 'the chosen session');
     const opened = t.all[1];
     assert.equal(opened.title, 'Docs sweep');

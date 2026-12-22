@@ -45,7 +45,7 @@ Open in Familiar's own panel never says this: a session held by a terminal or an
 
 ## A session left Background
 
-Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row (blue bullet), and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
+Claude Code can stop a background session and resume it in a chat panel on its own. The row stays in Background as a chat-panel row, and the session is also under **Chat Panel** in Projects, in this window or in another one. If the move ended background agents or shell commands, Familiar says so once: `"<name>" is now open in the chat panel of this window; 2 background tasks it was running were stopped`.
 
 ## I removed a session from Background by mistake
 

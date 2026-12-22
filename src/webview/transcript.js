@@ -6,6 +6,7 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
+const { flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
@@ -30,6 +31,7 @@ const { safeUrl } = require('../core/panel-links');
 const { codeSizesFor } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
+const foldText = require('../core/chat-fold');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
 const { createSessionStates } = require('./session-states');
@@ -37,6 +39,16 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** Characters of a prompt that the pinned bar holds. */
+const PINNED_CHARS = 300;
+/** How long a bubble that is Sent waits for its transcript message before it goes by itself; a command may leave no message at all. */
+const SENT_HOLD_MS = 10000;
+const COMMAND_HOLD_MS = 1500;
+/** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
+const JUMP_MS = 1500;
+const HIT_HIGHLIGHT = 'familiar-hit';
+const PINNED_GAP = 8;
+const MAX_REVEAL_FRAMES = 120;
 /** How long the check of a successful copy stays before it fades out (the fade itself is the CSS token mo-dur-fade), and how long a failed copy shows its colour. */
 const CHECK_MS = 1200;
 const FADE_MS = 300;
@@ -58,6 +70,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+  let jumpTimer;
   let copy = FALLBACK_COPY;
   const t = (key, vars) => {
     const template = Object.prototype.hasOwnProperty.call(copy.strings, key) ? copy.strings[key] : key;
@@ -71,7 +84,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -109,6 +122,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let epoch = 0;
   let seq = 0;
   let list;
+  /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
+  let beforeFocus;
   let colourer;
   let diagrams;
   let digestCards;
@@ -126,7 +141,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     colourer = createColourer({ assets, nonce });
     diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
-    agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
+    agentSub = createAgentSub({ t, post, refresh: (index) => redraw(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
@@ -232,9 +247,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    const text = item.text.replace(/\s+/g, ' ').slice(0, 300);
+    const text = item.text.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
-      h('span', { class: 'pinned-text', 'aria-hidden': 'true', text }));
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(item.text.slice(0, PINNED_CHARS))));
     bar.addEventListener('click', () => {
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
@@ -242,7 +257,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
-    if (label.scrollHeight > label.clientHeight) {
+    if (label.scrollHeight > label.clientHeight || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
       bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
     }
@@ -293,7 +308,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function setOwnCompactions(uuids) {
     if (uuids.length === ui.ownCompactions.size && uuids.every((u) => ui.ownCompactions.has(u))) return;
     ui.ownCompactions = new Set(uuids);
-    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => list.refresh(Number(node.dataset.i)));
+    list.rows.querySelectorAll('.tx-item.compact').forEach((node) => redraw(Number(node.dataset.i)));
   }
 
   function renderCompacting() {
@@ -367,6 +382,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else tail.prepend(bubble);
   }
 
+  /** Draw item `index` again for a change the host made: the reader did nothing, so a view at the end stays there. */
+  function redraw(index) {
+    list.refresh(index, undefined, { host: true });
+  }
+
+  /** The pending removal of each bubble that is Sent and waits for its transcript message. */
+  const sentTimers = new Map();
+
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
 
@@ -396,7 +419,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }),
-        h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
+        h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'composer', 'data-report-code': 'send.failed', 'aria-label': REPORT.reportLabel }));
     }
   }
 
@@ -411,8 +434,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text, pics) {
     let bubble = ui.delivery.get(clientId);
-    if (state === 'sent' || state === 'gone') {
+    if (state === 'gone') {
       removeDelivery(clientId);
+      return;
+    }
+    // Sent is not the moment to go: the bubble stays, its line cleared, until the transcript message that replaces it is drawn (`settled`).
+    if (state === 'sent') {
+      if (!bubble) return;
+      bubble.dataset.state = state;
+      paintLine(bubble, clientId, state);
+      if (!sentTimers.has(clientId)) sentTimers.set(clientId, setTimeout(() => removeDelivery(clientId), /^\s*[/!]/.test(pendingText.get(clientId)) ? COMMAND_HOLD_MS : SENT_HOLD_MS));
       return;
     }
     const created = !bubble;
@@ -439,35 +470,139 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     });
   }
 
+  /** The items just given hold these waiting messages: they are drawn now and the bubbles go in the same task, so no frame shows both or neither. */
+  function settleDeliveries(ids) {
+    if (!Array.isArray(ids) || !ids.some((id) => ui.delivery.has(id))) return;
+    list.syncNow();
+    for (const id of ids) removeDelivery(id);
+    if (list.stick) list.scrollToEnd();
+  }
+
   /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
   function removeDelivery(clientId) {
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    clearTimeout(sentTimers.get(clientId));
+    sentTimers.delete(clientId);
     pendingPics.delete(clientId);
     pendingText.delete(clientId);
   }
 
-  /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
-  function reveal(index) {
+  /** The words of a search hit are marked inside the message with the CSS Custom Highlight API (no markup is added to the message), then released. */
+  function markTerms(node, terms) {
+    if (!terms.length || !window.CSS || !CSS.highlights || typeof Highlight !== 'function') return;
+    const words = foldText.words(terms.join(' '));
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const starts = [];
+    const nodes = [];
+    let all = '';
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      starts.push(all.length);
+      nodes.push(text);
+      all += text.nodeValue;
+    }
+    const at = (offset) => {
+      let lo = 0;
+      let hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= offset) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    };
+    const ranges = foldText.ranges(foldText.foldLoose(all), words).map(([start, end]) => {
+      const first = at(start);
+      const last = at(Math.max(start, end - 1));
+      const range = document.createRange();
+      range.setStart(nodes[first], start - starts[first]);
+      range.setEnd(nodes[last], end - starts[last]);
+      return range;
+    });
+    if (ranges.length) CSS.highlights.set(HIT_HIGHLIGHT, new Highlight(...ranges));
+  }
+
+  function clearJump() {
+    window.clearTimeout(jumpTimer);
+    if (window.CSS && CSS.highlights) CSS.highlights.delete(HIT_HIGHLIGHT);
+    for (const node of el.rows.querySelectorAll('.tx-flash')) node.classList.remove('tx-flash');
+  }
+
+  /** Scroll so that the top of `node` clears the pinned prompt bar (it floats over the top of the list), when the bar covers it. */
+  function clearPinned(node) {
+    if (el.pinned.hidden) return;
+    const covered = el.pinned.getBoundingClientRect().bottom - node.getBoundingClientRect().top;
+    if (covered > 0) el.scroller.scrollTop = Math.max(0, el.scroller.scrollTop - covered - PINNED_GAP);
+  }
+
+  /**
+   * Scroll to item `index` (the list asks the host for the window around it when it is not drawn yet), keep it clear of the pinned bar, flash it for
+   * JUMP_MS and mark the words of a search hit inside it. Waits for the item to arrive. A flash is a tint of its own under reduced motion (motion.css).
+   */
+  function reveal(index, terms = []) {
+    clearJump();
     list.scrollToIndex(index);
     let frames = 0;
     const flash = () => {
       const node = list.elementAt(index);
-      if (node && node.dataset.filled) {
-        node.classList.add('tx-flash');
-        node.addEventListener('animationend', () => node.classList.remove('tx-flash'), { once: true });
-      } else if ((frames += 1) < 60) {
-        requestAnimationFrame(flash);
+      if (!(node && node.dataset.filled)) {
+        if ((frames += 1) < MAX_REVEAL_FRAMES) requestAnimationFrame(flash);
+        return;
       }
+      clearPinned(node);
+      requestAnimationFrame(() => clearPinned(node));
+      node.classList.add('tx-flash');
+      markTerms(node, terms);
+      jumpTimer = window.setTimeout(clearJump, JUMP_MS);
     };
     requestAnimationFrame(flash);
   }
 
-  /** `shift` older items now stand before the ones on screen: the drawn pictures and the groups the reader opened keep their item. O(entries held). */
+  /** `shift` older items now stand before the ones on screen: the drawn pictures and what the reader opened keep their item. O(entries held). */
   function shiftItemState(shift) {
-    ui.pics = new Map([...ui.pics].map(([key, value]) => [key.replace(/^\d+/, (i) => String(Number(i) + shift)), value]));
-    for (const name of ['openGroups', 'closedGroups']) ui[name] = new Set([...ui[name]].map((i) => i + shift));
+    // A key is an item index, or text whose first number is one (`3:0` a row, `n3` a notice).
+    const moved = (key) => (typeof key === 'number' ? key + shift : key.replace(/\d+/, (i) => String(Number(i) + shift)));
+    ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
+    for (const state of [ui, beforeFocus]) {
+      if (!state) continue;
+      for (const name of ['openGroups', 'closedGroups', 'unfolded']) if (state[name]) refill(state[name], [...state[name]].map(moved));
+      refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
+    }
+  }
+
+  /** Put `entries` in place of the content of a Set or Map, which the Agents pane may hold a reference to. */
+  function refill(held, entries) {
+    held.clear();
+    for (const entry of entries) {
+      if (held instanceof Map) held.set(...entry);
+      else held.add(entry);
+    }
+  }
+
+  /**
+   * Focus view (FC-TRN-10): every tool-call group and row closes, each stays as its header line and opens on request. What was open or
+   * closed before is kept aside and comes back when it is turned off. Groups and rows are keyed by item index; the other keys of
+   * `openGroups` (notices, shell output, compaction summaries, system notes) are not tool calls and stay as they are. O(entries held).
+   */
+  function setFocus(on) {
+    if (on === ui.focus) return;
+    ui.focus = on;
+    const groups = [...ui.openGroups];
+    const others = groups.filter((key) => typeof key !== 'number');
+    if (on) {
+      beforeFocus = { openGroups: new Set(groups), closedGroups: new Set(ui.closedGroups), openRows: new Map(ui.openRows) };
+      refill(ui.openGroups, others);
+      ui.closedGroups.clear();
+      ui.openRows.clear();
+    } else {
+      const earlier = beforeFocus || { openGroups: new Set(), closedGroups: new Set(), openRows: new Map() };
+      refill(ui.openGroups, [...others, ...[...earlier.openGroups].filter((key) => typeof key === 'number')]);
+      refill(ui.closedGroups, earlier.closedGroups);
+      refill(ui.openRows, earlier.openRows);
+      beforeFocus = undefined;
+    }
+    list.refreshAll();
   }
 
   // ---------- messages from the host ----------
@@ -487,8 +622,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       epoch = msg.epoch;
       seq = 0;
       ui.full.clear();
-      if (history === undefined) ui.pics.clear();
-      else shiftItemState(history);
+      if (history === undefined) {
+        ui.pics.clear();
+        ui.unfolded.clear();
+      } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
       ui.limit.clear();
@@ -502,6 +639,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       let scroll = isObject(msg.scroll) ? msg.scroll : null;
       if (kept) scroll = kept.stick ? null : { anchor: kept.anchor + history, offset: kept.offset, stick: false };
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll });
+      settleDeliveries(msg.settled);
       renderWorking();
       todoHeader.set(msg.todos);
     },
@@ -521,6 +659,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       seq = msg.seq;
       ui.lastIndex = msg.n - 1;
       const stuck = list.append(msg);
+      settleDeliveries(msg.settled);
       showStatus(msg.n > 0 ? 'ready' : 'empty', msg.n);
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
@@ -532,7 +671,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const item = list.itemAt(msg.item);
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -547,6 +686,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
         }
       });
     },
+    // The picture of a waiting bubble that was drawn without one (after a reload, or for an item the host held); a bubble that is gone gets nothing.
+    'input.picture'(msg) {
+      if (typeof msg.mime !== 'string' || typeof msg.data !== 'string') return;
+      thumbnailOfBase64(msg.mime, msg.data).then((url) => {
+        const bubble = url && ui.delivery.get(msg.clientId);
+        if (!bubble) return;
+        pendingPics.set(msg.clientId, { ...pendingPics.get(msg.clientId), [msg.n]: url });
+        paintText(bubble, msg.clientId);
+      });
+    },
     'transcript.largePage'(msg) {
       if (msg.epoch !== epoch) return;
       const state = ui.large.get(msg.rec);
@@ -555,7 +704,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       state.next = msg.next;
       state.total = msg.total;
       state.waiting = false;
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -564,7 +713,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       fetched.rows.push(...msg.rows);
       fetched.next = msg.next;
       ui.more.set(msg.item, fetched);
-      list.refresh(msg.item);
+      redraw(msg.item);
     },
     'composer.session'(msg) {
       if (copy === FALLBACK_COPY) earlySession = msg;
@@ -574,9 +723,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (msg.epoch === epoch) showStatus(msg.status, list.n, msg.note);
     },
     'transcript.working'(msg) {
-      ui.working = isObject(msg.working) ? msg.working : null;
-      ui.live = msg.live === true;
-      list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      const working = isObject(msg.working) ? msg.working : null;
+      const live = msg.live === true;
+      // A new token count or start time changes the working line only: a group drawn again would fold what the reader unfolded.
+      const changed = live !== ui.live || Boolean(working) !== Boolean(ui.working) || Boolean(working && working.phase !== ui.working.phase);
+      ui.working = working;
+      ui.live = live;
+      if (changed) list.rows.querySelectorAll('.tx-item.group').forEach((node) => redraw(Number(node.dataset.i)));
       list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
@@ -587,7 +740,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       renderWorking();
     },
     'transcript.reveal'(msg) {
-      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item);
+      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item, Array.isArray(msg.terms) ? msg.terms.filter((term) => typeof term === 'string') : []);
     },
     'transcript.bookmarks'(msg) {
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);
@@ -636,7 +789,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const found = item && item.rows ? [...ui.groupRows(item).drawable].find((r) => (r.ri !== undefined ? r.ri : -1) === row) : undefined;
     if (!found) return;
     const key = `${index}:${row}`;
-    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
+    const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true && !ui.focus;
     ui.openRows.set(key, !open);
     list.refresh(index, { kind: 'row', row, open: !open });
   }
@@ -772,6 +925,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.askLarge(itemOf(target), rec, state.next);
     },
     'more-out': (target) => {
+      ui.unfolded.add(target.dataset.fold);
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
       list.schedule();
@@ -923,7 +1077,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
@@ -934,7 +1088,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     // The agent's own tool calls are drawn by the transcript's group renderer, as one synthetic item with an index no list item has.
     renderTools: (rows, index) => {
       ui.openGroups.add(index);
-      return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
+      return itemRenderer.render({ i: index, k: 'tools', aside: true, rows, parsed: rows.length, recs: rows.length });
     },
   });
   // The session menu of the header and the Manage Directory dialog.

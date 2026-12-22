@@ -19,7 +19,7 @@ In **Projects**, click **New Session** (the toolbar button is called "New Sessio
 
 ## 3. Close the tab
 
-Close the chat tab while it works. Within a few seconds (`familiar.pollSeconds`, default 5) the session appears under **Background** with a spinning blue bullet. It keeps working. With `familiar.continueOnClose` on (default), a step interrupted by closing the tab goes on.
+Close the chat tab while it works. Within a few seconds (`familiar.pollSeconds`, default 5) the session appears under **Background** with a turning orange arc. It keeps working. With `familiar.continueOnClose` on (default), a step interrupted by closing the tab goes on.
 
 ## 4. Come back
 
@@ -31,7 +31,7 @@ Run **Familiar: Search Sessions…** from the Command Palette and type two words
 
 ## 6. Organise
 
-In **Background**, click the new-group icon, name a group, then right-click a session and choose **Move to Group…**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
+In **Background**, click the new-group icon, name a group, then right-click a session and choose **Move to Group**. Right-click and choose **Archive** to move a session to **Archived**; **Unarchive** brings it back.
 
 ## 7. Delete and restore
 

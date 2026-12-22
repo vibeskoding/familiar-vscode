@@ -45,7 +45,7 @@ Familiar is an independent, unofficial extension. It is not affiliated with, end
 | 1 | 0-3 | Sidebar open, Projects shows two conversations | "Every session in one place" |
 | 2 | 3-8 | New Session, type a task that takes a while, it starts working | "Start a task" |
 | 3 | 8-12 | Close the chat tab | "Close the tab" |
-| 4 | 12-17 | Background shows the session with a spinning blue bullet; a yellow one needs input | "It keeps working" |
+| 4 | 12-17 | Background shows the session with a turning orange arc; a yellow one needs input | "It keeps working" |
 | 5 | 17-21 | Search: two words, results with sentences | "Find anything" |
 | 6 | 21-25 | Click the session, it returns to the chat panel | "Pick it up again" |
 

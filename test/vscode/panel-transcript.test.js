@@ -644,3 +644,23 @@ test('transcript.image: the host reads picture N of a prompt from the session fi
     t.cleanup();
   }
 });
+
+test('a message the panel is waiting for travels with the transcript that draws it: init and append name its bubble', async () => {
+  const t = setup();
+  try {
+    const { tr } = sample();
+    const file = writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    t.panels.composer.input.drawn = (_id, items) => items.filter((i) => i.k === 'user' && i.text === 'Question three').map(() => 'c1');
+    const more = new Transcript();
+    more.leaf = tr.leaf;
+    more.n = 100;
+    more.user('Question three');
+    fs.appendFileSync(file, more.text_());
+    await waitFor(() => panel.got('transcript.append').length, 'transcript.append');
+    assert.deepEqual(panel.got('transcript.append')[0].settled, ['c1']);
+  } finally {
+    t.cleanup();
+  }
+});

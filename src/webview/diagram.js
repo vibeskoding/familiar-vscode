@@ -112,7 +112,7 @@ function createDiagrams({ assets, nonce, t, post, resized = () => {}, body = doc
     const setStatus = (state, message) => {
       status.textContent = message || '';
       status.dataset.state = state || '';
-      if (state === 'error') status.append(h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'transcript', 'data-report-code': 'diagram.failed', 'aria-label': REPORT.reportLabel }));
+      if (state === 'error') status.append(h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'data-report-code': 'diagram.failed', 'aria-label': REPORT.reportLabel }));
     };
     const show = (url) => {
       const size = naturalSize(url);

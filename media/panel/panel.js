@@ -3,7 +3,8 @@
 // messages of src/core/panel-protocol.js; the version comes from the page (`data-protocol`). It never builds markup from a
 // message: every string reaches the page as text (textContent, title, aria-label), and a message of the wrong shape is ignored.
 (function panel() {
-  const api = acquireVsCodeApi();
+  // The boot script in the head takes the api first (panel-boot.js).
+  const api = window.familiarApi || acquireVsCodeApi();
   const PROTOCOL = Number(document.body.dataset.protocol);
   const byId = (id) => document.getElementById(id);
   const el = {
@@ -46,8 +47,51 @@
     sprite.append(symbol);
   }
 
+  // ---------- header popovers: one size and anchor rule ----------
+
+  /** The share of the panel's height a header popover may take; the rest scrolls inside it. */
+  const POP_HEIGHT_SHARE = 0.7;
+  /** The popovers placed so far (at most one per header button), so a resize places the open one again. */
+  const placed = new Map();
+
+  const token = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
+
+  /**
+   * The one rule of every popover under the header (History, Decisions, task list, approvals, session menu): right edge on its button, kept
+   * `pop-margin` inside the panel, never wider than the panel minus the margins, `pop-width` wide unless it keeps its content's width. O(1).
+   */
+  function position(pop) {
+    const { anchor, fit } = placed.get(pop);
+    const header = byId('header');
+    const head = header.getBoundingClientRect();
+    const box = byId('panel').getBoundingClientRect();
+    const at = (anchor && !anchor.hidden ? anchor : header).getBoundingClientRect();
+    const margin = token('pop-margin');
+    const room = Math.max(0, box.width - 2 * margin);
+    pop.style.left = '0px';
+    pop.style.maxWidth = `${room}px`;
+    if (fit !== 'content') pop.style.width = `${Math.min(token('pop-width'), room)}px`;
+    const width = pop.offsetWidth;
+    const right = Math.min(Math.max(at.right, box.left + margin + width), box.right - margin);
+    pop.style.left = `${right - width - head.left}px`;
+    pop.style.top = `${at.bottom - head.top + token('pop-gap')}px`;
+    pop.style.maxHeight = `${POP_HEIGHT_SHARE * box.height}px`;
+  }
+
+  /** Place the shown popover `pop` (a child of the header) under `anchor`; `fit: 'content'` keeps its own width (a menu of short rows). */
+  function placePopover(pop, anchor, fit) {
+    placed.set(pop, { anchor, fit });
+    position(pop);
+  }
+
+  function replace() {
+    for (const pop of placed.keys()) if (!pop.hidden) position(pop);
+  }
+  window.addEventListener('resize', replace);
+  window.addEventListener('familiar:layout', replace);
+
   // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
-  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon });
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon, placePopover });
 
   // The header and the dock float over the transcript; their measured heights are the transcript's paddings (--familiar-hdr-h, --familiar-cmp-h on the panel).
   // A ResizeObserver callback runs after layout and before paint, so a bar that grows or shrinks and the paddings that follow it land in one frame; the event

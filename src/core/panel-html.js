@@ -6,6 +6,7 @@ const { PROTOCOL_VERSION } = require('./panel-protocol');
 const { toCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
+const { bootCss, bootScript, bootMarkup } = require('./panel-boot');
 const cardCopy = require('./card-copy');
 const { cardHtml, copyBlock } = require('./card-html');
 const { composerHtml } = require('./composer-html');
@@ -107,29 +108,31 @@ function sessionMenu(t) {
 
 /** Manage Directory: a modal with the primary folder, the added ones and how to remove one. The page fills the list. */
 function dirsDialog(t) {
-  const data = ['primary', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
+  const data = ['primary', 'primary.tip', 'session', 'settings', 'none', 'loading'].map((name) => ` data-${name.replace('.', '-')}="${escapeHtml(t(`dirs.${name}`))}"`).join('');
   return `<div class="dirs-layer" id="dirs-layer" hidden>
     <div class="dirs-dialog" id="dirs-dialog" role="dialog" aria-modal="true" aria-labelledby="dirs-title" tabindex="-1"${data}>
       <div class="dirs-head"><h2 class="dirs-title" id="dirs-title">${escapeHtml(t('dirs.title'))}</h2>${iconButton({ id: 'dirs-close', icon: 'close', label: t('dirs.close') })}</div>
       <ul class="dirs-list" id="dirs-list" aria-live="polite"></ul>
       <p class="dirs-hint" id="dirs-hint">${escapeHtml(t('dirs.hint'))}</p>
       <div class="dirs-actions">
-        <button type="button" class="dirs-btn dirs-primary" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
-        <button type="button" class="dirs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
+        <button type="button" class="dgs-btn" id="dirs-terminal">${escapeHtml(t('smn.terminal'))}</button>
+        <button type="button" class="dgs-btn dgs-rec" id="dirs-add">${escapeHtml(t('smn.addDir'))}</button>
       </div>
     </div>
   </div>`;
 }
 
-/** The History popover: a search field, the list of sessions and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
+/** The History popover: a search field, the list of this chat's messages and one status line; the page fills the list, the strings with `{n}` or `{query}` are templates. */
 function historyPopover(t) {
-  const templates = { count: 'hist.count', 'count-one': 'hist.count.one', 'no-match': 'hist.noMatch', more: 'hist.more', 'show-more': 'hist.showMore', loading: 'hist.loading', empty: 'hist.empty', error: 'hist.error' };
+  const templates = {
+    count: 'hist.count', 'count-one': 'hist.count.one', 'count-more': 'hist.count.more', 'no-match': 'hist.noMatch', loading: 'hist.loading', searching: 'hist.searching',
+    empty: 'hist.empty', error: 'hist.error', you: 'hist.you', ai: 'hist.ai', pics: 'hist.pics', 'pics-n': 'hist.pics.n',
+  };
   const data = Object.entries(templates).map(([name, key]) => ` data-${name}="${escapeHtml(t(key))}"`).join('');
   return `<div class="history" id="history-pop" role="dialog" aria-label="${escapeHtml(t('hist.aria'))}" hidden${data}>
       <div class="history-search-row">${svg('search')}<input class="history-search" id="history-search" type="text" role="combobox" aria-expanded="true" aria-controls="history-list" aria-autocomplete="list" aria-label="${escapeHtml(t('hist.search'))}" placeholder="${escapeHtml(t('hist.search'))}" autocomplete="off" spellcheck="false"></div>
       <ul class="history-list" id="history-list" role="listbox" aria-label="${escapeHtml(t('hist.aria'))}"></ul>
       <p class="history-status" id="history-status" role="status"></p>
-      <button type="button" class="history-more" id="history-more" hidden>${escapeHtml(t('hist.showMore'))}</button>
     </div>`;
 }
 
@@ -139,7 +142,7 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript, reserveApprovals = false, starting = false }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
@@ -176,10 +179,14 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
 ${toCss()}</style>
+<style nonce="${nonce}">
+${bootCss()}</style>
+<script nonce="${nonce}">${bootScript(PROTOCOL_VERSION)}</script>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
 ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
+${bootMarkup({ aria: escapeHtml(t('st.loading.aria') || ''), line: escapeHtml(t(starting ? 'st.loading.starting' : 'st.loading') || ''), failed: escapeHtml(t('st.boot.failed') || ''), reload: escapeHtml(t('st.boot.reload') || '') })}
 <div class="panel" id="panel" role="region" data-pane="closed">
   <header class="header" id="header">
     <!-- Header order, left to right (owner, 2026-12-22): the session folder and its git tags (the title is not drawn: the tab shows the session name), context window text, task list, diff pill, approvals (ours), decisions (ours), bookmark, history, new chat, session menu. The vendor buttons are anchored to the right on a 30 pitch; a hidden button takes no room. -->
@@ -228,7 +235,7 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
 ${copyBlock(nonce, cardText)}
-<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
+<script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.recall ? `\n<script nonce="${nonce}" src="${composerUris.recall}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>
 `;

@@ -9,6 +9,7 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
+const { OpenCalls } = require('../core/open-calls');
 const { attachLaunch } = require('../core/attach-plan');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
@@ -66,19 +67,23 @@ class PanelInput {
       // Wide on POSIX (attach-plan): the terminal cannot shrink another client, so it may stay while a turn runs and Stop is then immediate.
       keepWhileWorking: platform !== 'win32',
       probe: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }),
-      agentRow: (sessionId) => this.agentRow(sessionId),
+      // `fresh` marks the read that guards a write; it must reach the listing.
+      agentRow: (sessionId, options) => this.agentRow(sessionId, { fresh: Boolean(options && options.fresh) }),
       checkText: async (sessionId, text) => this.checkText(sessionId, text),
       onDelivery,
       onStep,
     });
+    const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
+    this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,
       enabled: () => this.keyAnswers(),
       needs: (sessionId) => this.needs(sessionId),
       cliVersion,
+      open: this.openCalls,
     });
-    this.answers = { gateway: this.gateway, records: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), enabled: () => this.keyAnswers() };
+    this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId) };
   }
 
   /** The setting `familiar.cards.keyAnswers` (a user setting only: its scope is `machine`, so a workspace cannot turn it on). */
@@ -107,9 +112,9 @@ class PanelInput {
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
-  async agentRow(sessionId, { maxAgeMs = 0 } = {}) {
+  async agentRow(sessionId, { maxAgeMs = 0, fresh = false } = {}) {
     // Typing needs no process marks: the light listing skips the process snapshot (a PowerShell query on Windows).
-    const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs }) : this.agents.list({ maxAgeMs }));
+    const rows = await (typeof this.agents.listLight === 'function' ? this.agents.listLight({ maxAgeMs, fresh }) : this.agents.list({ maxAgeMs }));
     const mine = rows.filter((r) => r.sessionId === sessionId && r.kind === 'background' && ids.isJobId(r.id));
     const row = mine.find((r) => r.pid) || mine.find((r) => model.isRunningJob(r));
     if (!row) return undefined;
@@ -133,10 +138,14 @@ class PanelInput {
   }
 
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
-  async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
+  async locate(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
     const row = await this.agentRow(sessionId, { maxAgeMs });
     // A session can work in another folder than the one it was started in (`/cd`, a worktree): the file is then found by its id.
-    const file = await locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
+    return locateTranscript(sessionId, { configDir: this.configDir, hint: (row && row.cwd) || cwd });
+  }
+
+  async records(sessionId, options) {
+    const file = await this.locate(sessionId, options);
     if (!file) return [];
     try {
       return await this.tailOf(file).read();
@@ -168,6 +177,10 @@ class PanelInput {
     // These commands change the list of commands: read it again next time.
     if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
     return result;
+  }
+
+  drawn(sessionId, items) {
+    return this.channel.drawn(sessionId, items);
   }
 
   adopt(sessionId, clientId, text, sentAt) {

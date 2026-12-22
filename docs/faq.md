@@ -15,7 +15,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Why does a banner say the chat is open in the Claude Code panel?** That panel already runs the session, and a second process on one conversation would fork it, so Familiar only reads it. **Continue here** (a tab of this window) closes the tab and continues the session in the background; for another window, close the chat there.
 
-**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, whatever its folder, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory…** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
+**How do I open a session of another folder?** Click it: it opens in a Familiar panel tab of this window, whatever its folder, with no question and no new window. Its tab names the folder when it is outside the folders open here. **Move to This Project** and **Change Directory** (and dragging session rows onto a folder) are separate commands that only move a session, using Claude Code's own `/cd`, which keeps the session id.
 
 **Where did Send to Background go?** It is off by default: turn on `familiar.officialPanel.enabled` for Send to Background, Retry in Chat Panel and the hand-off to the Claude Code panel (including keeping a session in Background when its Claude Code chat tab closes).
 
@@ -31,7 +31,7 @@ No. It is independent and unofficial. See the disclaimer in the [index](index.md
 
 **Does it work in virtual workspaces?** No.
 
-**Why is a bullet orange or purple?** In the Chat Panel group and in Search, the session's folder is not open in this window (orange), or contains this window's folder (purple). Background and Archived show the state colour only.
+**What do the bullet colours and shapes mean?** The colour is the status and the shape says where the session's folder lies and whether it was forked: see the [bullet legend](guide.md#bullet-legend).
 
 **Why is search missing a session?** Search covers the saved conversations of your open folders plus agent-view sessions, and matches titles, your prompts and the assistant's replies, not tool output. See also [search memory](troubleshooting.md#search-uses-too-much-memory).
 

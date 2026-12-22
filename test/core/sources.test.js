@@ -468,3 +468,39 @@ test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and l
   fail = false;
   assert.deepEqual(await src.listLight({ maxAgeMs: 5000 }), []);
 });
+
+test('a row of a forked conversation carries forkedFrom from the head of its transcript; others and empty chats do not', async () => {
+  const configDir = h.tempDir('forks-');
+  const cwd = path.join(configDir, 'work');
+  const [parent, child, plain] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+  const dir = path.join(configDir, 'projects', model.encodeProjectDir(cwd));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${child}.jsonl`), `${JSON.stringify({ type: 'attachment', forkedFrom: { sessionId: parent } })}\n`);
+  fs.writeFileSync(path.join(dir, `${plain}.jsonl`), `${JSON.stringify({ type: 'user', uuid: plain })}\n`);
+  const source = new sources.AgentsSource(() => 'claude', { configDir });
+  const row = (sessionId) => source.withForks({ sessionId, cwd });
+  assert.deepEqual((await row(child)).forkedFrom, [parent]);
+  assert.deepEqual((await row(child)).forkedFrom, [parent], 'kept');
+  assert.equal('forkedFrom' in (await row(plain)), false);
+  assert.equal('forkedFrom' in (await row(parent)), false, 'no transcript');
+  source.forgetForksNotIn([{ sessionId: plain }]);
+  assert.deepEqual([...source.forks.keys()], [plain]);
+});
+
+test('security: a fresh light listing waits out a run already in flight and reads again; other callers share a run', async () => {
+  const pending = [];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf([]), runner: () => new Promise((resolve) => pending.push(resolve)) });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const row = (state) => JSON.stringify([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state }]);
+  const older = src.listLight();
+  const fresh = [src.listLight({ fresh: true }), src.listLight({ fresh: true })];
+  const shared = src.listLight();
+  await tick();
+  assert.equal(pending.length, 1);
+  pending[0](row('working'));
+  await tick();
+  assert.equal(pending.length, 2, 'one new run for both fresh reads');
+  pending[1](row('blocked'));
+  assert.deepEqual([(await older)[0].state, (await shared)[0].state], ['working', 'working']);
+  assert.deepEqual((await Promise.all(fresh)).map((rows) => rows[0].state), ['blocked', 'blocked']);
+});

@@ -55,7 +55,7 @@ test('buildHooks: relative folders and a missing or malformed key are refused, a
   assert.throws(() => settings.buildHooks({ spoolDir: 'rel', hookDir: HOOKS, publicKey: KEY }), /absolute/);
   assert.throws(() => settings.buildHooks({ spoolDir: SPOOL, hookDir: 'rel', publicKey: KEY }), /absolute/);
   for (const publicKey of [undefined, '', 'short', `${KEY}!`]) assert.throws(() => settings.buildHooks({ spoolDir: SPOOL, hookDir: HOOKS, publicKey }), /public key/, String(publicKey));
-  const built = settings.buildHooks({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, waitSeconds: 5 });
+  const built = settings.buildHooks({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, waitSeconds: 5, platform: 'linux' });
   assert.equal(built.PermissionRequest[0].hooks[0].timeout, 20);
   assert.ok(built.PermissionRequest[0].hooks[0].args.includes('5'));
 });
@@ -76,7 +76,7 @@ test('isOurs: recognises a group that runs one of the hook files, and nothing el
 
 test('writeSettingsFile: writes valid JSON with mode 0600 under the key, and refuses a key that could leave the folder', async () => {
   const dir = path.join(h.tempDir('test-settings-'), 'settings');
-  const file = await settings.writeSettingsFile({ dir, key: 'draft_1-a', spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY });
+  const file = await settings.writeSettingsFile({ dir, key: 'draft_1-a', spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform: 'linux' });
   assert.equal(file, path.join(dir, 'draft_1-a.json'));
   assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PermissionRequest[0].hooks[0].args.includes(SPOOL));
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);

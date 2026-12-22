@@ -13,7 +13,8 @@ const SCAN_CHARS = 2000;
 const ELLIPSIS = '\u2026';
 const LINE_START = /^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d{1,9}[.)]\s+)+/;
 const FENCE = /^\s*(?:```|~~~)/;
-const RULE = /^\s*(?:[-*_]\s*){3,}$|^\s*\|?[\s:|-]+\|?\s*$/;
+// A rule line or a table divider. One class in the second branch: overlapping runs of blanks backtrack cubically on a long blank line.
+const RULE = /^\s*(?:[-*_]\s*){3,}$|^[\s:|-]+$/;
 const MARKS = [
   [/!?\[([^\]]*)\]\([^)]*\)/g, '$1'],
   [/`+/g, ''],

@@ -5,6 +5,7 @@
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
+const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
@@ -116,7 +117,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = viewText(String(text));
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return messageImages.segments(shown, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)]));
+    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
@@ -138,11 +139,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
 
   /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
   function textParts(text, item, used) {
-    return messageImages.segments(text, item.images || 0).flatMap((part) => {
+    return quoteNodes(text, (piece) => messageImages.segments(piece, item.images || 0).flatMap((part) => {
       if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
       return [attachChip(item, part.image, true)];
-    });
+    }));
   }
 
   function user(item) {
@@ -227,10 +228,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const full = ui.full.has(key);
     const out = full ? ui.full.get(key) : text;
     const lines = out.split('\n');
-    const long = lines.length > OUTPUT_LINES;
+    const long = lines.length > OUTPUT_LINES && !ui.unfolded.has(key);
     return [
       h('pre', { class: `out code-text${part === 'err' ? ' err' : ''}${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': key, text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': part, 'data-row': String(index), text: t('tool.full') }) : undefined,
     ];
   }
@@ -307,8 +308,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
 
-  /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
-  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
+  /** Focus view closes every default of the transcript; `aside` marks a group drawn elsewhere (the Agents pane), which it leaves alone. */
+  const collapsing = (item) => ui.focus && !item.aside;
+
+  /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30), closed in focus view. */
+  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true && !collapsing(item));
 
   function row(item, r, index) {
     if (r.kind === 'think') {
@@ -387,7 +391,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const isRunning = live > 0;
     const sum = summarize(rows, t);
     // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
-    const open = ui.openGroups.has(item.i) || (isRunning && !ui.closedGroups.has(item.i));
+    const open = ui.openGroups.has(item.i) || (isRunning && !collapsing(item) && !ui.closedGroups.has(item.i));
     const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
@@ -424,14 +428,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const body = full ? ui.full.get(key) : text;
     if (!body) return undefined;
     const lineTotal = body.replace(/\n$/, '').split('\n').length;
-    const long = lineTotal > OUTPUT_LINES;
+    const long = lineTotal > OUTPUT_LINES && !ui.unfolded.has(`s${key}`);
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
     const open = ui.openGroups.has(`s${key}`);
     const label = t(labelKey);
     const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
     return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
-      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', 'data-fold': `s${key}`, text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
       cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined,
     ] : []));
   }
@@ -530,7 +534,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     else if (item.k === 'notice') el = notice(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
     else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined,
-      h('button', { type: 'button', class: 'link-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
+      h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));

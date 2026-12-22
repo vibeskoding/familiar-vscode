@@ -90,6 +90,7 @@ The `claude` CLI sends session content to Anthropic or your configured provider 
 ## Learn more
 
 - [Guide](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/guide.md): every view, button, command, setting and limit
+- [Session status icons](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/status-icons.md): what each bullet colour and shape means
 - [Getting started](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/getting-started.md): a 10-minute tutorial
 - [FAQ](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/faq.md), [troubleshooting](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/troubleshooting.md) and [known issues](https://github.com/vibeskoding/familiar-vscode/blob/main/docs/known-issues.md)
 - [Changelog](CHANGELOG.md)

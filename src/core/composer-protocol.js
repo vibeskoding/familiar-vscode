@@ -104,7 +104,11 @@ const OUTBOUND = Object.freeze({
   'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: MAX_NAME_CHARS } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.
   'composer.thumb': { id: { string: MAX_ID_CHARS }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  // The picture behind `[Image #n]` of a waiting bubble, for a page that does not hold its thumbnail (a reload, an item the host held).
+  'input.picture': { clientId: { string: MAX_CLIENT_ID_CHARS }, n: { int: [0, 1e9] }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
+  // The outcome of one `composer.cacheTtl`: the lifetime asked for and whether the settings file holds it now; the reason of a failure is the notice that came before.
+  'composer.cacheTtlResult': { ttl: { enum: ['5m', '1h'] }, ok: 'boolean', text: { string: MAX_NOTICE_CHARS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.

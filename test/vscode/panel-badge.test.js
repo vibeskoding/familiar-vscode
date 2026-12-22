@@ -7,10 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const { setup, sid, DOCS } = require('./panel-fixture');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { Transcript } = require('../core/transcript-fixture');
 const hook = require('../../src/core/hook-protocol');
 const { waitingNeed, DOT } = require('../../src/vscode/panel-badge');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -84,7 +87,7 @@ test('a rename while the badge shows keeps the marker around the new title', asy
   }
 });
 
-test('an open card badges the tab, and resolving it clears the badge; a waiting session keeps it until both are gone', async () => {
+hookTest('an open card badges the tab, and resolving it clears the badge; a waiting session keeps it until both are gone', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;
@@ -190,11 +193,9 @@ test('a restored tab of a session that does not wait shows the plain mark', asyn
 
 // ---- the icons ----
 
-const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
-const needsInput = manifest.contributes.colors.find((c) => c.id === 'familiar.needsInput').defaults;
 
-for (const [name, mascot, dot] of [['dark', '#FF9A1F', needsInput.dark], ['light', '#E86A00', needsInput.light]]) {
-  test(`chat-panel-needs-${name}.svg: small, valid, no script or reference, mascot ${mascot}, dot ${dot} (familiar.needsInput)`, () => {
+for (const [name, mascot, dot] of [['dark', '#FF9A1F', '#3794FF'], ['light', '#E86A00', '#005FB8']]) {
+  test(`chat-panel-needs-${name}.svg: small, valid, no script or reference, mascot ${mascot}, blue dot ${dot}`, () => {
     const svg = fs.readFileSync(media(`chat-panel-needs-${name}.svg`), 'utf8');
     assert.ok(Buffer.byteLength(svg) < 1024, `${Buffer.byteLength(svg)} bytes`);
     assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24" width="16" height="16">[\s\S]*<\/svg>\n?$/);
@@ -206,6 +207,13 @@ for (const [name, mascot, dot] of [['dark', '#FF9A1F', needsInput.dark], ['light
     const plain = fs.readFileSync(media(`chat-panel-${name}.svg`), 'utf8');
     assert.equal(svg.match(/ d="([^"]+)"/)[1], plain.match(/ d="([^"]+)"/)[1]);
     assert.doesNotMatch(svg, /D97757/i);
+    // The dot's centre is at 5 o'clock (150 degrees clockwise from 12), the dot lies inside the view box, and a gap is cut around it.
+    const circles = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)" fill="(#[0-9A-Fa-f]+)"/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), r: Number(m[3]), fill: m[4] }));
+    const [gap, mark] = circles;
+    assert.ok(Math.abs((Math.atan2(mark.x - 12, 12 - mark.y) * 180) / Math.PI - 150) < 1, `${mark.x},${mark.y}`);
+    assert.ok(mark.x + mark.r <= 24 && mark.y + mark.r <= 24, 'not clipped');
+    assert.deepEqual([gap.x, gap.y, gap.fill], [mark.x, mark.y, '#000']);
+    assert.ok(gap.r - mark.r >= 1, 'the gap is at least two thirds of a pixel at 16 px');
   });
 }
 
@@ -213,7 +221,7 @@ for (const [name, mascot, dot] of [['dark', '#FF9A1F', needsInput.dark], ['light
 
 const buttonState = (panel) => panel.got('card.approvals').at(-1).state;
 
-test('the header approvals button and the tab badge read one rule: pending means badged, in every state of a session', async () => {
+hookTest('the header approvals button and the tab badge read one rule: pending means badged, in every state of a session', async () => {
   const t = setup();
   try {
     await t.panels.cards.ready;

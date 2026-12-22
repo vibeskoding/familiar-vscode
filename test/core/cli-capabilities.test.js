@@ -16,6 +16,9 @@ const { tempDir, cleanup } = require('./helpers');
 /** The shared temporary folder: only read here (to show nothing is made in it), never written; folders of these tests come from tempDir. */
 const { tmpdir: sharedTemp } = os;
 
+const POSIX = process.platform !== 'win32';
+/** An absolute program path on the machine running the test; no program is ever started (the spawner is a fake). */
+const CLAUDE = path.resolve('fake-bin', 'claude');
 test.after(cleanup);
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'cli-capabilities');
@@ -208,10 +211,10 @@ test('discover: runs inert in the extension\'s private folder (not the shared te
     healthy(real)(request, reply);
   });
   const early = [];
-  const snapshot = await caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner, clock: () => 7, onInitial: (s) => early.push(s) });
+  const snapshot = await caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner, clock: () => 7, onInitial: (s) => early.push(s) });
   assert.equal(cli.record.spawns.length, 1);
   const { command, args, options } = cli.record.spawns[0];
-  assert.equal(command, 'claude');
+  assert.equal(command, CLAUDE);
   assert.equal(options.cwd, dir, 'the folder the service passed');
   assert.notEqual(options.cwd, sharedTemp());
   assert.equal(path.dirname(options.cwd).startsWith(sharedTemp()) && path.resolve(options.cwd) === sharedTemp(), false);
@@ -225,7 +228,19 @@ test('discover: runs inert in the extension\'s private folder (not the shared te
   assert.deepEqual(snapshot.probes.filter((p) => p.ok).map((p) => p.id).sort(), ['claude-opus-5-6', 'claude-sonnet-5-6'], 'the candidates the CLI confirmed');
   assert.deepEqual(cli.record.killed, ['SIGTERM'], 'the process is stopped');
   assert.deepEqual(fs.readdirSync(dir), [], 'the folder stays empty: nothing a run wrote is left');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'created private, never opened up');
+  if (POSIX) assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'created private, never opened up');
+});
+
+test('discover: only an absolute program path is started; a bare or relative name starts nothing and touches no folder', async () => {
+  const { dir, home } = storageOf('relative');
+  const cli = fakeCli(healthy(fixture('real-cli-2.1.348')));
+  for (const claudePath of [undefined, '', 'claude', 'claude.exe', './claude', '.\\claude.exe', 'bin/claude']) {
+    await assert.rejects(caps.discover({ claudePath, cwd: dir, home, spawner: cli.spawner }), { code: 'EPROGRAM' }, String(claudePath));
+  }
+  assert.equal(cli.record.spawns.length, 0);
+  assert.equal(fs.existsSync(dir), false, 'the discovery folder was not even created');
+  await caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner });
+  assert.equal(cli.record.spawns.length, 1, 'the absolute path is started');
 });
 
 test('discover: a planted .claude, CLAUDE.md or .mcp.json in the folder stops the run before the CLI is started; nothing is repaired or deleted', async () => {
@@ -234,7 +249,7 @@ test('discover: a planted .claude, CLAUDE.md or .mcp.json in the folder stops th
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(dir, name), 'planted');
     const cli = fakeCli(() => undefined);
-    await assert.rejects(caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner }), { code: 'EPLANTED' }, name);
+    await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner }), { code: 'EPLANTED' }, name);
     assert.equal(cli.record.spawns.length, 0, `${name}: the CLI never ran`);
     assert.equal(fs.readFileSync(path.join(dir, name), 'utf8'), 'planted', `${name}: left as found`);
   }
@@ -245,34 +260,37 @@ test('discover: a planted .claude in /tmp (the shared folder) has no effect, bec
   const had = fs.existsSync(planted);
   const { dir, home } = storageOf('tmp');
   const cli = fakeCli(healthy(fixture('real-cli-2.1.348')));
-  await caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner });
+  await caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner });
   assert.equal(path.resolve(cli.record.spawns[0].options.cwd) === path.resolve(sharedTemp()), false);
   assert.equal(fs.existsSync(planted), had, 'nothing was created in the shared folder either');
 });
 
 test('discover: a folder that is a link, open to others or not ours is refused and not repaired; a parent that holds a .claude others can write is refused', async () => {
-  const open = storageOf('open');
-  fs.mkdirSync(open.dir, { recursive: true });
-  fs.chmodSync(open.dir, 0o755);
   const cli = fakeCli(() => undefined);
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: open.dir, home: open.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
-  assert.equal(fs.statSync(open.dir).mode & 0o777, 0o755, 'not repaired silently');
+  // Windows has no permission bits: the "open to others" rules exist on POSIX only, the link rule on every platform.
+  if (POSIX) {
+    const open = storageOf('open');
+    fs.mkdirSync(open.dir, { recursive: true });
+    fs.chmodSync(open.dir, 0o755);
+    await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: open.dir, home: open.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
+    assert.equal(fs.statSync(open.dir).mode & 0o777, 0o755, 'not repaired silently');
+  }
 
   const link = storageOf('link');
   const target = path.join(link.base, 'elsewhere');
   fs.mkdirSync(target, { mode: 0o700 });
   fs.mkdirSync(path.dirname(link.dir), { recursive: true });
   fs.symlinkSync(target, link.dir);
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: link.dir, home: link.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
+  await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: link.dir, home: link.home, spawner: cli.spawner }), { code: 'EPRIVATE' });
 
   const parent = storageOf('parent');
   fs.mkdirSync(path.join(parent.base, 'globalStorage', '.claude'), { recursive: true });
   fs.chmodSync(path.join(parent.base, 'globalStorage', '.claude'), 0o777);
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: parent.dir, home: parent.home, spawner: cli.spawner }), { code: 'EPARENT' });
+  if (POSIX) await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: parent.dir, home: parent.home, spawner: cli.spawner }), { code: 'EPARENT' });
   fs.chmodSync(path.join(parent.base, 'globalStorage', '.claude'), 0o700);
-  await caps.discover({ claudePath: 'claude', cwd: parent.dir, home: parent.home, spawner: fakeCli(healthy(fixture('real-cli-2.1.348'))).spawner });
+  await caps.discover({ claudePath: CLAUDE, cwd: parent.dir, home: parent.home, spawner: fakeCli(healthy(fixture('real-cli-2.1.348'))).spawner });
 
-  for (const bad of [undefined, '', 'relative/dir']) await assert.rejects(caps.discover({ claudePath: 'claude', cwd: bad, spawner: cli.spawner }), { code: 'EPRIVATE' }, `no default folder: ${bad}`);
+  for (const bad of [undefined, '', 'relative/dir']) await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: bad, spawner: cli.spawner }), { code: 'EPRIVATE' }, `no default folder: ${bad}`);
   assert.equal(cli.record.spawns.length, 0);
 });
 
@@ -287,7 +305,7 @@ test('discover: no answer in time fails and stops the process; an answer with no
       fs.writeFileSync(path.join(options.cwd, 'leftover'), 'x');
       script(request, reply);
     });
-    await assert.rejects(caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner, timeoutMs: 80 }), { code }, name);
+    await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner, timeoutMs: 80 }), { code }, name);
     assert.deepEqual(cli.record.killed, ['SIGTERM'], `${name}: stopped`);
     assert.deepEqual(fs.readdirSync(dir), [], `${name}: folder empty`);
   }
@@ -297,8 +315,8 @@ test('discover: no answer in time fails and stops the process; an answer with no
     setImmediate(() => child.emit('close'));
     return child;
   };
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: ends(fakeCli(() => undefined).spawner), timeoutMs: 500 }), { code: 'EEND' });
-  await assert.rejects(caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: () => { throw Object.assign(new Error('no such program'), { code: 'ENOENT' }); } }), { code: 'ENOENT' });
+  await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: ends(fakeCli(() => undefined).spawner), timeoutMs: 500 }), { code: 'EEND' });
+  await assert.rejects(caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: () => { throw Object.assign(new Error('no such program'), { code: 'ENOENT' }); } }), { code: 'ENOENT' });
 });
 
 test('discover: probes that run out of time keep what was answered, and the answers that decide nothing (no credentials) are left out', async () => {
@@ -313,7 +331,7 @@ test('discover: probes that run out of time keep what was answered, and the answ
     if (asked === 3) return reply(request.request_id, 'error', 'API error: 503 The model x is not available on any Claude account');
     return undefined;
   });
-  const snapshot = await caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner, probeMs: 80 });
+  const snapshot = await caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner, probeMs: 80 });
   assert.equal(snapshot.probes.length, 2, 'one yes and one no; the unanswered ones and the one that decided nothing are absent');
   assert.deepEqual(snapshot.probes.map((p) => p.ok), [true, false]);
 });
@@ -447,7 +465,7 @@ test('a real run leaves nothing behind: no file in the folder, none in the share
   const before = fs.readdirSync(sharedTemp()).sort();
   const { dir, home } = storageOf('clean');
   const cli = fakeCli(healthy(fixture('real-cli-2.1.348')));
-  await caps.discover({ claudePath: 'claude', cwd: dir, home, spawner: cli.spawner });
+  await caps.discover({ claudePath: CLAUDE, cwd: dir, home, spawner: cli.spawner });
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.deepEqual(fs.readdirSync(sharedTemp()).sort().filter((n) => !before.includes(n) && n.startsWith('familiar-cap')), [], 'no familiar-cap folder in /tmp');
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'cli-capabilities.js'), 'utf8');

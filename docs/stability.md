@@ -17,7 +17,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 
 | Area | Command ids |
 |---|---|
-| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
+| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.switchSession`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
 | Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder`, `familiar.addDirectory`, `familiar.manageDirectory` |
 | Sessions: lifecycle | `familiar.stop`, `familiar.kill`, `familiar.respawn`, `familiar.remove`, `familiar.archive`, `familiar.unarchive` |
 | Sessions: trash | `familiar.deletePermanently`, `familiar.restoreDeleted` |
@@ -77,9 +77,9 @@ Override them with `workbench.colorCustomizations`.
 
 | Id | Used for |
 |---|---|
-| `familiar.otherFolder` | The bullet of a session whose folder is not open in this window and does not overlap it (Chat Panel group and Search) |
-| `familiar.needsInput` | The bullet of a session that waits for your input |
-| `familiar.failed` | The bullet of a session that stopped or failed |
+| `familiar.otherFolder` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
+| `familiar.needsInput` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
+| `familiar.failed` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
 
 ### Context keys
 

@@ -38,7 +38,7 @@ class AttachmentSet {
 
   /** Add an absolute file `file`; returns `{ id, kind, name }`, or `{ error: 'many' | 'bad' }`. */
   add(file, { kind = kindOf(file), name = nameOf(file), own = false } = {}) {
-    if (!ids.isAbsolutePath(file) || /[\u0000-\u001f\u007f-\u009f]/.test(file)) return { error: 'bad' };
+    if (!ids.isAbsolutePath(file) || /[\u0000-\u001f\u007f-\u009f]/.test(file) || logic.carriesMention(file)) return { error: 'bad' };
     const id = crypto.randomBytes(ID_BYTES).toString('hex');
     this.items.set(id, { kind, name, path: file, own });
     return { id, kind, name };
@@ -74,7 +74,7 @@ class AttachmentSet {
   }
 }
 
-/** The message text with the attached files named below it, one mention per line (`@path`, quoted when it has a space or an @). A path with a control character cannot get here (`add` refuses it). */
+/** The message text with the attached files named below it, one mention per line (`@path`, quoted when it has a space or an @). A path with a control character or a second mention in it cannot get here (`add` refuses it). */
 function withMentions(text, files) {
   return files.length ? `${text}${text.endsWith('\n') || !text ? '' : '\n'}${files.map(logic.mentionToken).join('\n')}` : text;
 }

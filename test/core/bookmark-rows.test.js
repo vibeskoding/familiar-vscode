@@ -125,3 +125,10 @@ test('Refs: the names of bookmarks that left the list are not kept without bound
   assert.ok(refs.byKey.size <= 1001, `kept ${refs.byKey.size}`);
   assert.equal(refs.byRef.size, 1);
 });
+
+test('security: a long blank line is read in linear time and rule lines stay rules', () => {
+  const started = performance.now();
+  assert.equal(rows.firstLine(`${' '.repeat(1999)}x`), 'x');
+  assert.ok(performance.now() - started < 50, `${Math.round(performance.now() - started)} ms`);
+  for (const rule of ['---', '|---|---|', '  | :-- | --: |  ', '* * *']) assert.equal(rows.firstLine(`${rule}\nafter`), 'after', rule);
+});

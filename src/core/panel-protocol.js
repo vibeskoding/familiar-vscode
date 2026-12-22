@@ -100,17 +100,33 @@ const CONTROLS = Object.freeze({
 });
 /** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
 const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete', 'compact']);
-const DIR_ROW = Object.freeze({ path: { string: 32767 }, source: { enum: ['session', 'settings'] } });
+// `short` is the path as it is shown (`~/...` under the home folder); `path` stays the whole one.
+const DIR_ROW = Object.freeze({ path: { string: 32767 }, short: { optional: { string: 32767 } }, source: { enum: ['session', 'settings'] } });
 
-/** The popover of History: what the host sends per row. The list is drawn in pages of HISTORY_PAGE_ROWS, the newest first, and "Show more" asks for the next page; nothing is left out (FC-CGP-06). */
-const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
+/**
+ * The popover of History lists the messages of this chat. States: `loading` (the first answer is on its way), `searching` (a partial list while the host
+ * reads on), `ready`, `error`. `mode` is `recent` (the user's own messages, newest first) or `search`. A row is `{ n, i, role, label, marks, lead, trail,
+ * pics, time, tip }`: `i` the entry it jumps to, `label` the first line or the snippet, `marks` the `[start, end)` ranges of the matched words in `label`,
+ * `lead` and `trail` whether the snippet leaves text out. The list is drawn in pages of HISTORY_PAGE_ROWS, the newest first; the page asks for more when
+ * its end is scrolled into view and nothing is left out (FC-CGP-06).
+ */
+const HISTORY_STATES = Object.freeze(['loading', 'searching', 'ready', 'error']);
+const HISTORY_MODES = Object.freeze(['recent', 'search']);
 const HISTORY_PAGE_ROWS = 100;
 const HISTORY_MAX_N = 1000000;
+const MAX_MARKS = 200;
 const HISTORY_ROW = Object.freeze({
-  n: { int: [0, HISTORY_MAX_N] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
+  n: { int: [0, HISTORY_MAX_N] }, i: { int: [0, 10000000] }, role: { enum: ['you', 'ai'] }, label: { string: 1000 },
+  marks: { array: { array: { int: [0, 1000] }, max: 2 }, max: MAX_MARKS }, lead: 'boolean', trail: 'boolean', pics: { int: [0, 100000] }, time: { string: 16 }, tip: { string: 40 },
 });
+/** Up-arrow recall: a page of the user's earlier messages (text only, newest first) the host sends on request, and the changed tail it sends live. */
+const RECALL_MAX = 10000000;
+const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string: 67108864 } });
+const RECALL_PAGE_MAX = 500;
 
 // ---- E3 ----
+/** The ids of the waiting bubbles the items of a transcript message replace. */
+const SETTLED = { array: { string: 64 }, max: 1000 };
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
@@ -153,7 +169,8 @@ const INBOUND = Object.freeze({
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
   'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },
-  'history.choose': { n: { int: [0, HISTORY_MAX_N] } },
+  'history.choose': { i: { int: [0, 10000000] } },
+  'recall.want': { below: { nullable: { int: [0, RECALL_MAX] } }, count: { int: [0, RECALL_PAGE_MAX] } },
   'history.close': {},
   'addDir.pick': {},
   // The session menu: the page names an item, never an id or a path.
@@ -192,6 +209,8 @@ const INBOUND = Object.freeze({
   'session.goSessions': {},
   // Retry of the one error a load or a start shows.
   'transcript.retry': {},
+  // Reload panel on the page that could not load its files (panel-boot.js).
+  'panel.reload': {},
   'session.takeover': {},
   'session.showTab': {},
   // ---- Report Issue ----
@@ -227,7 +246,7 @@ const OUTBOUND = Object.freeze({
   'menu.copied': {},
   // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
   'dirs.show': {},
-  dirs: { primary: { nullable: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
+  dirs: { primary: { nullable: { string: 32767 } }, primaryShort: { optional: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
   // ---- E3 ----
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
@@ -235,11 +254,12 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
+    settled: { optional: SETTLED },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
-    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
+    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
   },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
@@ -249,12 +269,16 @@ const OUTBOUND = Object.freeze({
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
   'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
-  'transcript.reveal': { ...ITEM },
+  'transcript.reveal': { ...ITEM, terms: { optional: { array: { string: 400 }, max: 50 } } },
   'transcript.copied': { ...ITEM, ok: 'boolean' },
   history: {
-    query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
+    query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, mode: { enum: HISTORY_MODES }, more: 'boolean',
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_N },
   },
+  // Up-arrow recall: the page asked for `count` messages below entry `below` (null: the newest); `end` when no older one exists.
+  'recall.page': { below: { nullable: { int: [0, RECALL_MAX] } }, items: { array: { shape: RECALL_ITEM }, max: RECALL_PAGE_MAX }, end: 'boolean' },
+  // The messages from entry `from` on changed (new, or read again): the page replaces what it holds from there.
+  'recall.tail': { from: { int: [0, RECALL_MAX] }, items: { array: { shape: RECALL_ITEM }, max: RECALL_MAX } },
   // The keybinding of the History command: the page opens the popover, or closes it when it is open.
   'history.toggle': {},
   // ---- Report Issue ----
@@ -371,6 +395,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, MENU_ITEMS, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, MENU_ITEMS, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, RECALL_PAGE_MAX, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

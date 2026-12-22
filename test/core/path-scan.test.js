@@ -107,3 +107,11 @@ test('linear time on hostile 1,000,000-character inputs', () => {
     assert.ok(ms < 1500, `${text.slice(0, 8)} took ${ms} ms`);
   }
 });
+
+test('security: words of many closing brackets are scanned in linear time and a bracketed route keeps its bracket', () => {
+  const text = `${'some words of prose '.repeat(10000)}${` ${']'.repeat(32000)}`.repeat(6)}`;
+  const started = performance.now();
+  scanPaths(text);
+  assert.ok(performance.now() - started < 500, `${Math.round(performance.now() - started)} ms`);
+  assert.equal(scanPaths('see src/[id] here')[0].path, 'src/[id]');
+});

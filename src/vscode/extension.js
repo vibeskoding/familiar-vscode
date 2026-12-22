@@ -26,6 +26,7 @@ const { createStopJob } = require('./stopjob');
 const { ClaudeHold } = require('./claude-hold');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
+const { createStatusIcons } = require('./status-icons');
 const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const switches = require('./switches');
@@ -33,6 +34,7 @@ const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Reporter, SETTING: REPORT_SETTING } = require('./report');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
@@ -173,13 +175,8 @@ function activate(context) {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
-    // The working bullet: an animated ring of the size of the dot and ring bullets (a codicon cannot be sized); Uris only, no file is read here.
-    statusAssets: context.extensionPath ? {
-      working: {
-        light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-light.svg')),
-        dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-dark.svg')),
-      },
-    } : undefined,
+    // The bullet images (media/status): Uris only, no file is read here.
+    statusIcon: createStatusIcons(context.extensionPath),
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and buttons follow the views' redraws.
   const panelInput = new PanelInput({
@@ -200,6 +197,14 @@ function activate(context) {
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
+  });
+  // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
+  const sessionPicker = new SessionPicker({
+    list: () => panels.sessions.historyList(),
+    rowOf: (entry) => [...data.visible(), ...data.projects].find((s) => s.sessionId === entry.sessionId) || { sessionId: entry.sessionId, cwd: entry.cwd, name: entry.label },
+    open: (entry) => panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd }),
+    run: (command, row) => vscode.commands.executeCommand(command, { session: row }),
+    iconOf: (row) => data.statusIcon(model.iconNameOf(row, { folders: folders(), archived: row.kind === 'background' && data.archived(row, store.get()) })),
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
   const providers = {
@@ -234,7 +239,7 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      notify.info(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
+      notify.attention(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
         .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
     }
   };
@@ -522,7 +527,11 @@ function activate(context) {
       const hit = data.visible().find((s) => s.inPanel && s.name === tab.label && filter(s));
       if (hit) return hit;
     }
-    const items = data.visible().filter(filter).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
+    const snapshot = store.get();
+    const items = data.visible().filter(filter).map((s) => ({
+      label: model.labelOf(s), description: model.describe(s), s,
+      iconPath: data.statusIcon(model.iconNameOf(s, { folders: folders(), archived: s.kind === 'background' && data.archived(s, snapshot) })),
+    }));
     if (!items.length) {
       notify.info('No matching session.');
       return undefined;
@@ -823,6 +832,7 @@ function activate(context) {
       if (s) await panels.manageDirectory(s);
     },
     'familiar.bookmarks': () => panels.showBookmarks(),
+    'familiar.switchSession': () => sessionPicker.show(),
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {

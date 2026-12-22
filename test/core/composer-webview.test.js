@@ -1197,14 +1197,28 @@ test('the composer no longer copies on select or draws a Quote button: the trans
   assert.equal(t.window.document.body.children.length, 0);
 });
 
-test('quote: the transcript can put selected lines in the box with a quote prefix, a blank line and focus', () => {
-  const t = load();
-  live(t);
-  t.type('before');
-  t.window.familiarComposer.insertQuote('line one\nline two');
-  assert.equal(t.el('text').value, 'before\n> line one\n> line two\n\n');
-  assert.equal(t.page.active, t.el('text'));
-  assert.equal(t.state().composer.text, 'before\n> line one\n> line two\n\n');
+test('quote: the box gets the quoted lines, one newline, the caret on the line below and focus', () => {
+  const cases = [
+    ['', 'one line', '> one line\n'],
+    ['', 'line one\nline two', '> line one\n> line two\n'],
+    ['before', 'x', 'before\n> x\n'],
+    ['before\n', 'x', 'before\n> x\n'],
+    ['> a\n', 'b', '> a\n> b\n'],
+    ['> a\nreply', 'héllo 😀', '> a\nreply\n> héllo 😀\n'],
+  ];
+  for (const [draft, picked, expected] of cases) {
+    const t = load();
+    live(t);
+    t.type(draft);
+    t.el('text').scrollHeight = 500;
+    t.window.familiarComposer.insertQuote(picked);
+    const box = t.el('text');
+    assert.equal(box.value, expected);
+    assert.deepEqual([box.selectionStart, box.selectionEnd], [expected.length, expected.length]);
+    assert.equal(box.scrollTop, 500, 'scrolled to the caret');
+    assert.equal(t.page.active, box);
+    assert.equal(t.state().composer.text, expected);
+  }
 });
 
 test('a click outside the popover closes it, a click inside does not; the add button asks the host for a file', () => {
@@ -1290,7 +1304,7 @@ test('nothing the page does by itself can start a text with !: a quote, a mentio
   const t = load();
   live(t);
   t.window.familiarComposer.insertQuote('!rm -rf build');
-  assert.equal(t.el('text').value, '> !rm -rf build\n\n');
+  assert.equal(t.el('text').value, '> !rm -rf build\n');
   assert.equal(t.el('box').dataset.shell, 'false');
   t.type('');
   t.window.familiarComposer.insertQuote('line one\n!second line');
@@ -1578,7 +1592,7 @@ test('a bubble the page drew for a message the host held after all is taken away
   assert.deepEqual(t.transcriptCalls.map((c) => [c[0] === clientId, c[1], c[2]]).at(-1), [true, 'sending', 'raced']);
 });
 
-test('the cache lifetime popover (clock): the lifetime now, the two choices with their cost, the scope; a choice posts only "5m" or "1h"; Enter works; Esc closes', () => {
+test('the cache lifetime popover (clock): the lifetime now, the two choices with their cost, the scope; a choice stays open and says saving then saved, posts only "5m" or "1h"; Enter works; Esc closes', () => {
   const t = load();
   const clock = (ttl, minutes = 42, state = 'warm') => ({ visible: true, state, minutes, ttl });
   t.host(SESSION({ clock: clock('1h') }));
@@ -1587,15 +1601,20 @@ test('the cache lifetime popover (clock): the lifetime now, the two choices with
   assert.equal(t.el('pop').hidden, false);
   assert.match(text, /Prompt cache lifetime/);
   assert.match(text, /Now: 1 hour/);
-  assert.match(text, /Cache writes cost 1\.25 times the input price/);
-  assert.match(text, /Cache writes cost 2 times the input price; reads cost the same/);
-  assert.match(text, /Applies from the next request, to every session on this computer/);
+  assert.match(text, /Writes cost 1\.25x/);
+  assert.match(text, /Writes cost 2x/);
+  assert.match(text, /Applies from the next request, in every session here/);
   assert.match(text, /Not chosen yet: 1 hour on a subscription within plan usage, otherwise 5 minutes/, 'no setting yet says what the default is');
   const rows = () => t.el('pop').querySelectorAll('[role="option"]');
-  assert.deepEqual(rows().map((r) => r.children[1].textContent), ['5 minutes', '1 hour']);
+  assert.deepEqual(rows().map((r) => r.children[0].textContent), ['5 minutes', '1 hour']);
   rows()[0].emit('click');
   assert.equal(t.posted('composer.cacheTtl')[0].ttl, '5m');
-  assert.equal(t.el('pop').hidden, true, 'a choice closes the popover');
+  assert.equal(t.el('pop').hidden, false, 'a choice keeps the popover');
+  assert.match(t.el('pop').textContent, /Saving…/);
+  t.host({ v: V, type: 'composer.cacheTtlResult', ttl: '5m', ok: true, text: '' });
+  assert.match(t.el('pop').textContent, /Saved/);
+  t.el('clock').emit('click');
+  assert.equal(t.el('pop').hidden, true);
   // With a setting: the chosen row is marked, no default line; Down then Enter chooses the next row.
   t.host(SESSION({ ttlSetting: '5m', clock: clock('5m', 3, 'cooling') }));
   t.el('clock').emit('click');
@@ -1604,10 +1623,9 @@ test('the cache lifetime popover (clock): the lifetime now, the two choices with
   assert.equal(rows()[0].dataset.current, 'true');
   assert.equal(rows()[1].dataset.current, undefined);
   const popKey = (k) => t.el('pop').emit('keydown', { key: k, preventDefault() {}, stopPropagation() {} });
-  popKey('ArrowDown');
+  popKey('ArrowRight');
   popKey('Enter');
   assert.equal(t.posted('composer.cacheTtl')[1].ttl, '1h');
-  t.el('clock').emit('click');
   popKey('Escape');
   assert.equal(t.el('pop').hidden, true);
   // A click on the open clock closes it.

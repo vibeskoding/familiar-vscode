@@ -28,10 +28,10 @@ const LOAD_TIMEOUT_MS = 30000;
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -44,6 +44,8 @@ class Transcripts {
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
+    this.onText = onText;
+    this.settle = settle;
     this.open = {
       file: openFile, dir: revealFolder, plan: openPlanDocument, record: openRecord, link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
       copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
@@ -93,7 +95,8 @@ class Transcripts {
     const { cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
+    // `partial`: the index holds only the end of the file. `owes`: the page has that end and waits for the older entries.
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [], partial: false, owes: false, backfilling: undefined };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: session.file }),
@@ -128,7 +131,8 @@ class Transcripts {
     tx.inited = false;
     tx.errored = false;
     // The first read of a long file takes a moment: the page says so meanwhile instead of staying blank.
-    if (tx.session.size === 0) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
+    // A session that was just started keeps saying "starting": its start and its first read are one wait.
+    if (tx.session.size === 0 && !entry.unnamed) this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'loading')));
     const late = setTimeout(() => this.failLoad(entry, tx), this.loadTimeoutMs);
     try {
       await this.load(entry, tx);
@@ -155,14 +159,27 @@ class Transcripts {
   async load(entry, tx) {
     const preview = await this.showLatest(entry, tx);
     await tx.tail.start();
+    if (entry.disposed || entry.tx !== tx) return;
+    // The older entries are read also for a page that went away meanwhile: the index must not stay at the end of the file.
+    if (tx.partial && await this.backfill(tx) === undefined) return;
     if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    if (!preview) {
-      await this.sendInit(entry, tx);
-      return;
+    if (!preview) await this.sendInit(entry, tx);
+    else if (tx.owes) {
+      tx.owes = false;
+      await this.sendInit(entry, tx, { history: tx.shift });
     }
-    const shift = await tx.session.backfill();
-    if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    await this.sendInit(entry, tx, { history: shift });
+  }
+
+  /** Index the whole file, one read for all who ask; undefined when the session moved to another file meanwhile. */
+  backfill(tx) {
+    tx.backfilling = tx.backfilling || tx.session.backfill().then((shift) => {
+      if (shift !== undefined) {
+        tx.partial = false;
+        tx.shift = shift;
+      }
+      return shift;
+    }).finally(() => { tx.backfilling = undefined; });
+    return tx.backfilling;
   }
 
   /**
@@ -170,13 +187,17 @@ class Transcripts {
    * indexed, a saved position that is not the end) or no file yet.
    */
   async showLatest(entry, tx) {
-    const scroll = entry.state.scroll;
-    if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
-    const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
-    if (!file || entry.tx !== tx) return false;
-    await tx.session.setFile(file);
-    if (!await tx.session.openTail()) return false;
+    if (!tx.partial) {
+      const scroll = entry.state.scroll;
+      if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
+      const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
+      if (!file || entry.tx !== tx) return false;
+      await tx.session.setFile(file);
+      if (!await tx.session.openTail()) return false;
+      tx.partial = true;
+    }
     if (entry.disposed || !entry.ready || entry.tx !== tx) return false;
+    tx.owes = true;
     await this.sendInit(entry, tx, { partial: true });
     return true;
   }
@@ -191,6 +212,8 @@ class Transcripts {
     const { scroll, ...state } = entry.state;
     entry.state = state;
     tx.inited = false;
+    tx.partial = false;
+    tx.owes = false;
     await tx.tail.retarget();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);
@@ -221,7 +244,7 @@ class Transcripts {
     const status = body.n > 0 ? 'ready' : tx.missing && !entry.live && !entry.unnamed ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
-      ...(history === undefined ? {} : { history }),
+      ...(history === undefined ? {} : { history }), settled: this.settle(entry, body.items),
     }));
     if (!partial) this.onInit(entry);
   }
@@ -237,8 +260,9 @@ class Transcripts {
     const body = await session.appendPayload(result.from, tx.seq + 1);
     if (entry.disposed || !entry.ready) return;
     tx.seq = body.seq;
-    this.post(entry, panelProtocol.message('transcript.append', body));
+    this.post(entry, panelProtocol.message('transcript.append', { ...body, settled: this.settle(entry, body.items) }));
     this.syncWorking(entry);
+    this.onText(entry, result);
     // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.
     this.onGrow(entry);
     await this.syncTodos(entry, tx);
@@ -340,6 +364,11 @@ class Transcripts {
     return earlier && earlier.abs && earlier.abs !== now.abs ? [now, earlier] : [now];
   }
 
+  /** The user's own folders for this panel: a link or a path on a network share is followed only inside one of them. */
+  trustedOf(entry, { cwd, home, fallback }) {
+    return [entry.state.cwd, cwd, home, fallback];
+  }
+
   /** Tell the page the folder its paths are shown against: when the page is ready and again when the folder changes. */
   sendPaths(entry) {
     if (entry.disposed || !entry.ready) return;
@@ -357,7 +386,7 @@ class Transcripts {
     let found = { state: 'missing' };
     for (const target of this.targetsOf(msg.path, place, entry)) {
       if (!target.abs) continue;
-      found = await this.stats.get(target.abs, target.abs);
+      found = await this.stats.get(target.abs, target.abs, this.trustedOf(entry, place));
       if (found.state !== 'missing') break;
     }
     if (entry.disposed) return;
@@ -378,9 +407,10 @@ class Transcripts {
       return;
     }
     // Looked up afresh (not from the cache): the answer decides what opens.
-    let found = await inspect(target.abs);
+    const trusted = this.trustedOf(entry, place);
+    let found = await inspect(target.abs, trusted);
     if (found.state === 'missing' && targets[1]) {
-      const earlier = await inspect(targets[1].abs);
+      const earlier = await inspect(targets[1].abs, trusted);
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;

@@ -1,7 +1,8 @@
 'use strict';
-// What a session's main transcript says about its sub-agents and background commands (no `vscode` import): the calls that started them
-// (an Agent or Task call, a Bash call with `run_in_background`), the launch and result records, and the `<task-notification>` records
-// that end them. Read incrementally: each `update()` reads only the bytes added since the last one (O(new bytes)); every record
+// What a transcript says about its sub-agents and background commands (no `vscode` import): the calls that started them (an Agent or
+// Task call; a Bash call with `run_in_background`, or one the CLI moved to the background later, or a Monitor, both known only from their
+// result), the launch and result records, and what ends them: a `<task-notification>`, or a successful `TaskStop`, which writes none.
+// The same class reads the main transcript and, with `side`, one sub-agent's file (background commands only there). Read incrementally: each `update()` reads only the bytes added since the last one (O(new bytes)); every record
 // is folded in by overwrite, so reading a line twice (an unfinished last line) changes nothing. Space: O(calls + notifications).
 // A line is parsed only when a cheap substring test says it can matter. A rewrite or shrink of the file starts over.
 // **[UNVERIFIED]** the usage figures of a notification (`subagent_tokens`, `tool_uses`, `duration_ms`) are the shape of CLI 2.1.353.
@@ -10,6 +11,9 @@ const { readLines, openRegular } = require('./util');
 const { notificationsOf: parseNotes, END_STATE } = require('./task-notes');
 
 const HEAD_BYTES = 256;
+/** Characters of a background command kept (the row shows 600; the CLI's output file holds the run). */
+const COMMAND_CHARS = 2000;
+const TOOL_RESULT_ID = /"tool_use_id":"([A-Za-z0-9_-]{1,128})"/g;
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -20,9 +24,10 @@ const timeOf = (doc) => (typeof doc.timestamp === 'string' ? Date.parse(doc.time
 const blocksOf = (doc) => (isObject(doc.message) && Array.isArray(doc.message.content) ? doc.message.content.filter(isObject) : []);
 
 class MainLedger {
-  /** `file`: the session's jsonl. */
-  constructor({ file }) {
+  /** `file`: the session's jsonl, or a sub-agent's own file with `side: true`. */
+  constructor({ file, side = false }) {
     this.file = file;
+    this.side = side;
     this.reset();
   }
 
@@ -36,6 +41,10 @@ class MainLedger {
     /** Notifications by task id, the latest wins; `noteByUse` finds one by the tool call it names. */
     this.notes = new Map();
     this.noteByUse = new Map();
+    /** Bash and Monitor calls still without a result, by tool_use id: one becomes a command only when its result names a task. */
+    this.shells = new Map();
+    /** Task ids a `TaskStop` call stopped. */
+    this.stopped = new Set();
   }
 
   /** Read what was added; resolves to true when anything changed size. A missing file leaves an empty ledger. */
@@ -66,14 +75,20 @@ class MainLedger {
   }
 
   take(line) {
-    if (line.includes('"type":"user"') && !line.includes('"tool_use_id"') && !line.includes('<task-notification>') && !line.includes('"isSidechain":true') && !line.includes('"isMeta":true')) {
+    // A sub-agent's file is mostly prompts and logged requests: three tests leave only the lines that can name one of its commands.
+    if (this.side && !line.includes('"toolUseResult"') && !line.includes('"type":"assistant"') && !line.includes('<task-notification>')) return;
+    // A sub-agent's file also logs whole API requests: the conversation again, inside one huge line.
+    if (line.includes('"type":"api-request-blob"')) return;
+    if (!this.side && line.includes('"type":"user"') && !line.includes('"tool_use_id"') && !line.includes('<task-notification>') && !line.includes('"isSidechain":true') && !line.includes('"isMeta":true')) {
       const at = /"timestamp":"([^"]{1,40})"/.exec(line);
       if (at && Number.isFinite(Date.parse(at[1]))) this.lastPromptAt = Date.parse(at[1]);
     }
-    const call = line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"run_in_background"');
+    const call = line.includes('"name":"Agent"') || line.includes('"name":"Task"') || line.includes('"name":"Bash"') || line.includes('"name":"Monitor"');
     // A result with an error (a spawn the CLI refused, a call that failed) may carry no `toolUseResult` at all; it still ends its call.
-    const result = (line.includes('"toolUseResult"') && (line.includes('"agentId"') || line.includes('"backgroundTaskId"') || line.includes('"totalToolUseCount"'))) || (line.includes('"is_error":true') && line.includes('"tool_use_id"'));
+    const launched = line.includes('"backgroundTaskId"') || line.includes('"taskId"') || line.includes('"task_type"');
+    const result = (line.includes('"toolUseResult"') && (launched || line.includes('"agentId"') || line.includes('"totalToolUseCount"'))) || (line.includes('"is_error":true') && line.includes('"tool_use_id"'));
     const note = line.includes('<task-notification>');
+    if (!launched) this.settle(line);
     if (!call && !result && !note) return;
     let doc;
     try {
@@ -89,22 +104,30 @@ class MainLedger {
         if (n.toolUseId) this.noteByUse.set(n.toolUseId, kept);
       }
     }
-    if (doc.isSidechain === true) return;
+    if (doc.isSidechain === true && !this.side) return;
     if (call && doc.type === 'assistant') this.takeCalls(doc);
     if (result && doc.type === 'user') this.takeResults(doc);
+  }
+
+  /** A result that launched nothing: its Bash call ran in the foreground, so it is forgotten (without parsing the line). O(length). */
+  settle(line) {
+    if (!this.shells.size || !line.includes('"tool_result"')) return;
+    for (const found of line.matchAll(TOOL_RESULT_ID)) this.shells.delete(found[1]);
   }
 
   takeCalls(doc) {
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_use' || !idOf(block.id) || !isObject(block.input)) continue;
       const input = block.input;
-      if (block.name === 'Agent' || block.name === 'Task') {
+      if ((block.name === 'Agent' || block.name === 'Task') && !this.side) {
         this.calls.set(block.id, {
           id: block.id, kind: 'agent', label: str(input.subagent_type) || str(input.name) || 'agent', task: str(input.description), prompt: str(input.prompt),
           bg: input.run_in_background === true, at: timeOf(doc),
         });
-      } else if (block.name === 'Bash' && input.run_in_background === true) {
-        this.calls.set(block.id, { id: block.id, kind: 'command', label: '', task: str(input.description), command: str(input.command), bg: true, at: timeOf(doc) });
+      } else if (block.name === 'Bash' || block.name === 'Monitor') {
+        const command = { id: block.id, kind: 'command', label: '', task: str(input.description), command: str(input.command).slice(0, COMMAND_CHARS), bg: true, at: timeOf(doc) };
+        if (block.name === 'Bash' && input.run_in_background === true) this.calls.set(block.id, command);
+        else if (!this.calls.has(block.id)) this.shells.set(block.id, command);
       }
     }
   }
@@ -114,9 +137,11 @@ class MainLedger {
     const at = timeOf(doc);
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_result') continue;
-      const call = this.calls.get(block.tool_use_id);
+      // `TaskStop` answers `{ task_id, task_type, ... }`; it writes no notification for the task it ended.
+      if (str(extra.task_type) && idOf(extra.task_id) && block.is_error !== true) this.stopped.add(extra.task_id);
+      const call = this.calls.get(block.tool_use_id) || this.launchedShell(block.tool_use_id, extra);
       if (!call) continue;
-      const taskId = idOf(extra.backgroundTaskId) || (extra.isAsync === true ? idOf(extra.agentId) : undefined);
+      const taskId = idOf(extra.backgroundTaskId) || (call.kind === 'command' ? idOf(extra.taskId) : undefined) || (extra.isAsync === true ? idOf(extra.agentId) : undefined);
       if (idOf(extra.agentId)) call.agentId = extra.agentId;
       if (taskId) {
         call.taskId = taskId;
@@ -129,6 +154,15 @@ class MainLedger {
       const tally = { tokens: num(extra.totalTokens), tools: num(extra.totalToolUseCount), ms: num(extra.totalDurationMs) };
       if (Object.values(tally).some((v) => v !== undefined)) call.tally = tally;
     }
+  }
+
+  /** The waiting Bash or Monitor call `id` when its result names a task: from now on a background command. */
+  launchedShell(id, extra) {
+    const shell = this.shells.get(id);
+    this.shells.delete(id);
+    if (!shell || !(idOf(extra.backgroundTaskId) || idOf(extra.taskId))) return undefined;
+    this.calls.set(id, shell);
+    return shell;
   }
 
   /** The notification that concerns `call`, by task id or by the tool call it names. */

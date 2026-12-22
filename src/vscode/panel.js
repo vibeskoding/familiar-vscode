@@ -6,6 +6,7 @@
 // and following a session across `/clear` and `/cd` are `PanelSessions` (panel-sessions.js).
 // The container only opens, reveals, restores and disposes tabs; what a message does is the Router's table, and when the diff is read
 // is the DiffPoller's business.
+const os = require('os');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -34,6 +35,9 @@ const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
+const { realpathNoShare } = require('../core/safe-path');
+const { PanelChat } = require('./panel-chat');
+const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
@@ -86,7 +90,6 @@ class Entry {
     /** The user just opened this tab: its first page focuses the message box (a restored or reshown tab keeps the focus where it is). */
     this.focusBox = false;
     this.picking = false;
-    this.history = undefined;
     this.unnamed = false;
     this.poller = undefined;
     this.listeners = [];
@@ -112,6 +115,13 @@ class ChatPanels {
     this.counter = 0;
     this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
+    this.needWatch = new NeedWatch({
+      configDir,
+      life,
+      entries: () => this.entries.values(),
+      mark: (entry, on) => this.badge.mark(entry, 'waiting', on),
+      refresh: () => { if (jobs && jobs.refresh) jobs.refresh(); },
+    });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.bookmarks = new Bookmarks(context.globalState);
@@ -129,7 +139,10 @@ class ChatPanels {
         this.followFolder(entry).catch(NOOP);
         this.bookmarkPanes.flushReveal(entry);
         this.digest.onInit(entry);
+        this.chat.onInit(entry);
       },
+      onText: (entry, result) => this.chat.onText(entry, result),
+      settle: (entry, items) => this.composer.settle(entry, items),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
@@ -162,11 +175,8 @@ class ChatPanels {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
       })
-      .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
-      .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
-      .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
+      .on('panel.reload', (entry) => this.reloadPage(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
     // Report Issue: the reporter of the extension (vscode/report.js) sets `this.reporter`; without one these do nothing.
@@ -185,7 +195,7 @@ class ChatPanels {
       fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
       factsOf: (entry) => {
         const facts = (entry.composer && entry.composer.facts) || {};
-        return { live: Boolean(facts.live), working: Boolean(facts.working), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
+        return { live: Boolean(facts.live), working: Boolean(facts.working), waiting: Boolean(entry.needs && entry.needs.size), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
     // What the CLI says it supports (models, effort levels, switches, commands): asked in the background, in the extension's own private storage folder (never a shared one:
@@ -215,6 +225,8 @@ class ChatPanels {
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);
+    // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
+    this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
@@ -225,7 +237,7 @@ class ChatPanels {
     // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
     this.sideQuestions = new PanelSideQuestion({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, onEmit: (listener) => this.onDidEmit(listener) },
-      composer: this.composer, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), life,
+      composer: this.composer, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), trustOf: (cwd) => this.trustOf(cwd), life,
     }).register(this.router);
     // The Agents pane answers the chip and the Agents row of the Command menu.
     this.composer.handle('agents');
@@ -310,7 +322,9 @@ class ChatPanels {
         if (entry.disposed || !newest || entry.state.sessionId !== sessionId || (entry.movedAt && newest.at < entry.movedAt)) continue;
         const before = folderOf(entry);
         // A folder that is gone (a removed worktree) is not where the session works: the job's folder stands.
-        entry.current = await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
+        // The folder comes from the transcript (a `cd` the model ran): a network one is not even looked at unless the user's own folder holds it.
+        const reached = await realpathNoShare(newest.cwd, [entry.state.cwd, os.homedir()]).catch(() => undefined);
+        entry.current = reached && await host.isDirectory(reached) ? newest.cwd : undefined;
         if (entry.disposed || entry.state.sessionId !== sessionId) continue;
         if (folderOf(entry) !== before) this.folderChanged(entry);
       } while (entry.folderAgain);
@@ -372,7 +386,7 @@ class ChatPanels {
     this.cards.adopt(entry, draftKey, draftId);
     this.sendInit(entry);
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
-    this.composer.queue.attached(entry);
+    this.composer.queue.attached(entry, draftId);
     // The page is already there and says "starting": give it the new session's transcript and footer now, not at the next tab switch.
     if (entry.ready) {
       this.transcripts.onReady(entry).catch(NOOP);
@@ -413,12 +427,21 @@ class ChatPanels {
     }
     try {
       panel.title = state.title;
-      this.attach(panel, state);
+      const entry = this.attach(panel, state);
+      // The start of a new session ran in the window that was reloaded: nothing will attach it, so the tab offers Retry.
+      if (state.draftId && !state.sessionId) entry.startError = panelCopy.copy('new.err.interrupted');
     } catch (e) {
       panel.dispose();
       console.error('Familiar panel: a restored tab could not load:', e && e.message);
       notify.error(panelCopy.copy('err.load'));
     }
+  }
+
+  /** The page again, with fresh addresses of its files: the Reload panel button of a page that could not load them. */
+  reloadPage(entry) {
+    entry.ready = false;
+    entry.panel.webview.options = this.webviewOptions();
+    entry.panel.webview.html = this.html(entry.panel, entry.state);
   }
 
   /** A new tab for `state`, or undefined (and one notice) when the limit is reached or the page cannot be built. */
@@ -474,6 +497,7 @@ class ChatPanels {
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.needWatch.start();
     this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
     this.badge.apply(entry);
@@ -489,10 +513,11 @@ class ChatPanels {
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), motionUri: uri(MEDIA_DIR, 'motion.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
-      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
+      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
+      starting: Boolean(state.draftId && !state.sessionId),
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -558,7 +583,7 @@ class ChatPanels {
     if (!visible) {
       entry.ready = false;
       entry.dirs = undefined;
-      this.sessions.closeHistory(entry);
+      this.chat.closeHistory(entry);
       entry.poller.pause();
       this.transcripts.onVisible(entry, false);
       return;
@@ -569,10 +594,12 @@ class ChatPanels {
   drop(entry) {
     this.composer.drop(entry);
     this.digest.drop(entry);
+    this.chat.drop(entry);
     this.agentsPanes.drop(entry);
     this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
+    if (!this.entries.size) this.needWatch.stop();
     if (this.onChange) this.onChange();
   }
 
@@ -695,7 +722,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
-    this.badge.mark(entry, 'waiting', waitingNeed(rows));
+    this.badge.mark(entry, 'waiting', entry.fileNeeds === true || waitingNeed(rows));
     // The composer reads the live state at every transcript growth; its answer is newer than this snapshot of the views' poll.
     if (!(entry.workingAt && Date.now() - entry.workingAt < WORKING_FRESH_MS)) entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);

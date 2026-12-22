@@ -3,6 +3,8 @@
 // in order, each as its own item that can be sent now, edited or removed, and the host sends the first one when the turn has ended. The queue is plain
 // data: it keeps the text, the files the message carries and the editor mentions taken when it was sent (a queued message keeps the selection it had,
 // FC-SND-04); it never touches a file or a terminal. Items are small objects, the list is an array: every step is O(items).
+const logic = require('./composer-logic');
+
 const MAX_ITEMS = 100000;
 const MAX_TEXT = 2 ** 26;
 const FILE_KINDS = Object.freeze(['file', 'image']);
@@ -12,9 +14,9 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 /** One item cleaned: `{ id, text, files: [{ kind, name, path, own }], named: [string] }` or undefined. Nothing here is trusted: it may come from saved state. */
 function cleanItem(raw) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 64 || typeof raw.text !== 'string' || raw.text.length > MAX_TEXT) return undefined;
-  const files = (Array.isArray(raw.files) ? raw.files : []).filter((f) => isObject(f) && FILE_KINDS.includes(f.kind) && typeof f.name === 'string' && typeof f.path === 'string' && f.path)
+  const files = (Array.isArray(raw.files) ? raw.files : []).filter((f) => isObject(f) && FILE_KINDS.includes(f.kind) && typeof f.name === 'string' && typeof f.path === 'string' && f.path && !logic.carriesMention(f.path))
     .map((f) => ({ kind: f.kind, name: f.name, path: f.path, own: f.own === true }));
-  const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string');
+  const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string' && !logic.carriesMention(n));
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
   // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
   const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}) };
@@ -78,10 +80,48 @@ class SendQueue {
     return waiting.length > 0;
   }
 
+  /**
+   * The compaction failed, or a reload lost track of it: what waited for it is not sent by itself (not confirmed, the user sends, edits or removes it)
+   * and no longer blocks what is behind it. True when an item did.
+   */
+  compactionFailed() {
+    const waiting = this.items.filter((i) => i.afterCompaction);
+    for (const item of waiting) {
+      delete item.afterCompaction;
+      item.unconfirmed = true;
+    }
+    return waiting.length > 0;
+  }
+
   /** The plain data to keep in saved state. */
   toJSON() {
     return this.list();
   }
 }
 
-module.exports = { SendQueue, cleanItem, MAX_ITEMS };
+/** True when an item was written, or tried, by some window. */
+const written = (item) => item.sentAt !== undefined || item.unconfirmed === true;
+
+/**
+ * One window's save of a session's held queue over what is stored, which other windows write too. `base` is what this window last stored
+ * (`Map id -> written`), `theirs` what is stored now, `mine` what this window holds. Another window's additions are kept, what this window
+ * removed goes, and an item another window removed or wrote leaves this one (`lost`, the ids to drop). Resolves `{ items, lost, base }`:
+ * what to store and the base of the next save. O(items).
+ */
+function mergeSaved(base, theirs, mine) {
+  const stored = new Map(theirs.filter(isObject).map((i) => [i.id, i]));
+  const kept = [];
+  const lost = [];
+  const held = new Set();
+  for (const item of mine) {
+    held.add(item.id);
+    const other = stored.get(item.id);
+    if (other ? written(other) && !written(item) && !base.get(item.id) : base.has(item.id)) lost.push(item.id);
+    else kept.push(item);
+  }
+  const gone = new Set(lost);
+  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id)));
+  return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
+}
+
+module.exports = { SendQueue, cleanItem, mergeSaved, MAX_ITEMS };

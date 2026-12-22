@@ -1,14 +1,17 @@
 'use strict';
-// Epic E7: the History popover (the host's side), New session (folder pick, draft tab, background start, attach) and a tab that follows
+// Epic E7: the list the Switch Session pick shows (it was the History popover's), New session (folder pick, draft tab, background start, attach) and a tab that follows
 // its job across `/clear` and `/cd`, against the fake editor. No real session is ever started: the starter is a stand-in.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { waitFor } = require('./harness');
-const { cleanup } = require('../core/helpers');
+const { cleanup, NO_APPROVAL_HOOK } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
 const { Transcript } = require('../core/transcript-fixture');
+
+/** A test of the approval hook's cards: skipped on Windows, where Familiar builds no hook. */
+const hookTest = (name, fn) => test(name, { skip: NO_APPROVAL_HOOK }, fn);
 
 test.after(cleanup);
 
@@ -17,256 +20,28 @@ const SITE = path.resolve('work-site');
 const project = (n, title, ageMin, cwd = DOCS, extra = {}) => ({ sessionId: sid(n), title, lastActivity: NOW - ageMin * MIN, cwd, ...extra });
 const job = (n, extra = {}) => ({ id: `aa${String(n).padStart(6, '0')}`, kind: 'background', sessionId: sid(n), cwd: DOCS, name: `Job ${n}`, ...extra });
 
-/** The popover's answers the page received, and the last ready one. */
-const answers = (panel) => panel.got('history');
-const lastReady = (panel) => answers(panel).filter((m) => m.state === 'ready').pop();
-const ask = async (panel, query) => {
-  const before = answers(panel).filter((m) => m.state === 'ready').length;
-  panel.send({ v: 1, type: 'history.query', query });
-  await waitFor(() => answers(panel).filter((m) => m.state === 'ready').length > before, `the answer for ${JSON.stringify(query)}`);
-  return lastReady(panel);
-};
-const openHistory = async (panel) => {
-  panel.send({ v: 1, type: 'history.open' });
-  await waitFor(() => lastReady(panel), 'the list');
-  return lastReady(panel);
-};
+// ---------- Switch Session (the list the quick pick shows; the History popover lists a chat's messages now) ----------
 
-// ---------- History ----------
-
-test('history: the popover lists every folder, newest first, with the age and the folder name; the page is told "loading" first', async () => {
-  const allSessions = { listAll: async () => [project(20, 'Elsewhere', 400, OTHER), project(21, 'Site', 30, SITE)] };
-  const t = setup({ allSessions, rows: { projects: [project(10, 'Old one', 3 * 24 * 60, DOCS), project(11, 'Fresh one', 2)], sessions: [job(12, { updatedAt: NOW - 90 * MIN, cwd: OTHER })] } });
+test('switch session list: every folder, newest first, one entry per session; a title is cleaned and a chat with no conversation is not listed', async () => {
+  const t = setup({ rows: { projects: [project(10, ' a\n\u202eb ', 1), project(11, '<img src=x onerror=1>', 2, SITE), { ...project(12, 'Empty', 3), empty: true }] } });
   try {
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => lastReady(panel), 'the list');
-    assert.equal(answers(panel)[0].state, 'loading');
-    const ready = lastReady(panel);
-    assert.deepEqual(ready.rows.map((r) => [r.label, r.time, r.folder]), [
-      ['Fresh one', '2m', path.basename(DOCS)], ['Site', '30m', path.basename(SITE)], ['Job 12', '1h', path.basename(OTHER)], ['Elsewhere', '6h', path.basename(OTHER)], ['Old one', '3d', path.basename(DOCS)],
-    ]);
-    assert.deepEqual(ready.rows.map((r) => r.n), [0, 1, 2, 3, 4]);
-    assert.equal(ready.total, 5);
-    assert.equal(ready.query, '');
-    assert.equal(t.fake.state.quickPicks.length, 0, 'no quick pick any more');
-    for (const row of ready.rows) assert.deepEqual(Object.keys(row).sort(), ['folder', 'label', 'n', 'time'], 'no session id and no path reaches the page');
-    assert.equal(JSON.stringify(answers(panel)).includes(sid(20)), false);
+    await t.open(1);
+    const list = await t.panels.sessions.historyList();
+    assert.deepEqual(list.map((e) => e.label), ['a b', '<img src=x onerror=1>']);
+    assert.deepEqual(list.map((e) => e.cwd), [DOCS, SITE]);
+    assert.deepEqual(list.map((e) => typeof e.time), ['string', 'string']);
   } finally {
     t.cleanup();
   }
 });
 
-test('history: 250 sessions are listed 100 at a time; each page asked for adds rows of the same list, with no upper bound, and a row of a later page opens its session', async () => {
-  const projects = Array.from({ length: 250 }, (unused, i) => project(i + 1, `Session ${i}`, i + 1));
-  const t = setup({ rows: { projects, sessions: [] } });
-  try {
-    const panel = await t.open(1);
-    const first = await openHistory(panel);
-    assert.deepEqual([first.rows.length, first.total], [100, 250]);
-    const before = answers(panel).filter((m) => m.state === 'ready').length;
-    panel.send({ v: 1, type: 'history.query', query: '', rows: 200 });
-    await waitFor(() => answers(panel).filter((m) => m.state === 'ready').length > before, 'the second page');
-    assert.equal(lastReady(panel).rows.length, 200);
-    panel.send({ v: 1, type: 'history.query', query: '', rows: 100000 });
-    await waitFor(() => lastReady(panel).rows.length === 250, 'every session');
-    assert.equal(lastReady(panel).rows.at(-1).label, 'Session 249', 'the oldest session is listed');
-    panel.send({ v: 1, type: 'history.choose', n: 249 });
-    await waitFor(() => t.all.length === 2, 'the oldest session in a tab');
-    assert.equal(t.all[1].title, 'Session 249');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: choosing a row opens that session in a tab; a session that is open already is revealed, not opened twice', async () => {
-  const t = setup({ rows: { projects: [project(10, 'Older', 20), project(11, 'Newest', 1)] } });
-  try {
-    const panel = await t.open(1);
-    await openHistory(panel);
-    panel.send({ v: 1, type: 'history.choose', n: 1 });
-    await waitFor(() => t.all.length === 2, 'the chosen session in a tab');
-    assert.equal(t.all[1].title, 'Older');
-    assert.equal(t.panels.entries.has(sid(10)), true);
-    assert.equal(panel.disposed, false, 'the current tab stays');
-    await openHistory(panel);
-    panel.send({ v: 1, type: 'history.choose', n: 1 });
-    await flush();
-    await flush();
-    assert.equal(t.all.length, 2, 'revealed, not a third tab');
-    assert.ok(t.all[1].revealed.length >= 1);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: the row number means the list the page was shown; a number out of range, without a list, after a close or after the tab was hidden does nothing', async () => {
-  const t = setup({ rows: { projects: [project(10, 'One', 1), project(11, 'Two', 2)] } });
-  try {
-    const panel = await t.open(1);
-    panel.send({ v: 1, type: 'history.choose', n: 0 });
-    await flush();
-    assert.equal(t.all.length, 1, 'no list was opened');
-    await openHistory(panel);
-    panel.send({ v: 1, type: 'history.choose', n: 2 });
-    await flush();
-    assert.equal(t.all.length, 1, 'out of range');
-    panel.send({ v: 1, type: 'history.close' });
-    panel.send({ v: 1, type: 'history.choose', n: 0 });
-    await flush();
-    assert.equal(t.all.length, 1, 'after a close');
-    await openHistory(panel);
-    panel.hide();
-    panel.send({ v: 1, type: 'history.choose', n: 0 });
-    await flush();
-    assert.equal(t.all.length, 1, 'after the tab was hidden');
-    panel.send({ v: 1, type: 'history.choose', n: 100 });
-    panel.send({ v: 1, type: 'history.choose', n: -1 });
-    panel.send({ v: 1, type: 'history.choose', n: 'x' });
-    await flush();
-    assert.equal(t.all.length, 1, 'refused by the protocol');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: after a search the row number is the place in the filtered list the page was shown', async () => {
-  const t = setup({ rows: { projects: [project(10, 'Alpha release', 1), project(11, 'Beta fix', 2), project(12, 'Gamma release', 3)] } });
-  try {
-    const panel = await t.open(1);
-    await openHistory(panel);
-    const filtered = await ask(panel, 'release');
-    assert.deepEqual(filtered.rows.map((r) => r.label), ['Alpha release', 'Gamma release']);
-    assert.equal(filtered.query, 'release');
-    panel.send({ v: 1, type: 'history.choose', n: 1 });
-    await waitFor(() => t.all.length === 2, 'the chosen session');
-    assert.equal(t.all[1].title, 'Gamma release');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: the search matches the title and the folder name, every word, in any case; no match says total 0; a blank query is the whole list', async () => {
-  const t = setup({ rows: { projects: [project(10, 'Docs sweep', 1, DOCS), project(11, 'Fix the build', 2, SITE), project(12, 'Caf\u00e9 \u65e5\u672c\u8a9e', 3, OTHER)] } });
-  try {
-    const panel = await t.open(1);
-    await openHistory(panel);
-    assert.deepEqual((await ask(panel, 'DOCS')).rows.map((r) => r.label), ['Docs sweep']);
-    assert.deepEqual((await ask(panel, path.basename(SITE))).rows.map((r) => r.label), ['Fix the build'], 'the folder name counts');
-    assert.deepEqual((await ask(panel, 'fix build')).rows.map((r) => r.label), ['Fix the build'], 'every word');
-    assert.deepEqual((await ask(panel, 'fix docs')).rows, []);
-    assert.deepEqual((await ask(panel, 'cafe')).rows.map((r) => r.label), ['Caf\u00e9 \u65e5\u672c\u8a9e'], 'without accents');
-    assert.deepEqual((await ask(panel, '\u65e5\u672c')).rows.length, 1);
-    const none = await ask(panel, 'zzz');
-    assert.deepEqual([none.rows.length, none.total], [0, 0]);
-    assert.equal((await ask(panel, '  ')).total, 3, 'a blank query is the whole list');
-    assert.equal((await ask(panel, '')).total, 3);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: words that are only in a conversation the search index already holds match; nothing is read from disk for a keystroke', async () => {
-  const held = new Set();
-  const reads = [];
-  const index = {
-    has: (file) => held.has(file),
-    messages: async (file) => { reads.push(file); return [{ role: 'you', text: 'rotate the signing key', lower: 'rotate the signing key' }]; },
-  };
-  const configDir = path.resolve('work-config');
-  const { transcriptOf } = require('../../src/core/sources');
-  const t = setup({ index, configDir, rows: { projects: [project(10, 'First', 1), project(11, 'Second', 2)] } });
-  try {
-    held.add(transcriptOf(sid(11), DOCS, configDir));
-    const panel = await t.open(1);
-    await openHistory(panel);
-    assert.deepEqual((await ask(panel, 'signing key')).rows.map((r) => r.label), ['Second'], 'only the session whose conversation is indexed');
-    assert.equal(reads.length, 1, 'one indexed session read, the other was not touched');
-    assert.deepEqual((await ask(panel, 'unknown words')).rows, []);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: an answer that is stale by the time it is ready is dropped; only the newest keystroke is answered', async () => {
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const index = { has: () => true, messages: async () => { await gate; return []; } };
-  const t = setup({ index, rows: { projects: [project(10, 'Alpha', 1), project(11, 'Beta', 2)] } });
-  try {
-    const panel = await t.open(1);
-    await openHistory(panel);
-    const before = answers(panel).length;
-    panel.send({ v: 1, type: 'history.query', query: 'alpha' });
-    await flush();
-    panel.send({ v: 1, type: 'history.query', query: 'beta' });
-    await flush();
-    release();
-    await waitFor(() => answers(panel).length > before, 'an answer');
-    await flush();
-    await flush();
-    const fresh = answers(panel).slice(before);
-    assert.deepEqual(fresh.map((m) => m.query), ['beta'], 'one answer, for the newest query');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: at most 100 rows with the real total; the 101st session is counted, not sent', async () => {
-  const projects = Array.from({ length: 150 }, (_, i) => project(100 + i, `S${i}`, i + 1));
-  const t = setup({ rows: { projects } });
-  try {
-    const panel = await t.open(1);
-    const ready = await openHistory(panel);
-    assert.equal(ready.rows.length, 100);
-    assert.equal(ready.total, 150);
-    assert.equal(ready.rows[99].label, 'S99');
-    const narrowed = await ask(panel, 'S12');
-    assert.deepEqual([narrowed.total, narrowed.rows.length], [11, 11], 'S12 and S120 to S129');
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: an empty history is an answer with no rows (the page says so); a source that fails still shows what the views know; a failing read shows the error state', async () => {
-  const empty = setup();
-  try {
-    const panel = await empty.open(1);
-    const ready = await openHistory(panel);
-    assert.deepEqual([ready.rows, ready.total], [[], 0]);
-  } finally {
-    empty.cleanup();
-  }
-  const failing = setup({ allSessions: { listAll: async () => { throw new Error('disk'); } }, rows: { projects: [project(10, 'Known', 1)] } });
-  try {
-    const panel = await failing.open(1);
-    assert.deepEqual((await openHistory(panel)).rows.map((r) => r.label), ['Known']);
-    failing.data.visible = () => { throw new Error('views broke'); };
-    panel.send({ v: 1, type: 'history.open' });
-    await waitFor(() => answers(panel).some((m) => m.state === 'error'), 'the error state');
-    assert.deepEqual(failing.fake.state.messages.filter((m) => m.level === 'error'), [], 'no notice, the popover says it');
-  } finally {
-    failing.cleanup();
-  }
-});
-
-test('history: a title is cleaned (controls, bidi, markup stays text) and a session that no longer has a conversation is not listed', async () => {
-  const t = setup({ rows: { projects: [project(10, ' a\n\u202eb ', 1), project(11, '<img src=x onerror=1>', 2), { ...project(12, 'Empty', 3), empty: true }] } });
-  try {
-    const panel = await t.open(1);
-    assert.deepEqual((await openHistory(panel)).rows.map((r) => r.label), ['a b', '<img src=x onerror=1>']);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('history: one label rule: a session opened from History keeps its tab title when the views redraw, and a rename follows', async () => {
+test('one label rule: a session opened from Switch Session keeps its tab title when the views redraw, and a rename follows', async () => {
   const rows = { projects: [project(10, 'ai title', 1)], sessions: [job(10, { name: 'Docs sweep', updatedAt: NOW - 2 * MIN })] };
   const t = setup({ rows });
   try {
-    const panel = await t.open(1);
-    await openHistory(panel);
-    panel.send({ v: 1, type: 'history.choose', n: 0 });
+    await t.open(1);
+    const [entry] = await t.panels.sessions.historyList();
+    await t.panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd });
     await waitFor(() => t.all.length === 2, 'the chosen session');
     const opened = t.all[1];
     assert.equal(opened.title, 'Docs sweep');
@@ -315,7 +90,7 @@ test('new session: the pick offers this tab\'s folder first and the open folders
   }
 });
 
-test('new session: the session starts with its own approval hook settings file, and the cards find the folder again through the link to the session the CLI picked', async () => {
+hookTest('new session: the session starts with its own approval hook settings file, and the cards find the folder again through the link to the session the CLI picked', async () => {
   const t = setup();
   try {
     t.fake.state.quickPick = (items) => items[0];

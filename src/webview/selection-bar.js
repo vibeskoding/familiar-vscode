@@ -169,8 +169,9 @@ function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection)
       confirmCopy(button);
     } else if (button.dataset.act === 'quote') {
       const target = composer();
-      if (target) target.insertQuote(text.trim());
+      // The selection goes first, so that nothing moves the focus or the caret after the composer took them.
       finish();
+      if (target) target.insertQuote(text.trim());
     } else {
       const popup = side();
       if (popup) popup.openWith(text.trim());

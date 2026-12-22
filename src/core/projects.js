@@ -9,6 +9,7 @@ const host = require('./host');
 const ids = require('./ids');
 const model = require('./model');
 const { ContinuationFinder, compactHeadOf } = require('./continuation');
+const { firstMessageOf, markCopies } = require('./forks');
 const search = require('./search');
 const text = require('./text');
 const { mapLimit, mapChunked, createLimiter, SingleFlight, readLines } = require('./util');
@@ -107,14 +108,15 @@ async function scanHead(file, dirName, size, fold) {
   let firstPrompt = firstPromptOf(head);
   const forkedFrom = forkParentsIn(head, self);
   const compactHead = compactHeadOf(head);
-  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
+  const firstMessage = firstMessageOf(head);
+  if ((cwd && firstPrompt) || size <= host.HEAD_BYTES) return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
   for await (const line of readLines(file, { end: STREAM_CAP_BYTES })) {
     cwd = cwd || cwdIn(line, dirName, fold);
     firstPrompt = firstPrompt || firstPromptOf(line);
     if (!forkedFrom.length) forkParentsIn(line, self, forkedFrom);
     if (cwd && firstPrompt) break;
   }
-  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead };
+  return { cwd, firstPrompt: oneLine(firstPrompt), forkedFrom, compactHead, firstMessage };
 }
 
 /** Bytes of `chunk` that follow its last line break: the part of a line that may still be growing. */
@@ -156,6 +158,8 @@ async function scanGrowth(file, old, size, dirName, fold) {
     firstPrompt: old.firstPrompt || oneLine(firstPromptOf(chunk)),
     forkedFrom: old.forkedFrom.length ? old.forkedFrom : forkParentsIn(chunk, path.basename(file, TRANSCRIPT_EXT)),
     compactHead: old.compactHead,
+    // Only a transcript that was still shorter than a head can get its first message by growing.
+    firstMessage: old.firstMessage || (old.scanOffset < host.HEAD_BYTES ? firstMessageOf(chunk) : undefined),
     customTitle: titles.customTitle !== undefined ? titleText(titles.customTitle) : old.customTitle,
     aiTitle: titles.aiTitle !== undefined ? titleText(titles.aiTitle) : old.aiTitle,
     endState: model.endStateOf(chunk) || old.endState,
@@ -227,7 +231,7 @@ class ProjectsSource {
       return e && e.cwd && (!roots || model.isInside(e.cwd, roots, this.pathModule)) ? toRow(file, e) : undefined;
     });
     this.prune(new Set(dirNames.map((d) => path.join(base, d))), new Set(chosen.map((c) => c.file)));
-    return markRewound(await this.continuations.link(newestPerSession(rows.filter(Boolean))));
+    return markRewound(await this.continuations.link(markCopies(newestPerSession(rows.filter(Boolean)))));
   }
 
   /** Transcript names of a project folder, re-read only when its mtime changed (and had settled). */
@@ -268,7 +272,7 @@ class ProjectsSource {
       try {
         const grew = old && old.dev === st.dev && old.ino === st.ino && st.size > old.size;
         const scan = grew ? await scanGrowth(file, old, st.size, dirName, this.fold) : await this.freshScan(file, dirName, st.size);
-        const e = { ...scan, dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs };
+        const e = { ...scan, dev: st.dev, ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, bornAt: st.birthtimeMs };
         this.files.set(file, e);
         return e;
       } catch {
@@ -300,6 +304,7 @@ function toRow(file, e) {
   return {
     sessionId: path.basename(file, TRANSCRIPT_EXT), title: titleOf(e), firstPrompt: e.firstPrompt, lastActivity: e.mtimeMs, cwd: e.cwd, endState: e.endState, forkedFrom: e.forkedFrom, file,
     ...(e.compactHead ? { compactHead: e.compactHead } : {}),
+    ...(e.firstMessage ? { firstMessage: e.firstMessage, bornAt: e.bornAt } : {}),
   };
 }
 

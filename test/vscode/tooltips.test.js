@@ -34,7 +34,7 @@ test('a session tooltip: bold title, then one "Key: value" line per field in the
     assert.doesNotMatch(md.value, /```|`/, 'no code block or span: the hover keeps its own font and size');
     const lines = fieldLines(md);
     assert.deepEqual(lines.map((l) => /^\*\*([^*]+):\*\* /.exec(l)[1]), ['State', 'Folder', 'Session id', 'Job id', 'Process', 'Last active', 'Started', 'Prompt']);
-    assert.equal(lines[0], '**State:** Completed');
+    assert.equal(lines[0], '**State:** Done');
     assert.equal(lines[1], '**Folder:** /w/repo');
     assert.match(lines.find((l) => l.startsWith('**Last active:**')), /\(5m ago\)$/);
     assert.ok(lines.includes('**Process:** pid 4242'));

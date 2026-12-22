@@ -677,3 +677,14 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **While it runs.** The transcript shows a "Compacting conversation…" row with a sliding wavy line (the CLI's own wording, spike section 2); the context ring appears even below its threshold and turns; reduced motion stops both (the durations are tokens and go to zero). The footer fact `compacting` is true from the host's send until the boundary, so a compaction the CLI starts by itself cannot be shown before its boundary (no record exists at its start).
 
 **After an automatic compaction.** The failed message is not written into the CLI: it is held at the front of the queue (send now, edit, remove) before `/compact` is typed, and goes out when the compaction's boundary shows. A compaction that fails leaves it held: sending it by itself would fail again and compact again. `/compact` itself is typed as before.
+
+## D-W3-queue-bottom. Held messages are the last content of the chat; nothing written is dropped before it is seen (2026-12-22, owner order, `fix/queue-actions`)
+
+**Placement (replaces "right above the box").** Delivered messages and replies, then the working line (elapsed time and the output tokens of the turn), then the held items, then the composer. The items are inside the transcript's scroller: they scroll with it and cover nothing. A view at the end stays there when an item is added; a reader who scrolled up is not moved. A sent item leaves the bottom and rises into its place as a user bubble above the working line (no motion under reduced motion).
+
+**Release.** A held item goes out when the turn ends. A turn has ended when the job's `state` is no longer `working`, even while `status` stays `busy` for background tasks and agents (CLI 2.1.348).
+
+**Never lost.** A written message stays in saved state until the transcript shows it. One that is not sent, or not matched once the session is idle, comes back as a held item marked "Not confirmed": it has send now, edit and remove, and is never sent by itself. A bubble the CLI already holds reads "Sent, waiting for the agent" and has no actions.
+
+**Undo.** Revert `fix/queue-actions`.
+

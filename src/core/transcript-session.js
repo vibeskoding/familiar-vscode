@@ -639,7 +639,16 @@ class TranscriptSession {
       }
     }
     const phase = lastKind === K.TOOLUSE || lastKind === K.TOOLRESULT ? 'run' : 'think';
-    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SHELLOUT && lastKind !== K.SKIP && ix.size > 0, phase };
+    // Output tokens of the running turn: one count per message (its records repeat the same usage). O(records of the turn).
+    const from = lastUser >= 0 ? ix.chainPos[ix.recordsOf(lastUser)[0]] : 0;
+    const perMessage = new Map();
+    for (let p = Math.max(0, from); p < ix.chain.length; p += 1) {
+      const usage = ix.outputs.get(ix.chain[p]);
+      if (usage) perMessage.set(usage.id || ix.chain[p], usage.n);
+    }
+    let tokens = 0;
+    for (const n of perMessage.values()) tokens += n;
+    return { tokens, since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SHELLOUT && lastKind !== K.SKIP && ix.size > 0, phase };
   }
 }
 

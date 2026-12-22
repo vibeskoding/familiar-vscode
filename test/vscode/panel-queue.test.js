@@ -525,3 +525,26 @@ test('a message typed while idle is saved until seen too, and one that fails to 
     t.cleanup();
   }
 });
+
+test('a turn that ended while background work still runs (state done, status busy) releases the queue, and a new message is written, not held', async () => {
+  const input = makeInput();
+  const plain = input.agentRow;
+  let background = false;
+  input.agentRow = async (...args) => {
+    const row = await plain(...args);
+    return background ? { ...row, state: 'working', row: { ...row.row, state: 'done', status: 'busy' } } : row;
+  };
+  const { t, panel, entry, queue } = await open({ input });
+  try {
+    sendMsg(panel, 'held during the turn', 'a');
+    await waitFor(() => ids(panel).length === 1, 'held');
+    background = true;
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[1]), ['a'], 'released although the session still reads working');
+    sendMsg(panel, 'typed after the turn', 'b');
+    await waitFor(() => input.world.sends.length === 2, 'written');
+    assert.deepEqual(ids(panel), []);
+  } finally {
+    t.cleanup();
+  }
+});

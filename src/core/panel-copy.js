@@ -334,6 +334,7 @@ const COPY = Object.freeze({
   'shell.running': 'Running…',
   'work.verb': '{verb}…',
   'work.compacting': 'Compacting conversation',
+  'work.tokens': '↓ {n} tokens',
   'work.phase.think': 'thinking',
   'work.phase.run': 'running a command',
   'work.phase.wait': 'waiting for you',

@@ -80,3 +80,13 @@ test('a mid-turn line too long to hold is still counted by the record tail', asy
   assert.equal(probe.inputKind(records[0]), 'prompt');
   assert.equal(Date.parse(records[0].timestamp), T0 + 1000);
 });
+
+test('the working line gets the output tokens of the running turn, one count per message', async () => {
+  const out = (n, parent, id, tokens, content) => ({ ...base(n, parent, 'assistant'), message: { id, role: 'assistant', content, usage: { input_tokens: 5, output_tokens: tokens } } });
+  const session = new TranscriptSession({ file: write([
+    user(1, null, 'earlier'), out(2, 1, 'msg_old', 999, [{ type: 'text', text: 'old turn' }]),
+    user(3, 2, 'now'), out(4, 3, 'msg_a', 100, [{ type: 'thinking', thinking: 'x' }]), out(5, 4, 'msg_a', 100, [{ type: 'tool_use', id: 't', name: 'Read', input: {} }]), out(6, 5, 'msg_b', 31, [{ type: 'text', text: 'y' }]),
+  ]), cwd: '/w' });
+  await session.refresh();
+  assert.equal(session.turnState().tokens, 131);
+});

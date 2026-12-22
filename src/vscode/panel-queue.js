@@ -27,6 +27,12 @@ const CHECK_AGE_MS = 500;
 
 const isCommand = (text) => text.trim().startsWith('/');
 
+/**
+ * True while a turn runs, which is when the CLI would take a message into it. The job's `state` says so: a session whose turn has ended but that still
+ * runs background tasks or agents reads `state: done, status: busy` (observed with CLI 2.1.348, 2026-12-22); the CLI is then at its prompt.
+ */
+const turnRunning = (row) => (row.row && typeof row.row.state === 'string' ? row.row.state === 'working' : row.state === 'working');
+
 class PanelQueue {
   /** `composer` is the PanelComposer; `timers` and `clock` are test seams. */
   constructor({ composer, memento, clock = Date.now, timers = { set: setInterval, clear: clearInterval } }) {
@@ -192,7 +198,7 @@ class PanelQueue {
     // Nothing is released while a compaction is in flight: the CLI would take it into the context that is being compacted.
     if (!sessionId || !composer.active || this.notReady(entry) || state.auto.phase === 'compacting' || (state.facts || {}).readOnly) return false;
     const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
-    return Boolean(row) && row.state !== 'working' && !isWaiting(row);
+    return Boolean(row) && !turnRunning(row) && !isWaiting(row);
   }
 
   /** Send the first item when the turn has ended (one per turn: the hold covers the moment before the new turn shows). O(1) per poll. */
@@ -300,7 +306,7 @@ class PanelQueue {
     });
     try {
       const row = await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
-      return !row || row.state === 'working';
+      return !row || turnRunning(row);
     } finally {
       clearTimeout(timer);
     }

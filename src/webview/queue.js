@@ -26,7 +26,7 @@ function cleanItems(msg) {
 }
 
 /** `{ onItems(msg), refresh(), count() }`; `lookup` is the page's copy lookup, `ready()` says the strings have arrived. */
-function mountQueue({ panel, t: lookup, ready = () => true }) {
+function mountQueue({ panel, t: lookup, ready = () => true, onChange = () => {} }) {
   const root = document.getElementById('panel');
   const list = document.getElementById('cmp-queue-items');
   if (!root || !list || !panel) return undefined;
@@ -104,6 +104,7 @@ function mountQueue({ panel, t: lookup, ready = () => true }) {
       (button || node || document.getElementById('cmp-text')).focus();
     }
     if (editing && !items.some((i) => i.id === editing)) closeEditor();
+    onChange();
   }
 
   // ---------- the Removed toast with Undo ----------

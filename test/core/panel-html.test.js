@@ -162,7 +162,7 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 24, 'six header icons and eighteen of the transcript');
+  assert.equal(Object.keys(icons.ICONS).length, 26, 'six header icons and twenty of the transcript (rewind and the solid bookmark included)');
   for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('files'), /viewBox="0 0 24 24"/, 'the files glyph is drawn on its own 24 by 24 box');
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);

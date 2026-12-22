@@ -92,6 +92,7 @@ const COPY = Object.freeze({
   'trn.list.aria': 'Session transcript',
   'trn.reply.aria': 'Reply',
   'trn.message.aria': 'Your message',
+  'trn.rewind': 'Rewind to here',
   'trn.newContent': 'New messages below',
   'trn.compact': 'Conversation compacted · {before} → {after} tokens',
   'trn.compact.auto': 'Conversation compacted · {before} → {after} tokens · auto',

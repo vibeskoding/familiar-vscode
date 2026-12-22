@@ -42,7 +42,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
     const d = time(ms);
-    return d ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : '';
+    return d ? d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) : '';
   };
   const stamp = (ms) => {
     const d = time(ms);
@@ -57,7 +57,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
     const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
+    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'message-menu', 'aria-haspopup': 'menu', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
+      rewind,
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
       h('div', { class: 'bubble-text', text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
@@ -69,7 +71,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const label = on ? t('trn.bookmark.off') : t('trn.bookmark');
     return h('div', { class: `actions-row${item.last === 2 ? ' always' : ''}` },
       h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy')),
-      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark')) : undefined,
+      item.id ? h('button', { type: 'button', class: `icon-button bookmark${on ? ' on' : ''}`, 'data-act': 'bookmark', 'data-id': item.id, 'aria-pressed': String(on), 'aria-label': label, title: label }, icon('bookmark', 'outline'), icon('bookmark-solid', 'solid')) : undefined,
       stamp(item.ts));
   }
 

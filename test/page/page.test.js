@@ -30,12 +30,13 @@ test.after(async () => {
 });
 
 /** Write `transcript` and open the page on it. Resolves `{ page, stand, done }`; `scroll` and `bookmarks` seed the stand-in. */
-async function open(transcript, { width, height, scroll = null, working = null, bookmarks = [], dpr } = {}) {
+async function open(transcript, { width, height, scroll = null, working = null, bookmarks = [], dpr, timezone } = {}) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
   const stand = new StandIn({ file, scroll, working, bookmarks });
   const page = await browser.openPage(chrome, server, { width, height, dpr });
   page.onMessage = stand.attach(page);
+  if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0 || document.getElementById('tx-status').textContent !== ''", { what: 'the first items' });
   await page.frames();
@@ -923,6 +924,103 @@ test('Show the full text: a message to another agent, a hook text and a tool des
       await page.waitFor(`document.getElementById('tx-rows').textContent.includes(${JSON.stringify(needle)})`, { what: `the whole ${part}` });
       assert.equal(await count(page, `[data-part="${part}"]`), 0, `${part} button gone once shown`);
     }
+  } finally {
+    await done();
+  }
+});
+
+/** The box of the first element matching `selector`, in CSS pixels. */
+const box = (page, selector, index = 0) => page.evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`);
+const opacity = (page, selector, index = 0) => page.evaluate(`getComputedStyle(document.querySelectorAll(${JSON.stringify(selector)})[${index}]).opacity`);
+const SHOTS = path.join(__dirname, '..', '..', '.cache', '20261222_polish');
+
+async function shot(page, name) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(SHOTS, `action-${name}.png`), Buffer.from(data, 'base64'));
+}
+
+function twoReplies() {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  t.user('first question');
+  t.text('first answer');
+  t.user('second question');
+  t.text('second answer');
+  return t;
+}
+
+test('action row (LC-048): copy then bookmark one pitch apart, the first glyph on the column edge, the time at the right edge without a leading zero', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
+  try {
+    const row = await box(page, '.actions-row', 1);
+    const item = await box(page, '.tx-item.reply', 1);
+    const copy = await box(page, '.actions-row [data-act="copy"]', 1);
+    const mark = await box(page, '.actions-row [data-act="bookmark"]', 1);
+    const time = await box(page, '.actions-row .msg-time', 1);
+    assert.equal(row.h, 25, 'the row is one pitch high');
+    assert.equal((mark.left + mark.right) / 2 - (copy.left + copy.right) / 2, 25, 'glyph centres 25 apart');
+    assert.equal(Math.round(copy.left + (copy.w - 16) / 2), Math.round(item.left), 'the first glyph edge is the column edge');
+    assert.equal(Math.round(time.right), Math.round(item.right), 'the time ends at the column edge');
+    assert.deepEqual((await text(page, '.actions-row .msg-time')).slice(-1), ['1:04 PM']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .msg-time')).fontSize"), '12px');
+    assert.equal(await page.evaluate("document.querySelector('.actions-row .icon-button svg').getBoundingClientRect().width"), 16);
+    await shot(page, 'row-at-rest');
+  } finally {
+    await done();
+  }
+});
+
+test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    assert.equal(await count(page, '.actions-row'), 2);
+    assert.equal(await opacity(page, '.actions-row', 1), '1', 'the last reply');
+    assert.equal(await opacity(page, '.actions-row', 0), '0', 'an earlier reply at rest');
+    const reply = await box(page, '.tx-item.reply', 0);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: reply.left + 20, y: reply.top + 5 });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '1'", { what: 'the row on hover' });
+    await shot(page, 'row-hover');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.actions-row')[0]).opacity === '0'", { what: 'the row hidden again' });
+  } finally {
+    await done();
+  }
+});
+
+test('action row: the bookmark glyph is filled while it is on and an outline while it is off', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-textLink-foreground', 'rgb(0, 120, 212)'), true");
+    const shown = () => page.evaluate("[...document.querySelectorAll('.bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
+    assert.deepEqual(await shown(), ['glyph outline']);
+    await click(page, '[data-act="bookmark"]');
+    await page.waitFor("document.querySelector('.bookmark').classList.contains('on')", { what: 'the bookmark set' });
+    assert.deepEqual(await shown(), ['glyph solid']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.bookmark .solid svg')).fill"), 'rgb(0, 120, 212)');
+    await shot(page, 'bookmark-on');
+  } finally {
+    await done();
+  }
+});
+
+test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, and the time sits 9 below', { skip }, async () => {
+  const { page, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
+  try {
+    const bubble = await box(page, '.bubble', 0);
+    const icon = await box(page, '.rewind', 0);
+    assert.equal(await opacity(page, '.rewind', 0), '0');
+    assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);
+    assert.equal(Math.round((icon.top + icon.bottom) / 2 - bubble.top), 19);
+    assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
+    await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
+    const time = await box(page, '.tx-item.user > .msg-time', 0);
+    assert.equal(Math.round(time.top - bubble.bottom), 9);
+    await shot(page, 'user-hover');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");
+    await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
   }

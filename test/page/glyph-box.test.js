@@ -32,6 +32,8 @@ const SURFACES = Object.freeze({
   'diff snippet': '.diff-row code',
   'command line': '.cmd-line code',
   'command output': '.cmd .out',
+  'shell command': '.shell-box code',
+  'shell output': '.shell-part .out',
 });
 
 test.before(async () => {
@@ -56,6 +58,8 @@ function transcript() {
   t.result(w.id, 'ok');
   const c = t.tool('Bash', { command: 'npm run build --silent', description: 'Build' });
   t.result(c.id, Array.from({ length: 6 }, (_, i) => `output line ${i}`).join('\n'));
+  t.add('user', { message: { role: 'user', content: '<bash-input> git status</bash-input>' } });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout>On branch main\nnothing to commit</bash-stdout><bash-stderr></bash-stderr>' } });
   t.text('Prose with `inline code` in it, then a block:\n\n```js\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```\n');
   return t;
 }
@@ -73,7 +77,7 @@ async function openAt(dpr) {
   await page.waitFor("document.querySelectorAll('.row .chev').length === 3", { what: 'the rows' });
   await page.evaluate("document.querySelectorAll('.row .chev')[2].click(), true");
   await page.evaluate("document.querySelectorAll('.row .chev')[1].click(), true");
-  await page.waitFor("document.querySelector('.cmd .out') && document.querySelectorAll('.block.diff').length === 2", { what: 'every surface' });
+  await page.waitFor("document.querySelector('.cmd .out') && document.querySelectorAll('.block.diff').length === 2 && document.querySelector('.shell-part .out')", { what: 'every surface' });
   await page.waitFor("document.querySelector('figure.code code.hljs')", { what: 'the coloured block' });
   await page.frames();
   return page;

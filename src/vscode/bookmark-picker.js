@@ -9,7 +9,7 @@ const { ELLIPSIS, clockTime, cut, filled, scoped } = require('../core/bookmark-r
 const panelCopy = require('../core/panel-copy');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
-const { UNDO_MS } = require('./panel-bookmarks');
+const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 
 /** Longest session title on the second line before it is cut (the title shortens first, FC-BMK-12). */
 const TITLE_CHARS = 60;

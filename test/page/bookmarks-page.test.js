@@ -16,6 +16,7 @@ const { BookmarkReader } = require('../../src/core/bookmark-reader');
 const { BookmarkPanes } = require('../../src/vscode/panel-bookmarks');
 const { Router } = require('../../src/vscode/panel-router');
 const browser = require('./browser');
+const { StandIn } = require('./stand-in');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -488,5 +489,57 @@ test('the page keeps working when the host sends an unknown row, a stale list or
     await clean(page);
   } finally {
     await done();
+  }
+});
+
+test('Show in session end to end: the host sends the entry index, the transcript scrolls to the reply and flashes it for 1.5 s, and the pane stays open', { skip }, async () => {
+  const configDir = tempDir('test-bmp-');
+  const tr = new Transcript();
+  const replies = [];
+  for (let n = 1; n <= 30; n += 1) {
+    tr.user(`Question ${n}`);
+    replies.push(tr.text(`Reply ${n}\n\n${'A long paragraph of words. '.repeat(40)}`));
+  }
+  const file = path.join(configDir, 'projects', '-work', `${sid(1)}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, tr.text_());
+  const data = new Map();
+  const bookmarks = new Bookmarks({ get: (k) => data.get(k), update: async (k, v) => { data.set(k, JSON.parse(JSON.stringify(v))); } });
+  await bookmarks.toggle(sid(1), replies[2]);
+  const page = await browser.openPage(chrome, server, { width: 1000, height: 700 });
+  const stand = new StandIn({ file });
+  const handle = stand.attach(page);
+  const entry = { state: { sessionId: sid(1), bookmarksOpen: true }, disposed: false, ready: true, tx: { inited: true, session: stand.session } };
+  const panes = new BookmarkPanes({
+    post: (e, message) => page.post(message).catch(() => undefined),
+    bookmarks,
+    reader: new BookmarkReader({ configDir, live: () => stand.session }),
+    titlesOf: () => new Map(),
+    entries: () => [entry],
+    openSession: async () => undefined,
+  });
+  const router = new Router();
+  panes.attach(router);
+  let work = Promise.resolve();
+  page.onMessage = (message) => {
+    if (message.type.startsWith('bookmarks.')) work = work.then(() => router.dispatch(entry, message));
+    else handle(message);
+  };
+  try {
+    await browser.load(page);
+    await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
+    await page.evaluate("document.getElementById('bookmark').click(), true");
+    await page.waitFor("document.querySelector('.bm-row.selected')", { what: 'the row' });
+    assert.ok(await page.evaluate("document.getElementById('tx-scroller').scrollTop") > 1000, 'the list starts at the end of the long transcript');
+    await click(page, '.bm-show');
+    await page.waitFor("document.querySelector('.tx-item.tx-flash')", { ms: 8000, what: 'the highlight' });
+    assert.equal(await page.evaluate("document.querySelector('.tx-item.tx-flash').dataset.i"), String(2 * 2 + 1), 'the third reply is entry 5 (user, reply, ...)');
+    assert.match((await text(page, '.tx-item.tx-flash .md'))[0], /^Reply 3/);
+    assert.equal(await page.evaluate("document.getElementById('pane').hidden"), false, 'the pane stays open beside the chat');
+    await page.waitFor("!document.querySelector('.tx-item.tx-flash')", { ms: 4000, what: 'the highlight to end' });
+    await work;
+    await clean(page);
+  } finally {
+    await page.close();
   }
 });

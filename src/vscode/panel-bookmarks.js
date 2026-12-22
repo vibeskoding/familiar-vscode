@@ -176,4 +176,4 @@ class BookmarkPanes {
   }
 }
 
-module.exports = { BookmarkPanes, UNDO_MS, MAX_REMOVED, fit };
+module.exports = { BookmarkPanes, MAX_REMOVED, fit };

@@ -20,7 +20,12 @@ const FOCUS_WINDOW_MS = 3000;
  * Build the pane body inside `#pane-body`. `t(key, vars)` is the page's copy lookup, `renderMarkdown(source)` the closed-list Markdown
  * renderer, `decorate(node, key)` colours the code blocks of a drawn reply. Resolves to a small handle for tests and the transcript page.
  */
-function mountBookmarks({ panel, t, renderMarkdown, decorate = () => undefined }) {
+function mountBookmarks({ panel, t: lookup, renderMarkdown, decorate = () => undefined }) {
+  /** The copy lookup; before the strings arrive (with `transcript.init`) an unknown key gives nothing, never the raw key. */
+  const t = (key, vars) => {
+    const text = lookup(key, vars);
+    return text === key ? '' : text;
+  };
   const body = document.getElementById('pane-body');
   const pane = document.getElementById('pane');
   if (!body || !pane || !panel) return undefined;

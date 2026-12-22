@@ -13,6 +13,7 @@ const { safeUrl } = require('../core/panel-links');
 const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
 const { Bookmarks } = require('../core/bookmarks');
+const { UNDO_MS } = require('../core/panel-bookmarks-protocol');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 
@@ -20,8 +21,6 @@ const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
 /** Large items kept for the read-only editor tab (each can be many MiB). */
 const KEEP_ITEMS = 3;
-/** How long Undo stays possible after a bookmark is removed (FC-BMK-14). */
-const UNDO_MS = 8000;
 /** A path that names a network share or a device (`\\\\host\\share`, `\\\\.\\pipe`): never opened, whatever the transcript says. */
 const NETWORK_PATH = /^[\\/]{2}/;
 

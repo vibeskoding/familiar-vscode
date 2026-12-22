@@ -1376,7 +1376,7 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
     assert.match(c.halo, /^(rgba\(255, 154, 31, 0\.3\)|color\(srgb 1 0\.60\d* 0\.12\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
     assert.equal(c.rule, 'rgb(39, 40, 41)');
     assert.equal(c.done, 'rgb(137, 209, 133)');
-    assert.equal(c.blocked, 'rgb(204, 167, 0)');
+    assert.equal(c.blocked, 'rgb(225, 192, 141)', 'the blocked dot is the measured amber (LC-204)');
   } finally {
     await dark.done();
   }

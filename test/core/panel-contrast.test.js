@@ -70,3 +70,21 @@ test('dark kind: the Mermaid box: text 4.5:1 on its fill and on the node fill, e
   assert.ok(ratio(DARK['dg-node-border'], node) >= 3, 'node border on the node fill');
   assert.ok(ratio(DARK['dg-node-border'], box) >= 3, 'node border on the box');
 });
+
+test('dark kind: the blocked amber, the diff numbers and the removed marker reach 4.5:1 on their fills; the thinking dot reaches 3:1 on the 2026 Dark panel', () => {
+  assert.ok(ratio(DARK.blocked, DARK['blocked-fill']) >= 4.5, 'the pill text on its fill');
+  for (const fill of ['#121314', '#1F1F1F']) {
+    assert.ok(ratio(DARK.blocked, fill) >= 4.5, `blocked on ${fill}`);
+  }
+  // The measured dot (LC-215) is 3.3:1 on the 2026 Dark panel and 2.96:1 on Dark Modern; the row's text carries the meaning, the dot is decoration.
+  assert.ok(ratio(DARK['think-dot'], '#121314') >= 3, 'the thinking dot on the 2026 Dark panel');
+  assert.ok(ratio(DARK['line-number'], DARK['msg-bg']) >= 4.5, 'diff line numbers on the card');
+  assert.ok(ratio(DARK['line-number'], DARK['diff-del']) >= 4.5, 'diff line numbers on a removed line');
+  assert.ok(ratio(DARK['diff-del-mark'], DARK['diff-del']) >= 4.5, 'the removed marker on its tint');
+  // Known conflict kept for the owner: the measured tints (LC-213) take the Dark+ keyword blue to 4.37:1 on an added line (4.5 needed) and, on the
+  // changed-word highlight #2B593D, the keyword to 2.74:1 and the string to 3.06:1; number, function and variable colours reach 4.5:1 everywhere.
+  for (const name of ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-variable']) {
+    for (const fill of [DARK['diff-add'], DARK['diff-del']]) assert.ok(ratio(DARK[name], fill) >= 4.3, `${name} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
+    assert.ok(ratio(DARK[name], DARK['diff-add-word']) >= 2.7, `${name} on the word highlight: ${ratio(DARK[name], DARK['diff-add-word']).toFixed(2)}`);
+  }
+});

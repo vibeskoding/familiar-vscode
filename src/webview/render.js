@@ -187,9 +187,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return undefined;
   }
 
-  function diffBody(body) {
+  function diffBody(body, file) {
     const rows = body.rows.map((r) => {
-      const code = h('code', { class: 'code-text' });
+      const code = h('code', { class: 'code-text', 'data-hl': r.hl && r.hl.length ? JSON.stringify(r.hl) : undefined });
       if (r.hl && r.hl.length) {
         let at = 0;
         for (const [from, to] of r.hl) {
@@ -204,7 +204,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       return h('div', { class: `diff-row ${r.t}` }, h('span', { class: 'ln', text: r.n === null ? '' : String(r.n) }), h('span', { class: 'mk', 'aria-hidden': 'true', text: r.t === 'add' ? '+' : r.t === 'del' ? '\u2212' : '' }), code);
     });
     if (body.more) rows.push(h('div', { class: 'diff-more muted', text: t('tool.moreLines', { n: body.more }) }));
-    return h('div', { class: 'block diff', role: 'group' }, rows);
+    return h('div', { class: 'block diff', role: 'group', 'data-file': file }, rows);
   }
 
   /**
@@ -319,13 +319,13 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
+      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' || r.kind === 'agent' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
     if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
-      else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
+      else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body, r.file && r.file.name));
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
@@ -379,7 +379,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
-    const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
+    const thinkOnly = rows.length > 0 && rows.every((r) => r.kind === 'think');
+    const head = h('button', { type: 'button', class: `group-head${thinkOnly ? ' think-only' : ''}`, 'data-act': 'group', 'aria-expanded': String(open) },
       h('span', { class: `mark${sum.blocked ? ' warn' : ''}`, 'data-state': isRunning ? 'running' : 'done', 'aria-hidden': 'true' }),
       h('span', { class: 'sentence', text: sentence }),
       sum.added || sum.removed ? h('span', { class: 'figs' }, sum.added ? h('span', { class: 'add', text: `+${format.figure(sum.added, t)}` }) : undefined, sum.removed ? h('span', { class: 'del', text: `\u2212${format.figure(sum.removed, t)}` }) : undefined) : undefined,

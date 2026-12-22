@@ -69,7 +69,11 @@ function transcript() {
   const quick = t.tool('Bash', { command: 'ls', description: 'List files' });
   t.result(quick.id, 'a\nb\nc');
   const agent = t.tool('Agent', { description: 'Check hooks', prompt: 'Check it', subagent_type: 'general-purpose' });
-  t.result(agent.id, 'Done.');
+  t.result(agent.id, 'Done.', { extra: { toolUseResult: { totalTokens: 12400, totalToolUseCount: 3, totalDurationMs: 42000 } } });
+  const quick2 = t.tool('Bash', { command: 'pwd', description: 'Where am I' });
+  t.result(quick2.id, '/w\n/x');
+  const js = t.tool('Edit', { file_path: '/workspace/src/gate.js', old_string: 'const retries = 3;', new_string: 'const retries = 5; // more\nreturn "ok";' });
+  t.result(js.id, 'The file has been updated.');
   const r = t.tool('Read', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js' });
   t.result(r.id, '1\tx\n2\ty\n');
   const e = t.tool('Edit', { file_path: '/workspace/services/payments/src/gateway/adapters/very-long-adapter-name-for-the-capture-flow.js', old_string: 'a', new_string: 'b\nc' });
@@ -79,17 +83,19 @@ function transcript() {
   return t.text_();
 }
 
-async function open(width) {
+async function open(width, text = transcript(), { expand = true } = {}) {
   const file = path.join(tempDir('test-toolrows-'), 's.jsonl');
-  fs.writeFileSync(file, transcript());
+  fs.writeFileSync(file, text);
   const stand = new StandIn({ file, scroll: null, working: { since: Date.now() - 5000, phase: 'run' }, bookmarks: [], live: true });
   const page = await browser.openPage(chrome, server, { width, height: 1400, theme: 'vscode-dark' });
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.group-head').length > 0", { what: 'the group' });
-  await page.evaluate(`(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded="false"]')) g.click(); return true; })()`);
-  await page.waitFor("document.querySelectorAll('.row-line').length > 4", { what: 'the rows' });
-  await page.evaluate(`(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()`);
+  if (expand) {
+    await page.evaluate(`(() => { for (const g of document.querySelectorAll('.group-head[aria-expanded="false"]')) g.click(); return true; })()`);
+    await page.waitFor("document.querySelectorAll('.row-line').length > 4", { what: 'the rows' });
+    await page.evaluate(`(() => { for (const r of document.querySelectorAll('.row-line[data-act]')) { const c = r.querySelector('.chev'); if (c && c.getAttribute('aria-expanded') === 'false') c.click(); } return true; })()`);
+  }
   await page.evaluate(`(() => { for (const [k, v] of Object.entries(${JSON.stringify(DARK)})) document.documentElement.style.setProperty(k, v); document.body.style.background = 'var(--vscode-editor-background)'; return true; })()`);
   await page.frames();
   return page;
@@ -221,6 +227,10 @@ test('design review: the rows at 320, 400 and 600 px are written to FAMILIAR_SHO
     try {
       const shot = await page.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(SHOTS, `toolrows-${width}.png`), Buffer.from(shot.data, 'base64'));
+      await page.evaluate("document.getElementById('tx-scroller').scrollTop = 1e6, true");
+      await page.frames();
+      const end = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(SHOTS, `toolrows-${width}-end.png`), Buffer.from(end.data, 'base64'));
       fs.writeFileSync(path.join(SHOTS, `toolrows-${width}.json`), `${JSON.stringify(await page.evaluate(MEASURE), null, 1)}\n`);
     } finally {
       await page.close();
@@ -257,3 +267,110 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+const COLOURS = `(() => {
+  const cs = (e, p) => (e ? getComputedStyle(e)[p] : null);
+  const q = (s) => document.querySelector(s);
+  const rows = [...document.querySelectorAll('.row')];
+  const badge = q('.badge.blocked');
+  const rowEnd = (e) => e.closest('.row-line').getBoundingClientRect().right;
+  const box = (e) => e.getBoundingClientRect();
+  const add = q('.diff-row.add code');
+  const del = q('.diff-row.del .mk');
+  return {
+    badge: badge ? { w: box(badge).width, h: box(badge).height, bg: cs(badge, 'backgroundColor'), ink: cs(badge, 'color'), size: cs(badge, 'fontSize'), gap: rowEnd(badge) - box(badge).right, dot: cs(badge.closest('.row').querySelector('.dot'), 'backgroundColor') } : null,
+    head: (() => { const h = [...document.querySelectorAll('.group-head')].find((x) => x.querySelector('.blocked-count')); return h ? { mark: cs(h.querySelector('.mark'), 'backgroundColor'), count: cs(h.querySelector('.blocked-count'), 'color') } : null; })(),
+    card: { cmd: cs(q('.block.cmd'), 'backgroundColor'), edge: cs(q('.block.cmd'), 'borderTopColor'), hook: cs(q('.hook'), 'backgroundColor'), diff: cs(q('.block.diff'), 'backgroundColor'), diffEdge: cs(q('.block.diff'), 'borderTopColor') },
+    diff: { add: cs(q('.diff-row.add'), 'backgroundColor'), del: cs(q('.diff-row.del'), 'backgroundColor'), word: cs(q('.diff-row.add .word'), 'backgroundColor'), ln: cs(q('.diff-row .ln'), 'color'), mk: cs(del, 'color'), keyword: Boolean(add && add.querySelector('.hljs-keyword, .hljs-string, .hljs-number')), words: document.querySelectorAll('.diff-row .word').length },
+    agents: rows.filter((r) => r.dataset.kind === 'agent' && r.dataset.state !== 'running').map((r) => { const c = r.querySelector('.chev'); const t = r.querySelector('.tally'); return { ghost: c.classList.contains('ghost'), op: cs(c, 'opacity'), tally: t ? { text: t.textContent, gap: rowEnd(t) - box(t).right, ink: cs(t, 'color'), size: cs(t, 'fontSize') } : null }; }),
+  };
+})()`;
+
+async function openBlocked(width) {
+  const page = await open(width);
+  await page.waitFor("document.querySelector('.diff-row.add .hljs-keyword, .diff-row.add .hljs-number, .diff-row.add .hljs-string')", { what: 'the syntax colours of the diff', ms: 8000 });
+  return page;
+}
+
+for (const width of WIDTHS) {
+  test(`tool rows at ${width} px: the blocked pill, the cards, the diff and the agent meta carry the measured colours`, { skip }, async () => {
+    const page = await openBlocked(width);
+    try {
+      const m = await page.evaluate(COLOURS);
+      assert.ok(m.badge, 'a blocked row is drawn');
+      assert.equal(Math.round(m.badge.w), 58);
+      assert.equal(m.badge.h, 15.5);
+      assert.equal(m.badge.size, '12px');
+      assert.equal(m.badge.bg, 'rgb(53, 43, 29)');
+      assert.equal(m.badge.ink, 'rgb(225, 192, 141)');
+      assert.equal(m.badge.dot, 'rgb(225, 192, 141)');
+      assert.ok(Math.abs(m.badge.gap) <= 0.5, `the pill ends ${m.badge.gap} from the row end`);
+      assert.ok(m.head, 'the group header counts the blocked call');
+      assert.equal(m.head.count, 'rgb(225, 192, 141)');
+      assert.equal(m.card.cmd, 'rgb(28, 29, 30)');
+      assert.equal(m.card.edge, 'rgb(50, 51, 52)');
+      assert.equal(m.card.hook, 'rgb(40, 41, 42)');
+      assert.equal(m.card.diff, 'rgb(28, 29, 30)');
+      assert.equal(m.card.diffEdge, 'rgb(50, 51, 52)');
+      assert.equal(m.diff.add, 'rgb(34, 54, 43)');
+      assert.equal(m.diff.del, 'rgb(57, 40, 39)');
+      assert.equal(m.diff.word, 'rgb(43, 89, 61)');
+      assert.equal(m.diff.ln, 'rgb(152, 152, 153)');
+      assert.equal(m.diff.mk, 'rgb(231, 163, 162)');
+      assert.ok(m.diff.keyword, 'the added code keeps its syntax colours');
+      assert.ok(m.diff.words >= 1, 'the changed words keep their highlight over the syntax colours');
+      const agent = m.agents.find((a) => a.tally);
+      assert.ok(agent, 'an agent row carries its tally');
+      for (const a of m.agents) assert.ok(a.ghost && a.op === '0', 'an agent row shows no chevron at rest');
+      assert.equal(agent.tally.text, '12.4k tokens \u00b7 3 tools \u00b7 42s');
+      assert.ok(Math.abs(agent.tally.gap) <= 0.5, `the tally ends ${agent.tally.gap} from the row end`);
+      assert.equal(agent.tally.ink, 'rgb(152, 152, 153)');
+      assert.equal(agent.tally.size, '12px');
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('a group of thoughts only rests as a thinking row: grey dot, muted text, no chevron', { skip }, async () => {
+  const t = new Transcript({ start: Date.now() - 600000 });
+  t.user('Think about it.');
+  t.thinking('Weigh the options for the retry policy.');
+  t.text('Done thinking.');
+  const page = await open(400, t.text_(), { expand: false });
+  try {
+    const m = await page.evaluate(`(() => {
+      const h = document.querySelector('.group-head.think-only');
+      if (!h) return null;
+      const cs = (e) => getComputedStyle(e);
+      return { mark: cs(h.querySelector('.mark')).backgroundColor, ink: cs(h.querySelector('.sentence')).color, chev: cs(h.querySelector('.group-chev')).display, text: h.textContent.trim() };
+    })()`);
+    assert.ok(m, 'the thinking group is drawn');
+    assert.equal(m.mark, 'rgb(104, 104, 105)');
+    assert.equal(m.ink, 'rgb(152, 152, 153)');
+    assert.equal(m.chev, 'none');
+  } finally {
+    await page.close();
+  }
+});
+
+test('a finished group with a blocked call leads with the amber mark and its count', { skip }, async () => {
+  const t = new Transcript({ start: Date.now() - 600000 });
+  t.user('Clean up.');
+  const blocked = t.tool('Bash', { command: 'rm -rf build', description: 'Clean the build folder' });
+  t.result(blocked.id, 'PreToolUse:Bash hook error: Commands that delete files need a ticket id.', { isError: true });
+  t.text('It was blocked.');
+  const page = await open(400, t.text_(), { expand: false });
+  try {
+    const m = await page.evaluate(`(() => {
+      const h = [...document.querySelectorAll('.group-head')].find((x) => x.querySelector('.blocked-count'));
+      return h ? { mark: getComputedStyle(h.querySelector('.mark')).backgroundColor, count: getComputedStyle(h.querySelector('.blocked-count')).color, text: h.textContent } : null;
+    })()`);
+    assert.ok(m, 'the header counts the blocked call');
+    assert.equal(m.mark, 'rgb(225, 192, 141)');
+    assert.equal(m.count, 'rgb(225, 192, 141)');
+    assert.match(m.text, /\S · 1 blocked/);
+  } finally {
+    await page.close();
+  }
+});

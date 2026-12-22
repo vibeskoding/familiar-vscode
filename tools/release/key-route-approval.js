@@ -22,7 +22,7 @@ const TERMINAL = 'familiar.cards.terminalSessions';
 const CLI_RANGE = `${OBSERVED_FROM.join('.')} to ${OBSERVED_BELOW.join('.')}`;
 /** Where the key route starts: what a click goes through, down to the byte that is written and the screen that is read before it. */
 const KEY_ROUTE_ENTRIES = Object.freeze(['src/core/answer-gateway.js', 'src/core/answer-keys.js', 'src/core/waiting-hint.js', 'src/core/input-channel.js',
-  'src/core/dialog-reader.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js']);
+  'src/core/dialog-reader.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js', 'media/panel/cards.js']);
 /** The files whose change after the approved commit voids the approval: those entries and every file of this checkout they load. */
 const KEY_ROUTE_FILES = Object.freeze(localClosure(KEY_ROUTE_ENTRIES));
 const GIT_TIMEOUT_MS = 15000;

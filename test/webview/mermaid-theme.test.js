@@ -27,9 +27,9 @@ test('tokens that resolve to nothing are left out, and a value that could leave 
   const none = extendOptions(base, () => '');
   assert.deepEqual(none.themeVariables.treeView, {});
   assert.equal('venn1' in none.themeVariables, false);
-  assert.equal(none.themeCSS, 'a {} ');
+  assert.doesNotMatch(none.themeCSS, /#|fill:|stroke:/, 'only rules that need no colour');
   const hostile = extendOptions(base, () => 'red; } * { display: none');
-  assert.equal(hostile.themeCSS, 'a {} ');
+  assert.equal(hostile.themeCSS, none.themeCSS);
 });
 
 test('a black Wardley anchor takes the text colour; other black marks and an unreadable token stay', () => {

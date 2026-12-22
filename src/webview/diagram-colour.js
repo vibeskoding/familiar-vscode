@@ -31,10 +31,20 @@ function contrast(a, b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** Whichever of `light` and `dark` reads better on `fill`; `light` when `fill` is not a colour this file reads. */
+/** The text contrast of WCAG 2.2 (1.4.3). */
+const TEXT_CONTRAST = 4.5;
+
+/** Of two colours, the one that reads better on `fill`. */
+const better = (fill, light, dark) => (contrast(fill, dark) > contrast(fill, light) ? dark : light);
+
+/**
+ * Whichever of `light` and `dark` reads better on `fill`; when neither reaches TEXT_CONTRAST (a mid-tone fill of a contrast theme),
+ * white or black, one of which always does. `light` when `fill` or `dark` is not a colour this file reads.
+ */
 function readableOn(fill, light, dark) {
   if (!parseColour(fill) || !parseColour(dark)) return light;
-  return contrast(fill, dark) > contrast(fill, light) ? dark : light;
+  const own = better(fill, light, dark);
+  return contrast(fill, own) >= TEXT_CONTRAST ? own : better(fill, '#ffffff', '#000000');
 }
 
 module.exports = { parseColour, contrast, readableOn, luminance };

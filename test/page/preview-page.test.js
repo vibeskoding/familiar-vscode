@@ -100,9 +100,10 @@ test('a diagram is drawn by the chat page\'s renderer, fitted, zoomed by buttons
     assert.match(await page.evaluate("document.querySelector('.dgv-stage img').src"), /^data:image\/svg\+xml/);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.dgv-bar button')].filter((b) => !b.hidden).map((b) => b.textContent)"), ['Zoom out', 'Zoom in', 'Fit', '100%', 'Show source', 'Copy source']);
     const fit = await widthOf(page);
-    assert.ok(Math.abs(fit - (await page.evaluate("document.querySelector('.dgv-stage').clientWidth - 32"))) <= 2, `fitted: ${fit}`);
+    const room = await page.evaluate("document.querySelector('.dgv-stage').clientWidth - 32");
     await press(page, '100%');
     const natural = await widthOf(page);
+    assert.ok(Math.abs(fit - Math.min(natural, room)) <= 2, `fitted, never above its natural size: ${fit} of ${natural} in ${room}`);
     await press(page, 'Zoom in');
     assert.ok(Math.abs((await widthOf(page)) - natural * 1.25) < 1);
     await page.evaluate("document.querySelector('.dgv-stage').dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true })), true");

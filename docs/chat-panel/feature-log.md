@@ -2,7 +2,7 @@
 
 One row per user-visible feature of the Familiar chat panel (the 2.0 panel), including small ones: settings, copy changes and fixes that change what the user sees. Kept for the mobile app (owner's rule: mobile never lacks a feature the desktop has, unless a platform difference is recorded in the last column). Maintained by the spec side; updated at every install and whenever a builder pushes a branch.
 
-**Head when this version was written:** `origin/feat/panel-int` `d00a6d3` (install 13, 2026-12-22). Branch states are read from git; "installed" means in the build installed at that head.
+**Head when this version was written:** `origin/feat/panel-int` `7016a39` (install 14, 2026-12-22). Branch states are read from git; "installed" means in the build installed at that head.
 
 Seeded on 2026-12-22 from the branch list and merge history of `feat/panel-int`, `CHANGELOG.md` (Unreleased) and the contract. The status and branch columns are checked against git; the one-line "what the user sees" is the spec side's reading and is corrected as builders report.
 
@@ -55,7 +55,7 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-043 | Stop button | ui-attach | Solid coral square on a dark glyph while working | merged | cmp.* | both |
 | F-044 | Attachments | ui-attach | Chips for files and images, paste and drop, `[Image #N]` tokens, files kept while the session exists | merged | composer.attachOpenFile, composer.attachSelection, cmp.* | both (file chips are desktop) |
 | F-045 | Open file and selection chips | ui-attach | The open file and the selected text show as chips, sent as `@path` and `@path#Lstart-end` | merged | familiar.composer.attachOpenFile, familiar.composer.attachSelection | desktop |
-| F-046 | Cache clock | cache-clock | Clock with minutes, visible while a reply runs; warm, cooling, cold states | installed (d00a6d3) | st.* | both |
+| F-046 | Cache clock | cache-clock | Clock with minutes, visible while a reply runs; warm, cooling, cold states | installed (7016a39) | st.* | both |
 | F-047 | Context ring | ui-context | Ring in the footer from a share of the context window | merged | familiar.contextRing.threshold, st.* | both |
 | F-048 | Command menu | ui-select, polish-menus | Ctrl+K menu with sections, toggles, effort slider, model picker, version line | merged | menu.*, cmp.* | both (keyboard parts desktop) |
 | F-049 | Keyboard | ui-keys, e5b-keys | Ctrl+K, Esc closes a popover then stops the turn, Focus the Message Box, no default key bindings | merged | commands | desktop |
@@ -70,7 +70,7 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 
 | ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
 |---|---|---|---|---|---|---|
-| F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | installed (d00a6d3) | st.*, hdr.* | both |
+| F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | installed (7016a39) | st.*, hdr.* | both |
 | F-078 | Header context text | feat/header-context (1c2a5f0) | "861k/1M 86%" after the title (warning from 80 %, danger from 95 %), hidden at 480 px and below | installed (d00a6d3) | hdr.ctx, st.* | both |
 | F-079 | Background-tasks chip | feat/header-context (1c2a5f0) | "{n} tasks" chip before the agents chip; opens the Agents modal at Background tasks | installed (d00a6d3) | agt.*, cmp.* | both |
 | F-060 | Header | polish-hdr, header | Title, +added -removed pill, bookmark, history, new session | merged | hdr.* | both |
@@ -79,11 +79,11 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-063 | Floating layout | ui-layout, dock-height | Header and composer float over a full-height transcript; the dock never exceeds about 60 % of the panel | merged | none | desktop layout (mobile has its own) |
 | F-064 | Agents modal | ui-agents, ui-agents-modal, fix/agents-state | A centred dialog listing the main agent, sub-agents (status, time, tokens), background tasks; detail view with report, prompt, tool calls, Open transcript; narrow and wide | installed (d00a6d3) | agt.* | both |
 | F-065 | Agents chip | ui-context | "N agents" with a three-dot mark in the footer; opens the modal | merged | agt.*, cmp.* | both |
-| F-057 | Model menu and two-step picker | ui-model (new branch) | The footer model button opens a menu with the models (description and price per row), a check on the current one, an Effort slider and an Ultracode toggle; our picker chooses the family first, then the version | planned (contract LC-360 to LC-362) | cmp.*, menu.* | both |
-| F-058 | Commands menu complete and working | ui-model (new branch) | Sections Context, Session, Model, Customize, Settings, Account, Support with hints, toggles, slider and the version line; every row works (FC-MNU-20) | planned (contract LC-350 to LC-359, Q-28 open) | menu.*, cmp.*, st.* | both (some rows host-only) |
+| F-057 | Model menu and two-step picker | ui-model (new branch) | The footer model button opens a menu with the models (description and price per row), a check on the current one, an Effort slider and an Ultracode toggle; our picker chooses the family first, then the version | installed (7016a39) | cmp.*, menu.* | both |
+| F-058 | Commands menu complete and working | ui-model (new branch) | Sections Context, Session, Model, Customize, Settings, Account, Support with hints, toggles, slider and the version line; every row works (FC-MNU-20) | installed (7016a39) | menu.*, cmp.*, st.* | both (some rows host-only) |
 | F-066 | Decision digest | digest-core, digest-ui | An assistant reply that ends with a `familiar-digest` block gets answer buttons; a "Decisions" chip in the status row; a dialog listing open and decided items | installed (d00a6d3) | familiar.digest.enabled, familiar.digest.answerMode, dgv.* | both |
 | F-067 | Needs-you banner and tab badge | feat/tab-badge | A bar when something needs you; a badge on the chat panel tab | installed (d00a6d3) | st.* | both |
-| F-068 | File links | feat/file-links | Paths in the text open the file; the host resolves and stats them | installed (d00a6d3) | link.* | host |
+| F-068 | File links | feat/file-links | Paths in the text open the file; the host resolves and stats them | installed (7016a39) | link.* | host |
 
 ## 5. Sessions, open flow and hand-off (extension)
 

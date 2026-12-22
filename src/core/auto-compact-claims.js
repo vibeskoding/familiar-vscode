@@ -24,16 +24,28 @@ function createClaims(dir) {
       await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
       await fs.promises.writeFile(path.join(dir, name), JSON.stringify(claim), { flag, mode: 0o600 });
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      return err && err.code === 'EEXIST' ? false : undefined;
     }
   }
 
   return {
     /** True when this caller is the first to claim the error. Anything else, a folder that cannot be written included, is false: nothing is sent. */
-    claim: (sessionId, key) => put(nameOf(sessionId, key), { key, boundary: null, failed: false }, 'wx'),
+    claim: async (sessionId, key) => (await put(nameOf(sessionId, key), { key, boundary: null, failed: false }, 'wx')) === true,
+    /** As `claim`, but says why not: 'ours' (claimed now), 'taken' (someone has it) or 'unavailable' (the folder cannot be written). */
+    async take(sessionId, key) {
+      const made = await put(nameOf(sessionId, key), { key }, 'wx');
+      if (made === undefined) return 'unavailable';
+      return made ? 'ours' : 'taken';
+    },
+    /** Give a claim back: nothing was done under it. */
+    async release(sessionId, key) {
+      const name = nameOf(sessionId, key);
+      if (!dir) memory.delete(name);
+      else await fs.promises.unlink(path.join(dir, name)).catch(() => undefined);
+    },
     /** The compaction for `key` ended: at `boundary` (its uuid), or without one (`failed`). */
-    settle: (sessionId, key, { boundary = null, failed = false } = {}) => put(nameOf(sessionId, key), { key, boundary, failed }, 'w'),
+    settle: async (sessionId, key, { boundary = null, failed = false } = {}) => (await put(nameOf(sessionId, key), { key, boundary, failed }, 'w')) === true,
     /** Every claim of the session. */
     async list(sessionId) {
       const prefix = `${hash(sessionId)}.`;

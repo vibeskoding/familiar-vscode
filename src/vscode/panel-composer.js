@@ -10,6 +10,7 @@ const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
+const { isWaiting } = require('../core/input-channel');
 const { createClaims } = require('../core/auto-compact-claims');
 const host = require('../core/host');
 const capabilities = require('../core/cli-capabilities');
@@ -76,6 +77,13 @@ const LEAVE_COMMANDS = new Set(['exit', 'quit']);
 /** The note for a Continue here that started nothing, or could not reach the job. */
 const HELD_NOTE = Object.freeze({ other: 'cmp.note.held.close', noTab: 'cmp.note.held.close', notExited: 'cmp.note.held.stuck', failed: 'cmp.note.held.failed' });
 
+/** The delivery results after which the CLI never got the text. */
+const WRITTEN_NOTHING = new Set(['refused', 'noLive', 'failed', 'detach']);
+const isCompact = (text) => {
+  const parts = logic.slashParts(text.trim());
+  return Boolean(parts) && parts.name === 'compact';
+};
+
 /** What the host keeps for one panel's composer. */
 class ComposerState {
   constructor() {
@@ -89,6 +97,9 @@ class ComposerState {
     this.records = [];
     this.auto = autoCompact.initial();
     this.autoTimer = undefined;
+    /** Follows a compaction while the tab is hidden, when the footer's clock stands still. */
+    this.hiddenTimer = undefined;
+    this.hiddenReading = false;
     /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
     this.takeover = false;
     /** The Claude Code panel holds (or held, until a job runs) the session of this tab: `{ where, tab, pid }` while it holds it. */
@@ -127,6 +138,7 @@ class PanelComposer {
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    this.claimsDir = claimsDir;
     this.queue = new PanelQueue({ composer: this, memento, clock });
     this.images = images;
     this.life = life;
@@ -144,6 +156,7 @@ class PanelComposer {
     this.claims = createClaims(claimsDir);
     /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
     this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
+    this.hiddenPollMs = TRACK_MS;
     this.clock = clock;
     this.handled = new Set();
     /** Listeners of other panel parts (the digest): `delivery(sessionId, clientId, state)` for every delivery state, `session(entry)` after the footer facts were read. */
@@ -300,7 +313,36 @@ class PanelComposer {
     composer.timer = undefined;
     clearTimeout(composer.autoTimer);
     composer.autoTimer = undefined;
+    clearInterval(composer.hiddenTimer);
+    composer.hiddenTimer = undefined;
     if (this.status) this.status.stop(entry);
+  }
+
+  /** A hidden tab has no clock, but a compaction holds the queue until its end is read: read it (the page gets nothing) until it ends. */
+  watchCompaction(entry) {
+    const composer = this.state(entry);
+    if (composer.auto.phase !== 'compacting' || this.disposed || entry.disposed) return;
+    composer.hiddenTimer = setInterval(() => {
+      if (composer.auto.phase !== 'compacting' || entry.disposed) {
+        clearInterval(composer.hiddenTimer);
+        composer.hiddenTimer = undefined;
+      } else if (!composer.hiddenReading) {
+        composer.hiddenReading = true;
+        this.readCompaction(entry).catch(NOOP).finally(() => { composer.hiddenReading = false; });
+      }
+    }, this.hiddenPollMs);
+    if (typeof composer.hiddenTimer.unref === 'function') composer.hiddenTimer.unref();
+  }
+
+  /** One read for `watchCompaction`: the session's state and transcript tail into the auto-compact machine. O(records). */
+  async readCompaction(entry) {
+    const composer = this.state(entry);
+    const { sessionId, cwd } = entry.state;
+    const row = await this.input.agentRow(sessionId, { maxAgeMs: 0 });
+    const records = await this.input.records(sessionId, { cwd, maxAgeMs: 0 });
+    if (composer.hiddenTimer === undefined) return;
+    composer.records = records;
+    await this.autoCompactStep(entry, records, { live: Boolean(row) && this.active, working: Boolean(row) && row.state === 'working', waiting: Boolean(row) && isWaiting(row) });
   }
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
@@ -310,7 +352,10 @@ class PanelComposer {
       if (this.status) this.status.onShown(entry);
       this.startTimer(entry);
       if (this.state(entry).held) this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
-    } else this.stopTimer(entry);
+    } else {
+      this.stopTimer(entry);
+      this.watchCompaction(entry);
+    }
   }
 
   /**
@@ -436,7 +481,9 @@ class PanelComposer {
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
     if (!sessionId || !payload.live) return false;
-    const result = autoCompact.step(composer.auto, { records, working: payload.working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
+    // A queued /compact stays queued while the turn waits for an answer.
+    const working = payload.working || (composer.auto.queued && payload.waiting === true);
+    const result = autoCompact.step(composer.auto, { records, working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'wait') {
@@ -452,13 +499,25 @@ class PanelComposer {
       } else if (effect.type === 'done') {
         this.queue.compacted(entry);
       } else if (effect.type === 'failed') {
+        this.queue.compactionFailed(entry);
         this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
         if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
         composer.autoKey = undefined;
       }
     }
     payload.ownCompactions = await this.ownCompactions(sessionId, records);
-    return composer.auto.phase === 'compacting';
+    return composer.auto.phase === 'compacting' && !composer.auto.queued;
+  }
+
+  /**
+   * A `/compact` is about to be written (typed, or queued behind the running turn): watch for its boundary and hold the queue meanwhile. Progress
+   * shows once no turn stands before it. Returns what takes it back, for a send that wrote nothing.
+   */
+  expectCompaction(entry) {
+    const composer = this.state(entry);
+    const before = composer.auto;
+    composer.auto = { ...autoCompact.compactionSent(before, composer.records, this.clock()), queued: Boolean(composer.facts && composer.facts.working) };
+    return () => { composer.auto = before; };
   }
 
   /**
@@ -507,12 +566,15 @@ class PanelComposer {
     const composer = this.state(entry);
     composer.pending.set(clientId, { text, state: 'queued' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId, state: 'queued', text: text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     const sending = this.input.send(sessionId, text, { clientId });
     this.track();
     const result = await sending;
     if (result.status === 'refused' || result.status === 'noLive') composer.pending.delete(clientId);
+    if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     this.report(entry, clientId, result);
     this.track();
+    this.refresh(entry).catch(NOOP);
   }
 
   /** The live state of the session as the CLI listing last said it: the transcript's working line follows it (it was only the views' 5 s poll before). */
@@ -725,10 +787,12 @@ class PanelComposer {
     if (!/^\s*[/!]/.test(text)) {
       this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
     }
+    const undo = isCompact(text) ? this.expectCompaction(entry) : undefined;
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
     const result = await sending;
+    if (undo && WRITTEN_NOTHING.has(result.status)) undo();
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);

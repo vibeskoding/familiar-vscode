@@ -1,0 +1,284 @@
+'use strict';
+// The transcript of the Familiar chat panel on the host side (epic E3): for each open panel one TranscriptSession (the index of the
+// session's jsonl) and one Tail (watcher, poll, lookup by id), and the handlers of the page's `transcript.*` messages. The page asks
+// for windows of items by index; it never sends a path or a session id (the host owns both). Everything it shows comes from the file
+// and is untrusted: links are checked here before they are opened, paths come from the transcript and open only on a click.
+// Hidden panels read nothing (the tail is paused) and rebuild their list from the host's index when shown again (decision D-1).
+const fs = require('fs');
+const vscode = require('vscode');
+const { ids } = require('../core');
+const panelCopy = require('../core/panel-copy');
+const panelProtocol = require('../core/panel-protocol');
+const { safeUrl } = require('../core/panel-links');
+const { TranscriptSession, resolveTranscript, MAX_WINDOW } = require('../core/transcript-session');
+const { Tail } = require('../core/transcript-tail');
+const { Bookmarks } = require('../core/bookmarks');
+const { NOOP } = require('./lifecycle');
+const notify = require('./notify');
+
+/** Items sent with `init` when the page has no saved position: the last screen. */
+const INIT_TAIL = 40;
+/** Items sent with `init` around a saved anchor. */
+const INIT_BEFORE = 8;
+const INIT_AFTER = 32;
+const SAVED_MS = 3000;
+const ITEM_SCHEME = 'familiar-item';
+/** Large items kept for the read-only editor tab (each can be many MiB). */
+const KEEP_ITEMS = 3;
+
+/** A read-only document provider for large items (FC-TRN-24: Open shows the record's text in a read-only editor tab). */
+class ItemContent {
+  constructor() {
+    this.items = new Map();
+    this.counter = 0;
+  }
+
+  /** The URI under which `text` can be shown; only the newest KEEP_ITEMS stay in memory. */
+  add(text) {
+    this.counter += 1;
+    const key = `item-${this.counter}.json`;
+    this.items.set(key, text);
+    while (this.items.size > KEEP_ITEMS) this.items.delete(this.items.keys().next().value);
+    return vscode.Uri.from({ scheme: ITEM_SCHEME, path: `/${key}` });
+  }
+
+  provideTextDocumentContent(uri) {
+    return this.items.get(uri.path.slice(1)) || '';
+  }
+
+  dispose() {
+    this.items.clear();
+  }
+}
+
+class Transcripts {
+  /**
+   * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
+   * (a Memento for the bookmarks). Test seams: `bookmarks`, `open` (`{ file, text, link, copy, status }` replacing the editor calls).
+   */
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), open = {} }) {
+    this.post = post;
+    this.update = update;
+    this.rowsOf = rowsOf;
+    this.configDir = configDir;
+    this.bookmarks = bookmarks;
+    this.content = new ItemContent();
+    this.open = {
+      file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+      copy: (text) => vscode.env.clipboard.writeText(text), status: (text) => vscode.window.setStatusBarMessage(text, SAVED_MS), ...open,
+    };
+  }
+
+  /** Register what the container disposes: the read-only provider of large items. */
+  register() {
+    return [vscode.workspace.registerTextDocumentContentProvider(ITEM_SCHEME, this.content), this.content];
+  }
+
+  /** Add the handlers of the page's `transcript.*` messages to `router`. */
+  attach(router) {
+    router
+      .on('transcript.want', (entry, msg) => this.onWant(entry, msg))
+      .on('transcript.full', (entry, msg) => this.onFull(entry, msg))
+      .on('transcript.file', (entry, msg) => this.onFile(entry, msg))
+      .on('transcript.copy', (entry, msg) => this.onCopy(entry, msg))
+      .on('transcript.open', (entry, msg) => this.onOpen(entry, msg))
+      .on('transcript.bookmark', (entry, msg) => this.onBookmark(entry, msg))
+      .on('transcript.scroll', (entry, msg) => this.update(entry, { scroll: msg.scroll }))
+      .on('transcript.link', (entry, msg) => this.onLink(msg))
+      .on('transcript.clip', (_entry, msg) => this.open.copy(msg.text));
+  }
+
+  /** The runtime of one panel (created on first use). */
+  runtime(entry) {
+    if (entry.tx) return entry.tx;
+    const { sessionId, cwd } = entry.state;
+    const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
+    const session = new TranscriptSession({ file: hint, cwd });
+    const tx = { session, tail: undefined, seq: 0, inited: false, working: null, missing: false };
+    tx.tail = new Tail({
+      session,
+      resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
+      onUpdate: (result) => this.pushUpdate(entry, tx, result).catch(NOOP),
+      onMissing: () => {
+        tx.missing = true;
+        if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'missing' }));
+      },
+      onError: () => {
+        if (tx.inited) this.post(entry, panelProtocol.message('transcript.status', { epoch: session.epoch, status: 'error' }));
+      },
+    });
+    entry.tx = tx;
+    return tx;
+  }
+
+  /** The page is ready: read the file, then give it the transcript (a window around its saved position, or the last screen). */
+  async onReady(entry) {
+    if (!entry.state.sessionId) {
+      this.post(entry, panelProtocol.message('transcript.init', this.emptyInit(entry, 'empty')));
+      return;
+    }
+    const tx = this.runtime(entry);
+    tx.inited = false;
+    await tx.tail.start();
+    if (entry.disposed || !entry.ready) return;
+    await this.sendInit(entry, tx);
+  }
+
+  emptyInit(entry, status) {
+    return { epoch: 0, status, n: 0, est: [], from: 0, items: [], copy: panelCopy.transcriptCopy(), bookmarks: [], scroll: null, working: null };
+  }
+
+  /** `transcript.init`: the whole height table and the first window. O(n) for the table, O(window) for the items. */
+  async sendInit(entry, tx) {
+    const { session } = tx;
+    tx.missing = tx.missing && session.size === 0;
+    const n = session.size;
+    const scroll = entry.state.scroll || null;
+    const from = scroll && scroll.anchor < n && !scroll.stick ? Math.max(0, scroll.anchor - INIT_BEFORE) : Math.max(0, n - INIT_TAIL);
+    const to = scroll && !scroll.stick ? from + INIT_BEFORE + INIT_AFTER : n;
+    const { from: start, items } = await session.window(from, Math.min(to, from + MAX_WINDOW));
+    if (entry.disposed || !entry.ready) return;
+    tx.inited = true;
+    tx.working = this.workingOf(entry, tx);
+    const status = n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
+    this.post(entry, panelProtocol.message('transcript.init', {
+      epoch: session.epoch, status, n, est: session.estimates(), from: start, items, copy: panelCopy.transcriptCopy(),
+      bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
+    }));
+  }
+
+  /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */
+  async pushUpdate(entry, tx, result) {
+    if (entry.disposed || !entry.ready || !tx.inited) return;
+    const { session } = tx;
+    if (result.reset) {
+      await this.sendInit(entry, tx);
+      return;
+    }
+    const n = session.size;
+    const from = Math.min(result.from, n);
+    const { items } = await session.window(from, from + MAX_WINDOW);
+    if (entry.disposed || !entry.ready) return;
+    tx.seq += 1;
+    this.post(entry, panelProtocol.message('transcript.append', { epoch: session.epoch, seq: tx.seq, from, n, est: session.estimates(from), items }));
+    this.syncWorking(entry);
+  }
+
+  /** `{ since, phase }` while the session is working, else null: a running process and a turn the transcript shows as not yet answered. */
+  workingOf(entry, tx) {
+    if (!entry.live) return null;
+    const turn = tx.session.turnState();
+    return turn.open ? { since: Math.max(0, Math.floor(turn.since || 0)), phase: turn.phase } : null;
+  }
+
+  /** Tell the page when the working line should show or hide. */
+  syncWorking(entry) {
+    const tx = entry.tx;
+    if (!tx || !tx.inited || !entry.ready) return;
+    const working = this.workingOf(entry, tx);
+    if (JSON.stringify(working) === JSON.stringify(tx.working)) return;
+    tx.working = working;
+    this.post(entry, panelProtocol.message('transcript.working', { working }));
+  }
+
+  /** A hidden panel stops reading at once; it reads again when its page says `ready`. */
+  onVisible(entry, visible) {
+    if (!entry.tx) return;
+    if (visible) return;
+    entry.tx.inited = false;
+    entry.tx.tail.pause();
+  }
+
+  /** The panel is gone: close the watcher and every timer. */
+  drop(entry) {
+    if (!entry.tx) return;
+    entry.tx.tail.dispose();
+    entry.tx = undefined;
+  }
+
+  /** `tx` of `entry` when the message belongs to the list the page holds (same epoch), else undefined. */
+  current(entry, msg) {
+    const tx = entry.tx;
+    return tx && tx.inited && msg.epoch === tx.session.epoch ? tx : undefined;
+  }
+
+  async onWant(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx || msg.to <= msg.from) return;
+    const { from, items } = await tx.session.window(msg.from, msg.to);
+    if (entry.disposed || !items.length || msg.epoch !== tx.session.epoch) return;
+    this.post(entry, panelProtocol.message('transcript.items', { epoch: msg.epoch, from, items }));
+  }
+
+  async onFull(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx) return;
+    const text = await tx.session.resultOf(msg.item, msg.row);
+    if (text !== undefined && !entry.disposed) this.post(entry, panelProtocol.message('transcript.full', { epoch: msg.epoch, item: msg.item, row: msg.row, text }));
+  }
+
+  async onFile(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx) return;
+    const file = await tx.session.fileOf(msg.item, msg.row);
+    if (!file || !ids.isAbsolutePath(file.path)) return;
+    const st = await fs.promises.stat(file.path).catch(() => undefined);
+    if (st && st.isFile()) await this.open.file(file.path, file.line);
+  }
+
+  async onCopy(entry, msg) {
+    const tx = this.current(entry, msg);
+    const text = tx ? await tx.session.textOf(msg.item) : undefined;
+    if (text) await this.open.copy(text);
+  }
+
+  async onOpen(entry, msg) {
+    const tx = this.current(entry, msg);
+    if (!tx || !tx.session.isLarge(msg.item)) return;
+    const text = await tx.session.rawOf(msg.item);
+    if (text) await this.open.text(text);
+  }
+
+  /** Toggle a bookmark on a reply of this session. The id must name a record on the active chain (the page cannot bookmark anything else). */
+  async onBookmark(entry, msg) {
+    const tx = this.current(entry, msg);
+    const sessionId = entry.state.sessionId;
+    if (!tx || !sessionId || tx.session.index.entryOfUuid(msg.id) < 0) return;
+    const result = await this.bookmarks.toggle(sessionId, msg.id);
+    if (result.refused) return;
+    this.post(entry, panelProtocol.message('transcript.bookmarks', { ids: this.bookmarks.idsOf(sessionId) }));
+    if (result.on) {
+      this.open.status(panelCopy.copy('bm.saved'));
+    } else if (result.removed) {
+      const undo = panelCopy.copy('bm.undo');
+      Promise.resolve(notify.info(panelCopy.copy('bm.removed'), undo)).then(async (choice) => {
+        if (choice === undo && await this.bookmarks.restore(result.removed) && !entry.disposed) {
+          this.post(entry, panelProtocol.message('transcript.bookmarks', { ids: this.bookmarks.idsOf(sessionId) }));
+        }
+      }).catch(NOOP);
+    }
+  }
+
+  /** A link the page asks to open: only after the same check the page makes, because the page is not trusted. */
+  async onLink(msg) {
+    const url = safeUrl(msg.url);
+    if (!url) {
+      notify.warn(panelCopy.copy('link.refused'));
+      return;
+    }
+    await this.open.link(url);
+  }
+}
+
+async function openFile(file, line) {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+  const at = Number.isInteger(line) && line > 0 ? line - 1 : 0;
+  await vscode.window.showTextDocument(doc, { preview: true, selection: new vscode.Range(at, 0, at, 0) });
+}
+
+async function openText(content, text) {
+  const doc = await vscode.workspace.openTextDocument(content.add(text));
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+module.exports = { Transcripts, ItemContent, ITEM_SCHEME };

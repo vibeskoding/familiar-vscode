@@ -20,6 +20,7 @@ const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
 const { Router } = require('./panel-router');
+const { Transcripts } = require('./panel-transcript');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once, and a second New chat within NEW_CHAT_GAP_MS of the first is a double click. */
@@ -27,6 +28,8 @@ const MAX_PANELS = 30;
 const NEW_CHAT_GAP_MS = 300;
 const NONCE_BYTES = 18;
 const MEDIA_DIR = ['media', 'panel'];
+/** The page's bundled scripts and the diagram library (built by esbuild.js; not in the repository). */
+const WEBVIEW_DIR = ['dist', 'webview'];
 const LABEL_ESCAPE = /\$\(/g;
 
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
@@ -55,6 +58,7 @@ class Entry {
     this.controls = undefined;
     this.changesTitle = undefined;
     this.opening = false;
+    this.tx = undefined;
     this.picking = false;
     this.poller = undefined;
     this.listeners = [];
@@ -81,6 +85,13 @@ class ChatPanels {
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
+    this.transcripts = new Transcripts({
+      post: (entry, message) => this.post(entry, message),
+      update: (entry, patch) => this.update(entry, patch),
+      rowsOf: (entry) => (entry.state.sessionId ? this.rowsOf(new Set([entry.state.sessionId])).get(entry.state.sessionId) || [] : []),
+      configDir: require('../core/host').configDir(),
+      store: context.globalState,
+    });
     this.router = new Router()
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
@@ -88,6 +99,8 @@ class ChatPanels {
       .on('history.open', () => this.showHistory())
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', () => this.onNewChat());
+    // ---- E3 ----
+    this.transcripts.attach(this.router);
   }
 
   /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
@@ -97,6 +110,8 @@ class ChatPanels {
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),
       vscode.workspace.onDidSaveTextDocument((doc) => this.onSave(doc)),
       this.events,
+      // ---- E3 ----
+      ...this.transcripts.register(),
     ];
   }
 
@@ -176,7 +191,7 @@ class ChatPanels {
 
   /** Scripts on, local files only from media/panel. Nothing is kept while a tab is hidden: its page is rebuilt from the host's state and `setState`. */
   webviewOptions() {
-    return { enableScripts: true, localResourceRoots: [vscode.Uri.file(path.join(this.context.extensionPath, ...MEDIA_DIR))] };
+    return { enableScripts: true, localResourceRoots: [MEDIA_DIR, WEBVIEW_DIR].map((dir) => vscode.Uri.file(path.join(this.context.extensionPath, ...dir))) };
   }
 
   /** Give `panel` its page and register it. The page is built first: when that throws, nothing is registered and the caller closes the tab. */
@@ -202,9 +217,12 @@ class ChatPanels {
   }
 
   html(panel, title) {
-    const media = (file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...MEDIA_DIR, file))).toString();
+    const uri = (dir, file) => panel.webview.asWebviewUri(vscode.Uri.file(path.join(this.context.extensionPath, ...dir, file))).toString();
     return panelHtml.buildHtml({
-      cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: media('panel.js'), styleUri: media('panel.css'), title,
+      cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), title,
+      // ---- E3 ----
+      csp: { 'img-src': ['data:'] },
+      transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }
 
@@ -225,6 +243,8 @@ class ChatPanels {
     entry.ready = true;
     this.post(entry, panelProtocol.message('init', { state: entry.state, diff: entry.view, controls: this.controlsOf(entry) }));
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
+    // ---- E3 ----
+    this.transcripts.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -232,6 +252,7 @@ class ChatPanels {
     if (!visible) {
       entry.ready = false;
       entry.poller.pause();
+      this.transcripts.onVisible(entry, false);
       return;
     }
     if (entry.state.cwd) entry.poller.trigger().catch(NOOP);
@@ -392,6 +413,7 @@ class ChatPanels {
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
     this.syncControls(entry);
+    this.transcripts.syncWorking(entry);
   }
 
   /** Called when the views redraw: titles follow renames (one label rule for the tab, the History list and a rename), the folder follows the rows, and the buttons follow whether a process runs. O(rows + panels). */
@@ -437,6 +459,7 @@ class ChatPanels {
   detach(entry) {
     entry.disposed = true;
     entry.poller.dispose();
+    this.transcripts.drop(entry);
     for (const listener of entry.listeners) listener.dispose();
     entry.listeners = [];
   }

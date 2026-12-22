@@ -128,6 +128,10 @@ class Tail {
   }
 
   async once() {
+    if (!this.session.file) {
+      await this.relocate();
+      return;
+    }
     try {
       const result = await this.session.refresh();
       this.missing = false;
@@ -143,7 +147,7 @@ class Tail {
   async relocate() {
     const found = await this.resolve().catch(() => undefined);
     if (this.disposed) return;
-    if (found && path.resolve(found) !== path.resolve(this.session.file)) {
+    if (found && (!this.session.file || path.resolve(found) !== path.resolve(this.session.file))) {
       this.disarmWatcher();
       this.session.setFile(found);
       this.missing = false;

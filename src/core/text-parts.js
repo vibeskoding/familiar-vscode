@@ -3,7 +3,7 @@
 // task. A part ends at a blank line before a new block when there is one, else at a line end past twice the target; a fenced block is never cut
 // (a huge one is chunked by the code renderer), and a single line past twice the target is cut at a space. The parts joined are the source; in
 // Markdown a forced cut inside a table repeats its header, and a part gets the one-line link and footnote definitions it names, both only in what
-// is drawn. Pure; O(length) time and memory.
+// is drawn; the parts of a cut table also name the whole table, for Copy. Pure; O(length) time and memory.
 
 /** Characters a part aims for. */
 const PART_CHARS = 6000;
@@ -35,7 +35,7 @@ const linesOf = (source) => source.split(/(?<=\n)/);
 
 /**
  * The parts of `source` as `{ source, draw }`: `source` is the slice of the text, `draw` what is rendered (the same, plus a repeated table header
- * or the definitions it names when `markdown`).
+ * or the definitions it names when `markdown`). `head` and `tail` are the whole source of a table cut at the part's start and end.
  */
 function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
   const parts = [];
@@ -46,11 +46,15 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
   let header = '';
   let previous = '';
   let prefix = '';
+  /** The lines of the table being read, and of the one the next part continues. */
+  let table;
+  let head;
 
   const flush = () => {
     if (!held.length) return;
     const text = held.join('');
-    parts.push({ source: text, prefix });
+    parts.push({ source: text, prefix, head });
+    head = undefined;
     held = [];
     size = 0;
     prefix = '';
@@ -72,6 +76,7 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
       if (size >= target) flush();
       fence = mark[1];
       header = '';
+      table = undefined;
       take(whole);
       previous = whole;
       continue;
@@ -81,11 +86,20 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
       if (size >= target && blank && !(markdown && BLOCK_CONTINUES.test(line))) flush();
       else if (size >= 2 * target) {
         flush();
-        if (header && line.includes('|')) prefix = header;
+        if (header && line.includes('|')) {
+          prefix = header;
+          head = table;
+          parts[parts.length - 1].tail = table;
+        }
       }
       if (markdown) {
-        if (!line.includes('|')) header = '';
-        else if (!header && TABLE_RULE.test(line) && previous.includes('|')) header = previous + line;
+        if (!line.includes('|')) {
+          header = '';
+          table = undefined;
+        } else if (!header && TABLE_RULE.test(line.trimEnd()) && previous.includes('|')) {
+          header = previous + line;
+          table = [previous, line];
+        } else if (table) table.push(line);
         const definition = DEFINITION.exec(line);
         if (definition) definitions.set(definition[1].toLowerCase(), line.endsWith('\n') ? line : `${line}\n`);
       }
@@ -94,7 +108,13 @@ function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
     }
   }
   flush();
-  return parts.map((part) => ({ source: part.source, draw: part.prefix + part.source + definitionsFor(part.source, definitions) }));
+  // Joined once per table, however many parts it spans.
+  const wholes = new Map();
+  const whole = (lines) => {
+    if (lines && !wholes.has(lines)) wholes.set(lines, lines.join('').trim());
+    return wholes.get(lines);
+  };
+  return parts.map((part) => ({ source: part.source, draw: part.prefix + part.source + definitionsFor(part.source, definitions), head: whole(part.head), tail: whole(part.tail) }));
 }
 
 /** The definition lines `text` names and does not hold, as a block to append. O(length of the text + definitions found). */

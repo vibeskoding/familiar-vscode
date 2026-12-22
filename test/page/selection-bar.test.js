@@ -387,3 +387,27 @@ test('Side question with a very long selection (50,000 characters) sends the who
     await done();
   }
 });
+
+test('a long reply selected before all its parts were drawn holds the whole text, and Copy table copies the whole of a table cut into parts', { skip }, async () => {
+  const t = new Transcript();
+  t.user('hello');
+  const table = `| n | words |\n| - | - |\n${Array.from({ length: 2000 }, (_, i) => `| ${i} | words of row ${i} |`).join('\n')}`;
+  const sentence = 'A long reply sentence that goes on and on without any end in sight.';
+  const long = `${table}\n\n${Array.from({ length: 700 }, (_, i) => `${sentence} ${i}.`).join('\n\n')}\n\nThe very last words.`;
+  t.text(long);
+  const { page, done } = await open(t);
+  try {
+    const undrawn = "[...document.querySelectorAll('.tx-item.reply .long-part')].filter((p) => !p.childElementCount).length";
+    assert.ok(await ev(page, `${undrawn} > 0`), 'some parts are not drawn yet');
+    const clips = () => page.sent.filter((m) => m.type === 'transcript.clip').map((m) => m.text);
+    await run(page, "document.querySelector('.tx-item.reply .table-copy').click()");
+    await page.frames();
+    assert.equal(clips().pop(), table);
+    await run(page, "getSelection().selectAllChildren(document.querySelector('.tx-item.reply .md'))");
+    await page.waitFor(`${undrawn} === 0`, { what: 'every selected part drawn' });
+    const selected = await ev(page, 'getSelection().toString()');
+    assert.ok(selected.includes(`${sentence} 350.`) && selected.includes('The very last words.'));
+  } finally {
+    await done();
+  }
+});

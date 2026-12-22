@@ -169,6 +169,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     ui.root = el.scroller;
     ui.long = createLongText({ onFill: enhancePart });
+    ui.long.listen(filesAbort.signal);
     colourer = createColourer({ assets, nonce, done: (piece, code) => {
       if (code.closest('figure.code')) linkCode(piece, files);
       decorateSource(piece, code);

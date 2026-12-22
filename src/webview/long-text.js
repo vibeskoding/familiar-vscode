@@ -2,7 +2,8 @@
 // A long message as a column of parts (core/text-parts.js): the first and last parts are drawn at once, the others when they come near the view,
 // each in its own small task, so a message of any length shows fast and never freezes the page. An undrawn part holds its height (estimated, then
 // the last measured one), and a part drawn above the view moves the scroll position by what it gained, so the view stays. What was on screen is
-// drawn at once when the message is drawn again (a reply being written). Complexity: O(parts) elements, O(one part) work per draw.
+// drawn at once when the message is drawn again (a reply being written). A selection or a copy that reaches over undrawn parts draws them first,
+// so it holds the whole text. Complexity: O(parts) elements, O(one part) work per draw, O(parts on the page) per change of a selection.
 const { splitText, LONG_CHARS } = require('../core/text-parts');
 const { h, markup } = require('./dom');
 
@@ -35,6 +36,10 @@ function createLongText({ onFill = () => {} } = {}) {
   function fill(el) {
     const part = meta.get(el);
     el.replaceChildren(...part.draw());
+    // A table cut between parts is copied whole from each of its pieces.
+    const tables = el.querySelectorAll('.table');
+    if (tables.length && part.tail) tables[tables.length - 1].dataset.md = part.tail;
+    if (tables.length && part.head) tables[0].dataset.md = part.head;
     el.style.height = '';
     part.filled = true;
   }
@@ -47,6 +52,18 @@ function createLongText({ onFill = () => {} } = {}) {
     onFill(el);
     // An item wholly above the view is corrected by the list itself.
     if (item && item.getBoundingClientRect().bottom > root.getBoundingClientRect().top) root.scrollTop += el.offsetHeight - before;
+  }
+
+  /** Draw every undrawn part the selection reaches over. */
+  function fillSelected() {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0);
+    for (const el of document.querySelectorAll('.long-part')) {
+      const part = meta.get(el);
+      if (!part || part.filled || !range.intersectsNode(el)) continue;
+      fillOnPage(el, part.root);
+    }
   }
 
   function observerOf(root) {
@@ -73,6 +90,11 @@ function createLongText({ onFill = () => {} } = {}) {
   }
 
   return {
+    /** Keep selections and copies whole until `signal` aborts. The copy is taken in the capture phase, before any reader of the selection. */
+    listen(signal) {
+      document.addEventListener('selectionchange', fillSelected, { signal });
+      document.addEventListener('copy', fillSelected, { capture: true, signal });
+    },
     /**
      * The part elements of `source`. `key` names the message across redraws; `draw(text)` gives the nodes of one part; `markdown` says how the
      * text is cut; `root` is the scroller the message sits in (null: the page).
@@ -83,7 +105,7 @@ function createLongText({ onFill = () => {} } = {}) {
       const parts = splitText(source, { markdown });
       return parts.map((part, n) => {
         const el = h('div', { class: 'long-part', 'data-part-n': String(n) });
-        meta.set(el, { n, state, filled: false, draw: () => draw(part.draw) });
+        meta.set(el, { n, state, root, filled: false, draw: () => draw(part.draw), head: part.head, tail: part.tail });
         if (n < EAGER || n >= parts.length - EAGER || state.visible.has(n)) fill(el);
         else el.style.height = `${state.heights.get(n) || estimate(part.source)}px`;
         observerOf(root).observe(el);

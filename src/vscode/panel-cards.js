@@ -416,7 +416,16 @@ class PanelCards {
     }
     const rec = this.recOfSession(found.request.sessionId);
     if (rec) this.deliver(rec, found);
-    else this.unclaimed.set(found.id, found);
+    else {
+      this.pruneUnclaimed();
+      this.unclaimed.set(found.id, found);
+    }
+  }
+
+  /** Forget kept requests older than a hook waits (its own wait, plus a minute): a file nobody removed cannot stay here for the whole run. O(kept requests). */
+  pruneUnclaimed() {
+    const oldest = this.now() - (hookSettings.WAIT_SECONDS + 60) * 1000;
+    for (const [id] of this.unclaimed) if (card.idMs(id) < oldest) this.unclaimed.delete(id);
   }
 
   /** Twin of a request: the same tool with the same input already waiting in this tab (the hook runs twice for a session that has both the user-scope hook and its own settings file). */

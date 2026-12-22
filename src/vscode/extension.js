@@ -32,6 +32,7 @@ const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
 const { PanelInput } = require('./input');
+const { HookConsent } = require('./hook-consent');
 const panelNewchat = require('../core/panel-newchat');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, warmClaudePath, forgetClaudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
@@ -191,6 +192,11 @@ function activate(context) {
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
+  // The approval hook for every session (E5b): off until the owner runs "Allow Approvals in the Chat for Every Session"; only a read-only check at start.
+  const hookConsent = new HookConsent({
+    cards: panels.cards, configDir: () => host.configDir(), storageDir: context.globalStorageUri ? context.globalStorageUri.fsPath : undefined, memento: context.globalState,
+  });
+  hookConsent.check().catch(() => undefined);
   const providers = {
     search: new SearchProvider(data),
     projects: new ProjectsProvider(data),
@@ -939,6 +945,8 @@ function activate(context) {
       [`familiar.expandAll.${v}`, () => { providers[v].setExpanded(true); syncExpandContext(); }],
       [`familiar.collapseAll.${v}`, () => { providers[v].setExpanded(false); syncExpandContext(); }],
     ])),
+    'familiar.installApprovalHook': () => hookConsent.install(),
+    'familiar.removeApprovalHook': () => hookConsent.uninstall(),
     'familiar.copyDiagnostics': () => copyDiagnostics({ context, probe, health, heartbeat, data }),
     'familiar.openSettings': () => vscode.commands.executeCommand('workbench.action.openSettings', `@ext:${context.extension.id}`),
     'familiar.openAgentView': () => {

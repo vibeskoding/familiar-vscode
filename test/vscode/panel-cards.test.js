@@ -773,3 +773,15 @@ test('a hostile request (ANSI, bidi, a fake option line, 300 KB) shows as text a
   assert.equal(JSON.stringify(sim.dec(id)).includes('auto mode'), false);
   sim.dispose();
 });
+
+test('L-1: a kept request that nobody removed is forgotten once a hook could no longer be waiting for it', async () => {
+  const sim = setup();
+  await sim.start();
+  const stale = `${Date.now() - 20 * 60 * 1000}000000-4242`;
+  await sim.request('Bash', { command: 'old' }, { session: OTHER_SID, id: stale });
+  assert.ok(sim.cards.unclaimed.has(stale));
+  await sim.request('Bash', { command: 'new' }, { session: OTHER_SID });
+  assert.equal(sim.cards.unclaimed.has(stale), false, 'pruned when the next request is kept');
+  assert.equal(sim.cards.unclaimed.size, 1);
+  await sim.dispose();
+});

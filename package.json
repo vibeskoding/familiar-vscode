@@ -331,6 +331,16 @@
         "category": "Familiar"
       },
       {
+        "command": "familiar.installApprovalHook",
+        "title": "Allow Approvals in the Chat for Every Session…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.removeApprovalHook",
+        "title": "Remove the Approval Hook",
+        "category": "Familiar"
+      },
+      {
         "command": "familiar.copyDiagnostics",
         "title": "Copy Diagnostics",
         "category": "Familiar"

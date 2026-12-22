@@ -41,6 +41,7 @@ module.exports = {
   diffstat: require('./diffstat'),
   'git-head': require('./git-head'),
   grouping: require('./grouping'),
+  'hook-install': require('./hook-install'),
   'hook-protocol': require('./hook-protocol'),
   'hook-settings': require('./hook-settings'),
   'hook-spool': require('./hook-spool'),

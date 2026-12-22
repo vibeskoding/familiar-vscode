@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Pictures in the chat panel: a sent message shows its pictures as thumbnails (an image-only message no longer shows an empty "…" bubble with a chevron), and a pasted, dropped or picked picture shows a thumbnail in its chip at once, without waiting for the extension. The composer puts an `[Image #N]` token in the text at the caret, linked to the chip; deleting the token hides the chip, and a sent message shows the picture in place of its token. The page asks for the bytes only when it draws a picture, and keeps only a small thumbnail.
 - Pasted and dropped files are no longer deleted when their message is sent, when the tab closes or when the extension starts: they stay for as long as their session exists, and files of sessions that are gone are removed after 30 days.
 
+### Added
+- Approvals in the chat for every session (off until you allow it): the new commands **Allow Approvals in the Chat for Every Session…** (`familiar.installApprovalHook`) and **Remove the Approval Hook** (`familiar.removeApprovalHook`). The first shows the exact change to your Claude Code user settings in a text tab, asks once, saves a copy of the file under the extension's storage, and only then adds Familiar's hook; the second removes only Familiar's entries. With the hook in place, a permission, question or plan request of any Claude Code session on the computer (started in a terminal, by another panel, or by Familiar) appears as a card. Nothing is written without your choice, and not on Windows. A request that arrives while its tab is closed or the page was rebuilt becomes a card when the tab is ready (all windows share one approval folder; the hook waits up to 10 minutes for a window), and a request longer than the display limit is answered in a large card (Deny at once, Allow after the full text was opened in the editor) instead of in the terminal.
+
+### Security
+- An approval decision is now signed by the editor (Ed25519, key kept in the secret storage) over the request id, the exact request bytes and the decision; the hook prints only a decision that verifies, and the approval folder reaches it as an argument, never through the environment. The agent's own shell can no longer approve its own permission request by writing into the folder (deferred high item), and a request file swapped after the hook wrote it can no longer be approved.
+
 ### Changed
 - Familiar never injects a prompt into a session. The "Familiar (VS Code extension): ..." texts (the continue prompt of a closed chat tab and the pre-filled prompt of a stop-and-open hand-off) are sent only while `familiar.officialPanel.enabled` is on; the Familiar panel sends only what you type or pick.
 - **Open** goes to the Familiar panel, and so does a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open`. A session opens in a tab of this window whatever its folder: this project, a folder below it or a folder outside every open folder. No other window opens and no question is asked. The tab of a session of a folder outside this window's folders names that folder.
@@ -20,7 +26,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The command ids do not change; only where they show does.
 - A card in the chat panel can answer a permission, question or plan prompt that no hook reported (the session was already waiting): the new setting `familiar.cards.keyAnswers` (user settings only, off by default) lets a click write one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
 
-56 commands and 19 settings in total (4 commands and 6 settings added).
+58 commands and 19 settings in total (6 commands and 6 settings added).
 
 ### Fixed
 - Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).

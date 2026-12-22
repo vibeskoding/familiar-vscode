@@ -99,6 +99,11 @@ function contextTokens(record) {
   return total > 0 ? total : undefined;
 }
 
+/** The mode of the newest prompt written at or after `sinceMs`, or undefined: the only record that proves a mode change, because the mode is written with a prompt. */
+function modeSince(records, sinceMs) {
+  return lastOf(records, (r) => (r.type === 'user' && typeof r.permissionMode === 'string' && Date.parse(r.timestamp) >= sinceMs ? r.permissionMode : undefined));
+}
+
 /**
  * The session facts the footer shows, from transcript records: `{ mode, model, effort, contextTokens }`, each undefined when the tail has
  * none. The mode is the last `permission-mode` record; the model and effort come from the newest main-thread reply. O(n).
@@ -113,4 +118,4 @@ function sessionInfo(records) {
   };
 }
 
-module.exports = { parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

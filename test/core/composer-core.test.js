@@ -36,6 +36,8 @@ test('inbound: text over twice the byte limit, too many or non-string attachment
   assert.equal(inbound('composer.send', { text: 'hi' }).ok, false);
   assert.equal(inbound('composer.mode', { mode: 'bypassPermissions' }).ok, true);
   assert.equal(inbound('composer.mode', { mode: 'yolo' }).ok, false);
+  assert.deepEqual(inbound('composer.mode', { mode: 'auto', confirmed: true, extra: 1 }).msg, { mode: 'auto', confirmed: true, v: 1, type: 'composer.mode' });
+  assert.equal(inbound('composer.mode', { mode: 'auto', confirmed: 'yes' }).ok, false);
   assert.equal(inbound('composer.model', { model: 'gpt' }).ok, false);
   assert.equal(inbound('composer.effort', { effort: 'xhigh' }).ok, true);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
@@ -54,7 +56,7 @@ test('no inbound composer schema uses the opaque object spec, and none can carry
 
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
   const clock = { visible: true, state: 'warm', minutes: 5 };
-  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, agents: 0, clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, agents: 0, clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
   assert.equal(protocol.message('composer.session', body).live, true);
   assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
   assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
@@ -135,7 +137,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID, cwd: '/w' };
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
-    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], model: 'haiku-5-5', effort: 'high',
+    live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high',
     tokens: { used: 150050, limit: 200000 }, agents: 0, clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
@@ -155,6 +157,43 @@ test('sessionPayload: working hides the clock; no row means not live; drift need
   assert.equal(sessionInfo.modelLabel('claude-sonnet-5'), 'sonnet-5');
   assert.equal(sessionInfo.modelLabel(undefined), null);
   assert.equal(sessionInfo.sessionPayload({ row: undefined, records: [], nowMs: T0, extensionVersion: '' }).tokens, null);
+});
+
+test('modeStep: one step along the order of the CLI, from a known mode only; leaving Plan or landing on Bypass needs the confirmation', () => {
+  const ring = composer.MODES;
+  assert.deepEqual(ring, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], 'the order observed on the screen, 2026-12-22');
+  const modes = ['default', 'acceptEdits', 'plan', 'auto'];
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'acceptEdits' }), { ok: true, next: 'acceptEdits', needsConfirm: false });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'auto', target: 'default' }), { ok: true, next: 'default', needsConfirm: false }, 'it wraps');
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'plan' }), { ok: false, reason: 'far', next: 'acceptEdits' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'default', target: 'default' }), { ok: false, reason: 'same' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto' }), { ok: false, reason: 'bypass', next: 'auto' });
+  assert.deepEqual(sessionInfo.modeStep({ modes, current: 'plan', target: 'auto', confirmed: true }), { ok: true, next: 'auto', needsConfirm: true });
+  for (const current of [null, undefined, '', 'unknown', 'constructor']) assert.deepEqual(sessionInfo.modeStep({ modes, current, target: 'default' }), { ok: false, reason: 'unknown' }, String(current));
+  const withBypass = sessionInfo.modesOf('bypassPermissions');
+  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'plan', target: 'bypassPermissions' }), { ok: false, reason: 'bypass', next: 'bypassPermissions' });
+  assert.deepEqual(sessionInfo.modeStep({ modes: withBypass, current: 'bypassPermissions', target: 'auto' }), { ok: true, next: 'auto', needsConfirm: false });
+  for (const current of withBypass) {
+    const next = withBypass[(withBypass.indexOf(current) + 1) % withBypass.length];
+    const step = sessionInfo.modeStep({ modes: withBypass, current, target: next });
+    assert.equal(step.ok, next !== 'bypassPermissions' && current !== 'plan', current);
+  }
+  assert.deepEqual(sessionInfo.modeOffer(modes, 'acceptEdits'), { modeNext: 'plan', modeNeedsConfirm: false });
+  assert.deepEqual(sessionInfo.modeOffer(modes, null), { modeNext: null, modeNeedsConfirm: false });
+});
+
+test('sessionPayload: after a Shift+Tab the mode is unknown until a prompt written after it shows the mode', () => {
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID };
+  const before = [{ type: 'permission-mode', permissionMode: 'default' }, reply()];
+  const known = sessionInfo.sessionPayload({ row, records: before, nowMs: T0, extensionVersion: '' });
+  assert.deepEqual([known.mode, known.modePending, known.modeNext], ['default', false, 'acceptEdits']);
+  const pending = sessionInfo.sessionPayload({ row, records: before, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 });
+  assert.deepEqual([pending.mode, pending.modePending, pending.modeNext, pending.modeNeedsConfirm], [null, true, null, false]);
+  const stale = [...before, { type: 'user', timestamp: new Date(T0 + 1000).toISOString(), permissionMode: 'plan', message: { content: 'x' } }];
+  assert.equal(sessionInfo.sessionPayload({ row, records: stale, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 }).modePending, true, 'a prompt from before the press proves nothing');
+  const shown = [...before, { type: 'user', timestamp: new Date(T0 + 6000).toISOString(), permissionMode: 'acceptEdits', message: { content: 'x' } }];
+  const after = sessionInfo.sessionPayload({ row, records: shown, nowMs: T0, extensionVersion: '', modePressAt: T0 + 5000 });
+  assert.deepEqual([after.mode, after.modePending], ['acceptEdits', false]);
 });
 
 test('version drift: a higher major or minor than the highest tested; a higher patch alone is not drift (MNU-A)', () => {

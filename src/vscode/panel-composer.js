@@ -12,6 +12,7 @@ const menu = require('../core/composer-menu');
 const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
+const probes = require('../core/input-probe');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
@@ -26,6 +27,8 @@ const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
+/** The note for a mode step that was not taken, by the reason of `modeStep`. */
+const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same', bypass: 'cmp.note.mode.bypass' });
 const REFUSED_NOTE = Object.freeze({ blocked: 'cmp.note.blocked', unknown: 'cmp.note.unknown', unavailable: 'cmp.note.unavailable', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
 /** What the host keeps for one panel's composer. */
@@ -41,6 +44,7 @@ class ComposerState {
     this.commandsAt = 0;
     this.loadingCommands = false;
     this.registry = undefined;
+    this.modePressAt = undefined;
   }
 }
 
@@ -74,7 +78,7 @@ class PanelComposer {
       .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
-      .on('composer.mode', (e, m) => this.setMode(e, m.mode))
+      .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
       .on('composer.attach', (e) => this.attach(e))
@@ -152,7 +156,9 @@ class PanelComposer {
       records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
     if (this.disposed || entry.disposed || !entry.ready) return;
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion });
+    // A prompt written after a Shift+Tab shows the mode again: the lock ends.
+    if (composer.modePressAt !== undefined && probes.modeSince(records, composer.modePressAt) !== undefined) composer.modePressAt = undefined;
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: composer.modePressAt });
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;
@@ -281,14 +287,28 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
-  async setMode(entry, mode) {
+  /**
+   * One step of Shift+Tab, only from a mode the transcript showed, and only to the next mode. A press cannot be confirmed (the transcript shows the
+   * mode with the next prompt), so the mode is unknown afterwards and every further click is refused until a prompt shows it: clicks never stack,
+   * and nothing is pressed from a stale reading. A step that lands on Bypass, or leaves Plan (whose next mode may be Bypass), needs `confirmed`.
+   */
+  async setMode(entry, msg) {
     const sessionId = entry.state.sessionId;
-    const facts = this.state(entry).facts;
-    if (!sessionId || !this.active || !facts) return;
-    const result = await this.input.setMode(sessionId, mode, facts.modes);
-    if (result.status === 'sent') this.note(entry, 'cmp.note.mode.sent', 'info');
-    else this.note(entry, result.status === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
-    this.refresh(entry).catch(NOOP);
+    const composer = this.state(entry);
+    const facts = composer.facts;
+    if (!sessionId || !this.active || !facts || !facts.live) return this.note(entry, 'cmp.note.noLive');
+    if (composer.modePressAt !== undefined) return this.note(entry, 'cmp.note.mode.pending');
+    const step = session.modeStep({ modes: facts.modes, current: facts.mode, target: msg.mode, confirmed: msg.confirmed === true && (msg.mode === facts.modeNext) });
+    if (!step.ok) return this.note(entry, MODE_REFUSED_NOTE[step.reason]);
+    // Lock before the press: a second click that arrives while the first one is being sent finds the lock and presses nothing.
+    composer.modePressAt = this.clock();
+    const result = await this.input.pressMode(sessionId);
+    if (result !== 'sent') {
+      composer.modePressAt = undefined;
+      return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
+    }
+    this.note(entry, 'cmp.note.mode.sent', 'info');
+    return this.refresh(entry);
   }
 
   /** `/name args` through the channel, with `failKey` as the note when it cannot be sent. */

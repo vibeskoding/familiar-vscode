@@ -137,7 +137,7 @@ function load({ stored, transcript = true } = {}) {
 }
 
 const SESSION = (extra = {}) => ({
-  v: V, type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], model: 'haiku-5-5', effort: 'high',
+  v: V, type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'acceptEdits', modeNeedsConfirm: false, model: 'haiku-5-5', effort: 'high',
   tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
 });
 const MENU = () => ({
@@ -416,30 +416,73 @@ test('@ mentions: no match says so; an email address and @terminal: do not ask t
   assert.equal(t.posted('composer.mention').length, 0);
 });
 
-test('the mode menu lists the session\'s own modes with the current one marked; choosing posts it; Shift+Tab goes to the next mode', () => {
+test('the mode menu lists the modes of the session, marks the current one, and offers only the next step; the others say one step at a time', () => {
   const t = load();
-  live(t, { mode: 'acceptEdits' });
+  live(t, { mode: 'acceptEdits', modeNext: 'plan' });
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.deepEqual(rows.map((r) => r.children[1].textContent), ['Ask first', 'Edit freely', 'Plan only', 'Auto']);
+  assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'true', 'false', 'true']);
+  assert.equal(rows[0].children[2].textContent, 'One step at a time');
+  rows[0].emit('click');
+  rows[3].emit('click');
+  assert.equal(t.posted('composer.mode').length, 0, 'a disabled row posts nothing');
   rows[2].emit('click');
   assert.deepEqual(t.posted('composer.mode'), [{ mode: 'plan', type: 'composer.mode' }]);
-  const event = t.key('Tab', { shiftKey: true });
-  assert.equal(event.defaultPrevented, true);
-  assert.equal(t.posted('composer.mode')[1].mode, 'plan', 'from Edit freely the next one is Plan only');
-  t.host(SESSION({ mode: 'auto' }));
-  t.key('Tab', { shiftKey: true });
-  assert.equal(t.posted('composer.mode')[2].mode, 'default', 'it wraps');
-  t.host(SESSION({ mode: 'bypassPermissions', modes: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'] }));
-  t.el('mode').emit('click');
-  assert.equal(t.el('pop').querySelectorAll('[role="option"]').at(-1).dataset.tone, 'danger');
 });
 
-test('Shift+Tab is left to the browser when the session offers one mode or none', () => {
+test('Shift+Tab takes the one next step, with no confirmation when none is needed, and is left to the browser when no step is possible', () => {
   const t = load();
-  t.host(SESSION({ modes: ['default'] }));
+  live(t, { mode: 'default', modeNext: 'acceptEdits' });
+  const event = t.key('Tab', { shiftKey: true });
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'acceptEdits', type: 'composer.mode' }]);
+  t.clear();
+  t.host(SESSION({ mode: null, modeNext: null }));
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false, 'an unknown mode: focus moves as usual');
+  t.host(SESSION({ mode: null, modePending: true, modeNext: null }));
+  assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
+  t.host(SESSION({ modes: ['default'], modeNext: null }));
   assert.equal(t.key('Tab', { shiftKey: true }).defaultPrevented, false);
   assert.equal(t.posted('composer.mode').length, 0);
+});
+
+test('a step that leaves Plan or lands on Bypass asks first and names the effect; only the confirm button posts, with confirmed', () => {
+  const t = load();
+  live(t, { mode: 'plan', modeNext: 'auto', modeNeedsConfirm: true });
+  t.key('Tab', { shiftKey: true });
+  assert.equal(t.posted('composer.mode').length, 0);
+  assert.match(t.el('pop').textContent, /next mode may be Bypass, which runs every tool without asking/);
+  const go = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
+  assert.equal(go.textContent, 'Switch to Auto');
+  go.emit('click');
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'auto', confirmed: true, type: 'composer.mode' }]);
+  t.host(SESSION({ mode: 'acceptEdits', modeNext: 'bypassPermissions', modeNeedsConfirm: true, modes: ['default', 'acceptEdits', 'bypassPermissions', 'auto'] }));
+  t.el('mode').emit('click');
+  const bypass = t.el('pop').querySelectorAll('[role="option"]').find((r) => r.children[1].textContent === 'Bypass');
+  assert.equal(bypass.dataset.tone, 'danger');
+  bypass.emit('click');
+  assert.match(t.el('pop').textContent, /Runs every tool without asking\. No approval cards appear\./);
+  t.key('Escape');
+  assert.equal(t.posted('composer.mode').length, 1, 'closing the question posts nothing');
+});
+
+test('after a Shift+Tab the footer says the mode is unknown, every row says to send a message, and the border is neutral', () => {
+  const t = load();
+  t.host(SESSION({ mode: null, modePending: true, modeNext: null }));
+  assert.deepEqual([t.el('mode').hidden, t.el('mode-name').textContent], [false, 'Mode unknown']);
+  t.el('text').focus();
+  assert.equal(t.el('box').dataset.border, 'neutral');
+  t.el('mode').emit('click');
+  const rows = t.el('pop').querySelectorAll('[role="option"]');
+  assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
+  assert.equal(rows[0].children[2].textContent, 'Send a message to see the mode');
+  rows[1].emit('click');
+  assert.equal(t.posted('composer.mode').length, 0);
+  t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
+  assert.equal(t.el('mode-name').textContent, 'Mode unknown');
+  t.host(SESSION({ mode: 'plan', modeNext: 'auto' }));
+  assert.equal(t.el('mode-name').textContent, 'Plan only');
 });
 
 test('the model menu offers the model aliases and the effort levels; a choice posts only an enumerated value', () => {

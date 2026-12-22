@@ -18,10 +18,10 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 
 /** An input channel on fakes: records every call, answers from `state`. */
 function makeInput() {
-  const calls = { send: [], stop: [], retry: [], setMode: [], reveal: [], addDir: [], poll: 0 };
+  const calls = { send: [], stop: [], retry: [], press: [], reveal: [], addDir: [], poll: 0 };
   const state = {
     row: { jobId: 'aa000001', cwd: DOCS, state: 'done', waitingFor: undefined, row: { id: 'aa000001', kind: 'background', pid: 7, state: 'done', sessionId: sid(1), cwd: DOCS } },
-    records: [], commands: new Set(['compact', 'mcp', 'model', 'effort', 'context']), sendResult: { status: 'sent' }, stopResult: 'stopped', modeResult: { status: 'sent', steps: 1 }, tracking: false, retryResult: { status: 'sent' },
+    records: [], commands: new Set(['compact', 'mcp', 'model', 'effort', 'context']), sendResult: { status: 'sent' }, stopResult: 'stopped', pressResult: 'sent', pressDelay: 0, tracking: false, retryResult: { status: 'sent' },
   };
   const input = {
     available: true, calls, state,
@@ -32,7 +32,7 @@ function makeInput() {
     send: async (sessionId, text, options) => { calls.send.push([sessionId, text, options && options.clientId]); return state.sendResult; },
     stop: async (sessionId) => { calls.stop.push(sessionId); return state.stopResult; },
     retry: async (clientId) => { calls.retry.push(clientId); return state.retryResult; },
-    setMode: async (sessionId, mode, modes) => { calls.setMode.push([sessionId, mode, modes]); return state.modeResult; },
+    pressMode: async (sessionId) => { calls.press.push(sessionId); if (state.pressDelay) await new Promise((r) => setTimeout(r, state.pressDelay)); return state.pressResult; },
     reveal: async (sessionId) => { calls.reveal.push(sessionId); return 'shown'; },
     addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return state.addDirResult || { status: 'sent' }; },
     poll: async () => { calls.poll += 1; },
@@ -207,7 +207,7 @@ test('a message over 204,800 characters, an unknown mode and a path in a payload
     await flush();
     await flush();
     assert.equal(input.calls.send.length, 0);
-    assert.equal(input.calls.setMode.length, 0);
+    assert.equal(input.calls.press.length, 0);
   } finally {
     t.cleanup();
   }
@@ -272,22 +272,115 @@ test('stop asks the channel; an unconfirmed stop says so', async () => {
   }
 });
 
-test('mode: the channel gets the target and the session\'s own mode list (no Bypass unless already in it)', async () => {
+const prompt = (mode, at) => ({ type: 'user', timestamp: new Date(at).toISOString(), permissionMode: mode, message: { content: 'hi' } });
+const modeOf = (panel) => panel.got('composer.session').at(-1);
+const mode = (panel, target, extra = {}) => panel.send({ v: 1, type: 'composer.mode', mode: target, ...extra });
+
+test('mode: one step to the next mode, once; afterwards the mode is unknown and nothing more is pressed until a prompt shows it', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
   const { t, panel } = await open({ input });
   try {
-    panel.send({ v: 1, type: 'composer.mode', mode: 'plan' });
-    await waitFor(() => input.calls.setMode.length > 0, 'the mode');
-    assert.deepEqual(input.calls.setMode[0], [sid(1), 'plan', ['default', 'acceptEdits', 'plan', 'auto']]);
-    await waitFor(() => notices(panel).length > 0, 'a note');
-    assert.equal(notices(panel)[0], 'Mode change sent. It shows here after your next message');
-    input.state.modeResult = { status: 'noLive' };
-    panel.send({ v: 1, type: 'composer.mode', mode: 'auto' });
-    await waitFor(() => notices(panel).length > 1, 'a second note');
-    assert.equal(notices(panel)[1], 'No live session to send to');
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm], ['default', 'acceptEdits', false]);
+    mode(panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press');
+    await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);
+    assert.deepEqual(notices(panel), ['Mode change sent. It shows here after your next message']);
+    mode(panel, 'plan');
+    mode(panel, 'acceptEdits');
+    await waitFor(() => notices(panel).length === 3, 'two refusals');
+    assert.equal(notices(panel)[1], 'The mode is not known yet. Send a message and it shows here');
+    assert.equal(input.calls.press.length, 1, 'no second press from a stale reading');
+    input.state.records.push(prompt('acceptEdits', Date.now() + 1000));
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending, modeOf(panel).modeNext], ['acceptEdits', false, 'plan']);
   } finally {
     t.cleanup();
+  }
+});
+
+test('mode: an unknown mode presses nothing, and neither does a target that is not the next step or the current mode', async () => {
+  const input = makeInput();
+  const { t, panel } = await open({ input });
+  try {
+    mode(panel, 'acceptEdits');
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'The mode is not known yet, so it is not changed');
+    input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
+    mode(panel, 'auto');
+    mode(panel, 'plan');
+    mode(panel, 'default');
+    await waitFor(() => notices(panel).length === 4, 'three notes');
+    assert.deepEqual(notices(panel).slice(1), ['The mode changes one step at a time', 'The mode changes one step at a time', 'That is the current mode']);
+    assert.equal(input.calls.press.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: two clicks that arrive together press once (the lock is taken before the press is sent)', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  input.state.pressDelay = 50;
+  const { t, panel } = await open({ input });
+  try {
+    mode(panel, 'acceptEdits');
+    mode(panel, 'acceptEdits');
+    mode(panel, 'acceptEdits');
+    await waitFor(() => notices(panel).length === 3, 'one sent and two refused');
+    assert.equal(input.calls.press.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: leaving Plan may land on Bypass, so it needs the confirmation; Bypass is never offered unless the session already runs in it', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'plan' }];
+  const { t, panel } = await open({ input });
+  try {
+    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm, modeOf(panel).modes.includes('bypassPermissions')], ['auto', true, false]);
+    mode(panel, 'auto');
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'This step needs your confirmation');
+    assert.equal(input.calls.press.length, 0);
+    mode(panel, 'bypassPermissions', { confirmed: true });
+    await waitFor(() => notices(panel).length === 2, 'a second note');
+    assert.equal(notices(panel)[1], 'The mode changes one step at a time', 'a confirmation never makes a far target reachable');
+    mode(panel, 'auto', { confirmed: true });
+    await waitFor(() => input.calls.press.length === 1, 'the confirmed press');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: from Bypass the next step is Auto and needs no confirmation; a failed press releases the lock; no live session presses nothing', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'bypassPermissions' }];
+  const { t, panel } = await open({ input });
+  try {
+    assert.deepEqual([modeOf(panel).modeNext, modeOf(panel).modeNeedsConfirm, modeOf(panel).modes], ['auto', false, ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']]);
+    input.state.pressResult = 'noLive';
+    mode(panel, 'auto');
+    await waitFor(() => notices(panel).length === 1, 'a note');
+    assert.equal(notices(panel)[0], 'No live session to send to');
+    input.state.pressResult = 'sent';
+    mode(panel, 'auto');
+    await waitFor(() => input.calls.press.length === 2, 'a second press after the lock was released');
+  } finally {
+    t.cleanup();
+  }
+  const dead = makeInput();
+  dead.state.row = undefined;
+  const second = await open({ input: dead });
+  try {
+    mode(second.panel, 'acceptEdits');
+    await waitFor(() => notices(second.panel).length === 1, 'a note');
+    assert.equal(dead.calls.press.length, 0);
+  } finally {
+    second.t.cleanup();
   }
 });
 

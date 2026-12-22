@@ -109,8 +109,8 @@ class PanelInput {
     return this.channel.retry(clientId);
   }
 
-  setMode(sessionId, target, modes) {
-    return this.channel.setMode(sessionId, target, modes);
+  pressMode(sessionId) {
+    return this.channel.pressMode(sessionId);
   }
 
   addDir(sessionId, folder) {

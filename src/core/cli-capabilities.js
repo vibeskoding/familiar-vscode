@@ -11,7 +11,9 @@
 // are the models the rows resolve to plus the candidate ids the CLI confirms with a control request `set_model` (the CLI validates the id against the API:
 // an id that does not exist is refused). A refusal that says nothing about the model (no credentials) proves nothing and the candidate is left out.
 const crypto = require('crypto');
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const { spawn } = require('child_process');
 const models = require('./models');
 
@@ -29,6 +31,8 @@ const EFFORT_NAMES = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
 
 const str = (v, max = MAX_TEXT) => (typeof v === 'string' ? v.slice(0, max) : '');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const { parseModelId, compareVersions, titleCase: cap } = models;
+const idOf = (family, version) => `claude-${family}-${version.replace('.', '-')}`;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // ---------- model ids ----------
@@ -100,21 +104,22 @@ function normalize(response, { probes = [], takenAt = Date.now() } = {}) {
 
 // ---------- candidates and the picker ----------
 
-/** The ids worth asking the CLI about: the seed catalogue, the ids the rows resolve to, and for each family the next minor and the next major after its newest. */
+/**
+ * The ids worth asking the CLI about, most valuable first (the CLI answers one at a time, about a second each, so the order decides what a short run learns): for each
+ * family the next minor and the next major after its newest (a new model), then the seed catalogue newest first (a model taken down). The ids the rows resolve to are
+ * known good and not asked.
+ */
 function candidateIds(rows, seed = models) {
-  const out = new Set(seed.ENTRIES.map((e) => e.id));
+  const known = new Set(rows.flatMap((r) => [r.value, r.id]).filter(Boolean));
   const newest = new Map();
-  for (const r of rows) {
-    if (r.id) out.add(r.id);
-    if (r.family && r.version && (!newest.has(r.family) || compareVersions(r.version, newest.get(r.family)) > 0)) newest.set(r.family, r.version);
-  }
+  for (const r of rows) if (r.family && r.version && (!newest.has(r.family) || compareVersions(r.version, newest.get(r.family)) > 0)) newest.set(r.family, r.version);
+  const next = [];
   for (const [family, version] of newest) {
     const [major, minor = '0'] = version.split('.');
-    out.add(idOf(family, `${major}.${Number(minor) + 1}`));
-    out.add(idOf(family, String(Number(major) + 1)));
+    next.push(idOf(family, `${major}.${Number(minor) + 1}`), idOf(family, String(Number(major) + 1)));
   }
-  for (const r of rows) out.delete(r.value);
-  return [...out].slice(0, MAX_CANDIDATES);
+  const older = seed.ENTRIES.slice().sort((a, b) => compareVersions(b.version, a.version)).map((e) => e.id);
+  return [...new Set([...next, ...older])].filter((id) => !known.has(id)).slice(0, MAX_CANDIDATES);
 }
 
 /** `{ ok: true | false }` for a `set_model` answer that decides, undefined for one that proves nothing (no credentials, a network error). */
@@ -132,7 +137,7 @@ const dollarsOf = (entry) => (entry ? models.priceText(entry) : '');
  * it is the current one. O(rows + probes).
  */
 function pickerOf(snapshot, raw, seed = models) {
-  if (!snapshot || !snapshot.models.length) return { ...seed.picker(raw), source: 'seed', note: '' };
+  if (!snapshot || !snapshot.models.length) return { ...seed.picker(raw), other: [], source: 'seed', note: '' };
   const rows = snapshot.models;
   const okIds = snapshot.probes.filter((p) => p.ok).map((p) => p.id);
   const families = [];
@@ -142,7 +147,7 @@ function pickerOf(snapshot, raw, seed = models) {
     if (row.value === 'default') continue;
     // A family row has a version in the id its alias resolves to; anything else (a plan alias, a window variant, an id that does not parse) is its own row.
     if (!row.version || row.window || seen.has(row.family)) {
-      if (!row.id || !families.some((f) => f.versions.some((v) => v.key === row.id))) other.push({ key: row.value, name: row.name, description: row.description, price: '' });
+      if (!row.id || !families.some((f) => f.versions.some((v) => v.key === row.id))) other.push({ key: row.value, id: row.id, name: row.name, description: row.description, price: '' });
       continue;
     }
     seen.add(row.family);
@@ -171,7 +176,7 @@ function currentOf(raw, families, other) {
   const parsed = parseModelId(bare);
   const versions = families.flatMap((f) => f.versions.map((v) => ({ ...v, family: f.id })));
   const hit = versions.find((v) => v.key === bare) || versions.find((v) => parsed && parsed.version && v.family === parsed.family && v.version === parsed.version)
-    || other.find((o) => o.key === bare);
+    || other.find((o) => o.key === bare || (o.id && o.id === bare));
   return { family: hit && hit.family ? hit.family : null, key: hit ? hit.key : null, raw: typeof raw === 'string' ? raw.slice(0, 120) : null };
 }
 
@@ -216,23 +221,85 @@ function togglesOf(snapshot, raw) {
 // ---------- discovery ----------
 
 /**
- * One discovery run: start the CLI headless, ask `initialize`, then confirm the candidate ids with `set_model`, then stop it. Resolves the snapshot; rejects with
- * the reason when the CLI cannot be started or answers nothing in time. `spawner` is a test seam. A single process, no transcript, no model turn.
- * Time: bounded by `timeoutMs`; space: the answer.
+ * The flags that make the discovery process inert (documented in `claude --help`, read 2026-12-22; tested on CLI 2.1.348: the same 5 models and 48 commands, the probes
+ * still answer): `--safe-mode` starts with every customization off (CLAUDE.md, skills, plugins, hooks, MCP servers, custom commands and agents) while auth and model
+ * selection work; `--setting-sources user` leaves out the project and local settings; `--strict-mcp-config` with an empty `--mcp-config` allows no MCP server;
+ * `--tools ""` gives the process no tool. Commands of a project, a plugin or the user are therefore not in the snapshot; the session's own list (the command registry)
+ * still supplies them, and the snapshot only adds what the CLI itself offers.
  */
-function discover({ claudePath, cwd = os.tmpdir(), timeoutMs = HARD_TIMEOUT_MS, spawner = spawn, seed = models, clock = Date.now } = {}) {
+const INERT_ARGS = Object.freeze(['-p', '--safe-mode', '--setting-sources', 'user', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--tools', '', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence']);
+const PRIVATE_MODE = 0o700;
+/** What the CLI reads from its working folder and every parent: a folder that holds any of these is never used. */
+const PROJECT_FILES = Object.freeze(['.claude', 'CLAUDE.md', 'CLAUDE.local.md', '.mcp.json']);
+
+const ownedBy = (st) => typeof process.getuid !== 'function' || st.uid === process.getuid();
+const exists = (file) => fs.promises.lstat(file).then((st) => st, () => undefined);
+
+/**
+ * The folder the discovery runs in, checked before every run: `dir` is the extension's own private storage subfolder (`<globalStorage>/cli-discovery`, owner decision
+ * 2026-12-22; never the shared temporary folder, never the extension's install folder). The CLI reads project settings, hooks and MCP files from its working folder and its
+ * parents, so: the folder is created once with mode 0700 and is never repaired afterwards (a folder that is a link, not ours or open to others is refused); it must hold none of
+ * PROJECT_FILES; and no parent up to the home folder may hold one of them unless it is ours and closed to writes by others (a planted `.claude` of another user would run).
+ * Resolves `dir`; rejects with `code` EPRIVATE, EPLANTED or EPARENT. O(depth).
+ */
+async function prepareDiscoveryDir(dir, { home = os.homedir() } = {}) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw Object.assign(new Error('no discovery folder'), { code: 'EPRIVATE' });
+  await fs.promises.mkdir(dir, { recursive: true, mode: PRIVATE_MODE });
+  const st = await fs.promises.lstat(dir);
+  if (!st.isDirectory() || st.isSymbolicLink() || !ownedBy(st) || (st.mode & 0o077) !== 0) throw Object.assign(new Error('the discovery folder is not private'), { code: 'EPRIVATE' });
+  for (const name of PROJECT_FILES) if (await exists(path.join(dir, name))) throw Object.assign(new Error(`the discovery folder holds ${name}`), { code: 'EPLANTED' });
+  // The parents, from the folder up to the home folder (or the root): the owner's own folders, checked rather than assumed.
+  let parent = path.dirname(dir);
+  while (parent !== path.dirname(parent) && parent !== home) {
+    for (const name of PROJECT_FILES) {
+      const found = await exists(path.join(parent, name));
+      if (found && (!ownedBy(found) || (found.mode & 0o022) !== 0)) throw Object.assign(new Error(`a parent folder holds ${name} that others can write`), { code: 'EPARENT' });
+    }
+    parent = path.dirname(parent);
+  }
+  return dir;
+}
+
+/** Delete whatever a run left in `dir` (it must stay empty); the folder itself stays. */
+async function emptyDir(dir) {
+  const names = await fs.promises.readdir(dir).catch(() => []);
+  await Promise.all(names.map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => undefined)));
+}
+
+/** The time the CLI gets to answer `initialize` (the owner's bound of about 10 s), and the longer time the version probes get after it: the CLI confirms one id at a time, about 1 s for an id it offers and 3 s for one it does not. */
+const PROBE_BUDGET_MS = 60000;
+
+/**
+ * One discovery run: start the CLI headless and inert in `cwd` (the extension's private folder, passed by the service), ask `initialize`, hand the snapshot without versions to
+ * `onInitial` at once, then confirm the candidate ids with `set_model` for at most `probeMs`, then stop the process and empty `cwd`. Resolves the final snapshot; rejects
+ * with the reason when the folder is refused, the CLI cannot be started or answers nothing in `timeoutMs`. `spawner` and `home` are test seams. A single process, no transcript,
+ * no model turn. Time: bounded by `timeoutMs + probeMs`; space: the answer.
+ */
+async function discover({ claudePath, cwd, timeoutMs = HARD_TIMEOUT_MS, probeMs = PROBE_BUDGET_MS, spawner = spawn, seed = models, clock = Date.now, home, onInitial = () => undefined } = {}) {
+  await prepareDiscoveryDir(cwd, { home });
+  try {
+    return await converse({ claudePath, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial });
+  } finally {
+    await emptyDir(cwd);
+  }
+}
+
+function converse({ claudePath, cwd, timeoutMs, probeMs, spawner, seed, clock, onInitial }) {
   return new Promise((resolve, reject) => {
     let child;
     try {
-      child = spawner(claudePath, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'], { cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawner(claudePath, [...INERT_ARGS], { cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch (err) {
       reject(err);
       return;
     }
     const wanted = new Map();
+    const results = [];
     let initial;
     let buffer = '';
     let done = false;
+    let timer;
+    const build = () => normalize(initial, { probes: results, takenAt: clock() });
     const finish = (fn, value) => {
       if (done) return;
       done = true;
@@ -243,16 +310,11 @@ function discover({ claudePath, cwd = os.tmpdir(), timeoutMs = HARD_TIMEOUT_MS, 
       child.kill('SIGTERM');
       fn(value);
     };
-    const timer = setTimeout(() => {
-      // Out of time: what was answered is used when the control answer arrived (a probe that never answered is no proof), else it is a failure.
-      if (initial) finish(resolve, build());
-      else finish(reject, Object.assign(new Error('the CLI did not answer in time'), { code: 'ETIMEOUT' }));
-    }, timeoutMs);
+    // Out of time before the control answer is a failure; out of time during the probes keeps what was answered (an id that never answered is no proof).
+    timer = setTimeout(() => finish(reject, Object.assign(new Error('the CLI did not answer in time'), { code: 'ETIMEOUT' })), timeoutMs);
     const send = (request_id, request) => child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id, request })}\n`);
-    const results = [];
-    const build = () => normalize(initial, { probes: results, takenAt: clock() });
     child.on('error', (err) => finish(reject, err));
-    child.on('close', () => finish(reject, Object.assign(new Error('the CLI ended before it answered'), { code: 'EEND' })));
+    child.on('close', () => (initial ? finish(resolve, build()) : finish(reject, Object.assign(new Error('the CLI ended before it answered'), { code: 'EEND' }))));
     child.stdout.on('data', (chunk) => {
       buffer += chunk;
       let at = buffer.indexOf('\n');
@@ -274,6 +336,9 @@ function discover({ claudePath, cwd = os.tmpdir(), timeoutMs = HARD_TIMEOUT_MS, 
             return;
           }
           initial = answer.response;
+          onInitial(build());
+          clearTimeout(timer);
+          timer = setTimeout(() => finish(resolve, build()), probeMs);
           const rows = normalize(initial).models;
           for (const id of candidateIds(rows, seed)) {
             wanted.set(`p:${id}`, id);
@@ -294,6 +359,13 @@ function discover({ claudePath, cwd = os.tmpdir(), timeoutMs = HARD_TIMEOUT_MS, 
 
 // ---------- the cached, refreshed snapshot ----------
 
+/** A run that ran out of time did not ask about every candidate: an id it did not answer keeps the verdict of the last snapshot of the same CLI; an answered one is replaced. */
+function carryProbes(fresh, last) {
+  if (!last || last.cliVersion !== fresh.cliVersion || last.account.hash !== fresh.account.hash) return fresh;
+  const answered = new Set(fresh.probes.map((p) => p.id));
+  return { ...fresh, probes: [...fresh.probes, ...last.probes.filter((p) => !answered.has(p.id))].slice(0, MAX_CANDIDATES) };
+}
+
 /**
  * The snapshot the panel uses: the last good one (memory, then the extension's storage), refreshed in the background. One discovery at a time; a failed one
  * keeps the last good snapshot or none (the seed catalogue then) and leaves one quiet line in `log`. Refreshes when asked (activation, a new CLI version, a
@@ -301,8 +373,10 @@ function discover({ claudePath, cwd = os.tmpdir(), timeoutMs = HARD_TIMEOUT_MS, 
  * `timers` are test seams. Nothing secret is stored: the snapshot holds a label and a hash of the account.
  */
 class CapabilityService {
-  constructor({ claudePath, memento, run = discover, clock = Date.now, timers = { setTimeout, clearTimeout }, log = () => undefined, cliVersion = () => undefined, refreshMs = REFRESH_MS, seed = models } = {}) {
+  constructor({ claudePath, discoveryDir, memento, run = discover, clock = Date.now, timers = { setTimeout, clearTimeout }, log = () => undefined, cliVersion = () => undefined, refreshMs = REFRESH_MS, seed = models } = {}) {
     this.claudePath = claudePath;
+    /** The folder the CLI runs in: the extension's private storage subfolder, passed to every run (never a default). */
+    this.discoveryDir = discoveryDir;
     this.memento = memento;
     this.run = run;
     this.clock = clock;
@@ -350,12 +424,10 @@ class CapabilityService {
     this.lastTry = this.clock();
     this.flight = (async () => {
       try {
-        const next = await this.run({ claudePath: this.claudePath(), clock: this.clock });
+        const fresh = await this.run({ claudePath: this.claudePath(), cwd: this.discoveryDir(), clock: this.clock, onInitial: (early) => this.adopt(carryProbes(early, this.last)) });
         if (this.disposed) return this.snapshot();
-        const changed = JSON.stringify({ ...next, takenAt: 0 }) !== JSON.stringify({ ...(this.last || {}), takenAt: 0 });
-        this.last = next;
-        if (this.memento) await this.memento.update(CACHE_KEY, next);
-        if (changed) for (const listener of [...this.listeners]) listener(next);
+        const next = carryProbes(fresh, this.last);
+        await this.adopt(next);
       } catch (err) {
         this.log(`cli capabilities: discovery failed (${err && err.code ? err.code : 'error'}); using ${this.last ? 'the last snapshot' : 'the seed catalogue'}`);
       } finally {
@@ -366,6 +438,14 @@ class CapabilityService {
     return this.flight;
   }
 
+  /** Use `next` as the snapshot: kept in memory and in the extension's storage; the listeners hear of it only when something other than the time changed. */
+  async adopt(next) {
+    const changed = JSON.stringify({ ...next, takenAt: 0 }) !== JSON.stringify({ ...(this.last || {}), takenAt: 0 });
+    this.last = next;
+    if (this.memento) await this.memento.update(CACHE_KEY, next);
+    if (changed) for (const listener of [...this.listeners]) listener(next);
+  }
+
   dispose() {
     this.disposed = true;
     this.listeners.clear();
@@ -374,5 +454,5 @@ class CapabilityService {
 
 module.exports = {
   SNAPSHOT_VERSION, HARD_TIMEOUT_MS, REFRESH_MS, CACHE_KEY, EFFORT_NAMES,
-  parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, discover, CapabilityService,
+  INERT_ARGS, PROBE_BUDGET_MS, prepareDiscoveryDir, parseModelId, compareVersions, priceOf, blurbOf, normalize, candidateIds, probeVerdict, pickerOf, effortsFor, acceptedModelValues, togglesOf, discover, CapabilityService,
 };

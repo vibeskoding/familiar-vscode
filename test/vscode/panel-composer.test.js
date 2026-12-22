@@ -29,7 +29,7 @@ function makeInput() {
     agentRow: async () => state.row,
     records: async () => state.records,
     commands: async () => (state.commands ? { names: state.commands, terminal: new Set() } : undefined),
-    send: async (sessionId, text, options) => { calls.send.push([sessionId, text, options && options.clientId]); return state.sendResult; },
+    send: async (sessionId, text, options) => { calls.send.push([sessionId, text, options && options.clientId]); if (state.sendDelay) await new Promise((r) => setTimeout(r, state.sendDelay)); return state.sendResult; },
     stop: async (sessionId) => { calls.stop.push(sessionId); return state.stopResult; },
     retry: async (clientId) => { calls.retry.push(clientId); return state.retryResult; },
     pressMode: async (sessionId) => { calls.press.push(sessionId); if (state.pressDelay) await new Promise((r) => setTimeout(r, state.pressDelay)); return state.pressResult; },
@@ -892,6 +892,37 @@ test('/exit and /quit close the panel tab and the session keeps running: nothing
     await waitFor(() => panel.disposed, 'the tab to close');
     assert.deepEqual(input.calls.stop, []);
     assert.equal(t.panels.size, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('/exit closes the tab in every order of the answer: at once, late, with the tab closed by the user meanwhile, twice in a row, and with the session never listed', async () => {
+  for (const delay of [0, 5, 60]) {
+    const input = makeInput();
+    input.state.sendResult = { status: 'detach' };
+    input.state.sendDelay = delay;
+    const { t, panel } = await open({ input });
+    try {
+      panel.send({ v: 1, type: 'composer.send', text: '/exit', clientId: `x${delay}`, attachments: [] });
+      await waitFor(() => panel.disposed, `the tab to close after an answer in ${delay} ms`);
+      assert.deepEqual([input.calls.stop, t.panels.size], [[], 0]);
+      assert.equal(panel.got('composer.notice').length, 0, 'no refusal note');
+    } finally {
+      t.cleanup();
+    }
+  }
+  const late = makeInput();
+  late.state.sendResult = { status: 'detach' };
+  late.state.sendDelay = 40;
+  const { t, panel } = await open({ input: late });
+  try {
+    panel.send({ v: 1, type: 'composer.send', text: '/exit', clientId: 'a', attachments: [] });
+    panel.send({ v: 1, type: 'composer.send', text: '/quit', clientId: 'b', attachments: [] });
+    panel.dispose();
+    await waitFor(() => late.calls.send.length === 2, 'both answers');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(t.panels.size, 0, 'the tab the user closed stays closed and nothing throws');
   } finally {
     t.cleanup();
   }

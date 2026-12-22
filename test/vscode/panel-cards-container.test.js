@@ -8,7 +8,8 @@ const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
 const hook = require('../../src/core/hook-protocol');
-const { setup, sid } = require('./panel-fixture');
+const spoolAuth = require('../../src/core/spool-auth');
+const { setup, sid, KEYS } = require('./panel-fixture');
 
 test.after(cleanup);
 
@@ -52,7 +53,9 @@ test('a session started with the settings gets cards in its own tab only; an ans
 
     panel.send({ v: 1, type: 'card.answer', id, choice: 'once' });
     await waitFor(() => fs.existsSync(paths.dec(id)), 'the decision file');
-    assert.deepEqual(JSON.parse(fs.readFileSync(paths.dec(id), 'utf8')).hookSpecificOutput.decision, { behavior: 'allow' });
+    const signed = spoolAuth.decodeDecisionFile(fs.readFileSync(paths.dec(id), 'utf8'));
+    assert.ok(spoolAuth.verify(KEYS.publicKey, id, signed.text, signed.signature), 'the decision is signed by the host');
+    assert.deepEqual(JSON.parse(signed.text).hookSpecificOutput.decision, { behavior: 'allow' });
     await waitFor(() => panel.got('card.upsert').some((m) => m.card.state === 'sending'), 'the Sending state');
 
     const second = cardId();
@@ -60,7 +63,7 @@ test('a session started with the settings gets cards in its own tab only; an ans
     t.panels.cards.recs.get(sid(1)).spool.scan();
     panel.dispose();
     assert.ok(fs.existsSync(paths.cancel(second)), 'closing the tab cancels what waits, so the terminal dialog stays');
-    assert.equal(fs.existsSync(paths.lease), false, 'and the lease goes');
+    assert.ok(Number(fs.readFileSync(path.join(spoolDir, 'lease', `w${process.pid}`), 'utf8')) <= Date.now() / 1000, 'and the lease ends');
   } finally {
     t.cleanup();
   }
@@ -92,8 +95,8 @@ test('disposing the container stops the spools and removes the leases', async ()
   const t = setup();
   const { spoolDir } = t.panels.cards.sessionSettings(sid(1));
   await t.open(1);
-  const lease = hook.spoolPaths(spoolDir).lease;
-  assert.ok(fs.existsSync(lease));
+  const lease = path.join(spoolDir, 'lease', `w${process.pid}`);
+  assert.ok(Number(fs.readFileSync(lease, 'utf8')) > Date.now() / 1000);
   t.cleanup();
-  assert.equal(fs.existsSync(lease), false);
+  assert.ok(Number(fs.readFileSync(lease, 'utf8')) <= Date.now() / 1000, 'the lease ends when the container is disposed');
 });

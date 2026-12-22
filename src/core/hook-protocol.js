@@ -1,9 +1,11 @@
 'use strict';
 // The approval hook protocol between the CLI's PermissionRequest hook program (media/hook) and the extension (no `vscode` import).
 // Layout of one spool folder (mode 0700, owned by the user):
-//   lease            expiry in epoch seconds; rewritten by the extension while it listens. No fresh lease: the hook never waits.
+//   lease/<window>   expiry in epoch seconds, one file per listening window, rewritten while it listens. No window listening now or
+//                    lately: the hook never waits; none now but one lately: it waits for one to return.
 //   req/<id>.json    the raw stdin of one blocking request, present only while the hook waits
-//   dec/<id>         the decision JSON the hook prints, written once (first writer wins, see hook-spool.js)
+//   dec/<id>         `<signature>\n<decision JSON>`, written once (first writer wins, see hook-spool.js); the hook prints the JSON only when
+//                    the signature verifies under its public key (spool-auth.js)
 //   cancel/<id>      the extension asks the hook to stop waiting (answered elsewhere, no panel, too large)
 //   events.jsonl     one metadata line per event (never the tool input), appended by every hook process
 // Everything read from these files is untrusted input: size caps and schema checks here, before anything is shown or acted on.
@@ -48,7 +50,7 @@ function spoolPaths(dir, path = require('path')) {
   };
   return {
     dir,
-    lease: path.join(dir, 'lease'),
+    leaseDir: path.join(dir, 'lease'),
     events: path.join(dir, 'events.jsonl'),
     reqDir: path.join(dir, 'req'),
     decDir: path.join(dir, 'dec'),

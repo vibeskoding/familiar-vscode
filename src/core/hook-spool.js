@@ -7,9 +7,11 @@ const crypto = require('crypto');
 const nodeFs = require('fs');
 const nodePath = require('path');
 const protocol = require('./hook-protocol');
+const spoolAuth = require('./spool-auth');
 
 const { LIMITS } = protocol;
-const SUB_DIRS = Object.freeze(['req', 'dec', 'cancel']);
+const SUB_DIRS = Object.freeze(['req', 'dec', 'cancel', 'lease']);
+const WINDOW_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FOLDER_MODE = 0o700;
 const FILE_MODE = 0o600;
 const NEWLINE = 0x0a;
@@ -40,12 +42,18 @@ function ensureFolder(dir, fs = nodeFs) {
 class HookSpool {
   /**
    * `dir` is the spool folder. Callbacks: `onRequest({ id, request } | { id, invalid })` once per request file, `onResolved(id)` when a
-   * request file is gone, `onEvent(event)` per events line. Test seams: `fs`, `now`, `scanMs`, `renewMs`, `leaseSeconds`.
+   * request file is gone, `onEvent(event)` per events line. `signer` (`{ sign(id, text) }`, see spool-auth.js) signs every decision: the hook
+   * prints only a signed one. `windowId` names this window's lease file (`lease/<windowId>`): a spool may be listened to by several windows.
+   * Test seams: `fs`, `now`, `scanMs`, `renewMs`, `leaseSeconds`.
    */
-  constructor(dir, { onRequest, onResolved, onEvent, fs = nodeFs, now = Date.now, scanMs = 250, renewMs = 5000, leaseSeconds = 15 } = {}) {
+  constructor(dir, { onRequest, onResolved, onEvent, signer, windowId = `w${process.pid}`, fs = nodeFs, now = Date.now, scanMs = 250, renewMs = 5000, leaseSeconds = 15 } = {}) {
+    if (!WINDOW_ID.test(windowId)) throw new Error('the window id must be letters, digits, underscore and dash');
+    this.signer = signer;
+    this.windowId = windowId;
     this.fs = fs;
     this.now = now;
     this.paths = protocol.spoolPaths(dir, nodePath);
+    this.paths.leaseFile = nodePath.join(this.paths.leaseDir, windowId);
     this.on = { request: onRequest || (() => {}), resolved: onResolved || (() => {}), event: onEvent || (() => {}) };
     this.scanMs = scanMs;
     this.renewMs = renewMs;
@@ -73,7 +81,7 @@ class HookSpool {
     this.safely(() => this.scan());
   }
 
-  /** Stop listening and take the lease away at once, so a waiting hook falls back to the terminal dialog without waiting for expiry. */
+  /** Stop listening: the lease ends now (its expiry is the time of stopping), and a waiting hook keeps its patience for a window that returns. */
   stop() {
     if (!this.running) return;
     this.running = false;
@@ -82,9 +90,9 @@ class HookSpool {
     for (const watcher of this.watchers) watcher.close();
     this.watchers = [];
     try {
-      this.fs.unlinkSync(this.paths.lease);
+      this.fs.writeFileSync(this.paths.leaseFile, `${Math.floor(this.now() / 1000)}\n`, { mode: FILE_MODE });
     } catch {
-      // Already gone: the hook sees no lease either way.
+      // Not writable: the lease runs out by itself within leaseSeconds.
     }
   }
 
@@ -122,9 +130,9 @@ class HookSpool {
     return 0;
   }
 
-  /** Remove decision and cancel files left by an earlier run. */
+  /** Remove decision, cancel, request and lease files left by an earlier run (older than STALE_MS; a hook waits at most 10 minutes). */
   sweep() {
-    for (const dir of [this.paths.decDir, this.paths.cancelDir, this.paths.reqDir]) {
+    for (const dir of [this.paths.decDir, this.paths.cancelDir, this.paths.reqDir, this.paths.leaseDir]) {
       let names = [];
       try {
         names = this.fs.readdirSync(dir);
@@ -142,12 +150,15 @@ class HookSpool {
     }
   }
 
-  /** Write the lease (expiry in epoch seconds) with a temporary file and a rename, so a hook never reads half of it. */
+  /**
+   * Write this window's lease (expiry in epoch seconds) with a temporary file and a rename, so a hook never reads half of it. A window that
+   * stops leaves its file with the time it stopped (see `stop`), so a hook can tell "a window listened a moment ago" from "never".
+   */
   writeLease() {
     const { fs, paths } = this;
-    const tmp = nodePath.join(paths.dir, `.lease.${process.pid}.tmp`);
+    const tmp = nodePath.join(paths.dir, `.lease.${this.windowId}.tmp`);
     fs.writeFileSync(tmp, `${Math.floor(this.now() / 1000) + this.leaseSeconds}\n`, { mode: FILE_MODE });
-    fs.renameSync(tmp, paths.lease);
+    fs.renameSync(tmp, paths.leaseFile);
   }
 
   /** Find new and resolved requests, then read new events. */
@@ -248,10 +259,11 @@ class HookSpool {
    */
   answer(id, json) {
     if (!protocol.isDecision(json)) throw new Error('not a valid decision');
+    if (!this.signer) throw new Error('no signing key');
     const { fs, paths } = this;
     const target = paths.dec(id);
     const tmp = nodePath.join(paths.decDir, `.${id}.${crypto.randomBytes(6).toString('hex')}.tmp`);
-    fs.writeFileSync(tmp, json, { mode: FILE_MODE, flag: 'wx' });
+    fs.writeFileSync(tmp, spoolAuth.encodeDecisionFile(this.signer.sign(id, json), json), { mode: FILE_MODE, flag: 'wx' });
     try {
       fs.linkSync(tmp, target);
       this.written.add(id);

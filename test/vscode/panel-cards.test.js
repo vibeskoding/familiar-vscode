@@ -10,6 +10,9 @@ const { createFake, installFake } = require('./fake-vscode');
 const h = require('../core/helpers');
 const hook = require('../../src/core/hook-protocol');
 const cardProtocol = require('../../src/core/card-protocol');
+const spoolAuth = require('../../src/core/spool-auth');
+
+const KEYS = spoolAuth.generateKeys();
 
 const fake = installFake(createFake({}));
 const { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS } = require('../../src/vscode/panel-cards');
@@ -69,7 +72,7 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
-    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life,
+    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life,
     openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
@@ -113,7 +116,10 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
       return found.length ? found[found.length - 1].card : undefined;
     },
     dec(id) {
-      return fs.existsSync(sim.paths.dec(id)) ? JSON.parse(fs.readFileSync(sim.paths.dec(id), 'utf8')).hookSpecificOutput.decision : undefined;
+      if (!fs.existsSync(sim.paths.dec(id))) return undefined;
+      const file = spoolAuth.decodeDecisionFile(fs.readFileSync(sim.paths.dec(id), 'utf8'));
+      assert.ok(spoolAuth.verify(KEYS.publicKey, id, file.text, file.signature), 'every decision the host writes is signed for its request');
+      return JSON.parse(file.text).hookSpecificOutput.decision;
     },
     cancelled: (id) => fs.existsSync(sim.paths.cancel(id)),
     dispose() { cards.dispose(); },
@@ -128,8 +134,11 @@ test('sessionSettings: writes Familiar\'s own file with the spool and the hook, 
   assert.deepEqual(made.args, ['--settings', made.file]);
   assert.ok(made.file.startsWith(sim.storageDir), 'inside the extension storage');
   const settings = JSON.parse(fs.readFileSync(made.file, 'utf8'));
-  assert.equal(settings.env.FAMILIAR_SPOOL, made.spoolDir);
-  assert.ok(settings.hooks.PermissionRequest[0].hooks[0].args[0].endsWith(path.join('media', 'hook', process.platform === 'win32' ? 'familiar-hook.js' : 'familiar-hook.sh')));
+  assert.equal('env' in settings && 'FAMILIAR_SPOOL' in settings.env, false, 'the spool folder is not in the session environment');
+  const blocking = settings.hooks.PermissionRequest[0].hooks[0].args;
+  assert.ok(blocking.includes(made.spoolDir) && blocking.includes(KEYS.publicKey), 'the spool folder and the public key are hook arguments');
+  assert.ok(!JSON.stringify(settings).includes(KEYS.privateKey.split('\n')[1]), 'the private key is nowhere in the file');
+  assert.ok(blocking.some((a) => a.endsWith(path.join('hook', 'bin', 'familiar-hook.js'))), 'the hook runs from the copy in the storage');
   assert.ok(fs.statSync(made.spoolDir).isDirectory());
   assert.deepEqual(fs.readdirSync(sim.storageDir), ['hook'], 'one folder in the storage');
   for (const bad of ['', '../x', 'a/b', 'a.b', undefined]) assert.throws(() => sim.cards.sessionSettings(bad), /key/, String(bad));
@@ -158,7 +167,7 @@ test('a session started with the settings gets its spool: notice none, lease fre
     const sim = setup(options);
     sim.start();
     assert.equal(sim.posted[0].notice, 'none');
-    assert.ok(Number(fs.readFileSync(sim.paths.lease, 'utf8')) > Date.now() / 1000);
+    assert.ok(Number(fs.readFileSync(sim.paths.leaseFile, 'utf8')) > Date.now() / 1000);
     sim.dispose();
   }
 });
@@ -187,7 +196,7 @@ test('adopt: a draft tab that became a session keeps its spool and record; after
   assert.equal(fs.readFileSync(path.join(sim.cards.bindRoot, SID), 'utf8'), 'nabc1');
   const id = sim.request('Bash', { command: 'ls' });
   assert.equal(sim.last(id).state, 'pending', 'a request after the switch is drawn');
-  const reloaded = new PanelCards({ panels: sim.cards.panels, storageDir: sim.storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), life: sim.life });
+  const reloaded = new PanelCards({ panels: sim.cards.panels, storageDir: sim.storageDir, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life: sim.life });
   assert.equal(reloaded.spoolDirOf({ state: { sessionId: SID } }), path.join(sim.cards.spoolRoot, 'nabc1'));
   assert.equal(reloaded.spoolDirOf({ state: { sessionId: OTHER_SID } }), undefined, 'a session with no link has no folder');
   fs.writeFileSync(path.join(sim.cards.bindRoot, OTHER_SID), '../../etc');
@@ -324,11 +333,12 @@ test('RACE: another client wrote the decision first; our write loses, the card r
   sim.start();
   const id = sim.request('Bash', { command: 'ls' });
   const theirs = hook.buildDecision('permission', {}, { choice: 'no' });
-  fs.writeFileSync(sim.paths.dec(id), theirs);
+  const theirFile = spoolAuth.encodeDecisionFile(spoolAuth.sign(KEYS.privateKey, id, theirs), theirs);
+  fs.writeFileSync(sim.paths.dec(id), theirFile);
   await sim.send('card.answer', { id, choice: 'once' });
   assert.equal(sim.last(id).state, 'elsewhere');
   assert.equal(sim.last(id).outcome, 'Answered on another window');
-  assert.equal(fs.readFileSync(sim.paths.dec(id), 'utf8'), theirs);
+  assert.equal(fs.readFileSync(sim.paths.dec(id), 'utf8'), theirFile);
   assert.equal(sim.life.live, 0);
   sim.dispose();
 });
@@ -496,7 +506,7 @@ test('closing the tab cancels every open request so the terminal dialogs stay, t
   assert.equal(liveBefore, 1);
   sim.cards.drop(sim.entry);
   assert.ok(fs.existsSync(paths.cancel(a)) && fs.existsSync(paths.cancel(b)));
-  assert.equal(fs.existsSync(paths.lease), false);
+  assert.ok(Number(fs.readFileSync(paths.leaseFile, 'utf8')) <= Date.now() / 1000, 'the lease ends now');
   assert.equal(sim.life.live, 0);
   assert.equal(sim.cards.recs.size, 0);
   sim.cards.drop(sim.entry);
@@ -508,7 +518,7 @@ test('dispose stops every spool and the folder listener', () => {
   const { paths } = sim;
   assert.equal(sim.listeners.length, 1);
   sim.dispose();
-  assert.equal(fs.existsSync(paths.lease), false);
+  assert.ok(Number(fs.readFileSync(paths.leaseFile, 'utf8')) <= Date.now() / 1000, 'the lease ends now');
   assert.equal(sim.listeners.length, 0);
   assert.equal(sim.cards.recs.size, 0);
 });
@@ -610,7 +620,7 @@ test('old spool folders and settings files are swept at registration; fresh ones
   fs.mkdirSync(path.join(spoolRoot, 'not a key'));
   const past = (Date.now() - 15 * 24 * 3600 * 1000) / 1000;
   for (const old of [path.join(spoolRoot, 'old'), path.join(settingsRoot, 'old.json'), path.join(spoolRoot, 'not a key')]) fs.utimesSync(old, past, past);
-  const cards = new PanelCards({ panels: { entries: new Map(), post() {}, fire() {} }, storageDir, hookDir: '/x', life: new FakeLife() });
+  const cards = new PanelCards({ panels: { entries: new Map(), post() {}, fire() {} }, storageDir, hookDir: '/x', keys: KEYS, life: new FakeLife() });
   cards.register(new Router());
   assert.deepEqual(fs.readdirSync(spoolRoot).sort(), ['new', 'not a key']);
   assert.deepEqual(fs.readdirSync(settingsRoot), ['new.json']);

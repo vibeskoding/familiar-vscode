@@ -1081,7 +1081,9 @@ test('drop: a file the page could only read is saved under its own name in a fol
     panel.send({ v: 1, type: 'composer.dropFile', name: 'notes.md', data: Buffer.from('hello').toString('base64') });
     panel.send({ v: 1, type: 'composer.dropFile', name: '../../evil.sh', data: Buffer.from('x').toString('base64') });
     await waitFor(() => panel.got('composer.attached').length === 2, 'two chips');
-    const [first, second] = panel.got('composer.attached');
+    // The two writes run side by side, so the chips can come in either order: find each by its name.
+    const first = panel.got('composer.attached').find((m) => m.name === 'notes.md');
+    const second = panel.got('composer.attached').find((m) => m.name !== 'notes.md');
     assert.deepEqual([first.kind, first.name], ['file', 'notes.md']);
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
     const [stored, evil] = entry.composer.attachments.paths([first.id, second.id]);

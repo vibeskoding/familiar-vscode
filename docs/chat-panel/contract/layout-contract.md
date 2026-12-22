@@ -593,3 +593,16 @@ Behaviour (feature-contracts): FC-TODO-10 the popover opens on click; focus goes
 
 Counts of section 23: 5 rows (LC-380 to LC-384).
 
+## 24. Header context text and the background-tasks chip (owner request 2026-12-22; ui-status, branch feat/header-context 1c2a5f0; our design, values from the code and its tests)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-385 | Header context text | a span after the title and before the task list button (LC-380) and add-folder: "{used}/{window} {pct}%" (for example "861k/1M 86%") from the same figures as the context ring and its popover; 12 px, tabular figures, #989899 (muted role); warning tone from 80 %, danger tone from 95 % (the ring's variables); hidden when unknown; over the window it shows the real figure ("1.2M/1M 100%"); under 1k it is exact ("500/200k 0%"); gap 8 from the title and 6 to the next button; accessible name and tooltip in words ("Context: 861 thousand of 1 million tokens used, 86 percent"); **hidden at a panel width of 480 or less** (the ring in the composer still shows it); the title truncates first, the buttons keep their places |
+| LC-386 | Footer background-tasks chip | "{n} tasks" or "1 task" before the agents chip, with the same activity mark (three pulsing dots); hidden at zero; accessible name "{n} background tasks running. Open the list"; a click opens the Agents modal at its Background tasks section |
+| LC-387 | Header order (markup) | title, context text, task list button, add-folder, pill, approvals (feat/approvals-icon), bookmark, history, new chat (LC-380 amended) |
+| LC-388 | Status row | holds branch, pull request and digest only; the tasks and the context figures moved out of it (to LC-386 and LC-385) |
+
+FC-CMP-11 (narrow footer) amendment: after the contract's movable items (clock text, model, ring, commands) these steps run, each only while the row still overflows: the mode shows its glyph alone, the agents chip shows its count, the tasks chip shows its count, the tasks chip goes into the menu (a row that opens the tasks), Queue shows a 26 px glyph; Send, Queue and Stop keep 26 px inside the box (LC-082: Stop inside the box at 320, fix/footer-320). The context ring is unchanged.
+
+Counts of section 24: 4 rows (LC-385 to LC-388).
+

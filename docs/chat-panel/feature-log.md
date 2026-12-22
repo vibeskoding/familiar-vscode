@@ -71,6 +71,8 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
 |---|---|---|---|---|---|---|
 | F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | pushed (feat/approvals-icon 8424db9, with fix/approvals-default 238797c, fix/approvals-gate 2f12dd4, fix/approvals-button-safe) | st.*, hdr.* | both |
+| F-078 | Header context text | feat/header-context (1c2a5f0) | "861k/1M 86%" after the title (warning from 80 %, danger from 95 %), hidden at 480 px and below | pushed | hdr.ctx, st.* | both |
+| F-079 | Background-tasks chip | feat/header-context (1c2a5f0) | "{n} tasks" chip before the agents chip; opens the Agents modal at Background tasks | pushed | agt.*, cmp.* | both |
 | F-060 | Header | polish-hdr, header | Title, +added -removed pill, bookmark, history, new session | merged | hdr.* | both |
 | F-061 | History popover | e7, polish-hdr | Search row and sessions with their time, under the title row | merged | hist.* | both |
 | F-062 | Bookmarks pane | panel-e7b, polish-bmk | Bookmarked replies of the session, Show in session, undoable removal; a picker of all sessions' bookmarks | merged | bm.*, command familiar.bookmarks | both |

@@ -16,7 +16,7 @@ const GOOD = [
   'Approved: 2026-12-22', 'Owner: ifundeasy', 'Commit: 238797c', 'CLI range: 2.1.348 to 2.2.0',
   'B5 dialog signatures: done', 'real-CLI contract test: green', 'dogfood: two weeks',
 ].join('\n');
-const run = (m, text, release = true) => checkKeyRouteApproval(m, { release, root: '/x', read: () => text });
+const run = (m, text, release = true) => checkKeyRouteApproval(m, { release, root: '/x', read: () => text, git: () => '' });
 
 test('control: default true without a file is a release problem; with a complete file it is not; default false needs nothing', () => {
   assert.equal(run(objectForm(true), undefined).problems.length, 1);

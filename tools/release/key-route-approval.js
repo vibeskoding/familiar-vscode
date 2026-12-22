@@ -7,7 +7,7 @@
 // The default is read the way the editor reads it: `contributes.configuration` as one object or an array of objects, and `contributes.configurationDefaults`
 // (review F-10a, F-10b); a default of true in any of them counts. The file is read as plain lines: text inside an HTML comment or a code fence is not an
 // approval (F-10c); its `CLI range` must be exactly the key table's version gate, read from the code (F-10d); its `Commit` must be an ancestor of HEAD, the
-// release commit, and none of the key-route files may differ from it (checked with git when git is available, a warning when it is not).
+// release commit, and none of the key-route files may differ from it (checked with git; a release where git cannot run fails, a development run only warns).
 // Time O(size of the manifest + the file).
 const fs = require('fs');
 const path = require('path');
@@ -20,7 +20,7 @@ const TERMINAL = 'familiar.cards.terminalSessions';
 /** The CLI versions the key table confirms (waiting-hint.js `shapesObserved`): the file must name exactly this range. */
 const CLI_RANGE = `${OBSERVED_FROM.join('.')} to ${OBSERVED_BELOW.join('.')}`;
 /** The files whose change after the approved commit voids the approval (the key route and its identity checks). */
-const KEY_ROUTE_FILES = Object.freeze(['src/core/answer-keys.js', 'src/core/answer-gateway.js', 'src/core/waiting-hint.js', 'src/core/pending-call.js', 'src/core/input-channel.js', 'src/vscode/panel-waiting.js']);
+const KEY_ROUTE_FILES = Object.freeze(['src/core/answer-keys.js', 'src/core/answer-gateway.js', 'src/core/waiting-hint.js', 'src/core/pending-call.js', 'src/core/input-channel.js', 'src/core/input-frames.js', 'src/core/card-model.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js']);
 const GIT_TIMEOUT_MS = 15000;
 /** What the file must say, each as a pattern (matched against its plain lines) and the words to show when it is missing. */
 const REQUIRED = Object.freeze([
@@ -49,7 +49,7 @@ function defaultsToTrue(manifest, key) {
   return fromProperties || (isObject(defaults) && defaults[key] === true);
 }
 
-/** The approval file as plain lines: HTML comments and fenced code blocks (``` or ~~~) removed. */
+/** The approval file as plain lines: HTML comments, fenced code blocks (``` or ~~~) and indented code (four spaces or a tab) removed. */
 function plainText(text) {
   const noComments = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
   const kept = [];
@@ -60,7 +60,7 @@ function plainText(text) {
       if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length) fence = undefined;
     } else if (mark) {
       fence = mark[1];
-    } else kept.push(line);
+    } else if (!/^( {4}|\t)/.test(line)) kept.push(line);
   }
   return kept.join('\n');
 }
@@ -120,7 +120,7 @@ function checkKeyRouteApproval(manifest, { release = false, root = path.resolve(
   }
   const sha = /^[ \t]*Commit:[ \t]*([0-9a-f]{7,40})[ \t]*$/m.exec(text)[1];
   const commit = checkCommit(sha, git);
-  if (commit.unavailable) warnings.push(`${APPROVAL_FILE} names commit ${sha}, which could not be checked because git is not available here; check it by hand`);
+  if (commit.unavailable) (release ? problems : warnings).push(`${APPROVAL_FILE} names commit ${sha}, which could not be checked because git cannot run here (the release job needs git and the full history: actions/checkout with fetch-depth: 0). A release that cannot verify the approved commit does not pass`);
   else if (!commit.ok) fail(`${KEY} has "default": true and ${APPROVAL_FILE} is out of date: ${commit.why}. The owner must approve the commit that is released (update "Commit:" after re-reading the key-route changes)`);
   return { problems, warnings };
 }

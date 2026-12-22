@@ -151,9 +151,21 @@ test('the commit in the file must be in this repository, an ancestor of HEAD, wi
   assert.match(run(manifest(true), true, GOOD, gitWith({ ancestor: 'exit' })).problems[0], /not an ancestor of HEAD/);
   assert.match(run(manifest(true), true, GOOD, gitWith({ diff: 'src/core/waiting-hint.js\n' })).problems[0], /key-route files changed after the approved commit 0123abc: src\/core\/waiting-hint\.js/);
   const noGit = run(manifest(true), true, GOOD, gitWith({ known: 'missing' }));
-  assert.deepEqual(noGit.problems, []);
-  assert.match(noGit.warnings.join('\n'), /could not be checked because git is not available/);
+  assert.equal(noGit.problems.length, 1, 'F-13b: a release that cannot verify the approved commit does not pass');
+  assert.match(noGit.problems[0], /could not be checked because git cannot run here \(the release job needs git and the full history/);
+  assert.match(run(manifest(true), false, GOOD, gitWith({ known: 'missing' })).warnings.join('\n'), /git cannot run here/);
+  assert.deepEqual(run(manifest(true), false, GOOD, gitWith({ known: 'missing' })).problems, []);
   const dev = run(manifest(true), false, GOOD, gitWith({ ancestor: 'exit' }));
   assert.deepEqual(dev.problems, []);
   assert.match(dev.warnings[0], /out of date/);
+});
+
+test('F-13: the release job checks out the full history, and the watched files include what decides a click', () => {
+  const yml = require('fs').readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const job = yml.slice(yml.indexOf('\n  package:'), yml.indexOf('\n  publish:'));
+  assert.match(job, /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n(?:\s+#[^\n]*\n|\s+persist-credentials: false\n)*\s+fetch-depth: 0/);
+  for (const file of ['src/vscode/input.js', 'src/core/input-frames.js', 'src/core/card-model.js', 'src/vscode/panel-cards.js']) assert.ok(KEY_ROUTE_FILES.includes(file), file);
+  const indented = GOOD.split('\n').map((line) => `    ${line}`).join('\n');
+  assert.equal(run(manifest(true), true, indented).problems.length, 1);
+  assert.equal(run(manifest(true), true, GOOD.split('\n').map((line) => `\t${line}`).join('\n')).problems.length, 1);
 });

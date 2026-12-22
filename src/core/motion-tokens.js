@@ -22,6 +22,10 @@ const SIZES = Object.freeze({
   'mo-dur-pane': '200ms',
   // A row, a card or the jump-to-latest button appearing (UNMEASURED).
   'mo-dur-enter': '150ms',
+  // A block that arrives live (a reply, a tool row, a card) is revealed over `mo-dur-enter` plus `mo-reveal-per-100-chars` for every 100 characters it holds,
+  // and never longer than `mo-reveal-max`, so a long block never waits (UNMEASURED; tune here).
+  'mo-reveal-max': '250ms',
+  'mo-reveal-per-100-chars': '10ms',
   // The highlight left on a message that was jumped to (UNMEASURED; the interim value of the transcript).
   'mo-dur-flash': '1500ms',
   // One cycle of the working dots and of the agents chip pair (UNMEASURED; the interim value of polish-work and polish-cmp-left).
@@ -48,7 +52,7 @@ const SIZES = Object.freeze({
 });
 
 /** The names of the tokens that are durations: the ones that go to zero under reduced motion. */
-const DURATIONS = Object.freeze(Object.keys(SIZES).filter((name) => name.startsWith('mo-dur-') || name === 'mo-pulse-step'));
+const DURATIONS = Object.freeze(Object.keys(SIZES).filter((name) => name.startsWith('mo-dur-') || name.startsWith('mo-reveal-') || name === 'mo-pulse-step'));
 
 const PREFIX = '--familiar-';
 

@@ -71,7 +71,7 @@ class StandIn {
     const body = await session.initPayload(this.scroll);
     this.seq = 0;
     await this.page.post(protocol.message('transcript.init', {
-      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live,
+      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
     }));
   }
 

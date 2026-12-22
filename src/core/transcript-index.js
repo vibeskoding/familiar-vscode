@@ -66,6 +66,9 @@ const FLAG_SUMMARY = Buffer.from('"isCompactSummary":true');
 const FLAG_ERROR = Buffer.from('"isApiErrorMessage":true');
 const MAX_NAME = 40;
 const NOTE_TAG = Buffer.from('<task-notification>');
+/** Tools that write the task list (todo-list.js), and the mark of the result of a task creation (it names the new task's id). */
+const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate']);
+const TODO_RESULT = Buffer.from('"task":{"id"');
 const LAUNCH_TAGS = [Buffer.from('"backgroundTaskId"'), Buffer.from('"async_launched"'), Buffer.from('"isAsync":true')];
 
 /**
@@ -223,6 +226,9 @@ class TranscriptIndex {
     this.truncated = false;
     this.shellPrompt = new Map();
     this.toolMeta = new Map();
+    /** Records that write the task list (the calls and the results that name a created task), in file order; `todoVersion` rises with each. */
+    this.todoRecs = [];
+    this.todoVersion = (this.todoVersion || 0) + 1;
     this.taskNotes = new Map();
     this.taskLaunch = new Map();
     this.taskTouched = new Set();
@@ -343,6 +349,10 @@ class TranscriptIndex {
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
     if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
     if (c.tool) this.toolMeta.set(at, c.tool);
+    if ((c.tool && TODO_TOOLS.has(c.tool.name)) || (c.kind === K.TOOLRESULT && view && view.includes(TODO_RESULT))) {
+      this.todoRecs.push(at);
+      this.todoVersion += 1;
+    }
     if (view) this.noteTasks(at, c.kind, view);
     if (c.uuid === undefined) {
       if (c.kind !== K.SKIP) this.anchor(at);

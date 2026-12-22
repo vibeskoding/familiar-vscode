@@ -112,7 +112,7 @@ class Transcripts {
     const { sessionId, cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false };
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
@@ -162,9 +162,10 @@ class Transcripts {
     tx.epoch = body.epoch;
     tx.working = this.workingOf(entry, tx);
     tx.live = Boolean(entry.live);
+    tx.todos = await session.todoList();
     const status = body.n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
-      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live,
+      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live, todos: tx.todos,
     }));
     this.onInit(entry);
   }
@@ -182,6 +183,7 @@ class Transcripts {
     tx.seq = body.seq;
     this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
+    await this.syncTodos(entry, tx);
     this.onGrow(entry);
   }
 
@@ -204,6 +206,14 @@ class Transcripts {
     tx.working = working;
     tx.live = live;
     this.post(entry, panelProtocol.message('transcript.working', { working, live }));
+  }
+
+  /** Send the pinned task list when it changed (the whole list each time: an update replaces the older one). */
+  async syncTodos(entry, tx) {
+    const todos = await tx.session.todoList();
+    if (entry.disposed || !tx.inited || JSON.stringify(todos) === JSON.stringify(tx.todos)) return;
+    tx.todos = todos;
+    this.post(entry, panelProtocol.message('transcript.todos', { todos }));
   }
 
   /** A hidden panel stops reading at once; it reads again when its page says `ready`. */

@@ -112,6 +112,8 @@ const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
 /** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
 const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'missing', 'error']);
+/** One task of the pinned task list (todo-list.js): the text is cut at 4,000 characters there. */
+const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
@@ -159,6 +161,7 @@ const OUTBOUND = Object.freeze({
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
     from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, copy: 'object', bookmarks: { array: { string: 64 }, max: MAX_INDEX },
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
+    todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
@@ -169,6 +172,7 @@ const OUTBOUND = Object.freeze({
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
+  'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
   history: {

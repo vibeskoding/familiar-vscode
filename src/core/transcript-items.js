@@ -13,6 +13,7 @@ const { shellRecord } = require('./shell-record');
 const { taskIdOf, END_STATE } = require('./task-notes');
 const notice = require('./notice');
 const { visibleText, visibleLine } = require('./visible-text');
+const { fromTodoWrite, STATE_OF } = require('./todo-list');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
 const MAX_TEXT = 200000;
@@ -33,6 +34,7 @@ const cap = (text, max) => (text.length > max ? { text: text.slice(0, max), cut:
 const KIND_OF_TOOL = Object.freeze({
   Read: 'read', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Write: 'write', Bash: 'run', BashOutput: 'run', KillShell: 'run',
   Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message',
+  TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo', TaskList: 'todo', TaskGet: 'todo',
 });
 const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
@@ -81,6 +83,7 @@ function describeFull(name, input, kind) {
   else if (kind === 'fetch') text = first('url');
   else if (kind === 'agent') text = [first('subagent_type', 'name'), first('description', 'prompt')].filter(Boolean).join(': ');
   else if (kind === 'message') text = first('summary', 'type');
+  else if (kind === 'todo') text = name === 'TaskCreate' ? first('subject') : name === 'TaskUpdate' ? first('subject') || `#${str(i.taskId)}` : '';
   else text = kind === 'other' ? name : '';
   return text.replace(/\s+/g, ' ').trim();
 }
@@ -150,6 +153,7 @@ function toolRow(block, res, ctx) {
   else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  else if (kind === 'todo') todoBody(row, name, input);
   if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
 }
@@ -239,6 +243,23 @@ function agentTally(row, extra, res) {
   if (Number.isFinite(extra.totalToolUseCount)) tally.tools = extra.totalToolUseCount;
   if (Number.isFinite(extra.totalDurationMs)) tally.ms = extra.totalDurationMs;
   row.tally = tally;
+}
+
+/**
+ * The row of a task-list call: a `TodoWrite` shows the list it wrote (the state of each task), the current task as its line; a `TaskUpdate`
+ * carries the new state of its task (`todo`); a `TaskCreate` its subject.
+ */
+function todoBody(row, name, input) {
+  if (name === 'TodoWrite') {
+    const list = fromTodoWrite(input);
+    const now = list.find((t) => t.state === 'active') || list.find((t) => t.state === 'pending') || list[list.length - 1];
+    row.desc = now ? now.text : '';
+    row.body = { t: 'todo', items: list.map(({ text, active, state }) => ({ text, active, state })) };
+    row.todo = { done: list.filter((t) => t.state === 'done').length, total: list.length };
+  } else if (name === 'TaskUpdate') {
+    const state = input.status === 'deleted' ? 'deleted' : STATE_OF[input.status];
+    if (state) row.todo = { state };
+  }
 }
 
 function messageBody(row, input, res) {

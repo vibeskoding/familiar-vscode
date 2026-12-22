@@ -314,7 +314,7 @@
 
   function renderFooterFacts() {
     el.agents.hidden = session.agents <= 0;
-    el['agents-label'].textContent = session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents });
+    el['agents-label'].textContent = agentsLabel();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = logic.modelLabel(session.model);
     el['model-effort'].textContent = session.effort ? (COPY[`cmp.effort.${session.effort}`] || logic.modelLabel(session.effort)) : '';
@@ -358,12 +358,15 @@
   }
 
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
+  const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
+
   function layoutFooter() {
     const movable = { model: el.model, ring: el.ring, commands: el.cmds };
     for (const node of Object.values(movable)) node.style.display = '';
     el['clock-text'].hidden = false;
-    el['agents-label'].hidden = false;
+    el['agents-label'].textContent = agentsLabel();
     el.mode.dataset.short = 'false';
+    el.queue.dataset.short = 'false';
     for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
@@ -381,8 +384,17 @@
     el.more.hidden = moved.length === 0;
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
-    // Last resort at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over, so the agents chip keeps its dots; its name stays on the button.
-    el['agents-label'].hidden = el.footer.scrollWidth > el.footer.clientWidth;
+    // Last resorts at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over. Each step is taken only while it does, in this
+    // order: the mode shows its icon only, the agents chip its count only, Queue its icon only. Send, Queue and Stop stay in the box at their 26 px target.
+    const steps = [
+      () => { el.mode.dataset.short = 'icon'; },
+      () => { el['agents-label'].textContent = String(session.agents); },
+      () => { el.queue.dataset.short = 'true'; },
+    ];
+    for (const step of steps) {
+      if (!(el.footer.scrollWidth > el.footer.clientWidth)) break;
+      step();
+    }
   }
 
   function renderAll() {

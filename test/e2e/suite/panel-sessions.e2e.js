@@ -1,6 +1,7 @@
 'use strict';
-// The Familiar chat panel and its sessions (epic E7; contract FC-HDR-10 and the SES rules): the History popover lists every session of
-// every folder, newest first, filters as the user types and opens the one chosen; New session starts a background session with
+// The Familiar chat panel and its sessions (epic E7; contract FC-HDR-10 and the SES rules): the History popover lists the messages of this
+// chat (the user's prompts, newest first), searches prompts and replies as the user types and scrolls to the one chosen (decision
+// D-history-chat); sessions are switched with "Familiar: Switch Session…"; New session starts a background session with
 // `claude --bg` and NO prompt, in the folder picked, and the tab becomes that session; a tab follows its job when the session id
 // changes (`/clear`) or the working folder changes (`/cd`). Everything runs against the fake CLI: the calls it received are the evidence.
 // Skipped with its reason until epic E7 is in the build (lib/features.js).
@@ -17,6 +18,7 @@ const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
 const PICK_FOLDER = 'Choose the folder for the new session';
+const SWITCH_SESSION = 'Pick a session to open';
 const SETTLE_MS = 2000;
 const FRESH_ID = '12121212-1212-4212-8212-121212121212';
 
@@ -55,45 +57,76 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
     page = await PanelPage.open(LOGIN);
     return page;
   };
+
+  /** Two turns, so that the order, the roles and a jump can be told apart. */
+  const twoTurns = (t) => {
+    basicConversation(t);
+    t.user('Please add a regression test');
+    t.text('Added one for the SameSite attribute.');
+  };
+  const PROMPTS = ['Please add a regression test', 'Why does the login fail?'];
   const openHistory = async () => {
+    seed(LOGIN, twoTurns);
+    page = await PanelPage.open(LOGIN);
+    await page.wait('the conversation', (d) => d.getElementById('tx-rows').innerText.includes('SameSite attribute'));
     assert.equal(await page.click('#history'), true);
-    await waitFor('the list to be drawn', async () => (await popOpen(page)) && (await optionLabels(page)).length > 1);
+    await waitFor('the list to be drawn', async () => (await popOpen(page)) && (await optionLabels(page)).length === PROMPTS.length);
   };
 
-  describe('History (FC-HDR-10)', () => {
-    it('opens under the title row with every session of every folder, newest first, and says how many', async () => {
-      await openLogin();
+  describe('History: the messages of this chat (FC-HDR-10, D-history-chat)', () => {
+    it('opens under the title row with the prompts of this chat only, newest first, and says how many', async () => {
       await openHistory();
-      const labels = await optionLabels(page);
-      for (const name of [LOGIN.name, BILLING.name, NOTES.name]) assert.ok(labels.includes(name), `${name} in ${JSON.stringify(labels)}`);
-      assert.ok(labels.indexOf(LOGIN.name) < labels.indexOf(BILLING.name) && labels.indexOf(BILLING.name) < labels.indexOf(NOTES.name), 'by last activity: 5 minutes, 2 hours, 1 day (fixtures/data.js)');
+      assert.deepEqual(await optionLabels(page), PROMPTS);
       assert.equal(await page.inner((d) => d.getElementById('history').getAttribute('aria-expanded')), 'true');
-      assert.match(await statusLine(page), /^\d+ sessions/, 'a count line');
-      assert.equal(new Set(labels).size, labels.length, 'one entry per session');
+      assert.equal(await statusLine(page), '2 messages');
     });
 
-    it('filters as the user types, says so when nothing matches, and gives the full list back when the field is cleared', async () => {
-      await openLogin();
+    it('searches prompts and replies as the user types, says so when nothing matches, and gives the prompts back when the field is cleared', async () => {
       await openHistory();
-      const all = (await optionLabels(page)).length;
-      await typeSearch(page, 'billing');
-      await waitFor('the list to narrow to the billing session', async () => JSON.stringify(await optionLabels(page)) === JSON.stringify([BILLING.name]));
+      await typeSearch(page, 'samesite ATTRIBUTE');
+      await waitFor('the reply that holds both words', async () => JSON.stringify(await optionLabels(page)) === JSON.stringify(['Added one for the SameSite attribute.']));
+      assert.equal(await page.inner((d) => d.querySelector('#history-list .history-option').dataset.role), 'ai');
       await typeSearch(page, 'zzqxj');
-      await waitFor('the no-match line', async () => (await statusLine(page)) === 'Nothing matches "zzqxj"');
+      await waitFor('the no-match line', async () => (await statusLine(page)) === 'Nothing in this chat matches "zzqxj"');
       assert.deepEqual(await optionLabels(page), []);
       await typeSearch(page, '');
-      await waitFor('the full list', async () => (await optionLabels(page)).length === all);
+      await waitFor('the prompts again', async () => JSON.stringify(await optionLabels(page)) === JSON.stringify(PROMPTS));
     });
 
-    it('moves the highlight with the arrow keys and opens the highlighted session in its own tab on Enter; the old tab stays', async () => {
-      await openLogin();
+    it('moves the highlight with the arrow keys and scrolls to the highlighted message on Enter, in the same tab', async () => {
       await openHistory();
-      await typeSearch(page, 'billing');
-      await waitFor('one row', async () => (await optionLabels(page)).length === 1);
       assert.equal(await page.inner((d) => d.getElementById('history-search').getAttribute('aria-activedescendant')), 'history-option-0', 'the first row is highlighted');
-      // The second tab takes the editor's focus and the first page may be torn down under the call (its DevTools connection ends): that is the Enter working.
-      const left = await searchKey(page, 'Enter').catch(() => 'closed');
-      assert.ok(left === false || left === 'closed', 'Enter is handled by the popover');
+      await searchKey(page, 'ArrowDown');
+      assert.equal(await page.inner((d) => d.getElementById('history-search').getAttribute('aria-activedescendant')), 'history-option-1');
+      assert.equal(await searchKey(page, 'Enter'), false, 'Enter is handled by the popover');
+      await waitFor('the popover to close', async () => !(await popOpen(page)));
+      await page.wait('the older prompt to be highlighted', (d) => {
+        const flashed = d.querySelector('#tx-rows .tx-flash');
+        return flashed && flashed.innerText.includes('Why does the login fail?');
+      });
+      assert.equal(panelTabs().length, 1);
+    });
+
+    it('Escape closes the popover and puts the focus back on the History button (FC-HDR-10)', async () => {
+      await openHistory();
+      await searchKey(page, 'Escape');
+      await waitFor('the popover to close', async () => !(await popOpen(page)));
+      assert.equal(await page.inner((d) => d.activeElement && d.activeElement.id), 'history');
+      assert.equal(await page.inner((d) => d.getElementById('history').getAttribute('aria-expanded')), 'false');
+    });
+  });
+
+  describe('Switch Session', () => {
+    /** Runs the command and picks the session named `name`; the command itself ends when the pick closes. */
+    const switchTo = async (name) => {
+      const done = vscode.commands.executeCommand('familiar.switchSession');
+      await session.choose(name, name, { prompt: SWITCH_SESSION });
+      await done;
+    };
+
+    it('opens the chosen session in its own tab; the old tab stays', async () => {
+      await openLogin();
+      await switchTo(BILLING.name);
       await waitFor('the second tab', () => {
         const labels = tabLabels();
         if (labels.includes(BILLING.name) && labels.includes(LOGIN.name)) return true;
@@ -104,21 +137,9 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
 
     it('choosing the session that is already open shows its tab and opens no second one', async () => {
       await openLogin();
-      await openHistory();
-      await typeSearch(page, LOGIN.name);
-      await waitFor('the login row', async () => (await optionLabels(page)).includes(LOGIN.name));
-      assert.equal(await page.inner((d) => { const o = [...d.querySelectorAll('#history-list .history-option')].find((x) => x.textContent.includes('login')); if (o) o.click(); return Boolean(o); }), true);
+      await switchTo(LOGIN.name);
       await waitPast(SETTLE_MS, 'a second tab would appear within the host\'s next tick');
       assert.deepEqual(tabLabels(), [LOGIN.name]);
-    });
-
-    it('Escape closes the popover and puts the focus back on the History button (FC-HDR-10)', async () => {
-      await openLogin();
-      await openHistory();
-      await searchKey(page, 'Escape');
-      await waitFor('the popover to close', async () => !(await popOpen(page)));
-      assert.equal(await page.inner((d) => d.activeElement && d.activeElement.id), 'history');
-      assert.equal(await page.inner((d) => d.getElementById('history').getAttribute('aria-expanded')), 'false');
     });
   });
 

@@ -20,13 +20,13 @@ test('every folder is listed in the registry under its own name, with a trust le
 
 test('a fence no format draws falls back to the code box; mermaid gets its placeholder', () => {
   for (const lang of ['', 'python', 'html', 'constructor', '__proto__']) assert.equal(fenceHtml(ctx(lang, '<b>')), undefined, lang);
-  assert.match(fenceHtml(ctx('mermaid', '<b>', false)), /^<figure class="diagram" data-open><pre class="diagram-source"><code>&lt;b&gt;<\/code>/);
+  assert.match(fenceHtml(ctx('mermaid', '<b>', false)), /^<figure class="diagram" data-lang="mermaid" data-open><pre class="diagram-source"><code>&lt;b&gt;<\/code>/);
 });
 
 test('a format with a preview gets the shared placeholder, escaped; a fence in a container language is found by its content', () => {
   const drawio = { name: 'drawio', detect: require('../../../src/webview/renderers/drawio/detect'), trust: 'inline', preview: { render: async () => ({}) } };
   const html = fenceHtml(ctx('xml', '<mxfile><script>'), [drawio]);
-  assert.equal(html, '<figure class="rnd" data-format="drawio" data-kind="drawio"><pre class="rnd-source"><code>&lt;mxfile&gt;&lt;script&gt;</code></pre></figure>\n');
+  assert.equal(html, '<figure class="rnd" data-lang="xml" data-format="drawio" data-kind="drawio"><pre class="rnd-source"><code>&lt;mxfile&gt;&lt;script&gt;</code></pre></figure>\n');
   assert.equal(fenceHtml(ctx('xml', '<project/>'), [drawio]), undefined);
   assert.equal(fenceHtml(ctx('drawio'), [{ ...drawio, trust: 'never' }]), undefined);
   assert.equal(formatFor({ name: 'a.drawio' }, [drawio]).kind, 'drawio');

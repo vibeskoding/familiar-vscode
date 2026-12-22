@@ -4,6 +4,7 @@
 // except the Markdown of a reply, which `renderMarkdown` made from a closed list of tags (see markdown.js). Clicks are not bound
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { h, markup } = require('./dom');
+const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
@@ -115,7 +116,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = viewText(String(text));
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return messageImages.segments(shown, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)]));
+    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
@@ -137,11 +138,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
 
   /** The text of a prompt as a node list: each `[Image #N]` token of a picture the message has becomes its chip in place; the rest is text. */
   function textParts(text, item, used) {
-    return messageImages.segments(text, item.images || 0).flatMap((part) => {
+    return quoteNodes(text, (piece) => messageImages.segments(piece, item.images || 0).flatMap((part) => {
       if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
       return [attachChip(item, part.image, true)];
-    });
+    }));
   }
 
   function user(item) {

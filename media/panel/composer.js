@@ -1688,15 +1688,17 @@
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 
-  /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
+  /** For the transcript: quote selected lines into the box (FC-CMP-13), the caret on the line below them, and focus it. */
   window.familiarComposer = Object.freeze({
     insertQuote(text) {
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
-      el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
+      el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n`;
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();
+      // The box has grown to its new height: the caret is at the end, so the end is what shows.
+      el.text.scrollTop = el.text.scrollHeight;
     },
     focus: () => el.text.focus(),
   });

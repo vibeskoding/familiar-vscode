@@ -1197,14 +1197,28 @@ test('the composer no longer copies on select or draws a Quote button: the trans
   assert.equal(t.window.document.body.children.length, 0);
 });
 
-test('quote: the transcript can put selected lines in the box with a quote prefix, a blank line and focus', () => {
-  const t = load();
-  live(t);
-  t.type('before');
-  t.window.familiarComposer.insertQuote('line one\nline two');
-  assert.equal(t.el('text').value, 'before\n> line one\n> line two\n\n');
-  assert.equal(t.page.active, t.el('text'));
-  assert.equal(t.state().composer.text, 'before\n> line one\n> line two\n\n');
+test('quote: the box gets the quoted lines, one newline, the caret on the line below and focus', () => {
+  const cases = [
+    ['', 'one line', '> one line\n'],
+    ['', 'line one\nline two', '> line one\n> line two\n'],
+    ['before', 'x', 'before\n> x\n'],
+    ['before\n', 'x', 'before\n> x\n'],
+    ['> a\n', 'b', '> a\n> b\n'],
+    ['> a\nreply', 'héllo 😀', '> a\nreply\n> héllo 😀\n'],
+  ];
+  for (const [draft, picked, expected] of cases) {
+    const t = load();
+    live(t);
+    t.type(draft);
+    t.el('text').scrollHeight = 500;
+    t.window.familiarComposer.insertQuote(picked);
+    const box = t.el('text');
+    assert.equal(box.value, expected);
+    assert.deepEqual([box.selectionStart, box.selectionEnd], [expected.length, expected.length]);
+    assert.equal(box.scrollTop, 500, 'scrolled to the caret');
+    assert.equal(t.page.active, box);
+    assert.equal(t.state().composer.text, expected);
+  }
 });
 
 test('a click outside the popover closes it, a click inside does not; the add button asks the host for a file', () => {
@@ -1290,7 +1304,7 @@ test('nothing the page does by itself can start a text with !: a quote, a mentio
   const t = load();
   live(t);
   t.window.familiarComposer.insertQuote('!rm -rf build');
-  assert.equal(t.el('text').value, '> !rm -rf build\n\n');
+  assert.equal(t.el('text').value, '> !rm -rf build\n');
   assert.equal(t.el('box').dataset.shell, 'false');
   t.type('');
   t.window.familiarComposer.insertQuote('line one\n!second line');

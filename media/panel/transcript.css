@@ -258,6 +258,10 @@
   -webkit-line-clamp: 2;
 }
 
+.bubble-chev[hidden] {
+  display: none;
+}
+
 .bubble-chev {
   position: absolute;
   inset-inline-end: var(--familiar-tx-chev-end);

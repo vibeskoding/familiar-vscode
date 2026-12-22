@@ -26,8 +26,10 @@ const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$
 const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
 const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
 
-/** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
-const CLAMP_MIN_CHARS = 90;
+/** A message of more rendered lines than this starts collapsed to two (Q-24); one of 4 lines or fewer is never collapsed. */
+const COLLAPSE_ABOVE_LINES = 8;
+/** A one-line message of at most this many characters is a single flat element: it cannot render to more than a few lines, so it never collapses. */
+const FLAT_MAX_CHARS = 90;
 
 /** A template's `{name}` placeholders filled from `vars`. */
 const fillText = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name])));
@@ -123,16 +125,16 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const used = new Set();
     const parts = textParts(text, item, used);
     const shown = text.trim() !== '';
-    const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    // A short message with no chip is one element, the bubble that holds its text; a long one or one with chips keeps the text in its own box.
-    const flat = shown && !long && !loose.length;
+    // A short message with no chip is one element, the bubble that holds its text (it can never reach the collapse line count, even at 320 px);
+    // any other keeps the text in its own box, with a chevron that the page shows only when the message renders to more than COLLAPSE_ABOVE_LINES lines.
+    const flat = shown && text.length <= FLAT_MAX_CHARS && !text.includes('\n') && !loose.length;
     const slash = shown && SLASH_COMMAND.test(text) ? ' slash' : '';
     const label = { role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria'), 'aria-description': sentAt(item.ts) };
-    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: `bubble${long ? ' clampable' : ''}`, ...label },
+    const bubble = flat ? h('div', { class: `bubble bubble-text${slash}`, ...label }, ...parts) : h('div', { class: 'bubble', ...label },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
-      long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
+      shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item));
   }
 
@@ -476,4 +478,4 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   return { render, clock, reachUser };
 }
 
-module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };
+module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, COLLAPSE_ABOVE_LINES };

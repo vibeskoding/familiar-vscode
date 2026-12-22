@@ -821,6 +821,9 @@ test('the sweep deletes only old files of sessions that are gone: young files, f
   const t = setup({ input: makeInput() });
   try {
     const { sweepAttachments, ATTACHMENT_KEEP_DAYS } = require('../../src/vscode/panel-composer');
+    // The panels run their own sweep when they register, without waiting: let it end before the files of this test exist.
+    await flush();
+    await flush();
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
     fs.mkdirSync(path.join(storage, 'drop-0123456789abcdef'), { recursive: true });
     const old = (name, daysAgo) => {

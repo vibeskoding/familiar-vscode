@@ -106,7 +106,7 @@ async function open({ theme = 'vscode-light' } = {}) {
   const t = new Transcript();
   t.user('ok');
   t.text('Short answer.');
-  t.user('A long request that wraps over more than two lines so that the bubble is clamped and shows its chevron. '.repeat(4));
+  t.user('A long request that wraps over more than two lines so that the bubble is clamped and shows its chevron. '.repeat(16));
   t.text(REPLY);
   t.user('y');
   const file = path.join(tempDir('test-type-'), 's.jsonl');
@@ -150,7 +150,7 @@ const MEASURE = `(() => {
     h: ['h1', 'h2', 'h3'].map((n) => parseFloat(cs(q(n, md), 'fontSize'))),
     hWeight: cs(q('h1', md), 'fontWeight'),
     hGap: box(q('h2', md)).top - box(q('h1', md)).bottom,
-    bubbles: bubbles.map((b) => ({ ...box(b), radius: cs(b, 'borderTopLeftRadius'), bg: cs(b, 'backgroundColor'), chev: Boolean(q('.bubble-chev', b)), padX: cs(b, 'paddingLeft'), padY: cs(b, 'paddingTop') })),
+    bubbles: bubbles.map((b) => ({ ...box(b), radius: cs(b, 'borderTopLeftRadius'), bg: cs(b, 'backgroundColor'), chev: Boolean(q('.bubble-chev:not([hidden])', b)), padX: cs(b, 'paddingLeft'), padY: cs(b, 'paddingTop') })),
     table: { radius: cs(table, 'borderTopLeftRadius'), border: cs(table, 'borderTopWidth'), thWeight: cs(th, 'fontWeight'), thPad: [cs(th, 'paddingTop'), cs(th, 'paddingBottom')], headBox: box(th), tdPad: [cs(td, 'paddingTop'), cs(td, 'paddingBottom'), cs(td, 'paddingLeft')], rowH: box(td.parentElement).height, headH: box(th).height, wide: box(table).width, col: box(item).width },
     inline: { bg: cs(inline, 'backgroundColor'), radius: cs(inline, 'borderTopLeftRadius'), padX: cs(inline, 'paddingLeft'), height: box(inline).height, family: cs(inline, 'fontFamily') },
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },

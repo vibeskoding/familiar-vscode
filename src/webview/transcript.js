@@ -11,7 +11,7 @@ const { mountSideQuestion } = require('./sidequestion');
 const { mountAgents } = require('./agents');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
-const { createItemRenderer } = require('./render');
+const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoDock } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
@@ -111,6 +111,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
+      settle: fitBubble,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -122,6 +123,32 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
         if (stick) el.dot.hidden = true;
       },
     });
+    // A new width wraps the text differently: the collapsed state of every drawn message is worked out again.
+    let width = el.rows.clientWidth;
+    new ResizeObserver(() => {
+      if (el.rows.clientWidth === width) return;
+      width = el.rows.clientWidth;
+      for (const node of list.drawn.values()) if (node.dataset.filled) fitBubble(node);
+      list.schedule();
+    }).observe(el.rows);
+  }
+
+  /**
+   * A user message collapses to two lines only when it renders to more than COLLAPSE_ABOVE_LINES lines at the current width (Q-24), counted after
+   * layout, so a short or wide message is never clamped and a narrow one is. Called on a drawn item (attached to the page) and again when the width changes.
+   * O(1) per bubble: one style read and one height read.
+   */
+  function fitBubble(node) {
+    const bubble = node.querySelector('.bubble');
+    const text = bubble && bubble.querySelector('.bubble-text');
+    if (!text) return;
+    const style = getComputedStyle(text);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5;
+    const many = Math.round(text.scrollHeight / line) > COLLAPSE_ABOVE_LINES;
+    bubble.classList.toggle('clampable', many);
+    if (!many) bubble.classList.remove('expanded');
+    const chev = bubble.querySelector('.bubble-chev');
+    if (chev) chev.hidden = !many;
   }
 
   /**

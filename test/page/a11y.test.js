@@ -60,7 +60,7 @@ function transcript() {
   const td = t.tool('TodoWrite', { todos: [{ content: 'Do one', status: 'completed', activeForm: 'Doing one' }, { content: 'Do two', status: 'in_progress', activeForm: 'Doing two' }] });
   t.result(td.id, 'ok');
   t.text('Here is **text** with `code` and a [link](https://example.com).\n\n```js\nconst a = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- item\n- item two\n');
-  t.user('A second, longer question. '.repeat(12));
+  t.user('A second, longer question. '.repeat(48));
   t.text('Answer two.');
   return t;
 }

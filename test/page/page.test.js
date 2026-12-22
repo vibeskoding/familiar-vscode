@@ -71,7 +71,7 @@ test('the page draws the user bubble, the group header sentence and figures, and
   const { page, done } = await open(t);
   try {
     assert.match((await text(page, '.tx-item.user .bubble-text'))[0], /^Please refactor the parser/);
-    assert.equal(await count(page, '.tx-item.user .bubble-chev'), 1, 'a long message shows the clamp chevron');
+    assert.equal(await count(page, '.tx-item.user .bubble-chev:not([hidden])'), 0, 'a three-line message is whole: no clamp chevron');
     assert.deepEqual(await text(page, '.group-head .sentence'), ['Read a file, ran a command, edited a file']);
     assert.deepEqual(await text(page, '.group-head .figs .add'), ['+1']);
     assert.deepEqual(await text(page, '.group-head .figs .del'), ['\u22121']);

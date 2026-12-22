@@ -28,7 +28,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
-const { loadKeys } = require('./hook-keys');
+const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
@@ -210,7 +210,14 @@ class ChatPanels {
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
     if (context.secrets && context.globalStorageUri) {
       const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
-      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeys(context.secrets, { lockFile })).then((keys) => this.cards.setKeys(keys), () => undefined);
+      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeysBounded(context.secrets, {
+        lockFile,
+        onKeys: (keys) => this.cards.setKeys(keys),
+        onUnavailable: (reason) => {
+          console.warn(`Familiar: approvals are unavailable, no signing key (${reason})`);
+          this.cards.setKeysUnavailable();
+        },
+      })).catch(() => undefined);
     }
   }
 

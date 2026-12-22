@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A side question (`/btw`) runs only for a session whose folder lies inside a trusted workspace folder; elsewhere the popup says why and starts nothing.
 - A read-only session is refused by the extension itself, not only by the chat page.
 - A message is no longer written into a permission prompt that opened after an older session listing had started: the read before a write now waits that listing out and reads again.
+- Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Added
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.

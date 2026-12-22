@@ -753,7 +753,7 @@ class InputChannel {
    * Resolves `{ status }` as `send` does, `refused` for a path that is not a plain absolute path.
    */
   async addDir(sessionId, folder) {
-    if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder)) return refused('path');
+    if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder) || logic.sanitize(folder) !== folder) return refused('path');
     const row = await this.row(sessionId, BEFORE_WRITE);
     if (!row || !row.jobId) return { status: 'noLive' };
     if (isWaiting(row)) return refused('waiting');

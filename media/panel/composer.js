@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'mode', 'mode-name', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -153,7 +153,9 @@
     el.clock.title = el.clock.getAttribute('aria-label');
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
-    el['mode-name'].textContent = modeName;
+    const fullKey = `mode.${session.mode}.full`;
+    el['mode-name'].textContent = session.mode && Object.prototype.hasOwnProperty.call(COPY, fullKey) ? t(fullKey) : modeName;
+    el['mode-short'].textContent = modeName;
     el.mode.hidden = !session.mode && !session.modePending;
     el.mode.dataset.mode = session.mode || '';
     el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
@@ -181,11 +183,19 @@
     const movable = { model: el.model, ring: el.ring, commands: el.cmds };
     for (const node of Object.values(movable)) node.style.display = '';
     el['clock-text'].hidden = false;
+    el.mode.dataset.short = 'false';
     for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
     for (const [name, node] of Object.entries(movable)) widths[name] = node.hidden ? 0 : node.offsetWidth;
-    const moved = logic.overflow({ available: el.footer.clientWidth, widths, gap: FOOTER_GAP, menuWidth: ACTION_SIZE });
+    const budget = { available: el.footer.clientWidth, gap: FOOTER_GAP, menuWidth: ACTION_SIZE };
+    let moved = logic.overflow({ ...budget, widths });
+    // The mode keeps its full name until the row overflows; then it takes its short name (the narrow footer, FC-CMP-11).
+    if (moved.length && !el.mode.hidden) {
+      el.mode.dataset.short = 'true';
+      widths.mode = el.mode.offsetWidth;
+      moved = logic.overflow({ ...budget, widths });
+    }
     el['clock-text'].hidden = moved.includes('clock');
     for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
     el.more.hidden = moved.length === 0;
@@ -415,7 +425,7 @@
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', 'aria-label': t('cmp.more') } });
     const moved = (el.more.dataset.moved || '').split(' ').filter(Boolean);
     const entries = {
-      clock: () => row({ id: 'more-clock', iconName: 'watch', label: el.clock.title, run: () => closePop(true) }),
+      clock: () => row({ id: 'more-clock', iconName: 'clock', label: el.clock.title, run: () => closePop(true) }),
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [logic.modelLabel(session.model), el['model-effort'].textContent].filter(Boolean).join(' '), run: openModelMenu }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),

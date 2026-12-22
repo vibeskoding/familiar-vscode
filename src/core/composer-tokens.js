@@ -6,7 +6,17 @@ const SIZES = Object.freeze({
   // Box (LC-071 to LC-074): radius 7 to 8, text left padding 12, line pitch 21, footer 26 high.
   'cmp-radius': '8px',
   'cmp-pad-x': '12px',
-  'cmp-text-top': '10px',
+  'cmp-text-top': '11px',
+  'cmp-text-bottom': '5px',
+  'cmp-footer-inset-x': '6px',
+  // Bypass: the send and stop fills are the danger colour at 30 % over the box fill (the reference's tinted look, by eye; the sample is pending).
+  'cmp-tint': '30%',
+  'cmp-tint-hover': '40%',
+  // The gap from the clock to the mode glyph is 13 (LC-080, spec-diff G-17): the footer gap 8 plus 5. Hover is 10 % brighter (LC-083, our design).
+  'cmp-clock-gap': '5px',
+  'cmp-hover-brightness': '1.1',
+  'cmp-action-glyph': '14px',
+  'cmp-stop-glyph': '12px',
   'cmp-line': '21px',
   'cmp-code-line': '16px',
   'cmp-footer-height': '26px',

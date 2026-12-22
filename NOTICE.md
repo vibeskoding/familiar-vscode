@@ -57,7 +57,7 @@ One third-party asset ships: the path data of 24 icons of the chat panel (the he
 `edit`, `new-file`, `terminal`, `search`, `globe`, `hubot`, `tools`, `lightbulb`, `go-to-file`, `warning`, `discard`), copied into `src/core/panel-icons.js` from
 [vscode-codicons](https://github.com/microsoft/vscode-codicons), © Microsoft Corporation, licensed under the
 [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/) licence (the codicons
-source code is MIT; the icons are CC BY 4.0). The paths are unchanged; Familiar draws them in the theme's icon colour. One more glyph, the solid bookmark of a bookmarked reply, is Familiar's own: the outer outline of the codicon `bookmark`, filled.
+source code is MIT; the icons are CC BY 4.0). The paths are unchanged, except three that Familiar drew itself from plain shapes: `clock`, `stop-fill` (a solid square) and `shield-off` (the codicon `shield` with a diagonal bar added). Familiar draws them in the theme's icon colour. One more glyph, the solid bookmark of a bookmarked reply, is Familiar's own: the outer outline of the codicon `bookmark`, filled.
 
 ### Used to build and publish, not shipped
 

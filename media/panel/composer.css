@@ -309,7 +309,7 @@
   padding-inline-start: var(--familiar-ses-drift-indent);
 }
 
-/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */
+/* Agents chip (LC-078): three pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */
 .cmp-agents,
 .cmp-model {
   padding: 0 var(--familiar-cmp-chip-pad);
@@ -321,6 +321,16 @@
 .cmp-ring,
 .cmp-agents {
   margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
+}
+
+/* Dots to label: tighter than the chips' own gap, so the model text keeps its place (LC-078). */
+.cmp-agents {
+  gap: var(--familiar-cmp-agent-label-gap);
+}
+
+/* The three dots are wider than the old pair: the chip pulls back by the extra, so the mark centre stays 75 from the box left (LC-078). */
+.cmp-agents {
+  margin-left: calc(-1 * var(--familiar-cmp-chip-pad) - var(--familiar-cmp-agents-pull));
 }
 
 .cmp-ring {

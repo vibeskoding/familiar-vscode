@@ -70,6 +70,7 @@ class Node {
 
   setAttribute(name, value) {
     this.attrs[name] = String(value);
+    if (name === 'class') this.className = String(value);
   }
 
   getAttribute(name) {
@@ -135,7 +136,7 @@ function load() {
   const posted = [];
   const windowListeners = {};
   const context = {
-    document: { getElementById: (id) => ids[id] || null, createElement: make, createTextNode: (data) => Object.assign(make('#text'), { data }) },
+    document: { getElementById: (id) => ids[id] || null, createElement: make, createElementNS: (ns, tag) => make(tag), createTextNode: (data) => Object.assign(make('#text'), { data }) },
     window: { addEventListener: (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); }, familiarPanel: { protocol: V, post: (type, payload) => posted.push({ ...payload, type }) }, familiarCardLogic: LOGIC },
     JSON, Object, Array, String, Number, Date, Math,
   };
@@ -155,7 +156,7 @@ function load() {
 }
 
 const permission = (n, extra = {}) => ({
-  id: ID(n), kind: 'permission', state: 'pending', t: 1766000000000, subject: 'ls', terminalOnly: false, title: 'Run this command?', input: 'echo a\u202Eb',
+  id: ID(n), kind: 'permission', toolName: 'Bash', state: 'pending', t: 1766000000000, subject: 'ls', terminalOnly: false, title: 'Run this command?', input: 'echo a\u202Eb',
   risks: ['Deletes files', 'Uses the network'], options: [{ key: 'once', label: 'Allow once' }, { key: 'no', label: 'Deny' }, { key: 'tell', label: 'Deny and say what to do instead…' }], ...extra,
 });
 
@@ -172,8 +173,13 @@ test('a permission card shows the label, the verbatim input with a chip for the 
   const chip = input.byClass('crd-chip')[0];
   assert.equal(chip.attrs['aria-label'], 'Control character U+202E');
   assert.equal(card.byClass('crd-risk')[0].textContent, 'Deletes files · Uses the network');
-  assert.deepEqual(card.byClass('crd-option').map((b) => b.textContent), ['1Allow once', '2Deny', '3Deny and say what to do instead…']);
-  assert.equal(card.byClass('crd-hint')[0].textContent, 'Esc');
+  assert.deepEqual(card.byClass('crd-option').map((b) => b.textContent), ['1Allow once', '2DenyEsc', '3Deny and say what to do instead…']);
+  assert.equal(card.byClass('crd-hint')[0].textContent, 'Press 1-3 to choose');
+  assert.equal(card.byClass('crd-esc')[0].textContent, 'Esc');
+  assert.equal(card.byClass('crd-option')[1].attrs['aria-keyshortcuts'], 'Escape');
+  assert.deepEqual(card.byClass('crd-option').map((b) => b.all((n) => n.tag === 'svg').length), [0, 0, 0], 'no glyph on a choice');
+  assert.equal(card.byClass('crd-head')[0].children.length, 2, 'one header line: glyph and title');
+  assert.equal(card.byClass('crd-head')[0].children[0].children[0].attrs.href, '#ci-terminal-cmd');
 });
 
 test('with no hint nothing is shown in its place, and no word says the request is safe', () => {
@@ -449,7 +455,7 @@ test('text from a message stays text: markup, quotes and script in a title, inpu
   page.upsert(permission(1, { title: evil, input: evil, subject: evil, options: [{ key: 'once', label: evil }], risks: [evil], meta: { folder: evil, added: evil } }));
   const card = page.article(1);
   assert.equal(card.byClass('crd-title')[0].textContent, evil);
-  assert.ok(card.all(() => true).every((n) => ['h3', 'div', 'pre', 'p', 'span', 'button', 'textarea', 'article'].includes(n.tag)), 'no element a message could have named');
+  assert.ok(card.all(() => true).every((n) => ['h3', 'div', 'pre', 'p', 'span', 'button', 'textarea', 'article', 'kbd', 'svg', 'use'].includes(n.tag)), 'no element a message could have named');
 });
 
 test('messages of the wrong shape are ignored and never throw', () => {

@@ -207,7 +207,7 @@ function outcomeText(card) {
 
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
-  const out = { id: card.id, kind: card.kind, state: card.state, t: card.t, subject: card.subject, terminalOnly: card.terminalOnly, ...card.view };
+  const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, terminalOnly: card.terminalOnly, ...card.view };
   const line = outcomeText(card);
   if (line) out.outcome = line;
   if (card.resolvedAt) out.resolvedAt = card.resolvedAt;

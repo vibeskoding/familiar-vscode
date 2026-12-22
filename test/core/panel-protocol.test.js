@@ -235,6 +235,12 @@ test('transcript host messages: a window of items, an append and the init carry 
   assert.deepEqual(protocol.message('transcript.bookmarks', { ids: ['a', 'b'] }).ids, ['a', 'b']);
 });
 
+test('transcript.reveal: the host names the entry to scroll to by epoch and index, bounded', () => {
+  assert.deepEqual(protocol.message('transcript.reveal', { epoch: 3, item: 12, extra: 1 }), { epoch: 3, item: 12, v: 1, type: 'transcript.reveal' });
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: 3, item: -1 }), /does not fit/);
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: 3, item: protocol.MAX_INDEX + 1 }), /does not fit/);
+});
+
 test('state version 2: the scroll position is cleaned, bad values become null, and a version 1 state migrates with scroll null', () => {
   assert.deepEqual(protocol.parseState(state({ scroll: { anchor: 4, offset: 7, stick: false, extra: 1 } })).scroll, { anchor: 4, offset: 7, stick: false });
   for (const bad of [{ anchor: -1, offset: 0, stick: true }, { anchor: 'a', offset: 0, stick: true }, 'x', 5, [], { anchor: 1 }]) assert.equal(protocol.parseState(state({ scroll: bad })).scroll, null, JSON.stringify(bad));

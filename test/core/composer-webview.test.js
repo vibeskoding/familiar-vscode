@@ -54,7 +54,9 @@ class Node {
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
   removeAttribute(name) { delete this.attrs[name]; }
-  append(...nodes) { this.children.push(...nodes); }
+  append(...nodes) { for (const n of nodes) n.parent = this; this.children.push(...nodes); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = undefined; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 40, width: 40, height: 24 }; }
   replaceChildren(...nodes) { this.children = nodes; this.own = ''; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
   focus() { this.page.active = this; this.emit('focus', {}); }
@@ -99,6 +101,8 @@ function load({ stored, transcript = true } = {}) {
   const transcriptCalls = [];
   const window = {
     innerHeight: 1000,
+    innerWidth: 800,
+    getComputedStyle: () => ({ gap: '6px' }),
     addEventListener: (type, fn) => windowListeners.push([type, fn]),
     getSelection: () => page.selection || { isCollapsed: true, toString: () => '' },
   };
@@ -109,6 +113,7 @@ function load({ stored, transcript = true } = {}) {
   if (transcript) window.familiarTranscript = { setDelivery: (...args) => transcriptCalls.push(args) };
   const document = {
     getElementById: (id) => elements.get(id) || null,
+    body: new Node(page, 'body'),
     createElement: (tag) => new Node(page, tag),
     createElementNS: (ns, tag) => new Node(page, tag),
     addEventListener: (type, fn) => (documentListeners[type] = documentListeners[type] || []).push(fn),
@@ -614,14 +619,212 @@ test('the menu rows from the host are drawn as text: a label with markup stays t
   assert.equal(t.el('pop').querySelectorAll('[role="option"]')[0].children[1].textContent, '<i>row</i>');
 });
 
-test('pasting an image attaches it through the host with its type; other pastes are left alone', () => {
+/** A FileReader that answers at once with `data` for the next read. */
+function fakeReader(window, data) {
+  window.FileReader = class {
+    constructor() { this.listeners = {}; }
+    addEventListener(type, fn) { this.listeners[type] = fn; }
+    readAsDataURL() { this.result = `data:;base64,${data}`; Promise.resolve().then(() => this.listeners.load()); }
+  };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const pasteOf = (files, text = '') => ({ clipboardData: { files, getData: () => text }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+
+test('pasting pictures attaches each through the host with its type; a paste with text and no picture is left alone', async () => {
   const t = load();
-  const reads = [];
-  t.window.FileReader = undefined;
-  const event = { clipboardData: { files: [{ type: 'text/plain' }] }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  fakeReader(t.window, 'QUJD');
+  const text = pasteOf([], 'plain');
+  t.el('text').emit('paste', text);
+  assert.equal(text.defaultPrevented, false);
+  const withName = pasteOf([{ type: 'text/plain', name: 'a.txt', size: 3 }], 'a.txt');
+  t.el('text').emit('paste', withName);
+  assert.equal(withName.defaultPrevented, false, 'a file manager puts the name in the paste too: text wins');
+  const pictures = pasteOf([{ type: 'image/png', size: 3 }, { type: 'image/webp', size: 3 }, { type: 'text/plain', name: 'x', size: 1 }]);
+  t.el('text').emit('paste', pictures);
+  assert.equal(pictures.defaultPrevented, true);
+  await settle();
+  assert.deepEqual(t.posted('composer.pasteImage').map((m) => [m.mime, m.data]), [['image/png', 'QUJD'], ['image/webp', 'QUJD']]);
+  assert.equal(t.posted('composer.dropFile').length, 0);
+});
+
+test('pasting a copied file with no text sends its bytes and name to the host', async () => {
+  const t = load();
+  fakeReader(t.window, 'QUJD');
+  const event = pasteOf([{ type: 'application/pdf', name: 'paper.pdf', size: 3 }]);
   t.el('text').emit('paste', event);
-  assert.equal(event.defaultPrevented, false);
-  assert.deepEqual(reads, []);
+  assert.equal(event.defaultPrevented, true);
+  await settle();
+  assert.deepEqual(t.posted('composer.dropFile').map((m) => [m.name, m.data]), [['paper.pdf', 'QUJD']]);
+});
+
+test('a file the page cannot hold gets a notice and nothing is sent', async () => {
+  const t = load();
+  fakeReader(t.window, 'QUJD');
+  t.el('text').emit('paste', pasteOf([{ type: 'image/png', size: 3 * 2 ** 26 + 1 }]));
+  await settle();
+  assert.equal(t.posted('composer.pasteImage').length, 0);
+  assert.equal(t.el('notice').textContent, 'That file cannot be attached');
+});
+
+// ---------- drag and drop ----------
+
+const dragOf = (types, data = {}, files = []) => ({
+  dataTransfer: { types, getData: (type) => data[type] || '', files, dropEffect: '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; },
+});
+
+test('a drag carrying files lights the box and takes the drop; a drag of plain text does not', () => {
+  const t = load();
+  const text = dragOf(['text/plain']);
+  t.el('box').emit('dragenter', text);
+  t.el('box').emit('dragover', text);
+  assert.deepEqual([text.defaultPrevented, t.el('box').dataset.drop], [false, undefined]);
+  const files = dragOf(['Files']);
+  t.el('box').emit('dragenter', files);
+  assert.deepEqual([files.defaultPrevented, t.el('box').dataset.drop], [true, 'true']);
+  t.el('box').emit('dragover', files);
+  assert.equal(files.dataTransfer.dropEffect, 'copy');
+  t.el('box').emit('dragleave', { relatedTarget: null });
+  assert.equal(t.el('box').dataset.drop, 'false');
+});
+
+test('a drop from the editor sends only its file: URIs; a drop of files sends their bytes and focuses the box', async () => {
+  const t = load();
+  fakeReader(t.window, 'QUJD');
+  const uris = dragOf(['text/uri-list'], { 'text/uri-list': '# comment\r\nfile:///a/b.txt\r\nhttps://example.com/x\r\nfile:///c%20d.md\r\n' });
+  t.el('box').emit('drop', uris);
+  assert.equal(uris.defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.dropUris')[0].uris, ['file:///a/b.txt', 'file:///c%20d.md']);
+  const bytes = dragOf(['Files'], {}, [{ type: 'image/gif', size: 3 }, { type: '', name: 'Makefile', size: 3 }]);
+  t.el('box').emit('drop', bytes);
+  await settle();
+  assert.deepEqual(t.posted('composer.pasteImage').map((m) => m.mime), ['image/gif']);
+  assert.deepEqual(t.posted('composer.dropFile').map((m) => m.name), ['Makefile']);
+  assert.equal(t.el('box').dataset.drop, 'false');
+  assert.equal(t.page.active, t.el('text'));
+  const plain = dragOf(['text/plain']);
+  t.el('box').emit('drop', plain);
+  assert.equal(plain.defaultPrevented, false);
+});
+
+// ---------- chips: images, selection and open file ----------
+
+const chipTexts = (t) => t.el('chips').children.map((c) => c.textContent);
+
+test('image chips show the label, files their name; the cross of each carries the remove name and unattaches', () => {
+  const t = load();
+  t.host({ v: V, type: 'composer.attached', id: 'i1', kind: 'image', name: 'Image 1' });
+  t.host({ v: V, type: 'composer.attached', id: 'f1', kind: 'file', name: 'notes.md' });
+  assert.deepEqual(chipTexts(t), ['Image 1', 'notes.md']);
+  const cross = t.el('chips').children[0].children[2];
+  assert.equal(cross.getAttribute('aria-label'), 'Remove attachment');
+  cross.emit('click');
+  assert.deepEqual(chipTexts(t), ['notes.md']);
+  assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['i1']);
+});
+
+test('a thumbnail from the host replaces the glyph of its image chip; a picture that does not load leaves the glyph', () => {
+  const t = load();
+  const images = [];
+  t.window.Image = class { constructor() { this.listeners = {}; this.width = 96; this.height = 48; images.push(this); } addEventListener(type, fn) { this.listeners[type] = fn; } set src(v) { this.url = v; } };
+  const drawn = [];
+  const canvas = { getContext: () => ({ drawImage: (...args) => drawn.push(args) }), toDataURL: () => 'data:image/png;base64,TTT' };
+  t.host({ v: V, type: 'composer.attached', id: 'i1', kind: 'image', name: 'Image 1' });
+  assert.equal(t.el('chips').children[0].children[0].tag, 'svg');
+  const original = t.window.document.createElement;
+  t.window.document.createElement = (tag) => (tag === 'canvas' ? canvas : original(tag));
+  t.host({ v: V, type: 'composer.thumb', id: 'i1', mime: 'image/png', data: 'QUJD' });
+  assert.equal(images[0].url, 'data:image/png;base64,QUJD');
+  images[0].listeners.load();
+  assert.deepEqual([canvas.width, canvas.height], [48, 42]);
+  assert.equal(drawn.length, 1);
+  const thumb = t.el('chips').children[0].children[0];
+  assert.deepEqual([thumb.tag, thumb.getAttribute('src'), thumb.getAttribute('alt')], ['img', 'data:image/png;base64,TTT', '']);
+  t.host({ v: V, type: 'composer.thumb', id: 'gone', mime: 'image/png', data: 'QUJD' });
+  images[1].listeners.load();
+  assert.equal(t.el('chips').children.length, 1, 'no chip, no thumbnail');
+});
+
+test('the selection and the open file are chips before the attachments, each with its own cross; the send names which are kept', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.attached', id: 'f1', kind: 'file', name: 'notes.md' });
+  t.host({ v: V, type: 'composer.context', context: { file: { name: 'main.js' }, selection: { lines: 3 }, key: 'k1' } });
+  assert.deepEqual(chipTexts(t), ['3 lines selected', 'main.js', 'notes.md']);
+  assert.equal(t.el('chips').children[0].children[2].getAttribute('aria-label'), 'Leave out the selection');
+  assert.equal(t.el('chips').children[1].children[2].getAttribute('aria-label'), 'Leave out this file');
+  t.type('hi');
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send')[0].context, { key: 'k1', file: true, selection: true });
+  t.clear();
+  t.host({ v: V, type: 'composer.context', context: { file: { name: 'main.js' }, selection: { lines: 1 }, key: 'k1' } });
+  assert.equal(chipTexts(t)[0], '1 line selected');
+  t.el('chips').children[0].children[2].emit('click');
+  assert.deepEqual(chipTexts(t), ['main.js']);
+  t.type('again');
+  t.key('Enter');
+  assert.deepEqual(t.posted('composer.send')[0].context, { key: 'k1', file: true, selection: false });
+});
+
+test('a dropped context chip stays dropped while the key holds and comes back when the key changes; no context means no chips and no context field', () => {
+  const t = load();
+  live(t);
+  const ctx = (key) => ({ v: V, type: 'composer.context', context: { file: { name: 'a.js' }, selection: null, key } });
+  t.host(ctx('k1'));
+  t.el('chips').children[0].children[2].emit('click');
+  assert.deepEqual(chipTexts(t), []);
+  t.host(ctx('k1'));
+  assert.deepEqual(chipTexts(t), [], 'same key: still left out');
+  t.host(ctx('k2'));
+  assert.deepEqual(chipTexts(t), ['a.js']);
+  t.host({ v: V, type: 'composer.context', context: null });
+  assert.equal(t.el('chips').hidden, true);
+  t.type('x');
+  t.key('Enter');
+  assert.equal('context' in t.posted('composer.send')[0], false);
+});
+
+test('context chips alone do not enable Send: only text or an attachment does', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'composer.context', context: { file: { name: 'a.js' }, selection: { lines: 2 }, key: 'k1' } });
+  assert.equal(t.el('send').getAttribute('aria-disabled'), 'true');
+});
+
+// ---------- quote ----------
+
+test('selecting transcript text offers Quote at the selection; choosing it quotes the text, clears the selection and removes the offer', () => {
+  const t = load();
+  live(t);
+  const up = () => t.document.mouseup.forEach((fn) => fn());
+  let cleared = 0;
+  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'first\nsecond', getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 700, bottom: 300 }) }), removeAllRanges: () => { cleared += 1; } };
+  up();
+  const button = t.window.document.body.children[0];
+  assert.equal(button.textContent, 'Quote');
+  assert.deepEqual([button.style.left, button.style.top], ['700px', '306px']);
+  button.emit('click');
+  assert.equal(t.el('text').value, '> first\n> second\n\n');
+  assert.equal(cleared, 1);
+  assert.equal(t.window.document.body.children.length, 0);
+});
+
+test('Quote is not offered for a collapsed or blank selection or text typed in the box, and Escape removes it', () => {
+  const t = load();
+  const up = () => t.document.mouseup.forEach((fn) => fn());
+  const range = { getBoundingClientRect: () => ({ right: 10, bottom: 10 }) };
+  t.page.selection = { isCollapsed: true, rangeCount: 1, anchorNode: {}, toString: () => 'x', getRangeAt: () => range };
+  up();
+  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => ' \n', getRangeAt: () => range };
+  up();
+  t.el('text').focus();
+  t.page.selection = { isCollapsed: false, rangeCount: 1, anchorNode: {}, toString: () => 'typed', getRangeAt: () => range };
+  up();
+  assert.equal(t.window.document.body.children.length, 0);
+  t.page.active = undefined;
+  up();
+  assert.equal(t.window.document.body.children.length, 1);
+  t.document.keydown.forEach((fn) => fn({ key: 'Escape' }));
+  assert.equal(t.window.document.body.children.length, 0);
 });
 
 test('copy on select: letting go of the mouse over selected page text copies it once; a collapsed selection, blank text or a field is left alone', () => {

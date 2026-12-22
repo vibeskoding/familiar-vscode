@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
+const editorContext = require('../core/composer-context');
 const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
 const mentions = require('../core/composer-mentions');
@@ -16,6 +17,7 @@ const probes = require('../core/input-probe');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
+const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
 
 const REFRESH_MS = 20000;
@@ -26,6 +28,9 @@ const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
+/** An image above this is attached as it is but gets an icon, not a thumbnail: the picture would have to cross the page boundary only to be shrunk. */
+const THUMB_MAX_BYTES = 16 * 1024 * 1024;
+const DROP_DIR = /^drop-[0-9a-f]{16}$/;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
@@ -75,6 +80,7 @@ class PanelComposer {
     this.indexes = new Map();
     this.tracker = undefined;
     this.disposed = false;
+    this.editor = new EditorContext(() => this.pushContext());
   }
 
   get active() {
@@ -92,6 +98,8 @@ class PanelComposer {
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
+      .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
+      .on('composer.dropFile', (e, m) => this.dropFile(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
@@ -124,6 +132,8 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.postContext(entry);
+    for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
     // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
     this.panels.post(entry, panelProtocol.message('input.pending', { items }));
@@ -303,7 +313,8 @@ class PanelComposer {
       return;
     }
     const composer = this.state(entry);
-    const full = attachments.withMentions(text, composer.attachments.paths(msg.attachments));
+    const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
+    const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending', files: [] };
     composer.pending.set(msg.clientId, record);
     const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
@@ -487,8 +498,37 @@ class PanelComposer {
 
   // ---------- attachments ----------
 
+  /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
   removeFiles(items) {
-    for (const item of items) if (item.own) fs.promises.unlink(item.path).catch(NOOP);
+    for (const item of items) {
+      if (!item.own) continue;
+      const folder = path.dirname(item.path);
+      if (DROP_DIR.test(path.basename(folder)) && path.dirname(folder) === this.storageDir) fs.promises.rm(folder, { recursive: true, force: true }).catch(NOOP);
+      else fs.promises.unlink(item.path).catch(NOOP);
+    }
+  }
+
+  // ---------- editor context chips ----------
+
+  /** The context chips for `entry`: the open file and the selection, by name and line count only (FC-CMP-05). */
+  postContext(entry) {
+    if (entry.disposed) return;
+    this.panels.post(entry, panelProtocol.message('composer.context', { context: editorContext.describe(this.editor.current(), this.editor.allowed()) }));
+  }
+
+  pushContext() {
+    if (this.disposed) return;
+    for (const entry of this.panels.entries.values()) if (entry.ready) this.postContext(entry);
+  }
+
+  /** The picture of image chip `id` for the page to shrink to a thumbnail; larger than THUMB_MAX_BYTES, unreadable or not an image: no thumbnail, the icon stays. */
+  async sendThumb(entry, id, file) {
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || stat.size > THUMB_MAX_BYTES) return;
+    const bytes = await fs.promises.readFile(file);
+    const extension = attachments.imageExtension(bytes);
+    const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
+    if (mime && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, mime, data: bytes.toString('base64') }));
   }
 
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */
@@ -509,7 +549,44 @@ class PanelComposer {
 
   added(entry, added) {
     if (added.error) this.note(entry, 'cmp.note.attach.bad');
-    else this.panels.post(entry, panelProtocol.message('composer.attached', added));
+    else {
+      this.panels.post(entry, panelProtocol.message('composer.attached', added));
+      if (added.kind === 'image') this.sendThumb(entry, added.id, this.state(entry).attachments.items.get(added.id).path).catch(NOOP);
+    }
+  }
+
+  /** Files dropped from the editor or the explorer: `file:` URIs, each checked like a picked file. Nothing else is read. */
+  async dropUris(entry, uris) {
+    for (const text of uris) {
+      let uri;
+      try {
+        uri = vscode.Uri.parse(text, true);
+      } catch {
+        this.note(entry, 'cmp.note.attach.bad');
+        continue;
+      }
+      const stat = uri.scheme === 'file' ? await fs.promises.stat(uri.fsPath).catch(() => undefined) : undefined;
+      if (entry.disposed) return;
+      if (!stat || !stat.isFile()) this.note(entry, 'cmp.note.attach.bad');
+      else this.added(entry, this.state(entry).attachments.add(uri.fsPath));
+    }
+  }
+
+  /** A file dropped from outside the editor, whose path the page cannot know: its bytes are saved under its own name, in a folder of its own, mode 0600. */
+  async dropFile(entry, msg) {
+    const name = attachments.nameOf(msg.name).replace(/[\\/:*?"<>|]/g, '_');
+    const folder = path.join(this.storageDir, `drop-${crypto.randomBytes(8).toString('hex')}`);
+    const file = path.join(folder, name);
+    try {
+      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, Buffer.from(msg.data, 'base64'), { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      const added = this.state(entry).attachments.add(file, { name, own: true });
+      if (added.error) this.removeFiles([{ own: true, path: file }]);
+      this.added(entry, added);
+    } catch {
+      this.removeFiles([{ own: true, path: file }]);
+      this.note(entry, 'cmp.note.attach.bad');
+    }
   }
 
   /**
@@ -565,6 +642,7 @@ class PanelComposer {
 
   dispose() {
     this.disposed = true;
+    this.editor.dispose();
     this.stopTracking();
     for (const entry of this.panels.entries.values()) this.stopTimer(entry);
   }
@@ -574,7 +652,7 @@ class PanelComposer {
 async function sweepAttachments(dir) {
   if (!dir) return;
   const names = await fs.promises.readdir(dir).catch(() => []);
-  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n)).map((n) => fs.promises.unlink(path.join(dir, n)).catch(NOOP)));
+  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
 }
 
 module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments };

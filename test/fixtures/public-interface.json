@@ -98,6 +98,12 @@
       "type": "string",
       "scope": "machine"
     },
+    "familiar.composer.attachOpenFile": {
+      "type": "boolean"
+    },
+    "familiar.composer.attachSelection": {
+      "type": "boolean"
+    },
     "familiar.continueOnClose": {
       "type": "boolean"
     },

@@ -34,6 +34,14 @@ const SIZES = Object.freeze({
   // Attachment chip (LC-085) and the size strip (LC-182).
   'cmp-chip-height': '24px',
   'cmp-chip-radius': '5px',
+  // LC-085, LC-086: the row is inset 11.5 from the outer top edge of the box (10.5 plus the 1 px border); the first text line's centre sits 25 below the chips (14.5 + half a 21 line).
+  'cmp-chips-top': '10.5px',
+  'cmp-chips-bottom': '6.5px',
+  'cmp-thumb-width': '24px',
+  'cmp-thumb-height': '21px',
+  'cmp-thumb-radius': '3px',
+  'cmp-chip-cross': '12px',
+  'cmp-quote-gap': '6px',
   'cmp-strip-height': '20px',
   // Popovers (LC-090 to LC-098, LC-181): menu 612 wide at most, rows 28, filter 36, sections 26, radius 8.
   'cmp-pop-width': '612px',
@@ -97,6 +105,8 @@ const COLOURS = Object.freeze({
   'cmp-activity': 'var(--vscode-progressBar-background)',
   'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
   'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
+  'cmp-drop-border': 'var(--vscode-focusBorder)',
+  'cmp-drop-bg': 'var(--vscode-list-dropBackground)',
   'cmp-badge-bg': 'var(--vscode-badge-background)',
   'cmp-badge-fg': 'var(--vscode-badge-foreground)',
   'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',

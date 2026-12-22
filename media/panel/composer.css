@@ -1158,7 +1158,7 @@ body[data-focus="true"] .tx-item.group {
   flex-direction: column;
   align-items: flex-end;
   gap: var(--familiar-qi-gap);
-  margin-bottom: var(--familiar-qi-gap);
+  padding-block-start: var(--familiar-qi-gap);
 }
 
 .qi-list[hidden] {
@@ -1167,6 +1167,7 @@ body[data-focus="true"] .tx-item.group {
 
 .qi {
   display: flex;
+  flex: none;
   align-items: center;
   box-sizing: border-box;
   min-width: 0;
@@ -1201,9 +1202,11 @@ body[data-focus="true"] .tx-item.group {
   height: 100%;
 }
 
+/* The word lies over the three buttons and fades on hover: it must never take the pointer (a positioned box paints above the buttons once they are opaque). */
 .qi-state {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1211,6 +1214,12 @@ body[data-focus="true"] .tx-item.group {
   color: var(--familiar-muted);
   font-size: var(--familiar-qi-state-size);
   white-space: nowrap;
+}
+
+/* "Not confirmed" may run to the left of the buttons' area, over the box's own padding. */
+.qi-warn {
+  left: auto;
+  color: var(--familiar-cmp-warning);
 }
 
 .qi-btn {

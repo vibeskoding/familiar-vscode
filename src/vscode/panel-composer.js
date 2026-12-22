@@ -613,7 +613,9 @@ class PanelComposer {
         // The pasted images stay on disk after the message is Sent: the message names them with `@path`, and the session may read them again.
         if (state === 'sent') this.state(entry).pending.delete(clientId);
       }
-      this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
+      if (state === 'sent') this.queue.seen(entry, clientId);
+      // Not sent: the message goes back above the box with its actions instead of a bubble that can only be retried.
+      if (state !== 'failed' || !this.queue.unconfirmed(entry, clientId)) this.panels.post(entry, panelProtocol.message('input.delivery', { clientId, state }));
     }
     for (const observer of this.observers.delivery) observer(sessionId, clientId, state);
     this.track();
@@ -709,6 +711,11 @@ class PanelComposer {
         return;
       }
     }
+    // Kept in saved state until the transcript shows it; a command leaves no prompt record to match, so it is not kept.
+    if (!/^\s*[/!]/.test(text)) {
+      const files = (msg.attachments || []).map((id) => composer.attachments.items.get(id)).filter(Boolean).map(({ kind, name, path: file, own }) => ({ kind, name, path: file, own: own === true }));
+      this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
+    }
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
     // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
     this.track();
@@ -716,16 +723,19 @@ class PanelComposer {
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);
+      this.queue.forget(entry, msg.clientId);
       this.leave(entry, msg.clientId);
       return;
     }
     if (result.status === 'refused' || result.status === 'noLive') {
       // Nothing was written: the chips stay, and the page gets the text back.
       composer.pending.delete(msg.clientId);
+      this.queue.forget(entry, msg.clientId);
     } else {
       this.recordOwners(sessionId, composer.attachments.take(msg.attachments)).catch(NOOP);
     }
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    if (result.status === 'failed') this.queue.unconfirmed(entry, msg.clientId);
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);

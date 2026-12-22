@@ -172,6 +172,33 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.deepEqual(await heldItems(), []);
   });
 
+  it('the held items of a long, busy chat are the last thing in it and a real pointer works their three buttons', async () => {
+    await openSession(LOGIN, {
+      working: true,
+      build: (t) => {
+        for (let n = 0; n < 150; n += 1) {
+          t.user(`Question ${n}: why does the login fail on step ${n}?`);
+          t.text(`Answer ${n}: the session cookie lacked SameSite, and the redirect dropped it. `.repeat(6));
+        }
+      },
+    });
+    await hold('first held');
+    await hold('second held');
+    await hold('third held');
+    assert.equal(await page.inner((d) => Boolean(d.getElementById('cmp-queue-items').closest('#tx-scroller'))), true, 'inside the chat, no dock');
+    assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(2) .qi-edit'), true, 'nothing covers Edit');
+    await page.wait('the edit popup', (d) => !d.querySelector('.qi-layer').hidden);
+    await page.inner((d) => { const f = d.getElementById('qi-field'); f.value = 'second edited'; f.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await page.pointer('.qi-save'), true, 'nothing covers Save');
+    await waitFor('the edited text', async () => (await heldItems())[1] === 'second edited');
+    assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(1) .qi-remove'), true, 'nothing covers Remove');
+    await waitFor('the removed item to go', async () => (await heldItems()).join() === 'second edited,third held');
+    assert.equal(await page.pointer('#cmp-queue-items .qi:nth-child(1) .qi-sendNow'), true, 'nothing covers Send now');
+    await waitFor('the paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
+    assert.equal(attachedBytes(), PASTE('second edited'));
+    await waitFor('the other item to stay', async () => (await heldItems()).join() === 'third held');
+  });
+
   describe('a session that waits for an answer (FC-SND-09, FC-SHL-05)', () => {
     const REASON = /Answer the request first/;
     const wait = () => session.setAgent(LOGIN.id, { state: 'waiting', waitingFor: 'permission prompt' });

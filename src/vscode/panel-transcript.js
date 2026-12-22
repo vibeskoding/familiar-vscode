@@ -248,7 +248,7 @@ class Transcripts {
     const turn = tx.session.turnState();
     // A tail that already shows the answer keeps the start the page has, so the elapsed time does not restart.
     const since = turn.open ? turn.since || 0 : tx.working ? tx.working.since : 0;
-    return { since: Math.max(0, Math.floor(since)), phase: turn.open ? turn.phase : 'think' };
+    return { since: Math.max(0, Math.floor(since)), phase: turn.open ? turn.phase : 'think', ...(turn.tokens > 0 ? { tokens: Math.min(turn.tokens, 1e9) } : {}) };
   }
 
   /** Tell the page when the working line should show or hide, and whether the session has a live process (its background tasks then still run). */

@@ -325,3 +325,8 @@
     animation: none;
   }
 }
+
+/* A message that leaves the held queue rises into its place above the working line (no motion under reduced motion: the duration token is 0s). */
+.tx-item.user.pending {
+  animation: mo-rise-in var(--familiar-mo-dur-pop) var(--familiar-mo-ease-out);
+}

@@ -160,8 +160,11 @@ class RecordTail {
         this.begin(found.start, found.whole);
         this.scanned = found.start;
       }
+      const seen = this.scanned;
       if (size > this.scanned) await this.scan(handle, this.scanned, size);
-      const floor = size - this.windowBytes;
+      // What was appended since the last read is returned even when it already left the window (a busy turn can write more than the window between
+      // two polls): the caller sees every record once.
+      const floor = Math.min(size - this.windowBytes, seen);
       this.records = this.records.filter((r) => r.end > floor);
       return this.records.map((r) => r.record);
     } finally {

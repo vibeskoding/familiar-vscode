@@ -16,7 +16,9 @@ function cleanItem(raw) {
     .map((f) => ({ kind: f.kind, name: f.name, path: f.path, own: f.own === true }));
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string');
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
-  return { id: raw.id, text: raw.text, files, named, ...(raw.afterCompaction === true ? { afterCompaction: true } : {}) };
+  // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
+  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}) };
+  return { id: raw.id, text: raw.text, files, named, ...marks };
 }
 
 class SendQueue {
@@ -49,8 +51,9 @@ class SendQueue {
     return true;
   }
 
+  /** The next item the panel may send by itself: the oldest one that does not wait for the user. */
   first() {
-    return this.items[0];
+    return this.items.find((i) => !i.unconfirmed);
   }
 
   /** Take `id` out; resolves `{ item, index }` (so it can go back in place) or undefined. */

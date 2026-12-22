@@ -62,8 +62,7 @@ async function queuePage() {
 
 async function shot(page, name) {
   if (!process.env.FAMILIAR_SHOT_DIR) return;
-  const box = await page.evaluate("(() => { const r = document.getElementById('composer-region').getBoundingClientRect(); return { y: r.top - 8, h: r.height + 16 }; })()");
-  const { data } = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: Math.max(0, box.y), width: 900, height: box.h, scale: 2 } });
+  const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(process.env.FAMILIAR_SHOT_DIR, name), Buffer.from(data, 'base64'));
 }
 
@@ -217,3 +216,90 @@ test('queue items: an item that leaves while its edit popup is open closes the p
   }
 });
 
+
+/** A real pointer: move onto the element, then press and release where it is drawn, so whatever covers it takes the click instead. */
+async function pointerClick(page, selector) {
+  const centre = () => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const mouse = (type, { x, y }) => page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  await mouse('mouseMoved', await centre());
+  await page.frames();
+  const at = await centre();
+  const top = await page.evaluate(`(() => { const hit = document.elementFromPoint(${at.x}, ${at.y}); return Boolean(hit) && Boolean(hit.closest(${JSON.stringify(selector)})); })()`);
+  await mouse('mousePressed', at);
+  await mouse('mouseReleased', at);
+  await page.frames();
+  return top;
+}
+
+test('queue items: a real pointer reaches each of the three buttons of a hovered item, and each does its action', { skip }, async () => {
+  const { page, done, posted } = await queuePage();
+  try {
+    await page.post(queueItems([heldItem('a', 'a long enough message to be a real item'), heldItem('b', 'woi')]));
+    await page.frames();
+    for (const item of ['.qi:nth-child(1)', '.qi:nth-child(2)']) {
+      assert.equal(await pointerClick(page, `${item} .qi-sendNow`), true, `${item}: nothing covers Send now`);
+      assert.equal(posted.at(-1).type, 'queue.sendNow');
+      assert.equal(await pointerClick(page, `${item} .qi-edit`), true, `${item}: nothing covers Edit`);
+      assert.equal(await page.evaluate("document.querySelector('.qi-layer').hidden"), false, 'the dialog opened');
+      assert.equal(await pointerClick(page, '.qi-cancel'), true, 'nothing covers Cancel');
+      assert.equal(await page.evaluate("document.querySelector('.qi-layer').hidden"), true);
+    }
+    assert.equal(await pointerClick(page, '.qi:nth-child(2) .qi-edit'), true);
+    assert.equal(await pointerClick(page, '#qi-field'), true);
+    await page.send('Input.insertText', { text: ' edited' });
+    assert.equal(await pointerClick(page, '.qi-save'), true, 'nothing covers Save');
+    assert.equal(posted.at(-1).type, 'queue.edit');
+    assert.match(posted.at(-1).text, / edited/);
+    assert.equal(await pointerClick(page, '.qi:nth-child(1) .qi-remove'), true, 'nothing covers Remove');
+    assert.deepEqual([posted.at(-1).type, posted.at(-1).id], ['queue.remove', 'a']);
+    assert.equal(await pointerClick(page, '.qi-undo'), true, 'nothing covers Undo');
+    assert.equal(posted.at(-1).type, 'queue.undo');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('queue items are the last content of the chat: after the working line, inside the scroller, above the box; a reader who scrolled up is not moved', { skip }, async () => {
+  const { page, done } = await queuePage();
+  try {
+    await page.post({ type: 'transcript.working', working: { since: Date.now() - 8000, phase: 'think', tokens: 731 }, live: true });
+    await page.post(queueItems([heldItem('a', 'first'), heldItem('b', 'second')]));
+    await page.frames();
+    await shot(page, 'queue-items-working.png');
+    assert.equal(await page.evaluate("Boolean(document.getElementById('cmp-queue-items').closest('#tx-scroller'))"), true, 'it scrolls with the chat, it is no dock');
+    assert.equal(await page.evaluate("getComputedStyle(document.getElementById('cmp-queue-items')).position"), 'static');
+    assert.match((await text(page, '.working .tokens'))[0], /^↓ 731 tokens$/);
+    assert.equal(await page.evaluate("document.querySelector('.working').compareDocumentPosition(document.getElementById('cmp-queue-items')) & Node.DOCUMENT_POSITION_FOLLOWING"), 4, 'the working line is above the held items');
+    await page.evaluate("window.familiarTranscript.setDelivery('z', 'sending', 'just sent'), true");
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.tx-item.pending').compareDocumentPosition(document.querySelector('.working')) & Node.DOCUMENT_POSITION_FOLLOWING"), 4, 'a sent message is above the working line');
+    const long = Array.from({ length: 40 }, (_, i) => heldItem(`x${i}`, `held ${i}`));
+    await page.post(queueItems(long));
+    await page.frames();
+    const atEnd = () => page.evaluate("(() => { const s = document.getElementById('tx-scroller'); return s.scrollHeight - s.clientHeight - s.scrollTop < 2; })()");
+    assert.equal(await atEnd(), true, 'at the bottom: the view follows the new items');
+    await page.evaluate("document.getElementById('tx-scroller').scrollTop = 0, true");
+    await page.frames();
+    await page.post(queueItems([...long, heldItem('y', 'one more')]));
+    await page.frames();
+    assert.equal(await page.evaluate("document.getElementById('tx-scroller').scrollTop"), 0, 'scrolled up: not moved');
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('queue items: the buttons take a real pointer after the move into the chat, and a not confirmed item says so', { skip }, async () => {
+  const { page, done, posted } = await queuePage();
+  try {
+    await page.post(queueItems([{ ...heldItem('u', 'not seen in the session'), unconfirmed: true }]));
+    await page.frames();
+    assert.deepEqual(await text(page, '.qi-state'), ['Not confirmed']);
+    await shot(page, 'queue-items-unconfirmed.png');
+    assert.equal(await pointerClick(page, '.qi .qi-sendNow'), true);
+    assert.deepEqual([posted.at(-1).type, posted.at(-1).id], ['queue.sendNow', 'u']);
+  } finally {
+    await done();
+  }
+});

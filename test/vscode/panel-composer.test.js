@@ -700,7 +700,7 @@ test('a send into a waiting session: the panel shows the waiting strip with the 
   }
 });
 
-test('a message that is not Sent comes back when the page is rebuilt (tab switch): its state and its text; a Sent one does not', async () => {
+test('a rebuilt page (tab switch) gets back what is not Sent: a Queued one as its bubble, a Not sent one as a held item marked not confirmed; a Sent one not at all', async () => {
   const { t, panel, input } = await open();
   try {
     input.state.sendResult = { status: 'queued' };
@@ -714,11 +714,13 @@ test('a message that is not Sent comes back when the page is rebuilt (tab switch
     panel.show();
     panel.send({ v: 1, type: 'ready' });
     await waitFor(() => panel.got('input.pending').length >= 2, 'the replay');
-    assert.deepEqual(panel.got('input.pending').at(-1).items, [{ clientId: 'q1', state: 'queued', text: 'later please' }, { clientId: 'q2', state: 'failed', text: 'also this' }]);
+    assert.deepEqual(panel.got('input.pending').at(-1).items, [{ clientId: 'q1', state: 'queued', text: 'later please' }]);
+    assert.deepEqual(panel.got('queue.items').at(-1).items.map((i) => [i.id, i.text, i.unconfirmed]), [['q2', 'also this', true]]);
     t.panels.composer.onDelivery(sid(1), 'q1', 'sent');
     panel.send({ v: 1, type: 'ready' });
     await waitFor(() => panel.got('input.pending').length >= 3, 'the second replay');
-    assert.deepEqual(panel.got('input.pending').at(-1).items.map((i) => i.clientId), ['q2']);
+    assert.deepEqual(panel.got('input.pending').at(-1).items, []);
+    assert.deepEqual(panel.got('queue.items').at(-1).items.map((i) => i.id), ['q2'], 'it stays until the user acts or the transcript shows it');
   } finally {
     t.cleanup();
   }

@@ -41,7 +41,7 @@ const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
-  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } } },
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } }, now: { optional: 'boolean' } },
   'composer.stop': {},
   // The held queue (send-queue.js): each item is handled by its own id. Edit carries the new text; the host owns the item, its files and its place.
   'queue.sendNow': { id: { string: MAX_CLIENT_ID_CHARS } },

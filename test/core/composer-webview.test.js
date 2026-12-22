@@ -1607,3 +1607,34 @@ test('the cache lifetime popover follows the footer: a new lifetime from the nex
   assert.match(t.el('pop').textContent, /Now: 5 minutes/);
   assert.equal(t.el('pop').querySelectorAll('[role="option"]')[0].dataset.current, 'true');
 });
+
+// ---------- Ctrl or Cmd+Enter: send now on the held queue ----------
+
+test('Ctrl or Cmd+Enter with text sends it to the CLI at once while working: marked now, with its own bubble', () => {
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    const t = load();
+    live(t, { working: true });
+    t.host({ v: V, type: 'queue.items', items: [{ id: 'q1', text: 'held', files: [] }] });
+    t.type('urgent');
+    assert.equal(t.key('Enter', modifier).defaultPrevented, true);
+    const [sent] = t.posted('composer.send');
+    assert.equal(sent.now, true);
+    assert.equal(sent.text, 'urgent');
+    assert.equal(t.posted('queue.sendNow').length, 0, 'the typed text goes, not a held item');
+    assert.deepEqual(t.transcriptCalls.map((c) => [c[1], c[2]]), [['sending', 'urgent']]);
+  }
+});
+
+test('Ctrl+Enter with an empty box sends the first held item only; with nothing held it does nothing; plain Enter carries no now', () => {
+  const t = load();
+  live(t, { working: true });
+  t.key('Enter', { ctrlKey: true });
+  assert.equal(t.page.posted.filter((m) => m.type === 'composer.send' || m.type === 'queue.sendNow').length, 0);
+  t.host({ v: V, type: 'queue.items', items: [{ id: 'a', text: 'one', files: [] }, { id: 'b', text: 'two', files: [] }] });
+  t.key('Enter', { ctrlKey: true });
+  assert.deepEqual(t.posted('queue.sendNow'), [{ id: 'a', type: 'queue.sendNow' }]);
+  assert.equal(t.key('Enter', { ctrlKey: true, isComposing: true }).defaultPrevented, false);
+  t.type('plain');
+  t.key('Enter');
+  assert.equal('now' in t.posted('composer.send')[0], false);
+});

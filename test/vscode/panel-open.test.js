@@ -75,7 +75,8 @@ test('new session: a message sent while it starts is held, goes out once after t
     draft.send({ v: 1, type: 'ready' });
     await waitFor(() => draft.got('composer.session').length > 0, 'the footer');
     assert.equal(draft.got('composer.session').at(-1).draft, true);
-    draft.send({ v: 1, type: 'composer.send', text: 'first', clientId: 'c1', attachments: [] });
+    // "Send now" (Ctrl or Cmd+Enter) is held too: there is no session to write to yet.
+    draft.send({ v: 1, type: 'composer.send', text: 'first', clientId: 'c1', attachments: [], now: true });
     await waitFor(() => (draft.got('queue.items').at(-1) || { items: [] }).items.length === 1, 'the held item');
     await new Promise((resolve) => setTimeout(resolve, 1200));
     assert.deepEqual(sent, [], 'nothing is written before the session exists');

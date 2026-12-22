@@ -7,6 +7,7 @@
 // after MAX_SCAN_LINES lines. Space is O(one line).
 const { openRegular } = require('./util');
 const { splitImageMentions } = require('./message-images');
+const { contentOf } = require('./queued-command');
 
 /** The media types the page can draw (and the host protocol accepts). */
 const IMAGE_MIMES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -22,7 +23,7 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** The image blocks of a parsed record's message content, in order. */
 const imageBlocks = (doc) => {
-  const content = isObject(doc) && isObject(doc.message) ? doc.message.content : undefined;
+  const content = contentOf(doc);
   return Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'image') : [];
 };
 
@@ -106,7 +107,7 @@ async function pictureOf(file, off, len, n) {
     const doc = JSON.parse(buf.toString('utf8', 0, bytesRead));
     const inline = imageBlocks(doc).length;
     if (n <= inline) return inlinePicture(doc, n);
-    const content = isObject(doc.message) ? doc.message.content : undefined;
+    const content = contentOf(doc);
     const text = typeof content === 'string' ? content : Array.isArray(content) ? content.filter((b) => isObject(b) && b.type === 'text').map((b) => String(b.text)).join('\n\n') : '';
     const k = n - inline - 1;
     const name = splitImageMentions(text).names[k];

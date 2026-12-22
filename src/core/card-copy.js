@@ -57,7 +57,7 @@ const COPY = Object.freeze({
   'card.notice.bypass': 'No approvals needed in this mode', // ours
   'card.region.aria': 'Requests waiting for you', // ours
   'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
-  'card.src.unverified': 'Familiar cannot confirm which request is open, so it offers only Deny here', // ours
+  'card.src.unverified': 'Familiar cannot confirm which request is open, so it offers only Deny. Deny stops the request that is open now', // ours
   'card.opt.deny.stop': 'Deny and stop this turn', // ours
   'card.state.stale': 'This request is no longer open', // ours
   'card.state.gone': 'Answered elsewhere', // ours

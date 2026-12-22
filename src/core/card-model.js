@@ -315,7 +315,7 @@ const MOVES = Object.freeze({
   unconfirmed: ['sending', 'checking'],
   answered: ['pending', 'sending', 'notSent', 'unconfirmed'],
   elsewhere: ['pending', 'sending', 'notSent'],
-  expired: ['pending', 'sending', 'notSent'],
+  expired: ['pending', 'sending', 'notSent', 'unconfirmed'],
   // A card of the key route (source 'waiting') whose prompt is no longer open: `stale` (gone, nobody's answer seen) or `gone` (its call has a result).
   stale: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
   gone: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],

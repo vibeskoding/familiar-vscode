@@ -40,7 +40,7 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal` and `platform` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], cliVersion = () => undefined, onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
@@ -64,6 +64,7 @@ class PanelInput {
       channel: this.channel,
       enabled: () => this.keyAnswers(),
       needs: (sessionId) => this.needs(sessionId),
+      cliVersion,
     });
     this.answers = { gateway: this.gateway, records: (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), enabled: () => this.keyAnswers() };
   }

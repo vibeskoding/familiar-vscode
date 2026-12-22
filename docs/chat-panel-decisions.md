@@ -561,3 +561,23 @@ The owner asked why "Approvals appear here once you allow Familiar to watch this
 | Text | Text on a bar, slice or section is `dg-text-light` or `dg-text-dark`, whichever reads better on the resolved fill (`diagram-colour.js`); 4.5:1 is tested for every series, bar state and scale in the dark and light kinds. The light kind has its own fixed fills (dark steel blue with white text) so contrast does not depend on the theme's mid-tones. | A theme variable can be any colour |
 | Types | The bundled `@mermaid-js/tiny` 12.4.1 draws flowchart, sequence, class, state, ER, gantt, pie, journey, timeline, git graph, quadrant, xy chart, sankey, block, packet, kanban, requirement and C4. It does NOT include mindmap and architecture: the user sees the source and one line, "Diagram error: No diagram type detected matching given configuration for text: ...". Sankey and C4 draw from the library's own fixed palette (no theme variable reaches it); their text stays readable. A journey's task labels use a foreign object (text, sanitised by the strict level, inside an image that loads nothing). | Measured by `test/page/diagram-types.test.js` |
 
+
+## D-todo-header. The task list moves from a dock above the composer to a header button with a popover (2026-12-22, owner order, `feat/todo-header`)
+
+**Decision.** The pinned "Task list" dock above the composer (`feat/ui-todo`, decided by the builder as an interim design) is removed. The task list is a checklist icon button in the header, between the context text and the add-folder button (order: title, context text, task list, add folder, pill, bookmark, history, new chat), shown only while the session has a list. Hover shows a text summary (the tooltip, "Task list: 3 of 7 done. Now: Fixing the footer"); a click opens a popover under the button.
+
+| Part | Rule |
+|---|---|
+| Button | Our own checklist glyph (`checklist`, stroke), 16 in the 28 box, the header hover; a 6 px mark on its top right corner: the activity colour while a task runs, the done green when all are done, none otherwise. The tooltip and `aria-label` say the same in words, so colour is never the only signal |
+| Tooltip | Text only, through the existing tooltip mechanism (`title`); the running task in its present-tense form, "Next:" when none runs, "all N done" when every task is done; the task name is cut at 80 characters in the tooltip only |
+| Popover | Built on first open, `role="dialog"` named "Task list", anchored under the button with its right edge on the button's right edge when it fits, clamped 8 px inside the panel, 362 wide at most (the Bookmarks pane's width) and never wider than the panel minus 16 (304 at 320), at most 60 % of the panel high with an inner scroll; the History popover's surface, border, radius and shadow; no backdrop |
+| Content | Title and count, then the tasks (hollow ring waiting, activity ring running in its present-tense form, green check done with muted strikethrough); rows are drawn 100 at a time with "Show N more" (a rendering cost limit; every task is reachable) |
+| Live | The host's `transcript.todos` message updates an open popover in place: rows are patched, never rebuilt, so the focused row keeps the focus; a task that becomes the running one is announced politely |
+| Keyboard | Focus goes to the running task (else the first); Up, Down, Home and End move between rows; Escape closes and returns focus to the button; a click outside closes without taking focus; focus leaving the popover closes it |
+| Narrow | The icon never hides (it is an action without text); at 480 px and below the context text is hidden by its owner (`feat/header-context`); the title truncates before any button |
+
+**Why.** Owner order of 2026-12-22: the todo belongs in the header next to the context window and add-folder button, with a summary on hover and a popup on click like the Agents modal, but anchored. The dock took vertical space in the dock that the composer, cards and the Needs you bar compete for; the dock floor (heading line) is gone from the dock height rule.
+
+**Removed with the dock.** The `.tx-todo` region and its CSS, the `tx-todo-head` and `tx-todo-max` tokens, the dock-floor term for the task list in `.dock`'s max-height and its test terms. The "Task list" rows in the transcript (kind `todo`) stay. FC-TRN-10 (focus view keeps the to-do list visible) holds because the button is in the header.
+
+**Alternatives declined.** Keep both the dock and the button (two surfaces for one list); a centred modal like Agents (the owner asked for an anchored popup); a custom hover card (the owner asked for the existing tooltip).

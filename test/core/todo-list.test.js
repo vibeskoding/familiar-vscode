@@ -97,3 +97,35 @@ test('the row of a TodoWrite carries the list and its count; a TaskUpdate carrie
   assert.deepEqual(w.body.items.map((x) => x.state), ['done', 'active']);
   assert.deepEqual(up.todo, { state: 'done' });
 });
+
+const { tipText, markOf, TIP_TASK_CHARS } = require('../../src/core/todo-list');
+const panelCopy = require('../../src/core/panel-copy');
+
+const tip = (list) => tipText(list, (key, vars) => panelCopy.copy(key, vars));
+const task = (text, state, active = '') => ({ id: text, text, active, state });
+
+test('tooltip summary: running task in its present tense, next task when none runs, all done, no tasks', () => {
+  assert.equal(tip([task('A', 'done'), task('Fix the footer', 'active', 'Fixing the footer'), task('C', 'pending')]), 'Task list: 1 of 3 done. Now: Fixing the footer');
+  assert.equal(tip([task('A', 'pending'), task('B', 'pending')]), 'Task list: 0 of 2 done. Next: A');
+  assert.equal(tip([task('A', 'done'), task('B', 'done')]), 'Task list: all 2 done');
+  assert.equal(tip([task('A', 'active')]), 'Task list: 0 of 1 done. Now: A');
+  assert.equal(tip([]), '');
+});
+
+test('tooltip summary: a very long task name is cut in the tooltip only, never inside a surrogate pair; the list keeps it whole', () => {
+  const long = `${'x'.repeat(TIP_TASK_CHARS - 2)}😀😀😀tail`;
+  const text = tip([task(long, 'active')]);
+  assert.ok(Array.from(text.split('Now: ')[1]).length <= TIP_TASK_CHARS);
+  assert.ok(text.endsWith('…'));
+  assert.doesNotMatch(text, /[\ud800-\udbff]…|^[\udc00-\udfff]/);
+  const exact = 'y'.repeat(TIP_TASK_CHARS);
+  assert.ok(tip([task(exact, 'active')]).endsWith(exact), 'a name at the limit is not cut');
+  assert.equal(foldTodos([{ message: { content: [{ type: 'tool_use', id: 'a', name: 'TodoWrite', input: write([todo(long, 'pending')]) }] } }])[0].text, long);
+});
+
+test('header mark: active while a task runs, done when all are done, none otherwise (and for no tasks)', () => {
+  assert.equal(markOf([task('A', 'done'), task('B', 'active')]), 'active');
+  assert.equal(markOf([task('A', 'done'), task('B', 'done')]), 'done');
+  assert.equal(markOf([task('A', 'pending')]), 'none');
+  assert.equal(markOf([]), 'none');
+});

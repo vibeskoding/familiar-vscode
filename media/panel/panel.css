@@ -77,12 +77,11 @@ textarea {
   z-index: var(--familiar-dock-layer);
   display: flex;
   flex-direction: column;
-  /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the heading line
-     of the task list and the first choices of a card while they are there. */
+  /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the first choices
+     of a card while there is one. */
   --dock-floor-cards: 0px;
-  --dock-floor-todo: 0px;
   --dock-floor-bar: 0px;
-  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-todo))));
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar))));
   background: var(--familiar-bg);
 }
 
@@ -94,17 +93,9 @@ textarea {
   --dock-floor-bar: calc(var(--familiar-crd-bar-height) + var(--familiar-crd-gap));
 }
 
-.dock:has(.tx-todo:not([hidden])) {
-  --dock-floor-todo: calc(var(--familiar-tx-todo-head) + var(--familiar-divider-width));
-}
-
-/* On a panel about as high as the header, the box and one card's choices (35 + 125 + 138 = 298) the task list and the Needs you bar give way too: the choices
+/* On a panel about as high as the header, the box and one card's choices (35 + 125 + 138 = 298) the Needs you bar gives way too: the choices
    stay in view anyway (they are sticky), so the bar that leads to a card out of view has nothing to add. Keep in step with the floor. */
 @media (max-height: 330px) {
-  .dock:has(.tx-todo:not([hidden])) {
-    --dock-floor-todo: 0px;
-  }
-
   .dock:has(.crd-bar:not([hidden])) {
     --dock-floor-bar: 0px;
   }
@@ -112,16 +103,11 @@ textarea {
   .dock .crd-bar {
     display: none;
   }
-
-  .dock > .tx-todo {
-    min-height: 0;
-  }
 }
 
-/* What lies above the box gives way first: the cards and the task list shrink (and scroll inside themselves) before the box does. The box's shrink factor
+/* What lies above the box gives way first: the cards shrink (and scroll inside themselves) before the box does. The box's shrink factor
    is so small against theirs that it loses less than a layout unit while they can still shrink, and takes the whole rest once they are at their least
    (a factor below 1 would not do: with only the box left to shrink, a total under 1 takes just that fraction of the deficit). */
-.dock > .tx-todo,
 .dock > .crd {
   flex: 0 10000 auto;
 }
@@ -200,7 +186,8 @@ textarea {
 
 /* The add-folder button is our addition (Q-21): it sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap,
    so it stays on the 30 pitch when the pill is hidden. */
-[id="add-dir"] {
+[id="add-dir"],
+[id="todo"] {
   flex: none;
   margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
 }
@@ -877,6 +864,109 @@ textarea {
   background: var(--familiar-scrollbar-thumb-hover);
 }
 
+
+/* Task list button and popover (owner order 2026-12-22, ours): the button sits between the context text and the add-folder button, shown only while the
+   session has a list; a small mark on it says "in progress" or "all done" (the tooltip says the same in words). The popover lies under the button, over
+   the transcript, with the History popover's surface. */
+.header .icon-button[id="todo"][hidden] {
+  display: none;
+}
+
+#todo {
+  position: relative;
+}
+
+#todo[data-state="active"]::after,
+#todo[data-state="done"]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: var(--familiar-todo-mark-dot-inset);
+  inset-inline-end: var(--familiar-todo-mark-dot-inset);
+  width: var(--familiar-todo-mark-dot);
+  height: var(--familiar-todo-mark-dot);
+  border-radius: 50%;
+  background: var(--familiar-activity);
+  pointer-events: none;
+}
+
+#todo[data-state="done"]::after {
+  background: var(--familiar-green);
+}
+
+.todo-pop {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: var(--familiar-todo-pop-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.todo-pop[hidden] {
+  display: none;
+}
+
+.todo-pop:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.todo-pop-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-history-gap);
+  padding: 0 var(--familiar-history-gap) var(--familiar-history-pad);
+}
+
+.todo-pop-title {
+  font-weight: 600;
+}
+
+.todo-pop-count {
+  color: var(--familiar-muted);
+}
+
+.todo-pop-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.todo-pop .todo-item {
+  padding: 0 var(--familiar-history-gap);
+  border-radius: var(--familiar-history-row-radius);
+}
+
+.todo-pop .todo-item:hover,
+.todo-pop .todo-item:focus-visible {
+  background: var(--familiar-list-hover);
+}
+
+.todo-pop .todo-item:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.todo-pop .todo-more {
+  margin: var(--familiar-history-pad) var(--familiar-history-gap) 0;
+}
+
+.todo-pop-body::-webkit-scrollbar {
+  width: var(--familiar-scrollbar-width);
+}
+
+.todo-pop-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
 
 /* The context window as text in the header (owner, 2026-12-22): "861k/1M 86%", muted, tabular figures, the warning tone from 80 % and the danger tone from 95 %
    like the ring. It is the first header item to drop: below 480 px the context ring in the composer is the only place it shows. The title truncates before the buttons. */

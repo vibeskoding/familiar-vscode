@@ -1,5 +1,5 @@
 'use strict';
-// The session's task list, from the records of the tools that write it (no `vscode` import, no Node module: the page bundles `summary`).
+// The session's task list, from the records of the tools that write it (no `vscode` import, no Node module: the page bundles `summary` and `tipText`).
 // Two families write it. `TodoWrite` carries the whole list in every call (`input.todos`: content, status, activeForm), so the newest call
 // is the list. `TaskCreate` (subject, activeForm; the new task's id comes back in the result's `toolUseResult.task.id`) and `TaskUpdate`
 // (taskId, status, subject, activeForm) change one task at a time, so the list is those calls folded in order. Statuses: pending,
@@ -86,4 +86,34 @@ function summary(list) {
   return { done, total: list.length, current: now || null };
 }
 
-module.exports = { foldTodos, summary, fromTodoWrite, TOOLS, MAX_TEXT, STATE_OF };
+/** Characters of the current task's name kept in the tooltip (the popover shows it whole). */
+const TIP_TASK_CHARS = 80;
+
+/** `text` cut to `max` characters with an ellipsis, never inside a surrogate pair. */
+function ellipsis(text, max) {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}\u2026` : text;
+}
+
+/**
+ * The tooltip of the header button, a text summary in one or two lines: "Task list: 3 of 7 done. Now: Fixing the footer" (the running
+ * task in its present-tense form), "... Next: X" when none runs yet, "all 7 done" when every task is done; '' for no tasks. `t` is the copy
+ * lookup (`todo.tip*`). O(tasks).
+ */
+function tipText(list, t) {
+  const { done, total, current } = summary(list);
+  if (!total) return '';
+  if (done === total) return t('todo.tip.all', { total });
+  if (!current) return t('todo.tip', { done, total });
+  const task = ellipsis(current.state === 'active' && current.active ? current.active : current.text, TIP_TASK_CHARS);
+  return t(current.state === 'active' ? 'todo.tip.now' : 'todo.tip.next', { done, total, task });
+}
+
+/** The mark on the header button: `active` while a task runs, `done` once every task is done, else `none` (the tooltip says the same in words). */
+function markOf(list) {
+  const { done, total } = summary(list);
+  if (list.some((x) => x.state === 'active')) return 'active';
+  return total > 0 && done === total ? 'done' : 'none';
+}
+
+module.exports = { tipText, markOf, ellipsis, TIP_TASK_CHARS, foldTodos, summary, fromTodoWrite, TOOLS, MAX_TEXT, STATE_OF };

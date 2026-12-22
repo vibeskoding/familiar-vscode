@@ -242,11 +242,16 @@ const SIZES = Object.freeze({
   'tx-pinned-chev-end': '10.3px',
   'tx-pinned-chev-bottom': '10.5px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
-  'tx-todo-head': '28px',
+  // Task list popover under the header button (ours; owner order 2026-12-22): about 360 wide (the Bookmarks pane's 362), 8 from the panel edges, 4 under the button; the surface is the History popover's.
+  'todo-pop-width': '362px',
+  'todo-pop-margin': '8px',
+  'todo-pop-gap': '4px',
+  'todo-pop-pad': '8px',
+  'todo-mark-dot': '6px',
+  'todo-mark-dot-inset': '3px',
   'tx-todo-row': '22px',
   'tx-todo-mark': '14px',
   'tx-todo-ring': '1.5px',
-  'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
   // History popover (LC-105 to LC-107): under the title row, about 92 % of the panel width (4 % margin each side), search row 41, session rows 35.
   'history-margin': '4%',

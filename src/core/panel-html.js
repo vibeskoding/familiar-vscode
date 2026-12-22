@@ -120,6 +120,10 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
   // Ours: the state of the session's approvals. Both glyphs are in the markup and the state shows one (and the dot); the button stays unseen until the host says which state it is (`card.approvals`), so it never claims one on a guess.
   const cardText = cardCopy.webviewCopy();
   const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown" aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
+  // The task list button: hidden until the session has a list (the page script shows it, names it with the summary and opens its popover).
+  const todo = iconButton({
+    id: 'todo', icon: 'checklist', label: t('hdr.todo'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
+  });
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
@@ -142,10 +146,11 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 <!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
   <header class="header" id="header">
-    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, then the buttons: add folder (ours), diff pill, bookmark, history, new chat; the todo button goes after the context text. -->
+    <!-- Header order, left to right (owner, 2026-12-22): title, context window text, task list, add folder (ours), diff pill, bookmark, history, new chat. -->
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       <span class="ctx" id="hdr-ctx" role="img" hidden></span>
+      ${todo}
       ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       ${approvals}
@@ -171,7 +176,6 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     </aside>
   </div>
   <div class="dock" id="dock">
-    <div class="tx-todo" id="tx-todo" hidden></div>
     ${cardHtml((key) => cardText[key])}
     ${composerHtml(t)}
   </div>

@@ -143,8 +143,9 @@ const SIZES = Object.freeze({
   'tx-table-radius': '7px',
   'tx-code-radius': '8px',
   // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
-  'tx-table-copy-inset': '1.5px',
   'tx-cell-pad-y': '4px',
+  'tx-cell-min-width': '3ch',
+  'tx-cell-path-width': '20ch',
   // Inline code chip, N-84 (spec-diff3): 3.9 CSS px from the fill edge to the glyph ink on both sides; with the 1 px border and the glyph's side bearing that is 2 of padding,
   // in a paragraph, a list and a table cell alike.
   'tx-cell-chip-pad-x': '2px',

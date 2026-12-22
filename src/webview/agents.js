@@ -354,6 +354,18 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     }
   }
 
+  /** Replace the children of a view and keep the focus on the control it was on (found by its action and place among those). O(controls). */
+  function redraw(view, kids) {
+    const active = document.activeElement;
+    const act = view.contains(active) ? active.getAttribute('data-act') : null;
+    const same = () => [...view.querySelectorAll(`[data-act="${act}"]`)];
+    const at = act === null ? -1 : same().indexOf(active);
+    const lost = view.contains(active);
+    view.replaceChildren(...kids);
+    if (at >= 0 && same()[at]) same()[at].focus({ preventScroll: true });
+    else if (lost) dom.dialog.focus({ preventScroll: true });
+  }
+
   // ---------- the header of a detail or trace view ----------
 
   function paintHead() {
@@ -478,7 +490,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const row = rowOf(ui.ref);
     if (!row || ui.view !== 'detail') return;
     const kids = (row.kind === 'main' ? mainBody() : row.kind === 'command' ? commandBody(row) : agentBody(row)).flat().filter(Boolean);
-    dom.detailView.replaceChildren(...kids);
+    redraw(dom.detailView, kids);
     dom.footer.hidden = !(row.kind === 'agent' && ui.detail && ui.detail.ref === row.ref && ui.detail.canOpen);
     dom.action.textContent = t('agt.transcript');
     paintHead();
@@ -521,7 +533,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
       const stamp = info.reportAt ? new Date(info.reportAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
       kids.push(h('div', { class: 'agt-trace-report' }, markup(h('div', { class: 'agt-report md' }), renderMarkdown(info.report)), stamp ? h('time', { class: 'agt-trace-time agt-muted', text: stamp }) : undefined));
     }
-    dom.traceView.replaceChildren(...kids);
+    redraw(dom.traceView, kids);
     dom.footer.hidden = !(info && info.canOpen);
     dom.action.textContent = t('agt.editor');
     paintHead();

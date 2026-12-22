@@ -899,7 +899,7 @@ hookTest('the protocol: every card message type has a handler, and the router re
   const sim = setup();
   await sim.start();
   assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.') || t.startsWith('approvals.')), []);
-  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.openTerminal', 'approvals.settings', 'approvals.stopAll', 'approvals.turnOn', 'approvals.watchAll', 'card.answer', 'card.open', 'card.retry', 'card.terminal']);
+  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.openTerminal', 'approvals.settings', 'approvals.stopAll', 'approvals.turnOn', 'approvals.watchAll', 'card.answer', 'card.open', 'card.retry', 'card.terminal', 'plan.note', 'plan.review']);
   for (const payload of [{ choice: 'once' }, { id: 5, choice: 'once' }, { id: nextId(), choice: 'sudo' }, { id: nextId() }, { id: 'x'.repeat(41), choice: 'once' }, { id: nextId(), choice: 'once', note: 'n'.repeat(2001) }, { id: nextId(), choice: 'once', picks: 7 }]) {
     const result = await sim.send('card.answer', payload);
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));

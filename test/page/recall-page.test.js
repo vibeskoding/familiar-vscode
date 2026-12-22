@@ -295,7 +295,7 @@ test('a sent message shows an attached file as a chip, not a path: a click opens
     await page.evaluate(`${chip}.click(), true`);
     for (let k = 0; k < 50 && !page.stand.received.some((m) => m.type === 'file.open'); k += 1) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(page.stand.received.find((m) => m.type === 'file.open').path, doc);
-    await page.post({ type: 'file.stat', path: doc, state: 'missing' });
+    await page.post({ type: 'file.stat', results: [{ path: doc, state: 'missing' }] });
     await page.waitFor(`${chip}.textContent === 'notes.pdf: file no longer available'`, { what: 'the gone label' });
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {

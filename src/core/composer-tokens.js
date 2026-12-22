@@ -71,7 +71,7 @@ const SIZES = Object.freeze({
   'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',
   'cmp-sep-after': '5px',
-  'cmp-pop-mode': '420px',
+  'cmp-pop-mode': '300px',
   'cmp-pop-model': '405px',
   'cmp-pop-ttl': '340px',
   'cmp-row-height-tall': '44px',

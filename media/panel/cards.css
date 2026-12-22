@@ -87,6 +87,30 @@
   min-height: var(--familiar-crd-min-height);
 }
 
+/* The request itself scrolls inside the card, above the buttons. */
+.crd-scroll {
+  flex: 0 1 auto;
+  min-height: var(--familiar-crd-scroll-min);
+  overflow-y: auto;
+}
+
+.crd-scroll > * {
+  flex: none;
+}
+
+.crd-card > :not(.crd-scroll) {
+  flex: none;
+}
+
+.crd-scroll::-webkit-scrollbar {
+  width: var(--familiar-crd-scrollbar-width);
+}
+
+.crd-scroll::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-crd-scrollbar-radius);
+  background: var(--familiar-crd-scrollbar-thumb);
+}
+
 /* A card taller than the room it has scrolls in the list; its choices and buttons stay at the bottom of the view while the card is in it, so Allow, Deny and the rest are never out of reach. */
 .crd-card > .crd-options,
 .crd-card > .crd-actions {
@@ -97,6 +121,10 @@
 }
 
 .crd-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: var(--familiar-crd-region-max-height);
   box-sizing: border-box;
   padding: var(--familiar-crd-pad);
   border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
@@ -177,6 +205,12 @@
   text-overflow: ellipsis;
   font-size: var(--familiar-font-size);
   font-weight: 600;
+}
+
+.crd-folder {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .crd-meta {
@@ -568,4 +602,30 @@
   width: 0;
   height: 0;
   overflow: hidden;
+}
+
+/* The message "Send feedback" carries, shown before it is sent: the user's words as written, scrolling when long. */
+.crd-preview-message {
+  margin-top: var(--familiar-crd-gap);
+}
+
+.crd-preview-message > summary {
+  cursor: pointer;
+}
+
+.crd-message {
+  max-height: 12em;
+  overflow: auto;
+  margin: var(--familiar-crd-gap) 0 0;
+  padding: var(--familiar-crd-gap);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-input-border);
+  border-radius: var(--familiar-crd-chip-pad);
+  font-family: var(--familiar-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.crd-preview-message[hidden],
+.crd-hint[hidden] {
+  display: none;
 }

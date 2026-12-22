@@ -15,6 +15,7 @@ const { DigestIndex } = require('../core/digest-index');
 const text = require('../core/digest-text');
 const { wireRow } = require('../core/digest-wire');
 const { NOOP } = require('./lifecycle');
+const { E } = require('../core/transcript-index');
 
 const DEFAULT_MODE = 'send';
 const CLIENT_PREFIX = 'dg-';
@@ -36,6 +37,8 @@ class DigestState {
     this.open = false;
     /** Sends on their way: key -> `{ clientId, text, rev, msg, state: 'sending' | 'queued' | 'sent' | 'failed' }` (`rev` the revision the user clicked, `msg` the reply that carried it). */
     this.local = new Map();
+    /** Explanations asked for: key -> `{ clientId, text, from, at }` (`from` the transcript size at the click, `at` the entry of the prompt once it is there). */
+    this.asked = new Map();
     /** Seen on this client: `rev key`. */
     this.seen = new Set(seen.map((s) => `${s.rev} ${s.key}`));
     this.lastCounts = '';
@@ -77,6 +80,7 @@ class PanelDigest {
       .on('digest.answer', guarded((entry, msg) => this.answer(entry, msg)))
       .on('digest.undo', guarded((entry, msg) => this.undo(entry, msg)))
       .on('digest.other', guarded((entry, msg) => this.other(entry, msg)))
+      .on('digest.explain', guarded((entry, msg) => this.explain(entry, msg)))
       .on('digest.seen', guarded((entry, msg) => this.seen(entry, msg)))
       .on('digest.retry', guarded((entry, msg) => this.retry(entry, msg)));
     // The Decisions row of the Commands menu (a menu action named `digest`) opens the page's dialog, even when the footer chip is hidden.
@@ -151,6 +155,7 @@ class PanelDigest {
     if (dg.epoch !== session.epoch || this.rewound(session, dg)) {
       dg.index.reset();
       dg.local.clear();
+      dg.asked.clear();
       dg.epoch = session.epoch;
       dg.scanned = 0;
       dg.last = undefined;
@@ -158,7 +163,7 @@ class PanelDigest {
     dg.scanning = true;
     try {
       while (dg.scanned < session.size) {
-        const { entries, next } = await session.digestBatch(dg.scanned, dg.index.hasOpen());
+        const { entries, next } = await session.digestBatch(dg.scanned, dg.index.hasOpen() || dg.asked.size > 0);
         if (entry.disposed || entry.dg !== dg || session.epoch !== dg.epoch) return;
         for (const e of entries) {
           // One message that cannot be read yields nothing and the scan goes on: a hostile reply must not blind the digest for the rest of the session.
@@ -170,6 +175,7 @@ class PanelDigest {
         }
         if (entries.length) dg.last = { i: entries[entries.length - 1].i, id: entries[entries.length - 1].id };
         dg.scanned = next;
+        this.settleAsked(session, dg, entries);
         this.publish(entry);
         if (dg.scanned < session.size) await this.yieldTurn();
       }
@@ -177,6 +183,27 @@ class PanelDigest {
       // Whatever ended the scan, the page is not left reading forever.
       dg.scanning = false;
       this.publish(entry);
+    }
+  }
+
+  /**
+   * An explanation is no longer awaited once a reply stands after its prompt: the prompt is found among the prompts of `entries`, the reply
+   * is any later message of the agent (it need not hold a digest). O(asked x new entries).
+   */
+  settleAsked(session, dg, entries) {
+    for (const [key, asked] of dg.asked) {
+      if (asked.at === undefined) {
+        const prompt = entries.find((e) => e.kind === 'user' && e.i >= asked.from && e.text.trim() === asked.text);
+        if (prompt) asked.at = prompt.i;
+      }
+      if (asked.at === undefined) continue;
+      for (let i = asked.at + 1; i < session.size; i += 1) {
+        const { kind } = session.index.entries[i];
+        if (kind === E.ASSISTANT || kind === E.LARGE) {
+          dg.asked.delete(key);
+          break;
+        }
+      }
     }
   }
 
@@ -222,7 +249,7 @@ class PanelDigest {
 
   rowFor(entry, dg, row, ctx) {
     const local = dg.local.get(row.key);
-    return wireRow(row, local && local.rev === row.rev ? local : undefined, ctx);
+    return wireRow(row, local && local.rev === row.rev ? local : undefined, { ...ctx, asked: dg.asked.has(row.key) });
   }
 
   /** Tell the page what changed: the counts, the watched rows that differ from the last push, and every row while the dialog is open. */
@@ -330,36 +357,79 @@ class PanelDigest {
     await this.send(entry, dg, msg.key, value, rev);
   }
 
-  /** Send `value` for `key` through the composer's path: the bubble shows at once, the channel queues, refuses or delivers. */
-  async send(entry, dg, key, value, rev) {
-    const sessionId = entry.state.sessionId;
+  /** A new client id for a message the digest sends. */
+  nextClientId() {
     this.counter += 1;
-    const clientId = `${CLIENT_PREFIX}${this.counter}`;
-    dg.index.clearStale(key);
-    dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: 'sending' });
+    return `${CLIENT_PREFIX}${this.counter}`;
+  }
+
+  /**
+   * Send `value` through the composer's path: the bubble shows at once, the channel queues, refuses or delivers. Resolves to the channel's
+   * result, or undefined when the panel is gone. A refused send takes its bubble back and writes nothing into the box.
+   */
+  async deliver(entry, dg, value, clientId) {
     const composer = this.composer.state(entry);
     composer.pending.set(clientId, { text: value, state: 'sending' });
     this.panels.post(entry, panelProtocol.message('input.pending', { items: [...composer.pending].map(([id, p]) => ({ clientId: id, state: p.state, text: p.text })) }));
     this.publish(entry);
-    const sending = this.composer.input.send(sessionId, value, { clientId });
+    const sending = this.composer.input.send(entry.state.sessionId, value, { clientId });
     this.composer.track();
     const result = await sending;
-    if (entry.disposed || entry.dg !== dg) return;
+    if (entry.disposed || entry.dg !== dg) return undefined;
     if (result.status === 'refused' || result.status === 'noLive') {
-      // Nothing was written: the bubble goes and the text does not return to the box (it was never the user's draft).
       composer.pending.delete(clientId);
-      dg.local.delete(key);
       this.panels.post(entry, panelProtocol.message('input.dropped', { clientId }));
       this.composer.report(entry, undefined, result);
-    } else if (result.status === 'failed') {
-      dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: 'failed' });
-      this.composer.report(entry, undefined, result);
-    } else if (dg.local.has(key)) {
-      dg.local.set(key, { clientId, text: value, rev: rev.id, msg: rev.msg, state: result.status === 'queued' ? 'queued' : 'sent' });
-    }
+    } else if (result.status === 'failed') this.composer.report(entry, undefined, result);
+    return result;
+  }
+
+  /** What every send ends with: follow the delivery, refresh the footer and tell the page. */
+  sent(entry) {
     this.composer.track();
     this.composer.refresh(entry).catch(NOOP);
     this.publish(entry);
+  }
+
+  /** Send `value` for `key`: an answer to a question. */
+  async send(entry, dg, key, value, rev) {
+    const clientId = this.nextClientId();
+    dg.index.clearStale(key);
+    const local = { clientId, text: value, rev: rev.id, msg: rev.msg };
+    dg.local.set(key, { ...local, state: 'sending' });
+    const result = await this.deliver(entry, dg, value, clientId);
+    if (!result) return;
+    if (result.status === 'refused' || result.status === 'noLive') dg.local.delete(key);
+    else if (result.status === 'failed') dg.local.set(key, { ...local, state: 'failed' });
+    else if (dg.local.has(key)) dg.local.set(key, { ...local, state: result.status === 'queued' ? 'queued' : 'sent' });
+    this.sent(entry);
+  }
+
+  /**
+   * Explain: ask the agent to explain the item, as a message of the user's own. It marks nothing (not Seen, not answered, not undone). With
+   * the draft answer mode, or a session that takes no message now, the text goes into the composer instead. Single flight per key.
+   */
+  async explain(entry, msg) {
+    const dg = this.state(entry);
+    const found = dg.index.find(msg.key);
+    // Unlike an answer, an item that was answered or undone can still be explained; only another revision than the one read is refused.
+    if (!found || found.superseded || found.id !== msg.rev) {
+      this.publishNow(entry, dg);
+      if (found) this.composer.note(entry, 'digest.stale', 'info');
+      return;
+    }
+    const value = text.explainText(found.item);
+    if (!value || dg.asked.has(msg.key)) return;
+    if (this.answerMode() === 'draft' || !this.ctxOf(entry).ok) {
+      this.insert(entry, value);
+      return;
+    }
+    const clientId = this.nextClientId();
+    dg.asked.set(msg.key, { clientId, text: value, from: entry.tx && entry.tx.session ? entry.tx.session.size : 0, at: undefined });
+    const result = await this.deliver(entry, dg, value, clientId);
+    if (!result) return;
+    if (result.status === 'refused' || result.status === 'noLive' || result.status === 'failed') dg.asked.delete(msg.key);
+    this.sent(entry);
   }
 
   /** The channel's delivery states: Queued and Sent keep the row's state; Not sent shows Retry. The transcript, not this, turns a row Answered. */

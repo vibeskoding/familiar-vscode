@@ -343,9 +343,9 @@ test('320 px: no horizontal scroll, every target at least 24 px, long ids and la
     await state(page, [hostRow({ key: `q:${'A'.repeat(80)}`, kind: 'question', id: 'A'.repeat(80), text: 'B'.repeat(200), options: [{ label: 'C'.repeat(120), rec: false, safe: true }, { label: 'short', rec: false, safe: true }], sends: ['', ''], msg: ids[0], rev: `${ids[0]}.eeee` })]);
     await page.waitFor("document.querySelector('.dgs-card [data-act=opt]')", { what: 'the options' });
     const m = await evaluate(page, `(() => ({ detail: { doc: [document.documentElement.scrollWidth, document.documentElement.clientWidth], card: [document.querySelector('.dgs-card').scrollWidth, document.querySelector('.dgs-card').clientWidth], wide: [...document.querySelectorAll('.dgs-card *')].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className + ':' + n.scrollWidth + '/' + n.clientWidth).slice(0, 6) }, scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth, card: document.querySelector('.dgs-card').scrollWidth <= document.querySelector('.dgs-card').clientWidth + 1,
-      targets: [...document.querySelectorAll('.dgs-card button')].filter((b) => !b.hidden).map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) }))()`);
+      targets: [...document.querySelectorAll('.dgs-card button')].filter((b) => !b.hidden && !b.classList.contains('dgs-more')).map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) }))()`);
     assert.deepEqual([m.scroll, m.card], [true, true], JSON.stringify(m.detail));
-    // Every control, Show more among them, is a button of 24 px or more.
+    // Show more is part of the running text (WCAG 2.5.8 inline exception, owner's inline placement); every other control is 24 px or more.
     for (const [w, h] of m.targets) assert.ok(w >= 24 && h >= 24, `target ${w} x ${h}`);
   } finally {
     await done();

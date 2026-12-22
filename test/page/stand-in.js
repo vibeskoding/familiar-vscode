@@ -86,7 +86,7 @@ class StandIn {
     } else if (msg.type === 'transcript.file') {
       this.calls.files.push(await session.fileOf(msg.item, msg.row));
     } else if (msg.type === 'file.stat') {
-      await this.page.post(protocol.message('file.stat', { path: msg.path, state: this.states[msg.path] || 'exists' }));
+      await this.page.post(protocol.message('file.stat', { results: msg.paths.map((path) => ({ path, state: this.states[path] || 'exists' })) }));
     } else if (msg.type === 'transcript.open') {
       this.calls.opens.push(msg.item);
     } else if (this.chatHandlers[msg.type]) {

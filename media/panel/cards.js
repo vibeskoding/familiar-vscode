@@ -19,6 +19,9 @@
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
   const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
+  /** Unsent choices and notes kept across a page rebuild (a hidden tab drops its page); the oldest goes first. */
+  const MAX_DRAFTS = 20;
+  const FOCUSABLE = 'button, input, textarea, [tabindex]';
   const NOTICES = { bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
@@ -136,7 +139,7 @@
   }
 
   /** True while a large card's grants (Allow, Approve) must stay off: its full text was not opened yet. */
-  const locked = (card, key) => isObject(card.large) && card.large.locked === true && ['once', 'session', 'approve'].includes(key);
+  const locked = (card, key) => isObject(card.large) && card.large.locked === true && ['once', 'session', 'approve', 'auto'].includes(key);
 
   function rowsBlock(rows, more, cls) {
     const block = h('div', { cls, attrs: { tabindex: '0' } });
@@ -200,7 +203,11 @@
   function metaLine(card) {
     const meta = card.meta;
     if (!isObject(meta)) return [];
-    return [h('p', { cls: 'crd-meta' }, [h('span', { text: text(meta.folder) }), h('span', { cls: 'crd-added', text: text(meta.added) })])];
+    const folder = text(meta.folder);
+    // Cut from the middle, as the header does: the last name always shows, its parents give way.
+    const at = Math.max(folder.lastIndexOf('/'), folder.lastIndexOf('\\')) + 1;
+    const shown = h('span', { cls: 'crd-folder' }, [h('span', { cls: 'dir-parent', text: folder.slice(0, at) }), h('span', { cls: 'dir-name', text: folder.slice(at) })]);
+    return [h('p', { cls: 'crd-meta', attrs: { title: folder } }, [shown, h('span', { cls: 'crd-added', text: text(meta.added) })])];
   }
 
   function post1(type, card, extra) {
@@ -300,20 +307,56 @@
     return out;
   }
 
+  /** The message "Send feedback" carries, from the parts the host gave and the note as typed. Mirrors plan-review.js `feedbackMessage`. */
+  function feedbackPreview(review, note) {
+    const extra = note.trim();
+    if (!extra) return text(review.base);
+    return `${text(review.base) || text(review.header)}\n\n${text(review.noteHeader)}${extra}`;
+  }
+
+  /**
+   * A plan: review it, approve it with the CLI's own choices, or send feedback and keep planning. The comments are made in the review tab;
+   * the note is typed here or there, and the message is shown before it is sent.
+   */
   function planBody(card, node, busy) {
     const plan = isObject(card.plan) ? card.plan : {};
-    const note = h('textarea', { cls: 'crd-note', attrs: { rows: '2', maxlength: '2000', placeholder: t('card.note.placeholder'), 'aria-label': t('card.note.placeholder') } });
+    const review = isObject(card.review) ? card.review : {};
+    const count = Number.isInteger(review.count) ? review.count : 0;
+    const note = h('textarea', { cls: 'crd-note', attrs: { rows: '2', placeholder: t('card.plan.note'), 'aria-label': t('card.plan.note') } });
+    note.value = text(review.note);
     note.disabled = busy;
+    const message = h('pre', { cls: 'crd-message', attrs: { tabindex: '0' } });
+    const preview = h('details', { cls: 'crd-preview-message' }, [h('summary', { text: t('card.plan.preview') }), message]);
     const open = button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card));
     const approve = button(t('card.plan.approve'), 'crd-btn crd-primary', () => choose(card, node, 'approve'));
-    const revise = button(t('card.plan.revise'), 'crd-btn', () => choose(card, node, 'revise', { note: note.value }));
+    const auto = button(t('card.plan.auto'), 'crd-btn', () => choose(card, node, 'auto'));
+    const hasFeedback = () => count > 0 || note.value.trim() !== '';
+    const keep = () => post('plan.note', { id: card.id, note: note.value });
+    // The message is composed by the host from what it holds, so the note goes first.
+    const send = button(t('card.plan.revise'), 'crd-btn', () => {
+      if (!hasFeedback()) return choose(card, node, 'revise', { note: '' });
+      keep();
+      return choose(card, node, 'feedback');
+    });
+    const tooLong = h('p', { cls: 'crd-hint crd-large', text: t('card.plan.toolong') });
+    const sync = () => {
+      send.textContent = t(hasFeedback() ? 'card.plan.feedback' : 'card.plan.revise');
+      send.disabled = busy || review.tooLong === true;
+      preview.hidden = !hasFeedback();
+      message.textContent = feedbackPreview(review, note.value);
+      tooLong.hidden = review.tooLong !== true;
+    };
+    note.addEventListener('input', sync);
+    note.addEventListener('change', keep);
     approve.disabled = busy || locked(card, 'approve');
-    revise.disabled = busy;
+    auto.disabled = busy || locked(card, 'auto');
     node.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && event.target !== note && idle(node, busy)) choose(card, node, 'revise', { note: '' });
     });
+    sync();
     const largeNote = isObject(card.large) ? [h('p', { cls: 'crd-hint crd-large', text: `${text(card.large.text)}. ${t('card.large.title')}` })] : [];
-    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, note, h('div', { cls: 'crd-actions' }, [open, approve, revise]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
+    const counted = count ? [h('p', { cls: 'crd-meta crd-comment-count', text: t('card.plan.comments', { n: count }) })] : [];
+    return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, ...counted, note, preview, tooLong, h('div', { cls: 'crd-actions' }, [open, approve, auto, send]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
   }
 
   /**
@@ -338,6 +381,7 @@
     // With no Allow here, the terminal is the other way to answer.
     if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
+    if (card.kind === 'plan') out.push(h('p', { cls: 'crd-hint crd-nofeedback', text: t('card.plan.nofeedback') }), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
     node.addEventListener('keydown', (event) => {
       const deny = keys.find((key) => key !== 'once');
       if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);
@@ -362,11 +406,13 @@
     const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
-    node.append(header, ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
-    if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
-    node.append(...editActions(card), ...riskLine(card));
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
-    node.append(...body(card, node, busy));
+    const preview = isObject(card.preview) ? [rowsBlock(card.preview.rows, card.preview.more, 'crd-preview')] : [];
+    const parts = [...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card), ...preview, ...editActions(card), ...riskLine(card), ...body(card, node, busy)];
+    // What is read scrolls by itself; what is pressed (from the first row of buttons or the note on) stays below it, so neither covers the other.
+    const press = parts.findIndex((part) => /\bcrd-(options|actions|note)\b/.test(part.className));
+    const at = press < 0 ? parts.length : press;
+    node.append(header, h('div', { cls: 'crd-scroll' }, parts.slice(0, at)), ...parts.slice(at));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
       node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }
@@ -403,13 +449,78 @@
     return wrap;
   }
 
+  // ---------- the drafts: what the user chose or typed and did not send ----------
+
+  const stored = shared.api?.getState()?.cardDrafts;
+  /** By card id: `{ values, noteOpen }`, `values` in the document order of the card's inputs. */
+  const drafts = new Map(list(stored).filter((d) => Array.isArray(d) && typeof d[0] === 'string' && isObject(d[1])));
+
+  const isCheck = (control) => control.type === 'radio' || control.type === 'checkbox';
+  const fields = (node) => [...node.querySelectorAll('input, textarea')];
+
+  function keepDrafts() {
+    for (const id of drafts.keys()) {
+      if (drafts.size <= MAX_DRAFTS) break;
+      drafts.delete(id);
+    }
+    shared.remember?.({ cardDrafts: [...drafts] });
+  }
+
+  function saveDraft(node) {
+    const id = node.getAttribute('data-id');
+    const values = fields(node).map((control) => (isCheck(control) ? control.checked : control.value));
+    const note = node.querySelector('.crd-note-row');
+    drafts.delete(id);
+    if (values.some(Boolean)) drafts.set(id, { values, noteOpen: Boolean(note && !note.hidden) });
+    keepDrafts();
+  }
+
+  function restoreDraft(node, id) {
+    const draft = drafts.get(id);
+    if (!draft) return;
+    fields(node).forEach((control, i) => {
+      const value = list(draft.values)[i];
+      if (isCheck(control)) control.checked = value === true;
+      else control.value = text(value);
+    });
+    const note = node.querySelector('.crd-note-row');
+    if (note && draft.noteOpen === true) note.hidden = false;
+  }
+
+  function dropDraft(id) {
+    if (drafts.delete(id)) keepDrafts();
+  }
+
   // ---------- the list, the bar and the announcements ----------
 
+  /** Where the focus is inside `node` (undefined when it is elsewhere): its place among the focusable parts and the caret. */
+  function focusIn(node) {
+    const active = document.activeElement;
+    if (!node || !active || !node.contains(active)) return undefined;
+    return { index: [...node.querySelectorAll(FOCUSABLE)].indexOf(active), start: active.selectionStart, end: active.selectionEnd };
+  }
+
+  function focusBack(node, held) {
+    const target = node.querySelectorAll(FOCUSABLE)[held.index];
+    if (!target || target.disabled) {
+      node.tabIndex = -1;
+      node.focus({ preventScroll: true });
+      return;
+    }
+    target.focus({ preventScroll: true });
+    if (typeof held.start === 'number') target.setSelectionRange(held.start, held.end);
+  }
+
   function draw(entry) {
-    const node = OPEN_STATES.includes(entry.card.state) ? openCard(entry.card) : collapsed(entry);
+    const open = OPEN_STATES.includes(entry.card.state);
+    const held = focusIn(entry.node);
+    const node = open ? openCard(entry.card) : collapsed(entry);
+    if (open) restoreDraft(node, entry.card.id);
+    else dropDraft(entry.card.id);
     if (entry.node) entry.node.replaceWith(node);
     else el.list.append(node);
     entry.node = node;
+    if (held) focusBack(node, held);
     refresh();
   }
 
@@ -549,9 +660,12 @@
     apprBtn.setAttribute('aria-controls', 'approvals-pop');
   }
 
+  const popup = { isOpen: () => isOpen, close: () => closePop(false), contains: (node) => pop.contains(node) || apprBtn.contains(node) };
+
   function openPop() {
     if (!approvals) return;
     if (!pop) buildPop();
+    window.familiarPanel.opened(popup);
     isOpen = true;
     fillPop();
     pop.hidden = false;
@@ -594,6 +708,12 @@
     handlers[msg.type](msg);
   });
   el.review.addEventListener('click', review);
+  const onDraft = (event) => {
+    const node = event.target.closest('.crd-card');
+    if (node) saveDraft(node);
+  };
+  el.list.addEventListener('input', onDraft);
+  el.list.addEventListener('change', onDraft);
   el.list.addEventListener('scroll', refresh);
   window.addEventListener('resize', refresh);
 }());

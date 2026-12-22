@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { codeSizesFor, xHeightEm, BLOCK_RATIO, INLINE_X_SHARE } = require('../../src/webview/code-size');
+const { codeSizesFor, xHeightEm, INLINE_X_SHARE } = require('../../src/webview/code-size');
 
 /** A canvas whose fonts have the x-heights (in em) given by `table`, keyed by the family text; an unknown family keeps the previous font, as a real canvas does. */
 function canvasOf(table) {
@@ -26,11 +26,11 @@ test('xHeightEm: the ink height of x per em of the font; a list the canvas canno
   assert.equal(xHeightEm('mono', { getContext: () => null }), undefined);
 });
 
-test('codeSizesFor: inline code has 0.92 of the body x-height, in em; block code keeps the contract ratio to the size of equal x-height', () => {
+test('codeSizesFor: inline code has 0.92 of the body x-height, in em; block code follows the same rule in px of the body', () => {
   const sizes = codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'mono', canvas: CANVAS });
   assert.equal(sizes.inline, 0.87); // 0.92 x 0.52 / 0.55 = 0.8698
-  assert.equal(sizes.block, 12.5); // 14 x 0.52 / 0.55 = 13.236, step 13.25; x 12.25 / 13 = 12.49
-  assert.ok(Math.abs(BLOCK_RATIO - 12.25 / 13) < 1e-12);
+  assert.equal(sizes.block, 12.25); // 0.87 x 14 = 12.18, step 12.25
+  for (const codeFamily of ['mono', 'tiny mono', 'huge mono']) assert.ok(codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily, canvas: CANVAS }).block < 14, 'never as large as the body text');
 });
 
 test('codeSizesFor: inline code never passes 0.92em (small x-height) or drops under 0.7em (large one)', () => {

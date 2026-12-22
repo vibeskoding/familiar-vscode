@@ -245,9 +245,14 @@
   padding-top: var(--familiar-tx-user-pad);
 }
 
-/* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
-.tx-item.user + .tx-item.user,
+/* The 38 is the gap from a reply to a bubble. A sent message already holds the room of its row below its bubble, which is the whole gap to a
+   bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting bubbles are 10 apart. */
+.tx-item.user:not(.pending) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: var(--familiar-tx-note-gap);
+}
+
+.tx-item.user.pending + .tx-item.user {
   --familiar-tx-user-pad: var(--familiar-tx-user-gap);
 }
 
@@ -522,27 +527,43 @@
   opacity: 0;
 }
 
-/* The time of a bubble shows on hover in the gap above it, inside the message's own box, so it is never drawn over another block; it takes no
-   room, and the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
+/* Under its own bubble, right-aligned: Rewind and the time, in one row whose room the message always holds, so nothing moves when it shows and
+   it never touches the next block. The same place for every message; the reply's row is the same under a reply (actions left, time right). */
 .tx-item.user {
   position: relative;
+  padding-bottom: var(--familiar-tx-user-row);
 }
 
-.tx-item.user > .msg-time {
-  color: var(--familiar-ref-muted);
-  font-size: var(--familiar-tx-small-size);
+/* A waiting message has its delivery line there instead. */
+.tx-item.user.pending {
+  padding-bottom: 0;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   position: absolute;
   inset-inline-end: 0;
-  /* As tall as the room above the bubble, at most one line: digits have no descenders, so they fit the closest gap too. */
-  top: max(0px, var(--familiar-tx-user-pad) - var(--familiar-tx-time-line));
-  height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
-  line-height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
-  margin: 0;
-  pointer-events: none;
+  bottom: 0;
+  height: var(--familiar-tx-user-row);
 }
 
-.tx-item:hover > .msg-time,
-.tx-item:focus-within > .msg-time {
+.user-row .rewind {
+  height: var(--familiar-tx-user-row);
+}
+
+.user-row .msg-time {
+  margin: 0;
+  margin-inline-start: var(--familiar-tx-note-gap);
+  color: var(--familiar-ref-muted);
+  font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-user-row);
+}
+
+.tx-item:hover > .user-row > .msg-time,
+.bubble:focus-visible ~ .user-row > .msg-time,
+.rewind:focus-visible ~ .msg-time {
   opacity: 1;
 }
 
@@ -804,26 +825,30 @@
   line-height: var(--familiar-tx-code-line);
 }
 
-/* No fixed height, and capped at the column: a long path or URL wraps inside its own box instead of running past the column. An inline box
-   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip.
-   Not scoped to `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
+/* Inline code is text: it starts where the sentence reaches it, breaks anywhere it must and the punctuation after it stays with it. Each line it
+   covers carries its own faint fill (owner, 2026-12-23: the colour tells code apart, the box stays in the background; no border). Not scoped to
+   `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
 code.inline {
-  display: inline-block;
-  box-sizing: border-box;
-  max-width: 100%;
+  display: inline;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   margin-inline-start: var(--familiar-tx-chip-gap);
-  margin-block: var(--familiar-tx-chip-margin-block);
-  padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-inline-chip-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
+  padding-inline: var(--familiar-tx-inline-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-inline-code-bg);
+  background: color-mix(in srgb, currentColor 8%, transparent);
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
+  /* The chip adds no height to its line, whatever the ascent and descent of the editor's font. */
+  line-height: var(--familiar-tx-chip-line);
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
   font-weight: var(--familiar-tx-inline-code-weight);
-  line-height: var(--familiar-tx-chip-line);
-  vertical-align: baseline;
+}
+
+/* Chrome places the last fragment of a wrapped chip up to a pixel past the line box (its cloned padding): the line keeps that pixel free. */
+.md p,
+.md li {
+  padding-inline-end: var(--familiar-divider-width);
 }
 
 /* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */
@@ -867,21 +892,50 @@ figure.code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-/* The copy button of a code block shows on hover or focus (LC-044); where there is no hover it stays shown. */
-.code-copy {
-  opacity: 0;
+/* The header of a code block: the language or file name, then Copy, Wrap and Open in editor. It stays in view while a long block scrolls, under
+   the pinned prompt; the fill is laid over the panel fill so a translucent theme colour never lets the code show through. */
+.code-head {
+  position: sticky;
+  top: var(--familiar-pinned-h, 0px);
+  z-index: 1;
+  gap: var(--familiar-tx-chip-pad-x);
+  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
+  background: linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
 }
 
-figure.code:hover .code-copy,
-figure.code:focus-within .code-copy,
-.code-copy:focus-visible {
-  opacity: 1;
+.code-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@media (hover: none) {
-  .code-copy {
-    opacity: 1;
-  }
+.code-actions {
+  display: flex;
+  flex: none;
+}
+
+.code-wrap[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+}
+
+figure.code.wrap .code-body,
+figure.code.wrap .code-body code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+figure.code[data-long]:not(.open) .code-body {
+  max-height: calc(var(--familiar-tx-code-line) * var(--familiar-tx-code-collapse-lines));
+  overflow-y: hidden;
+}
+
+.code-more.link-button {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-block: 0;
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
 }
 
 .icon-button {
@@ -907,7 +961,14 @@ figure.code:focus-within .code-copy,
   display: inline-flex;
 }
 
+/* A code block's text is never bold, whatever a token class would ask. */
+.code-body code,
+.code-body code * {
+  font-weight: var(--familiar-tx-inline-code-weight);
+}
+
 .hljs-keyword,
+.hljs-template-tag,
 .hljs-selector-tag,
 .hljs-literal,
 .hljs-doctag,
@@ -925,6 +986,7 @@ figure.code:focus-within .code-copy,
 }
 
 .hljs-number,
+.hljs-char.escape_,
 .hljs-symbol,
 .hljs-bullet {
   color: var(--familiar-hl-number);
@@ -949,6 +1011,8 @@ figure.code:focus-within .code-copy,
 }
 
 .hljs-attr,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
 .hljs-property,
 .hljs-selector-class,
 .hljs-selector-id {
@@ -1166,19 +1230,8 @@ figure.code:focus-within .code-copy,
 
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
 
-.rewind::after {
-  /* A transparent bridge over the few pixels between the bubble and the icon, so the pointer crossing them keeps the hover. */
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: calc(-1 * var(--familiar-tx-rewind-bridge));
-  width: var(--familiar-tx-rewind-bridge);
-}
-
 .rewind {
-  position: absolute;
-  inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
-  top: var(--familiar-tx-rewind-top);
+  color: var(--familiar-ref-muted);
   opacity: 0;
   pointer-events: none;
 }
@@ -1186,7 +1239,7 @@ figure.code:focus-within .code-copy,
 /* Shown on hover of the message and for the keyboard (the bubble or the icon with :focus-visible, never :focus: a click leaves focus on the button
    and must not pin it); at rest it takes no clicks. */
 .tx-item:hover .rewind,
-.bubble:focus-visible .rewind,
+.bubble:focus-visible ~ .user-row > .rewind,
 .rewind:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -1299,7 +1352,8 @@ figure.code:focus-within .code-copy,
 }
 
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
-.mark[data-state="running"] {
+.mark[data-state="running"],
+.mark[data-state="waiting"] {
   width: var(--familiar-tx-group-ring);
   height: var(--familiar-tx-group-ring);
   margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
@@ -1307,7 +1361,8 @@ figure.code:focus-within .code-copy,
   background: none;
 }
 
-.dot[data-state="running"] {
+.dot[data-state="running"],
+.dot[data-state="waiting"] {
   background: var(--familiar-activity);
 }
 
@@ -1337,11 +1392,12 @@ figure.code:focus-within .code-copy,
   font-size: var(--familiar-tx-small-size);
 }
 
-.add {
+/* The figures `+2 −1`, spans: a diff row carries `add` and `del` too, and its text keeps the colour of code. */
+span.add {
   color: var(--familiar-added);
 }
 
-.del {
+span.del {
   color: var(--familiar-removed);
 }
 
@@ -1730,6 +1786,10 @@ figure.code:focus-within .code-copy,
   background: var(--familiar-diff-del);
 }
 
+.diff-row.add .mk {
+  color: var(--familiar-added);
+}
+
 .diff-row.del .mk {
   color: var(--familiar-diff-del-mark);
 }
@@ -1757,8 +1817,6 @@ figure.code:focus-within .code-copy,
 .diff-row code {
   min-width: 0;
   flex: 1 1 auto;
-  /* The host's own stylesheet gives `code` 1px of vertical padding, which made a row 18 px: a row is exactly one code line (FC-CODE-01). */
-  padding-block: 0;
   padding-inline: 0 var(--familiar-tx-block-pad-x);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1938,12 +1996,8 @@ figure.code:focus-within .code-copy,
 .working {
   display: flex;
   align-items: center;
-  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
-}
-
-/* The last reply's action row sits right above the line: the line keeps its own distance from the icons. */
-.tx-spacer:has(.actions-row.always) ~ .tx-tail .working {
-  padding-block-start: var(--familiar-tx-working-after-actions);
+  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
+  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
 }
 
 .working .verb {
@@ -2240,6 +2294,19 @@ button.shell-label:focus-visible {
   flex: none;
 }
 
+/* The feedback the user sent back with "Send feedback", as written, under the plan it answered. */
+.plan-feedback {
+  margin-top: var(--familiar-crd-gap);
+  padding-top: var(--familiar-crd-gap);
+  border-top: var(--familiar-divider-width) solid var(--familiar-divider);
+}
+
+.plan-feedback-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .plan-text {
   overflow-wrap: anywhere;
 }
@@ -2425,34 +2492,56 @@ button.shell-label:focus-visible {
   }
 }
 
-/* ----- file links: a path in the text shows a short form and opens the full one (file-links.js). The text keeps its colour (an inline code chip stays a
-   chip); the link shows on hover and focus. A path the host found missing is underlined faintly, dotted. ----- */
-.fpath {
-  cursor: pointer;
+/* ----- links: three looks that cannot be confused. Plain inline code is a chip in its own colour with no underline; a local path the host found
+   (file-links.js) is teal with a dotted underline; an internet address is blue with a solid underline and an arrow. A link opens only with the
+   modifier or the keyboard (link-gesture.js), so the pointer and the stronger underline show while the modifier is held. ----- */
+a.link[data-url],
+a.code-url,
+.fpath,
+.file-link {
+  -webkit-user-drag: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
-/* A path in prose is drawn in the link colour at rest, like a Markdown link and a tool row's file name; no underline at rest. A chip keeps the chip look. */
-span.fpath {
-  color: var(--familiar-link);
-}
-
-.fpath:hover {
-  text-decoration: underline;
+body a.link[data-url],
+body a.code-url[data-url] {
+  color: var(--familiar-url-ink);
+  cursor: auto;
+  text-decoration: underline solid;
   text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+/* The arrow of an address that leaves the editor; the empty alternative keeps it out of the accessible name, and generated text is never copied. */
+a.link[data-url]::after {
+  content: '\2197' / '';
+}
+
+.fpath[data-linked],
+code.inline.fpath[data-linked],
+.mention.fpath[data-linked],
+.file-link {
+  color: var(--familiar-path-ink);
+  cursor: auto;
+  text-decoration: underline dotted;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+body.link-mod a.link[data-url]:hover,
+body.link-mod a.code-url:hover,
+body.link-mod .fpath[data-linked]:hover,
+body.link-mod .file-link:hover {
+  cursor: pointer;
+  text-decoration-style: solid;
+  text-decoration-thickness: 2px;
+}
+
+body:not(.link-mod) .file-link:hover {
+  text-decoration-style: dotted;
 }
 
 .fpath:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
-}
-
-.fpath[data-state='missing'] {
-  text-decoration: underline dotted;
-  text-decoration-color: var(--familiar-muted);
-  text-underline-offset: var(--familiar-tx-underline-offset);
-}
-
-.fpath[data-state='missing']:hover {
-  text-decoration-style: solid;
 }
 
 /* The inline notice of a path that is gone, not created yet or refused: not a dialog, over the bottom of the list, dismissed by its button or Esc. */

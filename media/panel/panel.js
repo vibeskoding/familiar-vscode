@@ -23,6 +23,15 @@
     api.setState(state);
   }
 
+  /** What only the page holds (unsent text): the host's `init` and `state` messages replace the saved state, never these. */
+  const PAGE_KEYS = Object.freeze(['cardDrafts', 'sqDraft', 'queueDraft']);
+
+  function replaceState(next) {
+    const kept = PAGE_KEYS.filter((key) => state[key] !== undefined).map((key) => [key, state[key]]);
+    state = { ...next, ...Object.fromEntries(kept) };
+    api.setState(state);
+  }
+
   // The sprite holds the icons the page's markup uses; the others are data in the sprite's `data-spare` attribute and get their symbol the first time a script draws them.
   let spare;
   function ensureIcon(name) {
@@ -90,8 +99,41 @@
   window.addEventListener('resize', replace);
   window.addEventListener('familiar:layout', replace);
 
+  // ---------- popovers: one open at a time, closed when the attention moves on ----------
+
+  /** Every popover that has been open once: `{ isOpen(), close(), contains(target) }`; `contains` is true for the popover and the button that opened it. */
+  const popups = new Set();
+
+  /** Close the open popovers that do not contain `target` (all of them without one). Returns true when one was closed. O(popovers). */
+  function dismiss(target) {
+    let closed = false;
+    for (const popup of popups) {
+      if (!popup.isOpen() || (target && popup.contains(target))) continue;
+      popup.close();
+      closed = true;
+    }
+    return closed;
+  }
+
+  /** A popover says it is opening: the others close, and it is closed with them from now on. */
+  function opened(popup) {
+    popups.add(popup);
+    for (const other of popups) if (other !== popup && other.isOpen()) other.close();
+  }
+
+  const leftBehind = (event) => event.target instanceof Node && dismiss(event.target);
+  // Focus that moves elsewhere (the message box included), a press outside, a scroll of what lies around it, and typing elsewhere.
+  for (const type of ['focusin', 'pointerdown', 'wheel', 'touchmove', 'input']) document.addEventListener(type, leftBehind, { capture: true, passive: true });
+  // Esc outside the popover closes it and does nothing else (a running turn goes on); inside, the popover's own keys decide.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !(event.target instanceof Node) || !dismiss(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  window.addEventListener('blur', () => dismiss());
+
   // The transcript, the composer and the card scripts share this page's one VS Code api (it can be acquired only once).
-  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon, placePopover });
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember, ensureIcon, placePopover, opened });
 
   // The header and the dock float over the transcript; their measured heights are the transcript's paddings (--familiar-hdr-h, --familiar-cmp-h on the panel).
   // A ResizeObserver callback runs after layout and before paint, so a bar that grows or shrinks and the paddings that follow it land in one frame; the event
@@ -168,8 +210,7 @@
   const handlers = {
     init(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
       showTitle(state.title);
       showPane(state.bookmarksOpen === true);
       showDiff(msg.diff);
@@ -183,8 +224,7 @@
     // The host moved something the page keeps for a reload (a folder, a job id): save it, show nothing.
     state(msg) {
       if (!isObject(msg.state) || typeof msg.state.title !== 'string') return;
-      state = msg.state;
-      api.setState(state);
+      replaceState(msg.state);
     },
   };
 

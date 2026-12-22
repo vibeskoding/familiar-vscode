@@ -242,6 +242,10 @@ const COPY = Object.freeze({
   'tbl.showAll': 'Show all {n} rows',
   'tbl.showLess': 'Show fewer rows',
   'code.copy': 'Copy code',
+  'code.wrap': 'Wrap lines',
+  'code.open': 'Open in editor',
+  'code.more': 'Show more',
+  'code.less': 'Show less',
   'code.mermaid.showSource': 'Show source',
   'code.mermaid.showDiagram': 'Show diagram',
   'code.mermaid.expand': 'Open the diagram in a separate panel',
@@ -295,13 +299,42 @@ const COPY = Object.freeze({
   'tool.sum.startrun': 'Started {n} command(s)',
   'tool.sum.startagent': 'Started {n} agent(s)',
   'tool.running.n': '{n} running',
+  'tool.waiting.n': '{n} waiting',
+  'tool.sum.waiting': 'Waiting to run {n} call(s)',
   'tool.result.lines': '{n} lines',
   'tool.result.line1': '1 line',
   'tool.moreLines': '{n} more lines',
   'tool.openEditor': 'Show in editor',
   'tool.collapse': 'Collapse',
+  'pln.title': 'Plan review',
+  'pln.doc': 'Plan. Up and Down move between paragraphs, Enter comments on the one in focus.',
+  'pln.comment': 'Comment',
+  'pln.comment.on': 'Comment on the selected text',
+  'pln.comment.label': 'Your comment',
+  'pln.save': 'Save',
+  'pln.cancel': 'Cancel',
+  'pln.edit': 'Edit',
+  'pln.delete': 'Delete',
+  'pln.comments': 'Comments ({n})',
+  'pln.none': 'No comments yet. Select text in the plan, then choose Comment.',
+  'pln.show': 'Show in plan',
+  'pln.note': 'General note (optional)',
+  'pln.preview': 'Message to send',
+  'pln.toolong': 'This feedback is too large to send. Shorten or delete comments.',
+  'pln.send': 'Send feedback',
+  'pln.revise': 'Keep planning',
+  'pln.approve': 'Approve, ask before edits',
+  'pln.auto': 'Approve, use auto mode',
+  'pln.sending': 'Sending your answer',
+  'pln.waiting': 'The plan waits for your answer.',
+  'pln.route.waiting': 'Comments cannot be sent from this session here. Keep planning, or open the terminal to approve or to type your feedback.',
+  'pln.route.terminal': 'This plan waits in another terminal. Answer it there; comments cannot be sent from here.',
+  'pln.route.none': 'This plan is not waiting for an answer here.',
+  'pln.sent': 'Feedback sent',
+  'pln.open.terminal': 'Open terminal',
   'tool.plan.title': 'Plan',
-  'tool.plan.open': 'Open in editor',
+  'tool.plan.open': 'Review plan',
+  'tool.plan.feedback': 'Your feedback',
   'tool.plan.ok': 'Plan approved',
   'tool.plan.revise': 'Kept planning',
   'tool.plan.waiting': 'Waiting for your review',
@@ -363,8 +396,13 @@ const COPY = Object.freeze({
   'bm.saved': 'Saved to Bookmarks',
   'bm.removed': 'Bookmark removed',
   'bm.undo': 'Undo',
+  'code.openFailed': 'The code could not be opened in an editor',
   'link.refused': 'That link was not opened',
   'link.file.open': 'Open {path}',
+  'link.hint.ctrl': 'Ctrl+click to open',
+  'link.hint.cmd': 'Cmd+click to open',
+  'link.hint.alt': 'Alt+click to open',
+  'link.hint.option': 'Option+click to open',
   'link.file.missing': 'Not found: {path}',
   'link.file.gone': '{name}: file no longer available',
   'link.file.pending': 'Not created yet: {path}',
@@ -426,6 +464,9 @@ function previewCopy() {
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => keep(key)));
 }
 
+/** The strings of the plan review tab. */
+const planCopy = () => Object.fromEntries(Object.entries(COPY).filter(([key]) => ['pln.', 'tbl.', 'code.', 'render.', 'trn.copy'].some((p) => key.startsWith(p))));
+
 /** The zoom strings the image viewer and the preview panel share. */
 const IMAGE_VIEWER_SHARED = Object.freeze(['dgv.zoomIn', 'dgv.zoomOut', 'dgv.fit', 'dgv.actual', 'dgv.level']);
 
@@ -434,4 +475,4 @@ function imageViewerCopy() {
   return Object.fromEntries(Object.entries(COPY).filter(([key]) => IMAGE_VIEWER_SHARED.includes(key) || (key.startsWith('imv.') && key !== 'imv.title' && key !== 'imv.title.one')));
 }
 
-module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, imageViewerCopy };
+module.exports = { COPY, WEBVIEW_KEYS, WORKING_VERBS, copy, fill, webviewCopy, transcriptCopy, previewCopy, imageViewerCopy, planCopy };

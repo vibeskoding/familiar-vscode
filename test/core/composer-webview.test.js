@@ -108,6 +108,8 @@ function load({ stored, transcript = true } = {}) {
     getSelection: () => page.selection || { isCollapsed: true, toString: () => '' },
   };
   window.familiarPanel = Object.freeze({
+    // The registry of panel.js (one popover at a time, dismissal) is covered in the browser: test/page/dismiss.test.js.
+    opened: () => {},
     api: { getState: () => (state === undefined ? undefined : JSON.parse(JSON.stringify(state))), setState: () => {} }, protocol: V,
     post: (type, payload) => page.posted.push(JSON.parse(JSON.stringify({ ...payload, type }))), remember,
   });
@@ -529,10 +531,10 @@ test('the mode menu lists the modes of the session, marks the current one, and o
   live(t, { mode: 'acceptEdits', modeNext: 'plan' });
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
-  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['Ask first', 'Edit freely', 'Plan only', 'Auto']);
-  assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'true', 'false', 'true']);
-  assert.deepEqual(rows.map((r) => r.children[2].textContent), ['Asks before edits and most commands', 'Edits workspace files without asking', 'Describes the plan and waits for approval', 'A second check decides instead of asking you'], 'every row carries its one-line effect');
-  assert.equal(rows[0].title, 'One step at a time', 'the reason a row is off is its tooltip');
+  assert.deepEqual(rows.map((r) => r.children[1].textContent), ['Ask first', 'Edit freely', 'Plan only', 'Auto', 'Bypass']);
+  assert.deepEqual(rows.map((r) => r.attrs['aria-disabled']), ['true', 'false', 'false', 'true', 'true']);
+  assert.deepEqual(rows.map((r) => r.children[2].textContent), ['One step at a time', 'Edits files without asking', 'Plans first, then waits for you', 'One step at a time', 'Only in a session started with Bypass'], 'every row carries one line: its effect, or why it is off');
+  assert.ok(rows.every((r) => !r.title), 'nothing hides in a tooltip');
   rows[0].emit('click');
   rows[3].emit('click');
   assert.equal(t.posted('composer.mode').length, 0, 'a disabled row posts nothing');
@@ -580,7 +582,7 @@ test('after a Shift+Tab the footer says the mode is unknown, every row says to s
   t.el('mode').emit('click');
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.ok(rows.every((r) => r.attrs['aria-disabled'] === 'true'));
-  assert.equal(rows[0].title, 'A mode change is in progress');
+  assert.equal(rows[0].children[2].textContent, 'A mode change is in progress');
   rows[1].emit('click');
   assert.equal(t.posted('composer.mode').length, 0);
   t.host(SESSION({ mode: null, modePending: false, modeNext: null }));
@@ -1221,17 +1223,11 @@ test('quote: the box gets the quoted lines, one newline, the caret on the line b
   }
 });
 
-test('a click outside the popover closes it, a click inside does not; the add button asks the host for a file', () => {
+test('the add button asks the host for a file; dismissal of popovers is in test/page/dismiss.test.js', () => {
   const t = load();
   live(t);
   t.el('add').emit('click');
   assert.equal(t.posted('composer.attach').length, 1);
-  t.el('cmds').emit('click');
-  const inside = t.el('pop').children[0];
-  t.document.pointerdown.forEach((fn) => fn({ target: inside }));
-  assert.equal(t.el('pop').hidden, false);
-  t.document.pointerdown.forEach((fn) => fn({ target: {} }));
-  assert.equal(t.el('pop').hidden, true);
 });
 
 test('the script does nothing and throws nothing when the shared page object is missing', () => {
@@ -1462,16 +1458,19 @@ test('the command menu draws a switch for a switch row and one separator between
   assert.equal(t.el('pop').querySelectorAll('.cmp-switch').length, 3);
 });
 
-test('a mode row that cannot be picked names its reason to assistive technology, not only in a tooltip; the current mode needs none', () => {
+test('where the screen can be read every mode of the session is offered; a waiting session and a session without Bypass say why in the row', () => {
   const t = load();
-  live(t, { mode: 'acceptEdits', modeNext: 'plan' });
+  live(t, { mode: 'bypassPermissions', modes: ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'], modeNext: 'auto', modeAny: true });
   t.el('mode').emit('click');
-  const rows = t.el('pop').querySelectorAll('[role="option"]');
-  const why = (r) => r.attrs['aria-describedby'] && r.walk().find((n) => n.attrs.id === r.attrs['aria-describedby']);
-  assert.equal(why(rows[0]).textContent, 'One step at a time');
-  assert.equal(why(rows[0]).className, 'cmp-sr');
-  assert.equal(rows[1].attrs['aria-describedby'], undefined, 'the current mode');
-  assert.equal(rows[2].attrs['aria-describedby'], undefined, 'the next step');
+  const rows = () => t.el('pop').querySelectorAll('[role="option"]');
+  assert.deepEqual(rows().map((r) => r.attrs['aria-disabled']), ['false', 'false', 'false', 'false', 'false']);
+  assert.equal(rows()[2].children[2].textContent, 'Plans first; may still act without asking');
+  assert.deepEqual(rows().map((r) => r.attrs['aria-checked']), ['false', 'false', 'false', 'true', 'false']);
+  rows()[0].emit('click');
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'default', type: 'composer.mode' }]);
+  t.host(SESSION({ mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modeAny: true, waiting: true }));
+  t.el('mode').emit('click');
+  assert.deepEqual(rows().map((r) => r.children[2].textContent), ['Asks before edits and commands', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Answer the waiting prompt first', 'Only in a session started with Bypass']);
 });
 
 test('@ mentions: a folder with a trailing slash is named by its last segment, a lone slash and a bare name keep their text', () => {

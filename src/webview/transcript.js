@@ -13,6 +13,7 @@ const { mountSideQuestion } = require('./sidequestion');
 const { watchTables } = require('./table-fit');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
+const { createLinkGesture } = require('./link-gesture');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { mountSessionMenu } = require('./session-menu');
@@ -26,6 +27,8 @@ const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
+const { linkCode } = require('./code-links');
+const { createCodeBlocks } = require('./code-block');
 const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
@@ -70,7 +73,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
   // The task list is a header button with a popover under it (owner order 2026-12-22); the rows it leaves in the transcript are drawn by render.js.
-  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
+  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars), nodesOf: (text) => files.nodes(text) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let jumpTimer;
@@ -80,14 +83,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
   };
 
-  // Paths in the text: a link that shows its short form and opens the path as written (file-links.js).
-  const files = createFileLinks({ post, t, root });
+  // Every link opens with the modifier or the keyboard only (link-gesture.js); a path the host finds is a link that opens it as written (file-links.js).
   const filesAbort = new AbortController();
+  const gesture = createLinkGesture({ t });
+  gesture.listen(filesAbort.signal);
+  const files = createFileLinks({ post, t, root, hint: gesture.hint });
   files.listen(filesAbort.signal);
+  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller });
+  codeBlocks.listen(filesAbort.signal);
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -142,12 +149,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
-    colourer = createColourer({ assets, nonce });
+    colourer = createColourer({ assets, nonce, done: (piece, code) => { if (code.closest('figure.code')) linkCode(piece, files); } });
     formats = createRendererPage({
       t, post, assets, nonce,
       epoch: () => epoch,
       resized: () => list.schedule(),
       colour: (code, word) => colourer.colour(code, word),
+      restoreCode: (figure, key) => codeBlocks.restore(figure, key),
       copySource: (target) => {
         post('transcript.clip', { text: target.closest('figure').source || '' });
         flash(target, 'trn.copied');
@@ -159,7 +167,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
-      settle: fitBubble,
+      settle: settleItem,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -200,6 +208,45 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!many) bubble.classList.remove('expanded');
     const chev = bubble.querySelector('.bubble-chev');
     if (chev) chev.hidden = !many;
+  }
+
+  /** What the reader opened by a change of the drawn nodes alone is opened again on a fresh copy of the item, then its bubble is fitted. */
+  function settleItem(node) {
+    const index = Number(node.dataset.i);
+    if (ui.openBubbles.has(index)) showBubble(node.querySelector('.bubble'), true);
+    node.querySelectorAll('.table').forEach((table, n) => {
+      const button = table.querySelector('[data-act="table-more"]');
+      if (button && ui.openTables.has(`${index}:${n}`)) showRows(button, true);
+    });
+    fitBubble(node);
+  }
+
+  /** Open or close a long prompt. */
+  function showBubble(bubble, open) {
+    const chev = bubble && bubble.querySelector('.bubble-chev');
+    if (!chev) return;
+    bubble.classList.toggle('expanded', open);
+    chev.setAttribute('aria-expanded', String(open));
+    chev.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+  }
+
+  /** Show or hide the rows of a table past the first 50; they are kept as text until first asked for, so a huge table costs no DOM at rest. */
+  function showRows(button, open) {
+    const body = button.closest('.table').querySelector('tbody');
+    if (open && !body.querySelector('tr.extra') && button.dataset.more) {
+      const holder = document.createElement('tbody');
+      markup(holder, button.dataset.more);
+      body.append(...holder.children);
+    }
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: button.dataset.rows });
+    body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+  }
+
+  /** `set` holds `key` exactly when `open`. */
+  function keep(set, key, open) {
+    if (open) set.add(key);
+    else set.delete(key);
   }
 
   /**
@@ -593,7 +640,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
     for (const state of [ui, beforeFocus]) {
       if (!state) continue;
-      for (const name of ['openGroups', 'closedGroups', 'unfolded']) if (state[name]) refill(state[name], [...state[name]].map(moved));
+      for (const name of ['openGroups', 'closedGroups', 'unfolded', 'openBubbles', 'openTables']) if (state[name]) refill(state[name], [...state[name]].map(moved));
       refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
     }
   }
@@ -635,7 +682,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
-    'file.paths': (msg) => files.setPaths(msg),
+    'file.paths': (msg) => {
+      gesture.setMultiCursor(msg.multiCursor);
+      files.setPaths(msg);
+    },
     'file.stat': (msg) => files.onStat(msg),
     'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
@@ -652,6 +702,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (history === undefined) {
         ui.pics.clear();
         ui.unfolded.clear();
+        ui.openBubbles.clear();
+        ui.openTables.clear();
       } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
@@ -916,9 +968,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
-      const open = bubble.classList.toggle('expanded');
-      target.setAttribute('aria-expanded', String(open));
-      target.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+      const open = !bubble.classList.contains('expanded');
+      const index = itemOf(target);
+      list.holdAt(index);
+      keep(ui.openBubbles, index, open);
+      showBubble(bubble, open);
       list.schedule();
     },
     // The check shows only once the host says the text is on the clipboard (`transcript.copied`), never before.
@@ -966,6 +1020,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.askLarge(itemOf(target), rec, state.next);
     },
     'more-out': (target) => {
+      list.holdAt(itemOf(target));
       ui.unfolded.add(target.dataset.fold);
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
@@ -984,16 +1039,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
-      const body = target.closest('.table').querySelector('tbody');
-      // The rows past the first 50 are kept as text until asked for, so a huge table costs no DOM at rest.
-      if (open && !body.querySelector('tr.extra') && target.dataset.more) {
-        const holder = document.createElement('tbody');
-        markup(holder, target.dataset.more);
-        body.append(...holder.children);
-      }
-      target.setAttribute('aria-expanded', String(open));
-      target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
-      body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      const index = itemOf(target);
+      const at = [...target.closest('.tx-item').querySelectorAll('.table')].indexOf(target.closest('.table'));
+      list.holdAt(index);
+      keep(ui.openTables, `${index}:${at}`, open);
+      showRows(target, open);
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
@@ -1022,7 +1072,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   el.scroller.addEventListener('click', (event) => {
     // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
-    if (event.target.closest('.fpath')) return;
+    if (event.target.closest('.fpath[data-linked]')) return;
     const link = event.target.closest('a[data-url]');
     if (link) {
       event.preventDefault();
@@ -1045,7 +1095,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
-  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
+  // The row under a user bubble (Rewind, time) exists only once the pointer or focus reached the message (DOM budget); a bubble is a tab stop, Rewind follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
     if (!bubble || bubble.closest('.pending')) return;

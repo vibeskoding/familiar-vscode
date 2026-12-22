@@ -257,6 +257,7 @@ class TranscriptIndex {
     this.outputs = new Map();
     /** Records that write the task list (the calls and the results that name a created task), in file order; `todoVersion` rises with each. */
     this.todoRecs = [];
+    this.planRecs = [];
     this.todoVersion = (this.todoVersion || 0) + 1;
     this.taskNotes = new Map();
     this.taskLaunch = new Map();
@@ -389,6 +390,7 @@ class TranscriptIndex {
       this.todoRecs.push(at);
       this.todoVersion += 1;
     }
+    if (c.tool && c.tool.name === 'ExitPlanMode') this.planRecs.push(at);
     if (view) this.noteTasks(at, c.kind, view);
     if (c.uuid === undefined) {
       if (c.kind !== K.SKIP) this.anchor(at);

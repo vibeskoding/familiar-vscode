@@ -89,10 +89,10 @@ describe('Chat panel: compaction', needs('e2', 'e3', 'e4'), () => {
     assert.equal(after.compactingRow, 0, 'the row ends with the boundary');
   });
 
-  it('at low usage the header context figure opens the context popover, and its Compact now sends /compact', async () => {
+  it('at low usage the context ring opens the context popover, and its Compact now sends /compact', async () => {
     await open(lowUsage);
-    await page.wait('the header figure', (d) => d.getElementById('hdr-ctx') && !d.getElementById('hdr-ctx').hidden);
-    await page.click('#hdr-ctx');
+    await page.wait('the context ring', (d) => d.getElementById('cmp-ring') && !d.getElementById('cmp-ring').hidden);
+    await page.click('#cmp-ring');
     await page.wait('the popover', (d) => d.querySelector('#cmp-pop:not([hidden]) .cmp-pop-button'));
     await page.click('#cmp-pop .cmp-pop-button');
     await waitFor('/compact at the fake attach', () => compactFrames().length === 1, { timeoutMs: SEND_BOUND_MS });

@@ -1,0 +1,108 @@
+'use strict';
+// What the host does with every row of the composer's `/` menu (owner, 2026-12-23: nothing in it may silently do nothing). The page half
+// is test/page/slash-menu.test.js. Fake editor and input channel; no terminal, no CLI, no real ~/.claude.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { waitFor } = require('./harness');
+const { cleanup } = require('../core/helpers');
+const { setup, sid, DOCS } = require('./panel-fixture');
+const menu = require('../../src/core/composer-menu');
+
+test.after(cleanup);
+
+/** Rows that type a command into the session. */
+const COMMANDS = { rewind: '/rewind', compact: '/compact', fast: '/fast', mcp: '/mcp', plugins: '/plugin', hooks: '/hooks', instr: '/memory', memory: '/memory', styles: '/output-style', perms: '/permissions', sandbox: '/sandbox', usage: '/usage', status: '/status' };
+
+function makeInput(result = { status: 'sent' }) {
+  const sent = [];
+  const row = { jobId: 'aa000001', cwd: DOCS, state: 'done', row: { id: 'aa000001', kind: 'background', pid: 7, state: 'done', sessionId: sid(1), cwd: DOCS } };
+  return {
+    available: true, sent, result, tracking: false,
+    agentRow: async () => row, records: async () => [], commands: async () => undefined, poll: async () => undefined,
+    send: async (sessionId, text) => { sent.push(text); return result; },
+    reveal: async () => 'shown', rewind: async () => 'shown',
+  };
+}
+
+async function open(input) {
+  const t = setup({ input });
+  const panel = await t.open(1);
+  await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+  return { t, panel };
+}
+
+const notes = (panel) => panel.got('composer.notice').map((m) => m.text);
+const run = (panel, id) => panel.send({ v: 1, type: 'composer.command', id });
+
+for (const [id, command] of Object.entries(COMMANDS)) {
+  test(`row ${id} types ${command}`, async () => {
+    const input = makeInput();
+    const { t, panel } = await open(input);
+    try {
+      run(panel, id);
+      await waitFor(() => input.sent.includes(command), command);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
+test('a command queued behind a turn, or not confirmed by the session, is said, never silent', async () => {
+  for (const [result, text] of [[{ status: 'queued' }, /^\/usage is queued until this turn ends/], [{ status: 'failed' }, /^\/usage was not confirmed by the session/], [{ status: 'noLive' }, /./]]) {
+    const { t, panel } = await open(makeInput(result));
+    try {
+      run(panel, 'usage');
+      await waitFor(() => notes(panel).length > 0, `a note for ${result.status}`);
+      assert.match(notes(panel)[0], text);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
+
+test('a terminal step names the command whose screen it shows', async () => {
+  const { t, panel } = await open(makeInput());
+  try {
+    t.panels.composer.onStep(sid(1), 'shown', '/mcp');
+    await waitFor(() => notes(panel).length > 0, 'the note');
+    assert.equal(notes(panel)[0], '/mcp opens a screen only the terminal shows. Close it there with Esc to come back');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('export asks how, clear asks first, help and report open a page, terminal and settings open', async () => {
+  const input = makeInput();
+  const { t, panel } = await open(input);
+  try {
+    run(panel, 'export');
+    await waitFor(() => t.fake.state.quickPicks.length === 1, 'the export question');
+    run(panel, 'clear');
+    await waitFor(() => t.fake.state.messages.length > 0, 'the clear question');
+    run(panel, 'help');
+    run(panel, 'report');
+    await waitFor(() => t.fake.state.opened.length === 2, 'two pages');
+    run(panel, 'extSettings');
+    await waitFor(() => t.fake.state.executed.some((c) => c[0] === 'workbench.action.openSettings'), 'the settings');
+    assert.deepEqual(input.sent, [], 'nothing was typed: clear waits for its answer');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the fallback switch says its new state', async () => {
+  const { t, panel } = await open(makeInput());
+  try {
+    run(panel, 'fallback');
+    await waitFor(() => notes(panel).length > 0, 'the note');
+    assert.equal(notes(panel)[0], 'Switching models on flagged messages is off');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('every row of the table is covered here or acts in the page', () => {
+  const page = ['attach', 'mention', 'shell', 'bookmarks', 'model', 'effort', 'slash', 'focus', 'signin'];
+  const host = ['export', 'clear', 'agents', 'digest', 'btw', 'workflows', 'fallback', 'terminal', 'extSettings', 'help', 'report'];
+  assert.deepEqual(Object.values(menu.ROWS).flat().map((r) => r.id).sort(), [...page, ...host, ...Object.keys(COMMANDS)].sort());
+});

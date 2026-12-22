@@ -92,19 +92,19 @@ test('readBranch: HEAD is read up to 4 KiB only (a huge file is not loaded)', as
 
 test('readState: a normal repository is not linked; a linked worktree is; a submodule-style .git file is not a linked worktree; a detached HEAD is shown with the short sha', async () => {
   const root = repo('ref: refs/heads/main\n');
-  assert.deepEqual(await readState(root), { branch: { name: 'main', detached: false }, linked: false });
+  assert.deepEqual(await readState(root), { branch: { name: 'main', detached: false } });
   const gitDir = path.join(root, '.git', 'worktrees', 'ui');
   fs.mkdirSync(gitDir, { recursive: true });
   fs.writeFileSync(path.join(gitDir, 'HEAD'), `${SHA}\n`);
   const wt = tempDir('test-git-wt-');
   fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${gitDir}\n`);
-  assert.deepEqual(await readState(wt), { branch: { name: '0123456', detached: true }, linked: true });
+  assert.deepEqual(await readState(wt), { branch: { name: '0123456', detached: true }, tree: path.basename(wt) });
   const module = path.join(root, '.git', 'modules', 'lib');
   fs.mkdirSync(module, { recursive: true });
   fs.writeFileSync(path.join(module, 'HEAD'), 'ref: refs/heads/dev\n');
   const sub = tempDir('test-git-sub-');
   fs.writeFileSync(path.join(sub, '.git'), `gitdir: ${module}\n`);
-  assert.deepEqual(await readState(sub), { branch: { name: 'dev', detached: false }, linked: false });
+  assert.deepEqual(await readState(sub), { branch: { name: 'dev', detached: false } });
   const none = tempDir('test-git-none2-');
   assert.equal(await readState(none, { stat: (f) => (f.startsWith(none) ? fs.promises.stat(f) : Promise.reject(new Error('hidden'))) }), undefined);
 });

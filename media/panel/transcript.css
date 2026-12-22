@@ -843,33 +843,43 @@ figure.code:focus-within .code-copy,
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-.table-actions:not(:has([data-act="table-more"])) {
+/* The copy button is a small icon button inside the box, top right on the header row (the header row is 28 high, the button one action pitch):
+   it takes no room, so it never reaches the paragraph below. It shows on hover or focus within, and stays shown where there is no hover. */
+.table-copy {
   position: absolute;
-  inset-inline-end: 0;
-  top: 100%;
-  z-index: 1;
-  background: var(--familiar-bg);
-}
-
-.table-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--familiar-tx-bubble-pad-x);
-  padding-top: var(--familiar-tx-chip-pad-x);
-  font-size: var(--familiar-tx-small-size);
+  top: var(--familiar-tx-table-copy-inset);
+  inset-inline-end: var(--familiar-tx-table-copy-inset);
+  background: var(--familiar-table-fill);
   opacity: 0;
 }
 
-.table:hover .table-actions,
-.table:focus-within .table-actions,
-.table-actions:has([aria-expanded]) {
+.table-copy:hover {
+  background: var(--familiar-hover);
+}
+
+.table:hover .table-copy,
+.table:focus-within .table-copy,
+.table-copy:focus-visible {
   opacity: 1;
 }
 
-.table-copy {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--familiar-tx-chip-pad-x);
+@media (hover: none) {
+  .table-copy {
+    opacity: 1;
+  }
+}
+
+/* "Show all rows" stays in the flow under the table. */
+.table-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+/* A short hyphenated or slashed word (an id such as Q-D1) never breaks at its hyphen; the renderer marks only words of 24 characters or fewer. */
+.nb {
+  white-space: nowrap;
 }
 
 /* ----- response actions (LC-048) ----- */

@@ -170,7 +170,7 @@ test('a table carries its whole Markdown source for Copy as Markdown, escaped in
   const html = render('| a | b |\n|:-:|--:|\n| "1" | <x> |\n');
   assert.match(html, /data-md="\| a \| b \|\n\|:-:\|--:\|\n\| &quot;1&quot; \| &lt;x&gt; \|"/);
   assert.match(html, /<th class="align-center">a<\/th><th class="align-right">b<\/th>/);
-  assert.match(html, /<span>Copy as Markdown<\/span>/);
+  assert.match(html, /<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="Copy as Markdown" title="Copy as Markdown">/);
 });
 
 test('ordinary Markdown still works: lists, nested lists, emphasis, quotes, headings, task items as text', () => {

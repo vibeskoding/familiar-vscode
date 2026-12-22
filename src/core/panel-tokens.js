@@ -97,6 +97,8 @@ const SIZES = Object.freeze({
   'tx-block-radius-lg': '6px',
   'tx-table-radius': '7px',
   'tx-code-radius': '8px',
+  // Copy button of a table: its gap to the box's top and right edge, so one action pitch (25) sits centred on the 28 high header row.
+  'tx-table-copy-inset': '1.5px',
   'tx-cell-pad-y': '4px',
   'tx-cell-chip-pad-x': '4px',
   'tx-cell-pad-x': '10.6px',

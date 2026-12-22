@@ -12,8 +12,13 @@ Checked 2026-12-23. Constraints: MIT distribution, offline, the panel's policy u
 | Own renderer to SVG | MIT (ours) | 26 KB, 10 KB gzipped | no script, request or HTML; shown as an image | chosen |
 
 The cost of the choice: it is not draw.io's renderer. Cloud-vendor and other stencil icons show as a coloured box with the icon's name;
-rich text inside a label shows as plain text; edge routing is simpler than the editor's. A `.drawio.svg` shown as a picture (the `svg`
-format) keeps draw.io's exact rendering.
+rich text inside a label shows as plain text; edge routing is simpler than the editor's. A one-page `.drawio.svg` or `.drawio.png`
+shown as a picture keeps draw.io's exact rendering; one with several pages is redrawn with a page picker.
+
+Crash guards, not size limits (security review, 2026-12-23): coordinates and sizes are held at 1,000,000; hatch fills past a
+per-scene budget are drawn solid; a compressed page or PNG chunk past 32 MB or 5 s, or past 400,000 elements, shows the source.
+A drawing that would add more than 24 million characters to what the file holds (paths, label lines, cells), or take over 5 s to
+draw, shows the source; a picture used many times is written once.
 
 ## Excalidraw: roughjs and perfect-freehand
 

@@ -342,6 +342,11 @@ class Transcripts {
     return earlier && earlier.abs && earlier.abs !== now.abs ? [now, earlier] : [now];
   }
 
+  /** The user's own folders for this panel: a link or a path on a network share is followed only inside one of them. */
+  trustedOf(entry, { cwd, home, fallback }) {
+    return [entry.state.cwd, cwd, home, fallback];
+  }
+
   /** Tell the page the folder its paths are shown against: when the page is ready and again when the folder changes. */
   sendPaths(entry) {
     if (entry.disposed || !entry.ready) return;
@@ -366,7 +371,7 @@ class Transcripts {
     let found = { state: 'missing' };
     for (const target of this.targetsOf(written, place, entry)) {
       if (!target.abs) continue;
-      found = await this.stats.get(target.abs, target.abs);
+      found = await this.stats.get(target.abs, target.abs, this.trustedOf(entry, place));
       if (found.state !== 'missing') break;
     }
     return { path: written, state: found.state, ...(found.real ? { real: found.real } : {}) };
@@ -386,9 +391,10 @@ class Transcripts {
       return;
     }
     // Looked up afresh (not from the cache): the answer decides what opens.
-    let found = await inspect(target.abs);
+    const trusted = this.trustedOf(entry, place);
+    let found = await inspect(target.abs, trusted);
     if (found.state === 'missing' && targets[1]) {
-      const earlier = await inspect(targets[1].abs);
+      const earlier = await inspect(targets[1].abs, trusted);
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;

@@ -35,7 +35,7 @@ const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
-const { mayReach } = require('../core/file-target');
+const { realpathNoShare } = require('../core/safe-path');
 const { PanelChat } = require('./panel-chat');
 const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
@@ -323,7 +323,8 @@ class ChatPanels {
         const before = folderOf(entry);
         // A folder that is gone (a removed worktree) is not where the session works: the job's folder stands.
         // The folder comes from the transcript (a `cd` the model ran): a network one is not even looked at unless the user's own folder holds it.
-        entry.current = mayReach(newest.cwd, [entry.state.cwd, os.homedir()]) && await host.isDirectory(newest.cwd) ? newest.cwd : undefined;
+        const reached = await realpathNoShare(newest.cwd, [entry.state.cwd, os.homedir()]).catch(() => undefined);
+        entry.current = reached && await host.isDirectory(reached) ? newest.cwd : undefined;
         if (entry.disposed || entry.state.sessionId !== sessionId) continue;
         if (folderOf(entry) !== before) this.folderChanged(entry);
       } while (entry.folderAgain);

@@ -12,9 +12,11 @@
 // Where none of this works, `snippetOf` gives the tool's own `old_string` and `new_string`, and the caller says so in the title.
 // Line endings are read as `\n` on both sides (the tool strings, `Write` content and the disk text), so a CRLF file matches.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const ids = require('./ids');
-const { mayReach } = require('./file-target');
+const { realpathNoShare } = require('./safe-path');
+const { isNetworkPath } = require('./path-scan');
 const { linesOf: linesOfText } = require('./diffsnip');
 
 /**
@@ -368,11 +370,13 @@ async function loadOps(planned, group) {
  * is read whole), or not inside `roots` after realpath, so a link cannot lead out of them.
  */
 async function readInside(file, roots, { maxBytes = MAX_STATE_CHARS } = {}) {
-  // A file a tool call names can be a network share: nothing may touch it unless a folder of the session is on that share.
-  if (!mayReach(file, roots)) return undefined;
+  // A file a tool call names, or a link in the session's folder, can lead to a network share: it is touched only when the session's own folder
+  // (the first root), the home, or a root written as a share holds it.
+  const trusted = [roots[0], os.homedir(), ...roots.filter(isNetworkPath)];
   try {
-    const real = await fs.promises.realpath(file);
-    const realRoots = await Promise.all(roots.map((r) => fs.promises.realpath(r).catch(() => undefined)));
+    const real = await realpathNoShare(file, trusted);
+    if (!real) return undefined;
+    const realRoots = await Promise.all(roots.map((r) => realpathNoShare(r, trusted).catch(() => undefined)));
     if (!realRoots.some((r) => r !== undefined && ids.isInside(real, r))) return undefined;
     const st = await fs.promises.stat(real);
     if (!st.isFile() || st.size > maxBytes) return undefined;

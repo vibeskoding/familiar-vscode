@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { MANIFEST } = require('./fake-vscode');
+const { MANIFEST, REPO } = require('./fake-vscode');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { waitFor } = require('./harness');
 const { holds } = require('./when');
@@ -367,8 +367,38 @@ test('a session with a tab in the Familiar panel is marked in its tooltip and sc
     assert.match(after.tooltip.value, /Familiar panel:\*\* open(&nbsp;| )in(&nbsp;| )this(&nbsp;| )window/);
     assert.match(after.accessibilityInformation.label, /open in Familiar panel/);
     assert.deepEqual([after.iconPath.id, after.iconPath.color.id], [before.iconPath.id, before.iconPath.color.id], 'the state bullet does not change');
+    assert.doesNotMatch(before.description, /\bFamiliar\b/);
+    assert.match(after.description, /\bFamiliar$/, 'the row says so in a word, not by colour');
+    const panel = t.run.fake.state.panels[0];
+    assert.equal(panel.iconPath.light.fsPath, path.join(REPO, 'media', 'chat-panel-light.svg'), 'the tab carries the Familiar mark');
+    assert.equal(panel.iconPath.dark.fsPath, path.join(REPO, 'media', 'chat-panel-dark.svg'));
     t.run.fake.state.panels[0].dispose();
     await waitFor(async () => !/Familiar panel/.test((await find()).tooltip.value), 'the mark gone after the tab closed');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a project folder that holds a session with a tab in the Familiar panel shows the Familiar mark; the other folders keep the folder icon', async () => {
+  const t = offWindow();
+  try {
+    t.write(NESTED, sid(7));
+    t.write(FOLDER, sid(6));
+    await t.command('familiar.refresh');
+    const rows = () => itemsOf(t.view('projects'));
+    await waitFor(async () => (await rows()).some((i) => i.session.sessionId === sid(7)), 'the row in Projects');
+    const folders = async () => {
+      const found = [];
+      const walk = async (nodes) => { for (const n of nodes) { if (/^projects\.folder/.test(n.contextValue || '')) found.push(n); if (typeof n.children === 'function') await walk(await n.children()); } };
+      await walk(await t.view('projects').options.treeDataProvider.getChildren());
+      return found;
+    };
+    assert.equal((await folders()).every((f) => f.iconPath.id === 'folder'), true, 'no tab yet: the plain folder');
+    await click(t, (await rows()).find((i) => i.session.sessionId === sid(7)));
+    await waitFor(async () => (await folders()).some((f) => f.iconPath.light), 'the mark after the tab opened');
+    const marked = (await folders()).find((f) => f.iconPath.light);
+    assert.equal(marked.iconPath.light.fsPath, path.join(REPO, 'media', 'chat-panel-light.svg'));
+    assert.equal(marked.iconPath.dark.fsPath, path.join(REPO, 'media', 'chat-panel-dark.svg'));
   } finally {
     t.cleanup();
   }

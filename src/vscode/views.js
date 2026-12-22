@@ -32,6 +32,9 @@ const STATE_COLOURED = new Set(['background', 'archived']);
  */
 const stateWordOf = (session) => model.stateWord(session) || (model.stateOf(session) === 'stopped' ? 'stopped' : '');
 
+/** The word that marks a row whose session has a tab in Familiar's panel (the state colour icon stays; a word, so colour is not alone). */
+const FAMILIAR_TAG = 'Familiar';
+
 /**
  * One session row; `section` decides its context menu. `subpath` (the folder below its group's root) leads the description,
  * `root` is that group's root (a drop on the row means the group the user sees). A needs-input or failed session says so in
@@ -45,7 +48,7 @@ class SessionItem extends vscode.TreeItem {
     // Two running jobs can share a conversation: a background row's id carries its job id, so ids stay unique in the tree.
     this.id = `${section}:${model.keyOf(session)}${session.kind === 'background' && session.id ? `:${session.id}` : ''}`;
     this.groupRoot = root;
-    this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' ')].filter(Boolean).join(' ');
+    this.description = [subpath, [stateWordOf(session), model.describe(session)].filter(Boolean).join(' '), familiar ? FAMILIAR_TAG : ''].filter(Boolean).join(' ');
     this.accessibilityInformation = { label: model.accessibleLabel(session, { folders, subpath, familiar }), role: 'treeitem' };
     this.tooltip = tooltips.session(session, { extra: [...windowRow(session, section), ...(familiar ? [['Familiar panel', 'open in this window']] : [])] });
     this.iconPath = new vscode.ThemeIcon(look.icon, new vscode.ThemeColor(look.color));
@@ -491,6 +494,11 @@ class ProjectsProvider extends BaseProvider {
     return drain(this.childrenGen(node));
   }
 
+  /** Familiar's mark for a folder that holds a session with a tab in Familiar's panel, else the plain folder. */
+  folderIcon(sessions) {
+    return this.data.chatPanelIcon && sessions.some((s) => this.inFamiliar(s)) ? this.data.chatPanelIcon : new vscode.ThemeIcon('folder');
+  }
+
   folderItem(node) {
     // A plain codicon, not the file-icon theme (resourceUri), so folder and session rows share one indent.
     const key = grouping.rootKey(node.path);
@@ -500,7 +508,7 @@ class ProjectsProvider extends BaseProvider {
     const sessions = allSessions(node);
     const running = sessions.some((s) => model.isRunningJob(s)) ? '.running' : '';
     const item = new NodeItem(this.nodeId(`folder:${node.path}`), label, countText(model.countSessions(node)), () => this.childrenGen(node),
-      `projects.folder${alias ? '.aliased' : ''}${running}`, new vscode.ThemeIcon('folder'), this.expandedOr());
+      `projects.folder${alias ? '.aliased' : ''}${running}`, this.folderIcon(sessions), this.expandedOr());
     const states = model.stateCounts(sessions);
     item.tooltip = tooltips.folder({ label, path: node.path, states });
     item.accessibilityInformation = { label: folderGroupLabel({ label, workspace: this.data.folders.some((f) => model.sameFolder(f, node.path)), inside: model.isInside(node.path, this.data.folders), count: model.countSessions(node), states, path: text.cleanDisplay(node.path) }), role: 'treeitem' };

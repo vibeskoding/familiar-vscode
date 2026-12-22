@@ -245,9 +245,14 @@
   padding-top: var(--familiar-tx-user-pad);
 }
 
-/* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
-.tx-item.user + .tx-item.user,
+/* The 38 is the gap from a reply to a bubble. A sent message already holds the room of its row below its bubble, which is the whole gap to a
+   bubble that follows it (the next one, or the first waiting one: the tail is a sibling of the rows). Waiting bubbles are 10 apart. */
+.tx-item.user:not(.pending) + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: var(--familiar-tx-note-gap);
+}
+
+.tx-item.user.pending + .tx-item.user {
   --familiar-tx-user-pad: var(--familiar-tx-user-gap);
 }
 
@@ -522,27 +527,43 @@
   opacity: 0;
 }
 
-/* The time of a bubble shows on hover in the gap above it, inside the message's own box, so it is never drawn over another block; it takes no
-   room, and the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
+/* Under its own bubble, right-aligned: Rewind and the time, in one row whose room the message always holds, so nothing moves when it shows and
+   it never touches the next block. The same place for every message; the reply's row is the same under a reply (actions left, time right). */
 .tx-item.user {
   position: relative;
+  padding-bottom: var(--familiar-tx-user-row);
 }
 
-.tx-item.user > .msg-time {
-  color: var(--familiar-ref-muted);
-  font-size: var(--familiar-tx-small-size);
+/* A waiting message has its delivery line there instead. */
+.tx-item.user.pending {
+  padding-bottom: 0;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   position: absolute;
   inset-inline-end: 0;
-  /* As tall as the room above the bubble, at most one line: digits have no descenders, so they fit the closest gap too. */
-  top: max(0px, var(--familiar-tx-user-pad) - var(--familiar-tx-time-line));
-  height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
-  line-height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
-  margin: 0;
-  pointer-events: none;
+  bottom: 0;
+  height: var(--familiar-tx-user-row);
 }
 
-.tx-item:hover > .msg-time,
-.tx-item:focus-within > .msg-time {
+.user-row .rewind {
+  height: var(--familiar-tx-user-row);
+}
+
+.user-row .msg-time {
+  margin: 0;
+  margin-inline-start: var(--familiar-tx-note-gap);
+  color: var(--familiar-ref-muted);
+  font-size: var(--familiar-tx-small-size);
+  line-height: var(--familiar-tx-user-row);
+}
+
+.tx-item:hover > .user-row > .msg-time,
+.bubble:focus-visible ~ .user-row > .msg-time,
+.rewind:focus-visible ~ .msg-time {
   opacity: 1;
 }
 
@@ -1209,19 +1230,8 @@ figure.code[data-long]:not(.open) .code-body {
 
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
 
-.rewind::after {
-  /* A transparent bridge over the few pixels between the bubble and the icon, so the pointer crossing them keeps the hover. */
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: calc(-1 * var(--familiar-tx-rewind-bridge));
-  width: var(--familiar-tx-rewind-bridge);
-}
-
 .rewind {
-  position: absolute;
-  inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
-  top: var(--familiar-tx-rewind-top);
+  color: var(--familiar-ref-muted);
   opacity: 0;
   pointer-events: none;
 }
@@ -1229,7 +1239,7 @@ figure.code[data-long]:not(.open) .code-body {
 /* Shown on hover of the message and for the keyboard (the bubble or the icon with :focus-visible, never :focus: a click leaves focus on the button
    and must not pin it); at rest it takes no clicks. */
 .tx-item:hover .rewind,
-.bubble:focus-visible .rewind,
+.bubble:focus-visible ~ .user-row > .rewind,
 .rewind:focus-visible {
   opacity: 1;
   pointer-events: auto;
@@ -1342,7 +1352,8 @@ figure.code[data-long]:not(.open) .code-body {
 }
 
 /* A running group leads with a hollow ring in the activity role (LC-140); it wins over the warning mark of a blocked call (LC-204). */
-.mark[data-state="running"] {
+.mark[data-state="running"],
+.mark[data-state="waiting"] {
   width: var(--familiar-tx-group-ring);
   height: var(--familiar-tx-group-ring);
   margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-ring) / 2);
@@ -1350,7 +1361,8 @@ figure.code[data-long]:not(.open) .code-body {
   background: none;
 }
 
-.dot[data-state="running"] {
+.dot[data-state="running"],
+.dot[data-state="waiting"] {
   background: var(--familiar-activity);
 }
 
@@ -1380,11 +1392,12 @@ figure.code[data-long]:not(.open) .code-body {
   font-size: var(--familiar-tx-small-size);
 }
 
-.add {
+/* The figures `+2 −1`, spans: a diff row carries `add` and `del` too, and its text keeps the colour of code. */
+span.add {
   color: var(--familiar-added);
 }
 
-.del {
+span.del {
   color: var(--familiar-removed);
 }
 
@@ -1773,6 +1786,10 @@ figure.code[data-long]:not(.open) .code-body {
   background: var(--familiar-diff-del);
 }
 
+.diff-row.add .mk {
+  color: var(--familiar-added);
+}
+
 .diff-row.del .mk {
   color: var(--familiar-diff-del-mark);
 }
@@ -1800,8 +1817,6 @@ figure.code[data-long]:not(.open) .code-body {
 .diff-row code {
   min-width: 0;
   flex: 1 1 auto;
-  /* The host's own stylesheet gives `code` 1px of vertical padding, which made a row 18 px: a row is exactly one code line (FC-CODE-01). */
-  padding-block: 0;
   padding-inline: 0 var(--familiar-tx-block-pad-x);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1981,12 +1996,8 @@ figure.code[data-long]:not(.open) .code-body {
 .working {
   display: flex;
   align-items: center;
-  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
-}
-
-/* The last reply's action row sits right above the line: the line keeps its own distance from the icons. */
-.tx-spacer:has(.actions-row.always) ~ .tx-tail .working {
-  padding-block-start: var(--familiar-tx-working-after-actions);
+  /* The same room above as between other blocks, whatever stands there (a bubble, a reply, its icons, a tool group, nothing). */
+  padding-block: var(--familiar-tx-block-gap) var(--familiar-tx-working-gap);
 }
 
 .working .verb {

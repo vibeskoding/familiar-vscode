@@ -42,10 +42,6 @@ const SIZES = Object.freeze({
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
-  // The context window text before the header buttons (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
-  'header-ctx-size': '12px',
-  'header-ctx-gap': '8px',
-  'header-ctx-gap-after': '6px',
   // The session folder and its git tags in the header (owner, 2026-12-22): the folder 14 px like the title it replaces; the tags 12 px, as high as the pill, 6 apart, the
   // branch tag at most 40 % of the header, the folder cut before the tags give way.
   'header-gtag-size': '12px',
@@ -54,6 +50,11 @@ const SIZES = Object.freeze({
   'header-gtag-radius': '5px',
   'header-gtag-lead': '8px',
   'header-gtag-max': '40cqw',
+  // The faint tint and edge of a header tag from its own glyph colour; the header when every button is shown on a phone-narrow panel.
+  'header-tag-tint': '10%',
+  'header-tag-edge': '30%',
+  'header-tight-margin': '8px',
+  'header-tight-button': '26px',
   'header-dir-min': '48px',
   'header-button-size': '28px',
   // The widest the Report Issue dialog gets (ours).
@@ -226,15 +227,11 @@ const SIZES = Object.freeze({
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
   'tx-time-gap': '9px',
-  'tx-time-line': '16px',
+  // The row under a user bubble (Rewind, time): a 16 px glyph and 2 px of room each side, its room always reserved (owner, 2026-12-23).
+  'tx-user-row': '20px',
   // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
   'tx-action-end-extra': '3.5px',
-  'tx-rewind-start': '28.5px',
-  'tx-rewind-top': '6.5px',
-  // The transparent strip that joins the rewind icon to its bubble, so the hover is not lost between them.
-  'tx-rewind-bridge': '6px',
-  // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
-  // shares the column of the rewind icon, under it.
+  // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text.
   'tx-thumb-w': '25px',
   'tx-thumb-h': '18px',
   'tx-chip-row-height': '23px',
@@ -253,8 +250,6 @@ const SIZES = Object.freeze({
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
-  'tx-working-lead': '3px',
-  'tx-working-after-actions': '12px',
   'tx-working-elapsed-slot': '8ch',
   'tx-working-dot': '4px',
   'tx-working-dot-dim': '0.5',
@@ -339,6 +334,18 @@ const COLOURS = Object.freeze({
   'pill-border': 'var(--vscode-editorWidget-border)',
   // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
   'header-divider': 'var(--vscode-panel-border)',
+  // Header glyph colours (owner, 2026-12-23: not bland): one per kind, from the theme's chart colours; no blue (the needs-input dot's colour). A pull
+  // request's colour follows its status, which also has a glyph of its own.
+  'tag-dir': 'var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground))',
+  'tag-worktree': 'var(--vscode-charts-orange, var(--vscode-editorWarning-foreground))',
+  'tag-branch': 'var(--vscode-charts-purple, var(--vscode-symbolIcon-methodForeground))',
+  'tag-pr-open': 'var(--vscode-charts-green, var(--vscode-gitDecoration-addedResourceForeground))',
+  'tag-pr-draft': 'var(--vscode-descriptionForeground)',
+  'tag-pr-review': 'var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground))',
+  'tag-pr-approved': 'var(--vscode-charts-green, var(--vscode-gitDecoration-addedResourceForeground))',
+  'tag-pr-changes': 'var(--vscode-charts-red, var(--vscode-errorForeground))',
+  'tag-pr-merged': 'var(--vscode-charts-purple, var(--vscode-symbolIcon-methodForeground))',
+  'tag-pr-closed': 'var(--vscode-charts-red, var(--vscode-errorForeground))',
   // The session folder in the title's place (OD-12, spec-diff3): #D6D6D6 in 2026 Dark.
   'header-dir': 'var(--vscode-foreground)',
   'header-pill-border': 'var(--vscode-editorWidget-border)',

@@ -90,14 +90,14 @@ test('while the agent works Rewind to here says "Stop the turn first" and does n
   try {
     await reachAll(page);
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.rewind')].map((b) => [b.getAttribute('aria-disabled'), b.title])"), [['true', 'Stop the turn first'], ['true', 'Stop the turn first'], ['true', 'Stop the turn first']]);
-    await q(page, "document.querySelector('.bubble .rewind').click(), true");
+    await q(page, "document.querySelector('.rewind').click(), true");
     await stand.idle();
     assert.equal(stand.received.filter((m) => m.type === 'transcript.rewind').length, 0);
     await page.post({ type: 'transcript.working', working: null, live: true });
     await page.frames();
-    assert.equal(await q(page, "document.querySelector('.bubble .rewind').hasAttribute('aria-disabled')"), false);
-    assert.equal(await q(page, "document.querySelector('.bubble .rewind').title"), 'Rewind to here');
-    await q(page, "document.querySelector('.bubble .rewind').click(), true");
+    assert.equal(await q(page, "document.querySelector('.rewind').hasAttribute('aria-disabled')"), false);
+    assert.equal(await q(page, "document.querySelector('.rewind').title"), 'Rewind to here');
+    await q(page, "document.querySelector('.rewind').click(), true");
     await stand.idle();
     assert.equal(stand.received.filter((m) => m.type === 'transcript.rewind').length, 1);
   } finally {
@@ -134,9 +134,9 @@ test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 fr
     assert.equal(Math.round(bubble.right - glyph.right), 18);
     assert.equal(Math.round((bubble.bottom - (glyph.top + glyph.bottom) / 2) * 2) / 2, 17.5, 'centred on the second line');
     await reachAll(page);
-    assert.equal(await q(page, "document.querySelector('.tx-item.user > .msg-time') !== null"), true, 'the time is built when the bubble is reached');
-    assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).fontSize"), '12px');
-    assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).color"), 'rgb(152, 152, 153)');
+    assert.equal(await q(page, "document.querySelector('.user-row .msg-time') !== null"), true, 'the time is built when the bubble is reached');
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.user-row .msg-time')).fontSize"), '12px');
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.user-row .msg-time')).color"), 'rgb(152, 152, 153)');
   } finally {
     await done();
   }
@@ -152,20 +152,21 @@ function oneBubble() {
   return t;
 }
 
-test('one Rewind icon: nothing built at rest, hidden and inert until hover, 16 left of the bubble and 19 below its top, no second button, and the bubble does not move', { skip }, async () => {
+test('one Rewind icon: nothing built at rest, hidden and inert until hover, under the bubble at its right edge beside the time, no second button, and the bubble does not move', { skip }, async () => {
   const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
   try {
     const icon = "getComputedStyle(document.querySelector('.rewind'))";
     const before = [await box(page, '.bubble'), await box(page, '.bubble-text')];
-    assert.equal(await q(page, "document.querySelectorAll('.rewind, .tx-item.user > .msg-time').length"), 0, 'nothing is built at rest');
+    assert.equal(await q(page, "document.querySelectorAll('.rewind, .user-row .msg-time').length"), 0, 'nothing is built at rest');
     assert.match(await q(page, "document.querySelector('.bubble').getAttribute('aria-description')"), /^Sent at /, 'a screen reader still gets the time');
     await mouse(page, 'mouseMoved', before[0].left + 40, before[0].top + 10);
     await page.waitFor("document.querySelector('.rewind')", { what: 'the icon built on hover' });
     await page.waitFor(`${icon}.opacity === '1'`, { what: 'the icon on hover' });
     assert.equal(await q(page, `${icon}.pointerEvents`), 'auto');
     const rewind = await box(page, '.rewind');
-    assert.equal(Math.round(before[0].left - (rewind.left + rewind.right) / 2), 16);
-    assert.equal(Math.round((rewind.top + rewind.bottom) / 2 - before[0].top), 19);
+    const when = await box(page, '.user-row .msg-time');
+    assert.ok(rewind.top >= before[0].bottom, 'under the bubble');
+    assert.ok(Math.abs(when.right - before[0].right) <= 1 && rewind.right <= when.left, 'the time ends on the bubble edge, Rewind before it');
     assert.equal(await q(page, "document.querySelectorAll('.bubble button, .tx-item.user button').length"), 1, 'one button: no Edit, no column');
     assert.equal(await q(page, "document.querySelectorAll('.msg-act, .msg-acts, .edit').length"), 0);
     assert.deepEqual([await box(page, '.bubble'), await box(page, '.bubble-text')], before, 'the bubble and its text did not move');

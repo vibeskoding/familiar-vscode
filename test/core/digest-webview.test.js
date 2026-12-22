@@ -26,7 +26,7 @@ test('the digest rules of agents.css and composer.css use only tokens that exist
   assert.ok(!/\b\d+(\.\d+)?px\b/.test(digestCss(read('media', 'panel', 'agents.css'))), 'no literal length in the dialog rules');
 });
 
-test('every digest. key the page asks for exists, reaches the transcript page and names no trademark; the header button is right of the approvals shield and the footer chip is gone', () => {
+test('every digest. key the page asks for exists, reaches the transcript page and names no trademark; the header button is left of the bookmark and the footer chip is gone', () => {
   const sources = ['digest.js', 'digest-row.js'].map((f) => read('src', 'webview', f)).join('\n');
   const messages = /^digest\.(open|answer|other|undo\.(arm|cancel|send)|seen|retry|counts|items|show)$/;
   const asked = new Set([...sources.matchAll(/'(digest\.[a-z.]+)'/g)].map((m) => m[1]).filter((key) => !messages.test(key)));
@@ -38,7 +38,7 @@ test('every digest. key the page asks for exists, reaches the transcript page an
   assert.match(page, /id="decisions"[^>]*hidden/);
   assert.match(page, /id="decisions"[^>]*aria-haspopup="dialog"/);
   assert.doesNotMatch(composerHtml((key) => copy.copy(key)), /cmp-digest/, 'the footer chip is gone');
-  assert.ok(page.indexOf('id="approvals"') < page.indexOf('id="decisions"') && page.indexOf('id="decisions"') < page.indexOf('class="actions"'), 'decisions sits right of the approvals shield');
+  assert.ok(page.indexOf('id="decisions"') < page.indexOf('id="bookmark"') && page.indexOf('id="history"') < page.indexOf('id="approvals"'), 'decisions is left of the bookmark; approvals sits after history');
 });
 
 test('the digest page files never set markup from a string and never build a sent text', () => {

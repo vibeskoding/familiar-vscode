@@ -94,7 +94,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -167,7 +167,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
-      settle: fitBubble,
+      settle: settleItem,
       want: (from, to) => post('transcript.want', { epoch, from, to }),
       onScroll: (scroll) => {
         remember({ scroll });
@@ -208,6 +208,45 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!many) bubble.classList.remove('expanded');
     const chev = bubble.querySelector('.bubble-chev');
     if (chev) chev.hidden = !many;
+  }
+
+  /** What the reader opened by a change of the drawn nodes alone is opened again on a fresh copy of the item, then its bubble is fitted. */
+  function settleItem(node) {
+    const index = Number(node.dataset.i);
+    if (ui.openBubbles.has(index)) showBubble(node.querySelector('.bubble'), true);
+    node.querySelectorAll('.table').forEach((table, n) => {
+      const button = table.querySelector('[data-act="table-more"]');
+      if (button && ui.openTables.has(`${index}:${n}`)) showRows(button, true);
+    });
+    fitBubble(node);
+  }
+
+  /** Open or close a long prompt. */
+  function showBubble(bubble, open) {
+    const chev = bubble && bubble.querySelector('.bubble-chev');
+    if (!chev) return;
+    bubble.classList.toggle('expanded', open);
+    chev.setAttribute('aria-expanded', String(open));
+    chev.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+  }
+
+  /** Show or hide the rows of a table past the first 50; they are kept as text until first asked for, so a huge table costs no DOM at rest. */
+  function showRows(button, open) {
+    const body = button.closest('.table').querySelector('tbody');
+    if (open && !body.querySelector('tr.extra') && button.dataset.more) {
+      const holder = document.createElement('tbody');
+      markup(holder, button.dataset.more);
+      body.append(...holder.children);
+    }
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: button.dataset.rows });
+    body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+  }
+
+  /** `set` holds `key` exactly when `open`. */
+  function keep(set, key, open) {
+    if (open) set.add(key);
+    else set.delete(key);
   }
 
   /**
@@ -601,7 +640,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
     for (const state of [ui, beforeFocus]) {
       if (!state) continue;
-      for (const name of ['openGroups', 'closedGroups', 'unfolded']) if (state[name]) refill(state[name], [...state[name]].map(moved));
+      for (const name of ['openGroups', 'closedGroups', 'unfolded', 'openBubbles', 'openTables']) if (state[name]) refill(state[name], [...state[name]].map(moved));
       refill(state.openRows, [...state.openRows].map(([key, value]) => [moved(key), value]));
     }
   }
@@ -663,6 +702,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (history === undefined) {
         ui.pics.clear();
         ui.unfolded.clear();
+        ui.openBubbles.clear();
+        ui.openTables.clear();
       } else shiftItemState(history);
       ui.more.clear();
       ui.large.clear();
@@ -927,9 +968,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     bubble: (target) => {
       const bubble = target.closest('.bubble');
-      const open = bubble.classList.toggle('expanded');
-      target.setAttribute('aria-expanded', String(open));
-      target.setAttribute('aria-label', t(open ? 'trn.collapseMsg' : 'trn.expandMsg'));
+      const open = !bubble.classList.contains('expanded');
+      const index = itemOf(target);
+      list.holdAt(index);
+      keep(ui.openBubbles, index, open);
+      showBubble(bubble, open);
       list.schedule();
     },
     // The check shows only once the host says the text is on the clipboard (`transcript.copied`), never before.
@@ -977,6 +1020,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.askLarge(itemOf(target), rec, state.next);
     },
     'more-out': (target) => {
+      list.holdAt(itemOf(target));
       ui.unfolded.add(target.dataset.fold);
       target.previousElementSibling.classList.remove('clipped');
       target.remove();
@@ -995,16 +1039,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
-      const body = target.closest('.table').querySelector('tbody');
-      // The rows past the first 50 are kept as text until asked for, so a huge table costs no DOM at rest.
-      if (open && !body.querySelector('tr.extra') && target.dataset.more) {
-        const holder = document.createElement('tbody');
-        markup(holder, target.dataset.more);
-        body.append(...holder.children);
-      }
-      target.setAttribute('aria-expanded', String(open));
-      target.textContent = t(open ? 'tbl.showLess' : 'tbl.showAll', { n: target.dataset.rows });
-      body.querySelectorAll('tr.extra').forEach((row) => { row.hidden = !open; });
+      const index = itemOf(target);
+      const at = [...target.closest('.tx-item').querySelectorAll('.table')].indexOf(target.closest('.table'));
+      list.holdAt(index);
+      keep(ui.openTables, `${index}:${at}`, open);
+      showRows(target, open);
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
@@ -1056,7 +1095,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
-  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
+  // The row under a user bubble (Rewind, time) exists only once the pointer or focus reached the message (DOM budget); a bubble is a tab stop, Rewind follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
     if (!bubble || bubble.closest('.pending')) return;

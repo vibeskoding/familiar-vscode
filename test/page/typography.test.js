@@ -356,19 +356,19 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   }
 });
 
-test('LC-038, 036: the bubble to the next reply is 5 to 10; the time under a bubble takes no room and shows on hover', { skip }, async () => {
+test('LC-038, 036: the bubble to the next reply holds the row of the message; the time there is hidden at rest and shows on hover', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(`(() => {
       const bubble = document.querySelector('.tx-item.user .bubble').getBoundingClientRect();
       const reply = document.querySelector('.tx-item.reply .md > p').getBoundingClientRect();
       document.querySelector('.tx-item.user .bubble').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-      const time = document.querySelector('.tx-item.user > .msg-time');
+      const time = document.querySelector('.user-row .msg-time');
       const s = getComputedStyle(time);
-      return { gap: reply.top - bubble.bottom, position: s.position, opacity: s.opacity };
+      return { gap: reply.top - bubble.bottom, opacity: s.opacity };
     })()`);
-    assert.ok(m.gap >= 5 && m.gap <= 10 + TOLERANCE, `bubble to reply: ${m.gap}`);
-    assert.equal(m.position, 'absolute');
+    // The row (20 px, then the reply's own 10) replaces the 5 to 10 of LC-036 (owner, 2026-12-23): a time never sits against its neighbour's block.
+    assert.ok(m.gap >= 30 && m.gap <= 30 + TOLERANCE, `bubble to reply: ${m.gap}`);
     assert.equal(m.opacity, '0');
   } finally {
     await page.close();

@@ -252,18 +252,18 @@ test('keyboard: Tab reaches the icons in the hidden row and shows it; Enter and 
   }
 });
 
-test('the Rewind icon is joined to its bubble: the pointer in the few pixels between them keeps the icon', { skip }, async () => {
+test('the pointer between a bubble and its row keeps the Rewind icon', { skip }, async () => {
   const { page, done } = await open();
   try {
     const bubble = await rect(page, "document.querySelector('.tx-item.user .bubble')");
     await mouse(page, bubble.left + 10, bubble.top + 10);
     await page.waitFor("document.querySelector('.rewind') && getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the icon built and shown' });
     const icon = await rect(page, "document.querySelector('.rewind')");
-    const x = icon.right + 1;
-    const y = icon.top + icon.height / 2;
+    const x = icon.left + icon.width / 2;
+    const y = (bubble.bottom + icon.top) / 2;
     await mouse(page, x, y);
     await sleep(LINGER_PAST_MS);
-    assert.equal(await page.evaluate(`!!document.elementFromPoint(${x}, ${y}).closest('.rewind')`), true, 'the bridge belongs to the icon');
+    assert.equal(await page.evaluate(`!!document.elementFromPoint(${x}, ${y}).closest('.tx-item.user')`), true, 'the gap belongs to the message');
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.rewind')).opacity"), '1');
   } finally {
     await done();

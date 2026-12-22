@@ -262,7 +262,6 @@ textarea {
    request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It takes no room until the host names its state, so the add-folder button sits on the 30 pitch to the bookmark meanwhile. */
 [id="approvals"] {
   position: relative;
-  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
 }
 
 [id="approvals"][data-state="unknown"] {
@@ -1002,34 +1001,13 @@ textarea {
   background: var(--familiar-scrollbar-thumb);
 }
 
-/* The context window as text in the header (owner, 2026-12-22): "861k/1M 86%", muted, tabular figures, the warning tone from 80 % and the danger tone from 95 %
-   like the ring. It is the first header item to drop: below 480 px the context ring in the composer is the only place it shows. The title truncates before the buttons. */
-.ctx {
-  flex: none;
+/* VS Code puts `code { padding: 1px 3px; border-radius: 4px; background; color }` in every webview. Only the inline chip of prose (`code.inline`)
+   is a chip here: command lines, diff rows and card titles are flat. */
+code {
   padding: 0;
-  border: 0;
+  border-radius: 0;
   background: transparent;
-  font-family: inherit;
-  cursor: pointer;
-  margin-inline: var(--familiar-header-ctx-gap) var(--familiar-header-ctx-gap-after);
-  color: var(--familiar-muted);
-  font-size: var(--familiar-header-ctx-size);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.ctx[data-tone="warning"] {
-  color: var(--familiar-cmp-warning);
-}
-
-.ctx[data-tone="danger"] {
-  color: var(--familiar-cmp-danger);
-}
-
-@media (max-width: 480px) {
-  .ctx {
-    display: none;
-  }
+  color: inherit;
 }
 
 /* Session menu (the three dots, last of the header actions): the History popover's look, anchored to the right edge under the title row. */
@@ -1192,14 +1170,6 @@ textarea {
   outline: none;
 }
 
-/* Drop order at narrow widths (owner, 2026-12-22): the context text first (480 px and below), then the diff pill (400 px and below); the title truncates before any
-   button moves, and the todo button and the vendor buttons never drop. All of the optional buttons together leave the title almost no room at 320 px. */
-@media (max-width: 400px) {
-  .pill {
-    display: none;
-  }
-}
-
 /* The title is not drawn (owner, 2026-12-22: the tab shows the session name). The heading stays in the page for assistive technology and for the host's readers, and takes
    the room the folder and its tags leave, so the buttons stay anchored to the right. */
 .title {
@@ -1302,7 +1272,8 @@ button.gtag:hover {
 
 #gt-branch {
   flex: 0 1 auto;
-  min-width: 0;
+  /* Never narrower than its glyph: below that the header takes its narrow steps. */
+  min-width: calc(var(--familiar-header-gtag-size) + 2 * var(--familiar-header-gtag-pad) + 2 * var(--familiar-divider-width));
   max-width: var(--familiar-header-gtag-max);
 }
 
@@ -1312,21 +1283,125 @@ button.gtag:hover {
   text-overflow: ellipsis;
 }
 
-.gtag[data-state="MERGED"] .icon {
-  color: var(--familiar-cmp-activity);
+/* Each tag's glyph has its own colour, and the tag a faint tint and edge of it; the words keep the muted text colour, so their contrast does not depend on the tint. */
+#gt-wt {
+  --tag: var(--familiar-tag-worktree);
 }
 
-.gtag[data-state="DRAFT"] {
+#gt-branch {
+  --tag: var(--familiar-tag-branch);
+}
+
+#gt-pr {
+  --tag: var(--familiar-tag-pr-open);
+}
+
+#gt-pr[data-state="draft"] {
+  --tag: var(--familiar-tag-pr-draft);
   border-style: dashed;
 }
 
-@media (max-width: 400px) {
-  #gt-pr {
-    display: none;
+#gt-pr[data-state="review"] {
+  --tag: var(--familiar-tag-pr-review);
+}
+
+#gt-pr[data-state="approved"] {
+  --tag: var(--familiar-tag-pr-approved);
+}
+
+#gt-pr[data-state="changes"] {
+  --tag: var(--familiar-tag-pr-changes);
+}
+
+#gt-pr[data-state="merged"] {
+  --tag: var(--familiar-tag-pr-merged);
+}
+
+#gt-pr[data-state="closed"] {
+  --tag: var(--familiar-tag-pr-closed);
+}
+
+.gtags .gtag {
+  border-color: color-mix(in srgb, var(--tag) var(--familiar-header-tag-edge), transparent);
+  background: color-mix(in srgb, var(--tag) var(--familiar-header-tag-tint), transparent);
+}
+
+.gtags button.gtag:hover {
+  border-color: var(--tag);
+}
+
+.gtag .icon {
+  color: var(--tag);
+}
+
+.dir .icon {
+  flex: none;
+  width: var(--familiar-header-gtag-size);
+  height: var(--familiar-header-gtag-size);
+  margin-inline-end: var(--familiar-header-gtag-gap);
+  color: var(--familiar-tag-dir);
+}
+
+/* The diff pill sits in the left group, between the branch and the pull request. */
+.gtags .pill {
+  margin-inline: 0;
+  border-radius: var(--familiar-header-gtag-radius);
+}
+
+.gtags:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+/* The narrow header (composer.js, layoutHeader): the pull request goes first, then the worktree; then, only when the row still runs over, a tighter margin,
+   buttons and pill, and the branch as its glyph. */
+.header[data-nopr] #gt-pr,
+.header[data-nowt] #gt-wt,
+.header[data-glyph] #gt-branch .gtag-text {
+  display: none;
+}
+
+.header[data-tight] .header-inner {
+  width: calc(100% - 2 * var(--familiar-header-tight-margin));
+}
+
+.header[data-tight] .header-inner .icon-button {
+  width: var(--familiar-header-tight-button);
+  margin-inline: 0;
+}
+
+.header[data-tight] .actions {
+  gap: 0;
+}
+
+.header[data-tight] .gtags {
+  gap: var(--familiar-divider-width);
+  margin-inline-start: var(--familiar-divider-width);
+}
+
+.header[data-tight] .gtags .pill,
+.header[data-tight] .gtags .gtag {
+  gap: var(--familiar-divider-width);
+  padding-inline: var(--familiar-divider-width);
+}
+
+.header[data-glyph] #gt-branch {
+  flex: none;
+  min-width: 0;
+}
+
+.header[data-glyph] .dir {
+  min-width: 0;
+}
+
+@media (forced-colors: active) {
+  .gtags .gtag {
+    border-color: ButtonText;
+    background: transparent;
   }
 
-  .gtag-wt .gtag-text {
-    display: none;
+  .gtag .icon,
+  .dir .icon {
+    color: ButtonText;
   }
 }
 

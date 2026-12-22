@@ -401,24 +401,34 @@ test('an edit card offers Open in editor; a cut preview says so; a whole preview
   assert.equal(bash.article(3).byClass('crd-actions').every((n) => !n.children.some((b) => b.textContent === 'Open in editor')), true, 'a command card has no editor button');
 });
 
-test('a plan card: Open plan, Approve plan, and Keep planning with the note; Esc keeps planning', () => {
+test('a plan card: Review plan, the two approvals, and one button that sends feedback or keeps planning', () => {
   const page = load();
   page.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'Plan ready for review · 2 steps', plan: { rows: ['1. a', '2. b'], more: 3 } });
   const card = page.article(1);
   assert.equal(card.byClass('crd-title')[0].textContent, 'Plan ready for review · 2 steps');
   assert.equal(card.byClass('crd-more')[0].textContent, '+3');
-  const [open, approve, revise] = card.byClass('crd-actions')[0].children;
-  assert.deepEqual([open, approve, revise].map((b) => b.textContent), ['Open plan', 'Approve plan', 'Keep planning']);
+  const [open, approve, auto, revise] = card.byClass('crd-actions')[0].children;
+  assert.deepEqual([open, approve, auto, revise].map((b) => b.textContent), ['Review plan', 'Approve, ask before edits', 'Approve, use auto mode', 'Keep planning']);
   open.click();
   assert.deepEqual(page.posted.pop(), { id: ID(1), type: 'card.open' });
-  card.byClass('crd-note')[0].value = 'smaller steps';
   revise.click();
-  assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'revise', note: 'smaller steps', type: 'card.answer' });
+  assert.deepEqual(page.posted.pop(), { id: ID(1), choice: 'revise', note: '', type: 'card.answer' });
+  const noted = load();
+  noted.upsert({ id: ID(1), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 } });
+  noted.article(1).byClass('crd-note')[0].value = 'smaller steps';
+  noted.article(1).byClass('crd-actions')[0].children[3].click();
+  assert.deepEqual(noted.posted, [{ id: ID(1), note: 'smaller steps', type: 'plan.note' }, { id: ID(1), choice: 'feedback', type: 'card.answer' }], 'the note goes first; the message is composed by the host');
 
   const other = load();
   other.upsert({ id: ID(2), kind: 'plan', state: 'pending', t: 1, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 } });
   other.article(2).byClass('crd-actions')[0].children[1].click();
-  assert.deepEqual(other.posted, [{ id: ID(2), choice: 'approve', type: 'card.answer' }]);
+  other.upsert({ id: ID(3), kind: 'plan', state: 'pending', t: 2, subject: 'p', title: 'P', plan: { rows: ['x'], more: 0 }, review: { count: 2, note: 'n', base: 'BASE', header: 'H', noteHeader: 'N:', tooLong: false } });
+  const reviewed = other.article(3);
+  reviewed.byClass('crd-actions')[0].children[2].click();
+  assert.equal(reviewed.byClass('crd-comment-count')[0].textContent, 'Comments: 2');
+  assert.equal(reviewed.byClass('crd-message')[0].textContent, 'BASE\n\nN:n', 'the message is shown before it is sent');
+  assert.equal(reviewed.byClass('crd-actions')[0].children[3].textContent, 'Send feedback');
+  assert.deepEqual(other.posted, [{ id: ID(2), choice: 'approve', type: 'card.answer' }, { id: ID(3), choice: 'auto', type: 'card.answer' }]);
 });
 
 test('a large card says how much is not shown, keeps Allow off until the host reports the text opened, and never offers the terminal as the only way', () => {

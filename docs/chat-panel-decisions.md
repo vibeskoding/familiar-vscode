@@ -747,3 +747,13 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Explain** is a message of the user's own, built by the host (`digest-text.js`): the item's number, a title of at most 80 characters (left out when it is text the composer would have to show first) and a fixed request that asks for the reply in the user's language and to change nothing. Unlike Undo, which only fills the composer, it is sent at once through the composer's path (queued while the agent works). With `familiar.digest.answerMode` = `draft`, or a session that takes no message, it goes into the composer. It marks nothing; the transcript never reads it as an answer or an undo. "Asked" ends with the first reply after the prompt.
 
 **Mobile parity.** `digest-view.matchesRow` and `digest-text.explainText` are pure and can be ported as they are.
+
+## Mermaid finish, proportion and contrast (2026-12-23, owner: "step number", "styling", overlapping marks, "tidak proporsional")
+
+| Topic | Decision | Proof |
+|---|---|---|
+| Size | Labels are 13 px, one step under the 14 px chat text, sequence diagrams included (the library's own message size is 16 px). A drawing is never shown above its natural size, in the reply or by Fit in the preview panel; a wider one shrinks to the message. | `test/page/diagram-size.test.js` at 400, 900 and 1400 px |
+| Sequence spacing | Messages 30 apart, boxes 32 high and 32 apart, notes and frames 8; the person of `actor` is scaled to a box's height (`renderers/mermaid/actor.js`). | same |
+| Numbers | An accent circle of radius 9 with bold digits that read on it; the number of a self message sits in the middle of its loop, off the label. | `test/page/diagram-contrast.test.js` |
+| Finish | Frames with a thin solid border and a tinted tag, notes and activations tinted with the accent. | picture review |
+| Contrast | Every text of every type reaches 4.5:1 (large 3:1) against what is painted behind it in dark, light and both contrast themes. Text on a mid-tone fill that neither token reads on is white or black; where one text colour serves several fills the fills are tinted. Node borders use the description colour outside the dark kind. | `test/page/diagram-contrast.test.js` |

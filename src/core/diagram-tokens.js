@@ -19,8 +19,8 @@ const SIZES = Object.freeze({
   'dg-link-size': '12px',
   'dg-icon-size': '13px',
   'dg-underline-offset': '3px',
-  // The drawing: UI sans 14, nodes with radius 4 and 1 px borders, 1 px edges.
-  'dg-font-size': '14px',
+  // The drawing: UI sans, a step under the chat's 14 px body text (owner, 2026-12-23), nodes with radius 4 and 1 px borders, 1 px edges.
+  'dg-font-size': '13px',
   'dg-node-radius': '4px',
   'dg-node-border-width': '1px',
   // Layout (LC-281): the reference pads text 20.6 sideways and 8 above and below, nodes 36 high, 28 side by side, 36.7 apart, actor boxes 64 x 36 fitted to the text.
@@ -29,11 +29,18 @@ const SIZES = Object.freeze({
   'dg-node-min': '0px',
   'dg-actor-pad': '12px',
   'dg-diagram-pad': '0px',
-  'dg-sequence-pad-y': '6px',
-  'dg-message-gap': '45px',
+  // Room for the number circle of the last message and for the stroke of the outer boxes.
+  'dg-sequence-pad-y': '12px',
+  'dg-sequence-pad-x': '2px',
+  // A sequence diagram, tight (owner, 2026-12-23): the gap between messages, between actor boxes, round a note and a frame.
+  'dg-message-gap': '30px',
+  'dg-actor-gap': '32px',
+  'dg-note-gap': '8px',
+  'dg-frame-gap': '8px',
+  'dg-activation-width': '8px',
   'dg-node-gap': '28px',
   'dg-rank-gap': '37px',
-  'dg-actor-height': '36px',
+  'dg-actor-height': '32px',
   'dg-line-width': '1.5px',
   // Charts (spec-diff3, LC-370 to LC-379): gantt bars with a 2 px bright border, a 2 px today line and a radius of 2.
   'dg-bar-border-width': '2px',
@@ -67,7 +74,8 @@ const COLOURS = Object.freeze({
   'dg-border': 'var(--vscode-editorWidget-border)',
   // The drawing: node fill and border, text, edges and arrowheads, the lifelines of a sequence diagram, notes and groups (ours: not in the capture).
   'dg-node-fill': 'var(--vscode-editorWidget-background)',
-  'dg-node-border': 'var(--vscode-editorWidget-border)',
+  // The description colour, not the widget border: in light and contrast themes the border vanished into the box.
+  'dg-node-border': 'var(--vscode-descriptionForeground)',
   'dg-text': 'var(--vscode-foreground)',
   'dg-line': 'var(--vscode-descriptionForeground)',
   'dg-actor-line': 'var(--vscode-descriptionForeground)',
@@ -96,7 +104,8 @@ const COLOURS = Object.freeze({
   'dg-section-text': 'var(--vscode-foreground)',
   'dg-text-light': 'var(--vscode-button-foreground)',
   'dg-text-dark': 'var(--vscode-foreground)',
-  'dg-s1': 'var(--vscode-button-background)',
+  // Not the button fill: it is black in the dark contrast theme, on a black box.
+  'dg-s1': 'var(--vscode-focusBorder)',
   'dg-s2': 'var(--vscode-charts-blue)',
   'dg-s3': 'var(--vscode-charts-purple)',
   'dg-s4': 'var(--vscode-charts-green)',

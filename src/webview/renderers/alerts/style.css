@@ -1,0 +1,48 @@
+/* GitHub alerts (WP7). The type colours the bar and the icon; the title is in the text colour, so it reads in every theme. */
+
+.alert {
+  --familiar-alert: var(--familiar-link);
+  margin-block: 0.75em;
+  padding: 0.15em 0 0.15em 0.9em;
+  border-inline-start: 3px solid var(--familiar-alert);
+  overflow-wrap: anywhere;
+}
+
+.alert > :first-child {
+  margin-top: 0;
+}
+
+.alert > :last-child {
+  margin-bottom: 0;
+}
+
+.alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-bottom: 0.35em;
+  font-weight: 600;
+}
+
+.alert-title .icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  color: var(--familiar-alert);
+}
+
+.alert-tip {
+  --familiar-alert: var(--familiar-green);
+}
+
+.alert-important {
+  --familiar-alert: var(--vscode-terminal-ansiMagenta, var(--familiar-accent));
+}
+
+.alert-warning {
+  --familiar-alert: var(--familiar-warning);
+}
+
+.alert-caution {
+  --familiar-alert: var(--familiar-error);
+}

@@ -4,7 +4,7 @@
 // by the second animation frame after the message (one frame to run the handler and schedule, one to paint = the frame budget; a
 // timer, a poll or a user gesture in the page would miss it). Every check first proves the old state, so a page that already shows
 // the new state cannot pass. Surfaces: transcript tail, tool rows, todo dock, approval cards, queue state, read-only state, History
-// (Project views of the panel), Agents pane. Branch and PR status: not in this build (LV-12, skipped with the reason).
+// (Project views of the panel), Agents pane. Branch and PR status of the composer's status row (LV-12).
 // Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -269,4 +269,18 @@ test('LV-09 Agents pane: a sub-agent that changes from running to done is drawn 
   }
 });
 
-test('LV-12 branch and PR status of the session: shown without user action', { skip: 'not in this build: no branch or pull request surface exists in media/panel, src/webview or the panel protocol (grep, 2026-12-22); turns on when one lands' }, () => {});
+test('LV-12 branch and PR status: a branch name, then a pull request, then a changed branch show within the frame budget (the status row of the composer)', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.text('ok');
+  const { page, done } = await open(t);
+  try {
+    assert.equal(await read(page, "document.getElementById('cmp-branch').hidden"), true);
+    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/one', detached: false }, pr: null }, "!document.getElementById('cmp-branch').hidden && document.getElementById('cmp-branch-text').textContent === 'feat/one'"), 'branch');
+    assert.equal(await read(page, "document.getElementById('cmp-pr').hidden"), true);
+    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/one', detached: false }, pr: { number: 42, state: 'OPEN' } }, "!document.getElementById('cmp-pr').hidden && document.getElementById('cmp-pr-text').textContent.includes('42')"), 'pull request');
+    assertLive(await liveAfter(page, { type: 'composer.git', branch: { name: 'feat/two', detached: false }, pr: null }, "document.getElementById('cmp-branch-text').textContent === 'feat/two' && document.getElementById('cmp-pr').hidden"), 'branch change');
+  } finally {
+    await done();
+  }
+});

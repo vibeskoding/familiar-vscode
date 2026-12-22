@@ -8,6 +8,10 @@ const { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT } = require('./terminal-env
 const pluginEnv = require('../core/plugin-env');
 
 const SETTING = 'cards.terminalSessions';
+const TURN_ON = 'Turn On';
+const NOT_NOW = 'Not Now';
+/** The text a user reads before the setting is turned on again from the popover (owner decision O-4d, 2026-12-22). */
+const CONSENT_TEXT = 'Familiar will add one environment variable to the terminals it opens so that approval requests from Claude Code sessions started there can be answered in the Familiar panel. You can turn it off at any time.';
 /** A new key: the old `familiar.terminalCards.asked` also marks a profile that answered "Not Now" to the earlier question, which has no stored false, so the new default turns it on and that profile must be told. */
 const ASKED_KEY = 'familiar.terminalCards.informed';
 const OLD_CLI_NOTE = `Approval cards for terminal sessions need Claude Code CLI ${pluginEnv.MIN_CLI_VERSION} or later. Familiar does not add anything to your terminals.`;
@@ -59,9 +63,28 @@ function register({ context, cfg, panels, cliVersion, life }) {
       else if (state === STATES.unsupportedPlatform) notify.info(WINDOWS_NOTE);
     }
     if (state !== STATES.waiting) turnedOn = false;
+    panels.cards.syncAllApprovals();
     return state;
   };
   panels.cards.onKeys = () => { apply().catch(() => undefined); };
+
+  panels.cards.terminals = { enabled: () => cfg().get(SETTING) === true, state: () => env.state };
+
+  let asking = false;
+  /**
+   * The popover's "Turn on for terminals", for a user who turned the setting off: the consent question (the text of O-4d) with Turn On and Not Now. Turn On sets the
+   * machine setting; Not Now, or closing the question, changes nothing. One question at a time; nothing to ask while the setting is on.
+   */
+  panels.cards.onTurnOn = async () => {
+    if (asking || cfg().get(SETTING) === true) return;
+    asking = true;
+    try {
+      const choice = await notify.choose(CONSENT_TEXT, [TURN_ON, NOT_NOW], { severity: 'info', life });
+      if (choice === TURN_ON) await cfg().update(SETTING, true, vscode.ConfigurationTarget.Global);
+    } finally {
+      asking = false;
+    }
+  };
 
   const commands = {
     'familiar.stopTerminalCards': async () => {
@@ -73,6 +96,7 @@ function register({ context, cfg, panels, cliVersion, life }) {
   };
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration(`familiar.${SETTING}`)) apply(true).catch(() => undefined);
+    else if (e.affectsConfiguration('familiar.cards.keyAnswers')) panels.cards.syncAllApprovals();
   };
   return { env, commands, apply, onConfigChanged };
 }

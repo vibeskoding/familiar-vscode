@@ -52,7 +52,7 @@ test('the exception does not hide the old strings: a variant of the exception te
 });
 
 test('the removed keys stay removed, and the optional terminal action is still there', () => {
-  for (const key of ['card.notice.terminal', 'card.term.only', 'card.too.large']) assert.equal(Object.prototype.hasOwnProperty.call(cardCopy.COPY, key), false, key);
+  for (const key of ['card.notice.terminal', 'card.notice.hookoff', 'card.term.only', 'card.too.large']) assert.equal(Object.prototype.hasOwnProperty.call(cardCopy.COPY, key), false, key);
   assert.equal(cardCopy.COPY['act.openTerminal'], 'Open terminal');
   assert.equal(composerCopy.COPY['cmp.note.waiting'], 'Answer the request first');
 });
@@ -60,7 +60,7 @@ test('the removed keys stay removed, and the optional terminal action is still t
 test('the lint catches the old strings (true positives) and lets the new ones through (true negatives)', () => {
   const old = ['Approvals for this session appear in the terminal', 'This request is too large to show here. Answer it in the terminal', 'The session is waiting for an answer. Answer it in the terminal first', 'This question can only be answered in the terminal'];
   for (const text of old) assert.ok(ONLY_TERMINAL.some((re) => re.test(text)), text);
-  const fine = [cardCopy.COPY['card.notice.hookoff'], cardCopy.COPY['card.large.title'], cardCopy.COPY['card.partial'], 'Open terminal', 'This step needs the terminal. Come back here when it is done'];
+  const fine = [...Object.entries(cardCopy.COPY).filter(([key]) => key.startsWith('card.appr.')).map(([, text]) => text), cardCopy.COPY['card.large.title'], cardCopy.COPY['card.partial'], 'Open terminal', 'This step needs the terminal. Come back here when it is done'];
   for (const text of fine) assert.ok(!ONLY_TERMINAL.some((re) => re.test(text)), text);
 });
 

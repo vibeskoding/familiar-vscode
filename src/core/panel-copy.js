@@ -73,6 +73,7 @@ const COPY = Object.freeze({
   'diff.none': 'No edits to show',
   'diff.error': 'Could not build this diff: {reason}',
   'plc.tab.new': 'New session',
+  'plc.tab.needs': '{dot} {title} (needs you)',
   'plc.limit': 'Too many sessions are open here. Close one to open another',
   'err.load': 'This session could not load',
   'new.pick.title': 'Choose the folder for the new session',

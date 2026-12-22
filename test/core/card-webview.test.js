@@ -439,11 +439,15 @@ test('a large card says how much is not shown, keeps Allow off until the host re
   assert.equal(page.article(1).byClass('crd-option')[0].disabled, false, 'Allow is on once the full text was opened');
 });
 
-test('the notice line: shown while no card is open, gone while one is, and the region hides when there is nothing', () => {
+test('the notice line: only the bypass words remain; the old "allow Familiar" strip is gone, and the region hides when there is nothing', () => {
   const page = load();
   page.init('hookoff');
+  assert.equal(page.ids['crd-notice'].hidden, true, 'the removed notice is an unknown one: none');
+  assert.equal(page.ids['crd-notice'].textContent, '');
+  assert.equal(page.region.hidden, true);
+  page.init('bypass');
   assert.equal(page.ids['crd-notice'].hidden, false);
-  assert.equal(page.ids['crd-notice'].textContent, 'Approvals appear here once you allow Familiar to watch this session');
+  assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
   assert.equal(page.region.hidden, false);
   page.upsert(permission(1));
   assert.equal(page.ids['crd-notice'].hidden, true);
@@ -453,6 +457,14 @@ test('the notice line: shown while no card is open, gone while one is, and the r
   assert.equal(page.ids['crd-notice'].textContent, 'No approvals needed in this mode');
   page.host({ v: V, type: 'card.notice', notice: 'evil' });
   assert.equal(page.region.hidden, true, 'an unknown notice is none');
+});
+
+test('a page with no approvals button (the stand-in has none) takes the state message without throwing, and a message of the wrong shape is ignored', () => {
+  const page = load();
+  for (const message of [{ state: 'off', route: 'elsewhere', keys: true }, { state: 'evil', route: 'hook', keys: true }, { state: 'off', route: 'x', keys: true }, { state: 'off', route: 'hook', keys: 'yes' }, {}]) {
+    page.host({ v: V, type: 'card.approvals', ...message });
+  }
+  assert.deepEqual(page.posted, []);
 });
 
 test('card.init clears the list (the page was rebuilt) before the host sends the cards again', () => {

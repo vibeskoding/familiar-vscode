@@ -14,6 +14,23 @@
   transition: opacity var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
 }
 
+/* Hover fills of header buttons, menu rows, list rows and chips, and the border of the composer box (UNMEASURED; at most 150 ms). */
+.icon-button,
+.pill,
+.cmp-btn,
+.cmp-chip,
+.cmp-row,
+.cmp-action,
+.history-option,
+.bm-row,
+.bm-seg {
+  transition: background-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
+.cmp-box {
+  transition: border-color var(--familiar-mo-dur-hover) var(--familiar-mo-ease-out);
+}
+
 /* ---- enter: a new transcript row, a new card, an opened tool group or tool body ---- */
 @keyframes mo-rise-in {
   from {
@@ -170,10 +187,20 @@
   animation-delay: calc(var(--familiar-mo-dur-pulse) / 2);
 }
 
+/* The running ring of a group and the disc of a running agent or background command pulse like the dots (UNMEASURED). */
+.mark[data-state="running"],
+.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-state="running"][data-bg] .dot {
+  animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
+}
+
 /* Reduced motion: the dots stay on, still and full; nothing else moves (durations are 0s by token). */
 @media (prefers-reduced-motion: reduce) {
   .dots i,
   .cmp-dots i,
+  .mark[data-state="running"],
+  .row[data-state="running"][data-kind="agent"] .dot,
+  .row[data-state="running"][data-bg] .dot,
   .tx-flash,
   .mo-enter,
   .mo-expand,

@@ -257,7 +257,8 @@ class PanelQueue {
 
   async sendNow(entry, id) {
     const held = this.of(entry);
-    if (!held.queue.has(id) || !entry.state.sessionId || !this.composer.active) return;
+    const facts = this.composer.state(entry).facts;
+    if (!held.queue.has(id) || !entry.state.sessionId || !this.composer.active || (facts && facts.readOnly)) return;
     await this.dispatch(entry, id);
   }
 

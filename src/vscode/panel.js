@@ -219,7 +219,7 @@ class ChatPanels {
     // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
     this.sideQuestions = new PanelSideQuestion({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, onEmit: (listener) => this.onDidEmit(listener) },
-      composer: this.composer, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), life,
+      composer: this.composer, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), trustOf: (cwd) => this.trustOf(cwd), life,
     }).register(this.router);
     // The Agents pane answers the chip and the Agents row of the Command menu.
     this.composer.handle('agents');

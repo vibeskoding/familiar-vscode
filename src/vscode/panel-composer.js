@@ -693,6 +693,11 @@ class PanelComposer {
     const continues = Boolean(composer.facts && (composer.facts.claudePanel || composer.facts.sendContinues));
     // Leaving closes the tab and writes nothing: a starting session does not hold it (a held `/exit` would never go out).
     if ((continues || !sessionId) && side && LEAVE_COMMANDS.has(side.name)) return this.leave(entry, msg.clientId);
+    // The host holds read-only itself: a page with a stale state would fork a conversation that is open elsewhere. Continuing it here is not that.
+    if (composer.facts && composer.facts.readOnly && !continues) {
+      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: 'readonly' }));
+      return;
+    }
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
     // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
     // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.

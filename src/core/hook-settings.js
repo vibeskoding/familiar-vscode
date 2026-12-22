@@ -22,9 +22,10 @@ const KEY = /^[A-Za-z0-9_-]{1,64}$/;
  * for a script it cannot open and an exit code of 2 blocks some events (a `Stop` hook), so a missing program or file must end with 0 and no
  * output. `$0` is a name, then the program and its arguments; `exec` keeps one process, so the CLI's signals reach the hook.
  */
-const SH_GUARD = '[ -r "$1" ] || exit 0; exec /bin/sh "$@"';
-// The program must also belong to this user or to root and not be writable by everyone: a file someone else put there is never run.
-const NODE_GUARD = '[ -x "$2" ] && [ -r "$3" ] && [ -n "$(command -p find -L "$2" -prune \\( -user 0 -o -user "$(command -p id -u)" \\) ! -perm -002 2>/dev/null)" ] || exit 0; exec /usr/bin/env "$@"';
+/** A shell test of the file in `$<n>`: it can be read and belongs to this user or root, and not everyone can write it (a file someone else put there is never run). */
+const trusted = (n) => `[ -r "$${n}" ] && [ -n "$(command -p find -L "$${n}" -prune \\( -user 0 -o -user "$(command -p id -u)" \\) ! -perm -002 2>/dev/null)" ]`;
+const SH_GUARD = `${trusted(1)} || exit 0; exec /bin/sh "$@"`;
+const NODE_GUARD = `[ -x "$2" ] && ${trusted(2)} && ${trusted(3)} || exit 0; exec /usr/bin/env "$@"`;
 const NODE_HOOK = 'familiar-hook.js';
 const SH_HOOK = 'familiar-hook.sh';
 

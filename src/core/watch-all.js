@@ -99,6 +99,10 @@ function render(value, text) {
   return text === undefined || !text.trim() || text.endsWith('\n') ? `${body}${eol}` : body;
 }
 
+/** How many copies of the settings are kept (they can hold tokens), besides the one a byte-for-byte removal needs. */
+const KEPT_BACKUPS = 5;
+const BACKUP_NAME = /^settings-[0-9TZ-]+-[0-9a-f]{6}\.json$/;
+
 const recordFile = (storageDir) => path.join(storageDir, 'hook', 'watch-all.json');
 const backupDirOf = (storageDir) => path.join(storageDir, 'hook', 'backups');
 
@@ -123,9 +127,13 @@ const saver = (storageDir, now) => async (text) => {
   return file;
 };
 
-/** The programs our entries run as the hook (the argument after ELECTRON_RUN_AS_NODE). */
-const programsOf = (ours) => Object.values(ours).flat().flatMap((group) => group.hooks).map((hook) => hook.args[hook.args.indexOf('ELECTRON_RUN_AS_NODE=1') + 1])
-  .filter((program, i, all) => typeof program === 'string' && path.isAbsolute(program) && all.indexOf(program) === i);
+/** What one of our hooks runs: the editor's program (the argument after ELECTRON_RUN_AS_NODE) and Familiar's hook script. */
+const runsOf = (hook) => [hook.args.includes('ELECTRON_RUN_AS_NODE=1') ? hook.args[hook.args.indexOf('ELECTRON_RUN_AS_NODE=1') + 1] : undefined,
+  hook.args.find((arg) => typeof arg === 'string' && PROGRAMS.includes(path.basename(arg)))];
+
+/** Every file our entries run, once each. O(entries). */
+const programsOf = (ours) => [...new Set(Object.values(ours).flat().flatMap((group) => group.hooks).flatMap(runsOf))]
+  .filter((file) => typeof file === 'string' && path.isAbsolute(file));
 
 /** The first risk of the programs, or undefined. */
 async function riskyProgram(programs, risk) {
@@ -134,6 +142,14 @@ async function riskyProgram(programs, risk) {
     if (found) return found;
   }
   return undefined;
+}
+
+/** Remove all but the newest KEPT_BACKUPS copies; `needed` (the original a removal gives back) stays. Names sort by time. O(n log n), n = files in the folder. */
+async function prune(storageDir, needed) {
+  const dir = backupDirOf(storageDir);
+  const names = await fs.promises.readdir(dir).catch(() => []);
+  const old = names.filter((name) => BACKUP_NAME.test(name)).sort().slice(0, -KEPT_BACKUPS).map((name) => path.join(dir, name));
+  await Promise.all(old.filter((file) => file !== needed).map((file) => fs.promises.rm(file, { force: true }).catch(() => undefined)));
 }
 
 /**
@@ -184,6 +200,7 @@ async function install({ configDir, hookDir, hooks, storageDir, now = Date.now, 
   const origin = fresh ? { created: before === undefined, original: result.backup } : { created: Boolean(carried && carried.created), original: carried && carried.original };
   await fs.promises.mkdir(path.dirname(recordFile(storageDir)), { recursive: true, mode: 0o700 });
   await fs.promises.writeFile(recordFile(storageDir), JSON.stringify({ file: result.file, written: sha(out), ...origin }), { mode: 0o600 });
+  await prune(storageDir, origin.original);
   return result;
 }
 
@@ -206,8 +223,11 @@ async function uninstall({ configDir, hookDir, storageDir, now = Date.now }) {
       return { out: record && record.created && !Object.keys(next).length ? null : render(next, text) };
     },
   });
-  if (result.ok) await fs.promises.rm(recordFile(storageDir), { force: true });
+  if (result.ok) {
+    await fs.promises.rm(recordFile(storageDir), { force: true });
+    await prune(storageDir);
+  }
   return result;
 }
 
-module.exports = { settingsFile, backupDirOf, buildHooks, isOursHook, installedHere, inspect, install, uninstall };
+module.exports = { settingsFile, backupDirOf, buildHooks, isOursHook, installedHere, KEPT_BACKUPS, inspect, install, uninstall };

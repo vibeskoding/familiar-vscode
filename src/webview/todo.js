@@ -57,7 +57,7 @@ function createTodoHeader({ button, header, panel, t }) {
   let pop;
   let watcher;
   const live = h('div', { class: 'todo-live', role: 'status', 'aria-live': 'polite' });
-  button.after(live);
+  header.append(live);
 
   const px = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
 

@@ -96,6 +96,9 @@
 
   // ---------- the parts of an open card ----------
 
+  /** Which sub-agent asked; the name is the agent's own text, so it goes in as text only. */
+  const askerLine = (card) => (text(card.asker) ? [h('p', { cls: 'crd-meta crd-asker', text: card.asker })] : []);
+
   function inputBlock(card) {
     if (typeof card.input !== 'string') return [];
     const label = h('div', { cls: 'crd-label', text: t('card.input.label') });
@@ -335,6 +338,8 @@
       if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
       return item;
     });
+    // With no Allow here, the terminal is the other way to answer.
+    if (!keys.includes('once')) buttons.push(terminalAction(card));
     out.push(h('p', { cls: 'crd-hint', text: text(card.srcLine) || t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
     node.addEventListener('keydown', (event) => {
       const deny = keys.find((key) => key !== 'once');
@@ -360,7 +365,7 @@
     const node = h('article', { cls: card.source === 'terminal' ? 'crd-card crd-terminal-card' : 'crd-card', attrs: { 'data-id': card.id, 'data-kind': card.kind, 'data-state': card.state, role: 'group', 'aria-label': card.title, tabindex: '-1' } });
     const header = head(card);
     header.append(foldButton(card, node));
-    node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    node.append(header, ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     node.append(...editActions(card), ...riskLine(card));
     const body = card.source === 'terminal' ? terminalBody : card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
@@ -374,7 +379,7 @@
   /** The original card, read-only: what it asked, and nothing to press. */
   function readOnlyCard(card) {
     const node = h('article', { cls: 'crd-card crd-readonly', attrs: { 'data-id': card.id, 'data-state': card.state, role: 'group', 'aria-label': card.title } });
-    node.append(head(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
+    node.append(head(card), ...askerLine(card), ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     if (isObject(card.plan)) node.append(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'));
     for (const q of list(card.questions)) if (isObject(q)) node.append(h('p', { cls: 'crd-meta', text: text(q.question) }));

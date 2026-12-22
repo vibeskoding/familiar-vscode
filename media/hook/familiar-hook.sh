@@ -50,6 +50,12 @@ mode=$(field permission_mode)
 case $mode in ''|*[!A-Za-z]*) mode= ;; esac
 [ "${#mode}" -le 40 ] || mode=
 
-printf '{"v":1,"t":%s,"id":"-","pid":%s,"ev":"%s","what":"state","session":"%s","tool":"%s","mode":"%s"}\n' \
-  "$t0" "$$" "$kind" "$session" "$tool" "$mode" >> "$sp/events.jsonl" 2> /dev/null
+# A sub-agent's event names it, before the tool input: a key of the same name inside the input is not the agent.
+head=${head%%'"tool_input"'*}
+agent=$(field agent_id)
+case $agent in *[!A-Za-z0-9_-]*) agent= ;; esac
+[ "${#agent}" -le 64 ] || agent=
+
+printf '{"v":1,"t":%s,"id":"-","pid":%s,"ev":"%s","what":"state","session":"%s","tool":"%s","mode":"%s","agent":"%s"}\n' \
+  "$t0" "$$" "$kind" "$session" "$tool" "$mode" "$agent" >> "$sp/events.jsonl" 2> /dev/null
 exit 0

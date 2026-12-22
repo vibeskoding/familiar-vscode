@@ -78,7 +78,7 @@ const { needsReview, REVIEW_LABEL_CHARS } = require('../../src/core/digest-text'
 
 test('needsReview: a long label, a mention token, a command, a shell line or a newline goes to the composer; plain labels are sent at once', () => {
   assert.equal(REVIEW_LABEL_CHARS, 200);
-  for (const label of ['x'.repeat(201), 'yes @/home/u/.ssh/id_rsa', '@file', 'see @"my file"', 'a [Image #1]', '/compact', '!rm -rf', '  /help', 'two\nlines']) assert.equal(needsReview(label), true, JSON.stringify(label));
+  for (const label of ['x'.repeat(201), 'yes @/home/u/.ssh/id_rsa', '@file', 'see @"my file"', 'a [Image #1]', '/compact', '!rm -rf', '  /help', 'two\nlines', 'yes,@file', '(@file)', '"@file"', 'ok;@dir/x']) assert.equal(needsReview(label), true, JSON.stringify(label));
   for (const label of ['yes', 'x'.repeat(200), 'a@b.com', 'user@host', 'no, thanks', '5 @ 3', 'a/b', 'wow!', 'Image #1', 'email me @']) assert.equal(needsReview(label), false, JSON.stringify(label));
   assert.equal(needsReview(undefined), false);
 });

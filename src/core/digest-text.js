@@ -11,8 +11,8 @@ const { ID_RE, UNSAFE_RE, hasUnsafe } = require('./digest-schema');
  * about three lines at a narrow width; it is a reading threshold, not a limit: the text is never cut or refused.
  */
 const REVIEW_LABEL_CHARS = 200;
-/** An `@` that starts a word followed by a non-space (the CLI reads `@path` and `@"path"` as a file to attach), or the CLI's `[Image #n]` token. Linear. */
-const MENTION_RE = /(^|\s)@\S|\[Image #\d/;
+/** An `@` that is not inside a word or an address (after a space, a comma, a bracket, a quote or at the start) followed by a non-space (the CLI reads `@path` and `@"path"` as a file to attach), or the CLI's `[Image #n]` token. Linear. */
+const MENTION_RE = /(^|[^\p{L}\p{N}_.])@\S|\[Image #\d/u;
 /** A first character the CLI treats as a command (`/`) or a shell line (`!`). */
 const COMMAND_RE = /^\s*[!/]/;
 

@@ -478,6 +478,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       else ui.openGroups.add(key);
       list.refresh(itemOf(target));
     },
+    'shell-part': (target) => {
+      const key = `s${itemOf(target)}:${target.dataset.row}`;
+      if (ui.openGroups.has(key)) ui.openGroups.delete(key);
+      else ui.openGroups.add(key);
+      list.refresh(itemOf(target));
+    },
     notice: (target) => {
       const key = `n${itemOf(target)}`;
       if (ui.openGroups.has(key)) ui.openGroups.delete(key);

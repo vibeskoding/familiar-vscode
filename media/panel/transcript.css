@@ -1421,7 +1421,9 @@ figure.code:focus-within .code-copy,
 .diff-row code {
   min-width: 0;
   flex: 1 1 auto;
-  padding-inline-end: var(--familiar-tx-block-pad-x);
+  /* The host's own stylesheet gives `code` 1px of vertical padding, which made a row 18 px: a row is exactly one code line (FC-CODE-01). */
+  padding-block: 0;
+  padding-inline: 0 var(--familiar-tx-block-pad-x);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1695,6 +1697,32 @@ kbd {
 
 .shell-label {
   font-size: var(--familiar-tx-small-size);
+}
+
+button.shell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--familiar-tx-small-size);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.shell-label .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+button.shell-label:hover {
+  color: var(--familiar-fg);
+}
+
+button.shell-label:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 .shell-part.err .out {

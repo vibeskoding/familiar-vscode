@@ -812,8 +812,16 @@ test('shell mode: a command the user ran is a user-initiated row: $ and the comm
     assert.deepEqual(await text(page, '.shell-box .prompt'), ['$', '$']);
     assert.deepEqual(await text(page, '.shell-box code'), ['ls -la', 'true'], 'shown without the space the CLI left in front of it');
     assert.deepEqual(await text(page, '.shell-label'), ['Output', 'Errors'], 'the second command has no output at all, so no part is drawn');
+    assert.equal(await count(page, '.shell-part .out'), 0, 'both parts are closed by default (FC-SHL-11, E9-B3)');
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('button.shell-label')].map((b) => b.getAttribute('aria-expanded'))"), ['false', 'false']);
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
+    assert.equal(await count(page, '.shell-part.err .out'), 1, 'the chevron opens the part');
+    assert.equal(await count(page, '.shell-part:not(.err) .out'), 0, 'the other part stays closed');
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
     assert.match((await text(page, '.shell-part:not(.err) .out'))[0], /^line 0\n/);
-    assert.equal(await count(page, '.shell-part.err .out'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) button.shell-label').getAttribute('aria-expanded')"), 'true');
     assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) .out').classList.contains('clipped')"), true, 'long output is folded');
     assert.deepEqual(await text(page, '.shell-part [data-act="more-out"]'), ['8 more lines']);
     await click(page, '.shell-part [data-act="more-out"]');
@@ -831,6 +839,10 @@ test('shell mode: the output is untrusted: markup stays text, terminal escapes a
   t.add('user', { message: { role: 'user', content: `<bash-stdout>\u001b[31m<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>\u001b]0;title\u0007${'x'.repeat(5000)}</bash-stdout><bash-stderr>\u001b[0m</bash-stderr>` } });
   const { page, done } = await open(t);
   try {
+    await click(page, '.shell-part:not(.err) button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out')", { what: 'the Output part, opened' });
+    await click(page, '.shell-part.err button.shell-label');
+    await page.waitFor("document.querySelector('.shell-part.err .out')", { what: 'the Errors part, opened' });
     assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
     const shown = (await text(page, '.shell-part:not(.err) .out'))[0];

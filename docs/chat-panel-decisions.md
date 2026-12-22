@@ -216,7 +216,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
-| Refused on open | A session the Claude Code panel holds (see D-16), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
+| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
 | `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)

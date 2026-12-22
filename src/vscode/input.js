@@ -12,6 +12,7 @@ const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
 const { dialogReader } = require('../core/dialog-reader');
+const { modeReader } = require('../core/mode-screen');
 const { attachLaunch } = require('../core/attach-plan');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
@@ -79,6 +80,7 @@ class PanelInput {
     this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The dialog on the screen, read right before a key (condition B5): without it no key is written.
     const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, Terminal, platform });
+    this.modes = modeReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, Terminal, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,
@@ -233,6 +235,15 @@ class PanelInput {
 
   pressMode(sessionId) {
     return this.channel.pressMode(sessionId);
+  }
+
+  modeScreenSupported() {
+    return this.modes.supported();
+  }
+
+  /** The permission mode on the session's screen, or undefined. */
+  screenMode(sessionId) {
+    return this.modes.read(sessionId);
   }
 
   addDir(sessionId, folder) {

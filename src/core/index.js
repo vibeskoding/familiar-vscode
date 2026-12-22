@@ -51,6 +51,8 @@ module.exports = {
   'diagram-tokens': require('./diagram-tokens'),
   'diagram-viewer': require('./diagram-viewer'),
   'dialog-reader': require('./dialog-reader'),
+  'mode-screen': require('./mode-screen'),
+  'session-screen': require('./session-screen'),
   'dialog-signatures': require('./dialog-signatures'),
   diffrebuild: require('./diffrebuild'),
   diffsnip: require('./diffsnip'),

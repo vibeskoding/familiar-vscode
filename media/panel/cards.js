@@ -549,9 +549,12 @@
     apprBtn.setAttribute('aria-controls', 'approvals-pop');
   }
 
+  const popup = { isOpen: () => isOpen, close: () => closePop(false), contains: (node) => pop.contains(node) || apprBtn.contains(node) };
+
   function openPop() {
     if (!approvals) return;
     if (!pop) buildPop();
+    window.familiarPanel.opened(popup);
     isOpen = true;
     fillPop();
     pop.hidden = false;

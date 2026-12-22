@@ -69,9 +69,9 @@ test('an export is drawn as draw.io when it has several pages or nothing else sh
     const png = await shown(t, write('m.drawio.png', pngExport(drawio.PAGES)));
     assert.equal(png.lang, 'drawio');
     assert.match(png.source, /^data:image\/png;base64,/);
-    // No format draws an SVG as a picture yet, so a one-page SVG is drawn as draw.io too.
+    // A one-page SVG is a picture already: the picture format draws draw.io's own rendering.
     const one = await shown(t, write('o.drawio.svg', svgExport(drawio.PLAIN)));
-    assert.equal(one.lang, 'drawio');
+    assert.equal(one.lang, '');
     // A one-page PNG is binary: the editor's own image view shows it.
     assert.equal(await t.panels.preview.openFile(write('o.drawio.png', pngExport(drawio.PLAIN))), false);
     assert.equal(await t.panels.preview.openFile(write('plain.drawio.png', 'not\0a png')), false);

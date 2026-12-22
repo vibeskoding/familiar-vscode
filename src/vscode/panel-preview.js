@@ -124,7 +124,8 @@ class PreviewPanel {
 
   /** Show a block. False, and nothing opens or changes, when no format draws it. */
   showBlock(id, { lang, source, title }) {
-    if (!drawable({ lang, head: source })) return false;
+    // The page offers no preview for a fence without a language, so the host takes none.
+    if (!lang || !drawable({ lang, head: source })) return false;
     return this.show({ id, lang, source, name: '', title: title || blockTitle(lang, source, panelCopy.copy) });
   }
 

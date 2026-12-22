@@ -7,10 +7,10 @@ const path = require('path');
 const fs = require('fs');
 const { fileURLToPath } = require('url');
 const { Marked } = require('marked');
-const { openRegular } = require('./util');
-const { localImageRef, refKey } = require('./image-ref');
-const { resolveWritten, inspect } = require('./file-target');
-const { realpathNoShare } = require('./safe-path');
+const { openRegular } = require('../core/util');
+const { localImageRef, refKey } = require('../core/image-ref');
+const { resolveWritten, inspect } = require('../core/file-target');
+const { realpathNoShare } = require('../core/safe-path');
 
 /** The largest file whose base64 fits the page message (panel-protocol `MAX_PICTURE_CHARS`): a ceiling of the channel, not a choice. */
 const MAX_FILE_BYTES = Math.floor(2 ** 28 / 4) * 3;

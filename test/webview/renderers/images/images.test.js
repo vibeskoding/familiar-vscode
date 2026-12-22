@@ -6,7 +6,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { tempDir, cleanup } = require('../../../core/helpers');
 const { localImageRef, refKey } = require('../../../../src/core/image-ref');
-const { imageRefs, sniff, locate, readPicture } = require('../../../../src/core/reply-images');
+const { imageRefs, sniff, locate, readPicture } = require('../../../../src/vscode/reply-images');
 const { withNamespace } = require('../../../../src/webview/renderers/images/svg');
 const { createRenderer } = require('../../../../src/webview/markdown');
 

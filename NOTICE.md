@@ -43,7 +43,8 @@ refers to the following identifiers of Anthropic's software only so that it can 
 ### Shipped in the extension package
 
 The extension host bundle (`dist/extension.js`) contains Familiar's own code and one library, the terminal emulator that reads the
-reply being written ([`docs/dependencies-streaming.md`](docs/dependencies-streaming.md)); the `vscode` API is provided by the editor
+reply being written ([`docs/dependencies-streaming.md`](docs/dependencies-streaming.md)), plus marked (same version and licence as in the table below), which
+finds the pictures a reply names; the `vscode` API is provided by the editor
 at run time and is not bundled.
 
 | Library | Version | Licence | Used for |

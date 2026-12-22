@@ -3,7 +3,7 @@
 // import: the transcript host (panel-transcript.js) passes itself in. The page sends numbers and keys only, never a path.
 const { visibleLine } = require('../core/visible-text');
 const protocol = require('../core/panel-protocol');
-const { imageRefs, locate, readPicture } = require('../core/reply-images');
+const { imageRefs, locate, readPicture } = require('./reply-images');
 
 const NOOP = () => {};
 

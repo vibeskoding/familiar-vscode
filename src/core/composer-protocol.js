@@ -28,6 +28,7 @@ const MAX_COMMANDS = 2000;
 const MAX_MENU_SECTIONS = 12;
 const MAX_MENTIONS = 50;
 const MAX_NOTICE_CHARS = 300;
+const MAX_URI_CHARS = 8192;
 const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_CARET = MAX_SEND_CHARS;
 
@@ -36,7 +37,7 @@ const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
-  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } } },
   'composer.stop': {},
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
@@ -45,6 +46,9 @@ const INBOUND = Object.freeze({
   'composer.effort': { effort: { enum: EFFORTS } },
   'composer.attach': {},
   'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
+  // A drop: the `file:` URIs of what the editor handed over (the host checks each one), or the bytes of a file the page could only read.
+  'composer.dropUris': { uris: { array: { string: MAX_URI_CHARS }, max: MAX_LIST } },
+  'composer.dropFile': { name: { string: 200 }, data: { string: MAX_IMAGE_BASE64_CHARS } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
@@ -69,6 +73,10 @@ const OUTBOUND = Object.freeze({
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } },
+  // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
+  'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: 200 } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
+  // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.
+  'composer.thumb': { id: { string: MAX_ID_CHARS }, mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS } },
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },

@@ -836,3 +836,153 @@ test('a switch row whose state is unknown runs its own slash command (the CLI sh
     t.cleanup();
   }
 });
+
+// ---------- editor context chips (FC-CMP-05) ----------
+
+/** A fake text editor on `file` with a selection from (`line0`, `col0`) to (`line1`, `col1`), 0-based as VS Code has it. */
+const editorOn = (t, file, sel) => ({
+  document: { uri: t.fake.vscode.Uri.file(file) },
+  selection: sel ? { isEmpty: false, start: { line: sel[0], character: sel[1] }, end: { line: sel[2], character: sel[3] } } : { isEmpty: true, start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+});
+const showEditor = (t, editor) => {
+  t.fake.vscode.window.activeTextEditor = editor;
+  t.fake.vscode.window.visibleTextEditors = editor ? [editor] : [];
+  if (editor) t.panels.composer.editor.seen(editor, false);
+  t.panels.composer.editor.changed();
+};
+const lastContext = (panel) => panel.got('composer.context').at(-1).context;
+
+test('context: the open file and the selection reach the page as a name and a line count only, and follow the editor and the settings', async () => {
+  const { t, panel } = await open();
+  try {
+    assert.equal(lastContext(panel), null, 'no editor, no chips');
+    showEditor(t, editorOn(t, path.join(DOCS, 'src', 'a.js'), [2, 0, 4, 3]));
+    await waitFor(() => lastContext(panel) !== null, 'the context');
+    assert.deepEqual([lastContext(panel).file, lastContext(panel).selection], [{ name: 'a.js' }, { lines: 3 }]);
+    assert.doesNotMatch(JSON.stringify(panel.got('composer.context')), /work-docs/, 'no path reaches the page');
+    showEditor(t, editorOn(t, path.join(DOCS, 'src', 'a.js'), [2, 0, 4, 0]));
+    await waitFor(() => lastContext(panel).selection.lines === 2, 'a selection that ends at column 0 leaves that line out');
+    t.fake.state.userSettings['familiar.composer.attachSelection'] = false;
+    t.panels.composer.editor.changed();
+    await waitFor(() => lastContext(panel).selection === null, 'the setting turns the selection chip off');
+    t.fake.state.userSettings['familiar.composer.attachOpenFile'] = false;
+    t.panels.composer.editor.changed();
+    await waitFor(() => lastContext(panel) === null, 'both off: no chips');
+    t.fake.state.userSettings['familiar.composer.attachOpenFile'] = true;
+    showEditor(t, { ...editorOn(t, path.join(DOCS, 'a.js')), document: { uri: { scheme: 'untitled', fsPath: 'Untitled-1' } } });
+    await waitFor(() => lastContext(panel) === null, 'an unsaved or remote document gives no chip');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('context: the panel having focus keeps the last file editor while it is visible, and forgets it when it closes', async () => {
+  const { t, panel } = await open();
+  try {
+    const editor = editorOn(t, path.join(DOCS, 'a.js'));
+    showEditor(t, editor);
+    await waitFor(() => lastContext(panel) !== null, 'the chip');
+    t.fake.vscode.window.activeTextEditor = undefined;
+    t.panels.composer.editor.changed();
+    await flush();
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(lastContext(panel).file.name, 'a.js');
+    t.fake.vscode.window.visibleTextEditors = [];
+    t.panels.composer.editor.changed();
+    await waitFor(() => lastContext(panel) === null, 'the editor closed');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('send: the kept chips are named as mentions (the selection as a line range, else the file); a stale key, a dropped chip names nothing, a setting off drops its chip', async () => {
+  const { t, panel, input } = await open();
+  try {
+    const file = path.join(DOCS, 'src', 'a b.js');
+    showEditor(t, editorOn(t, file, [2, 0, 4, 3]));
+    await waitFor(() => lastContext(panel) !== null, 'the context');
+    const { key } = lastContext(panel);
+    const send = async (id, context, expected) => {
+      panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: id, attachments: [], ...(context ? { context } : {}) });
+      await waitFor(() => input.calls.send.some((c) => c[2] === id), `send ${id}`);
+      assert.equal(input.calls.send.find((c) => c[2] === id)[1], expected, id);
+    };
+    await send('c1', { key, file: true, selection: true }, 'look\n@"src/a b.js#L3-5"');
+    await send('c2', { key, file: true, selection: false }, 'look\n@"src/a b.js"');
+    await send('c3', { key, file: false, selection: false }, 'look');
+    await send('c4', { key: 'stale', file: true, selection: true }, 'look');
+    await send('c5', undefined, 'look');
+    t.fake.state.userSettings['familiar.composer.attachSelection'] = false;
+    await send('c6', { key, file: true, selection: true }, 'look\n@"src/a b.js"');
+    showEditor(t, editorOn(t, path.join(DOCS, 'one.js'), [6, 0, 6, 2]));
+    t.fake.state.userSettings['familiar.composer.attachSelection'] = true;
+    await waitFor(() => lastContext(panel).selection !== null && lastContext(panel).selection.lines === 1, 'the one-line selection');
+    await send('c7', { key: lastContext(panel).key, file: false, selection: true }, 'look\n@one.js#L7');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- drops ----------
+
+test('drop: file URIs are attached after the host checks each; a folder, a missing file and a URI that is not a file are refused with a note', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    fs.mkdirSync(path.join(DOCS, 'dropdir'), { recursive: true });
+    const file = path.join(DOCS, 'dropped.txt');
+    fs.writeFileSync(file, 'x');
+    const parse = t.fake.vscode.Uri.parse;
+    // The fake parser keeps no file system path: give a file: URI its own.
+    t.fake.vscode.Uri.parse = (text) => (text.startsWith('file:') ? t.fake.vscode.Uri.file(require('url').fileURLToPath(text)) : parse(text));
+    const uri = (p) => require('url').pathToFileURL(p).href;
+    panel.send({ v: 1, type: 'composer.dropUris', uris: [uri(file), uri(path.join(DOCS, 'dropdir')), uri(path.join(DOCS, 'missing.txt')), 'https://example.com/x'] });
+    await waitFor(() => notices(panel).length === 3, 'three refusals');
+    assert.deepEqual(panel.got('composer.attached').map((c) => c.name), ['dropped.txt']);
+    assert.deepEqual(entry.composer.attachments.paths(panel.got('composer.attached').map((c) => c.id)), [file]);
+  } finally {
+    fs.rmSync(path.join(DOCS, 'dropped.txt'), { force: true });
+    fs.rmSync(path.join(DOCS, 'dropdir'), { recursive: true, force: true });
+    t.cleanup();
+  }
+});
+
+test('drop: a file the page could only read is saved under its own name in a folder of its own with mode 0600 and removed with its chip; a path in the name cannot leave the folder', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.dropFile', name: 'notes.md', data: Buffer.from('hello').toString('base64') });
+    panel.send({ v: 1, type: 'composer.dropFile', name: '../../evil.sh', data: Buffer.from('x').toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 2, 'two chips');
+    const [first, second] = panel.got('composer.attached');
+    assert.deepEqual([first.kind, first.name], ['file', 'notes.md']);
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    const [stored, evil] = entry.composer.attachments.paths([first.id, second.id]);
+    assert.match(path.relative(storage, stored), /^drop-[0-9a-f]{16}[\\/]notes\.md$/);
+    assert.equal(fs.readFileSync(stored, 'utf8'), 'hello');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(stored).mode & 0o777, 0o600);
+    assert.equal(path.dirname(path.dirname(evil)), storage, 'the name is one segment');
+    panel.send({ v: 1, type: 'composer.unattach', id: first.id });
+    await waitFor(() => !fs.existsSync(path.dirname(stored)), 'the folder to go');
+    panel.dispose();
+    await waitFor(() => !fs.existsSync(path.dirname(evil)), 'the second folder to go with the panel');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('thumbnail: an image chip gets its picture once for the page to shrink; a file chip gets none; a rebuilt page gets the pictures again', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.thumb').length === 1, 'the thumbnail');
+    const chip = panel.got('composer.attached')[0];
+    assert.deepEqual([panel.got('composer.thumb')[0].id, panel.got('composer.thumb')[0].mime, panel.got('composer.thumb')[0].data], [chip.id, 'image/png', PNG.toString('base64')]);
+    panel.send({ v: 1, type: 'composer.dropFile', name: 'a.txt', data: Buffer.from('x').toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 2, 'the file chip');
+    await flush();
+    assert.equal(panel.got('composer.thumb').length, 1);
+    await t.panels.composer.onReady(entry);
+    await waitFor(() => panel.got('composer.thumb').length === 2, 'the picture again');
+  } finally {
+    t.cleanup();
+  }
+});

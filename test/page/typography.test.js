@@ -156,7 +156,7 @@ const MEASURE = `(() => {
     link: { color: cs(link, 'color'), deco: cs(link, 'textDecorationLine') },
     quote: { bar: cs(quote, 'borderLeftWidth'), pad: cs(quote, 'paddingLeft'), barColor: cs(quote, 'borderLeftColor'), color: cs(quote, 'color') },
     code: { radius: cs(fig, 'borderTopLeftRadius'), border: cs(fig, 'borderTopWidth'), bg: cs(fig, 'backgroundColor'), line: cs(q('code', fig), 'lineHeight'), padX: cs(q('.code-body', fig), 'paddingLeft') },
-    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, actionsPos: cs(q('.table-actions', md), 'position') },
+    afterTable: { gap: box(q('.table + p', md)).top + 10.5 - box(q('.table', md)).bottom, copyPos: cs(q('.table-copy', md), 'position') },
     list: { style: cs(ul, 'listStyleType'), indent: cs(ul, 'paddingLeft'), gap: box(li[1]).top - box(li[0]).bottom, nested: cs(q('ul ul', md), 'listStyleType'), pos: cs(ul, 'listStylePosition') },
   };
 })()`;
@@ -319,7 +319,7 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
   try {
     const m = await page.evaluate(MEASURE);
     near(m.afterTable.gap, 22.6, 'table bottom to the next line centre');
-    assert.equal(m.afterTable.actionsPos, 'absolute', 'the action line takes no room');
+    assert.equal(m.afterTable.copyPos, 'absolute', 'the copy button takes no room');
     await page.evaluate("document.getElementById('tx-scroller').scrollTop = 99999, true");
     await page.frames();
     const end = await page.evaluate(`(() => {

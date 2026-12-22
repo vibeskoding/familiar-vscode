@@ -8,14 +8,16 @@ A list of cases: `{ name, events, expect }`.
 
 | Field | Meaning |
 |---|---|
-| `events[]` | In transcript order. `{ role: "assistant", id, at, text }` is a reply (`at` in epoch milliseconds, `id` the reply's uuid); `{ role: "user", id, at, text, own }` is a prompt (`own` is true when this client sent it by a click, false for the terminal or another client); `{ seen: [{ key, rev }] }` marks decisions Seen on this client (`rev` is the id of the reply that carried the revision) |
+| `events[]` | In transcript order. `{ role: "assistant", id, at, text }` is a reply (`at` in epoch milliseconds, `id` the reply's uuid); `{ role: "user", id, at, text, own }` is a prompt (`own` is true when this client sent it by a click, false for the terminal or another client); `{ seen: [{ key, rev }] }` marks decisions Seen on this client (`rev` is the id of the reply that carried the revision, the row's `msg`) |
 | `expect.counts` | `{ waiting, decided }`: open questions, and standing decisions that are not Seen (the chip) |
 | `expect.rows[]` | Newest reply first, the items of one reply in the order of their block (section 5.3) |
 
-A row pins: `key` (`q:<id>` or `d:<n>`), `kind`, `section` (`waiting`, `decided`, `earlier`), `state` (`open`, `answered`, `elsewhere`, `undone`, `seen`, `superseded`), `rev` (the reply's id), `text`, `answer` (only when answered: the text after the id, or the undo prompt), `tag` (`text` for an item read from a "Decided for you" list). A question also pins `safe[]` (per option: false when the label holds a hidden character), `rec[]` (the recommended mark, first one only, never on an option that is not clickable) and `sends[]` (the exact text a click on each option sends, `{id}: {label}`, empty for an option that is not clickable). A decision pins `undoText` (`undo #{n}`, empty when the decision is not undoable).
+A row pins: `key` (`q:<id>` or `d:<n>`), `kind`, `section` (`waiting`, `decided`, `earlier`), `state` (`open`, `answered`, `elsewhere`, `undone`, `seen`, `superseded`), `msg` (the id of the reply that carried the revision), `text`, `answer` (only when answered: the text after the id, or the undo prompt), `tag` (`text` for an item read from a "Decided for you" list). A question also pins `safe[]` (per option: false when the label holds a hidden character), `rec[]` (the recommended mark, first one only, never on an option that is not clickable) and `sends[]` (the exact text a click on each option sends, `{id}: {label}`, empty for an option that is not clickable). A decision pins `undoText` (`undo #{n}`, empty when the decision is not undoable).
 
 ## Running it
 
 Desktop: `test/core/digest-vectors.test.js` feeds each case through `DigestIndex` and `wireRow` and compares. Mobile: build the same events into your index, take the rows newest first, and compare field by field. Delivery states (sending, queued, failed) and `canSend` are local to a client and are not in the vectors.
 
 Related: the parse cases (a reply's text to items and notes) are in `test/fixtures/digest/parse.json` and `schema.json`.
+
+A click is bound to the revision the user read: every action message carries the row's `rev` (the reply id plus a fingerprint of the item, made by the host), and the host acts only when that is still the latest revision of the key. The vectors do not pin `rev`.

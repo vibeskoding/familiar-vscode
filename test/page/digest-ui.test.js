@@ -61,14 +61,14 @@ async function open(width = 1000, height = 800) {
 const AGO = 3 * 3600 * 1000;
 const question = (id, extra = {}) => ({
   key: `q:${id}`, kind: 'question', id, text: `Allow ${id}?`, options: [{ label: 'yes', rec: true, safe: true }, { label: 'no', rec: false, safe: true }],
-  undoable: false, section: 'waiting', state: 'open', at: Date.now() - AGO, rev: 'r1', sends: [`${id}: yes`, `${id}: no`], canSend: true, ...extra,
+  undoable: false, section: 'waiting', state: 'open', at: Date.now() - AGO, rev: `a1.${id}`, msg: 'a1', sends: [`${id}: yes`, `${id}: no`], canSend: true, ...extra,
 });
 const decision = (n, extra = {}) => ({
   key: `d:${n}`, kind: 'decision', n, text: `Use Mermaid ${n}`, choice: 'Mermaid', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open',
-  at: Date.now() - 5 * AGO, rev: 'r1', canSend: true, ...extra,
+  at: Date.now() - 5 * AGO, rev: `a0.${n}`, msg: 'a0', canSend: true, ...extra,
 });
 // The host's messages are built with the real protocol, so a shape the page would never receive fails here.
-const counts = (page, waiting, decided, scanning = false) => page.post(protocol.message('digest.counts', { waiting, decided, scanning }));
+const counts = (page, waiting, decided, scanning = false, enabled = true) => page.post(protocol.message('digest.counts', { waiting, decided, scanning, enabled }));
 const items = (page, rows, scanning = false) => page.post(protocol.message('digest.items', { rows, scanning }));
 const q = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); return n ? { text: n.textContent, hidden: n.hidden, label: n.getAttribute('aria-label') } : null; })()`);
 const count = (page, selector) => page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -468,7 +468,7 @@ test('a newer revision freezes the shown row: no buttons act, the text stays, an
   const { page, sent, done } = await open();
   try {
     await openDialog(page, [question('O-4')]);
-    await items(page, [question('O-4', { rev: 'r2', text: 'A different question?' })]);
+    await items(page, [question('O-4', { rev: 'a2.O-4', msg: 'a2', text: 'A different question?' })]);
     assert.equal(await page.evaluate("document.querySelector('.dgs-summary-text').textContent"), 'Replaced by a newer version');
     assert.equal((await q(page, '.dgs-new')).text, '1 new. Show');
     assert.equal(await count(page, '[data-act=opt]'), 0);
@@ -666,6 +666,47 @@ test('a queued row says so and offers nothing; a decision whose undo is on its w
     assert.equal(await count(page, '[data-key="q:A"] [data-act=opt]'), 0);
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"d:3\"] .dgs-state').textContent"), 'Sending…');
     await click(page, '[data-key="q:A"]  .dgs-state');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('a click carries the revision of the row as drawn: answer, Seen and Other post its rev; a replaced row offers no button to click (R-D13)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4'), decision(3)]);
+    await click(page, '[data-key="q:O-4"] [data-act=opt][data-i="1"]');
+    await click(page, '.dgs-dialog [data-act=seen]');
+    await click(page, '[data-key="q:O-4"] [data-act=other]');
+    assert.deepEqual(sent.filter((m) => m.type !== 'digest.open').map((m) => [m.type, m.key, m.rev, m.option]), [
+      ['digest.answer', 'q:O-4', 'a1.O-4', 1], ['digest.seen', 'd:3', 'a0.3', undefined], ['digest.other', 'q:O-4', 'a1.O-4', undefined],
+    ]);
+    await openDialog(page, [question('O-5')]);
+    const old = await page.evaluate("(() => { window.__old = document.querySelector('[data-key=\"q:O-5\"] [data-act=opt]'); return true; })()");
+    assert.equal(old, true);
+    await items(page, [question('O-5', { rev: 'a2.O-5', msg: 'a2', text: 'Changed?' })]);
+    assert.equal(await count(page, '[data-key="q:O-5"] [data-act=opt]'), 0, 'the old buttons are gone');
+    const before = sent.length;
+    await act(page, "window.__old.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))");
+    assert.equal(sent.length, before, 'a click on a node of the replaced row posts nothing');
+    await click(page, '.dgs-new');
+    await click(page, '[data-key="q:O-5"] [data-act=opt]');
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.answer').pop().rev, 'a2.O-5', 'after "N new" the new revision is clickable and carries its own rev');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('with the digest off the chip is hidden and an open dialog closes; the count is not announced (counts.enabled)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await counts(page, 2, 1);
+    await openDialog(page, [question('O-4')]);
+    await counts(page, 0, 0, false, false);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true);
+    assert.equal(await page.evaluate("document.getElementById('cmp-digest').hidden"), true);
     await clean(page);
   } finally {
     await done();

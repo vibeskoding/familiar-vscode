@@ -643,3 +643,12 @@ Counts of section 26: 2 rows (LC-397, LC-398). Note: the owner's order moves the
 
 Counts of section 27: 5 rows (LC-399 to LC-403).
 
+## 28. Compaction marker and the running row (owner brief 2026-12-22; ui-context, branch feat/autocompact 8b9f89c, record D-compaction; our design, no reference capture shows compaction)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-404 | Compacted marker (supersedes the line style of LC-183 and amends FC-TRN-23) | a full-width wavy line with a centred label: "Compacted . {pct}% of {window} context . {time}" (for example "Compacted . 97% of 1M context . 14:32"); "Auto-compacted . ..." for an automatic compaction; "Compacted . {time}" when the boundary record carries no pre-compaction tokens; the percent is the share before the compaction; the window follows the context ring (200k, or 1M when the figure does not fit): the boundary record has no model; earlier history stays visible; the summary is folded under the marker with a chevron; tooltip "YYYY-MM-DD HH:mm +07:00 (UTC time) . N tokens before, M after". The words and the time tell it apart from the end-of-session wavy rule (FC-TRN-15) |
+| LC-405 | Row while compacting | "Compacting conversation..." (the CLI's own words, seen on its attach screen) with a sliding wavy line; the context ring shows and turns; reduced motion stops both |
+
+Counts of section 28: 2 rows (LC-404, LC-405).
+

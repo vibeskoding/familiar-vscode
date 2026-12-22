@@ -126,6 +126,15 @@ Right-click a session, or open the Command Palette and type **Familiar**. Famili
 | Sort Sessions… | Changes the sort order |
 | Copy Diagnostics | Copies what a bug report needs (versions, system, settings, counts; no titles, paths or ids) to the clipboard; see [privacy](privacy.md#what-copy-diagnostics-copies) |
 
+### Approvals in the Familiar panel
+
+A session you start from the Familiar panel gets an approval hook for that one session, so its requests show as cards in its tab; your own settings files are not changed, and the CLI's dialog stays in charge when no answer arrives. For other sessions, answering from the panel is off by default. The shield button in the panel header says whether Familiar watches the session's requests and offers the settings that are off:
+
+- **Terminal sessions** (`familiar.cards.terminalSessions`): Familiar asks first, then adds one environment variable, `CLAUDE_CODE_PLUGIN_DIRS`, to the terminals it opens afterwards. The terminal dialog stays in charge when no answer arrives.
+- **Waiting sessions** (`familiar.cards.keyAnswers`): a click on a card writes one fixed key into the session, after Familiar read the session again and confirmed that the same request is still open.
+
+Both are user settings only; a workspace cannot set them.
+
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session…**, **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe), **Change Directory…**, **Add Directory…**, **Manage Directory…**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session…** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
@@ -165,8 +174,8 @@ Open them with **Familiar: Settings**, or search for `familiar` in Settings.
 | `familiar.sortBy` | `nameAsc` | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` | Sort order in every section |
 | `familiar.digest.enabled` | `true` | true / false | Shows the decision digest in the panel: answer buttons under a reply that ends with a `familiar-digest` block, and the Decisions chip and list; off, such a block is an ordinary code block and the chip is hidden |
 | `familiar.digest.answerMode` | `send` | `send`, `draft`; machine scope | What a click on a digest answer does: `send` sends it at once as your own message with the text shown under the button, `draft` puts the text in the message box. Shift+Click does the other one for that click |
-| `familiar.cards.keyAnswers` | `true` (development line) | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. A release needs the owner's written approval to keep this on |
-| `familiar.cards.terminalSessions` | `true` (development line) | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel; one notice says so, once. **Familiar: Stop Approval Cards in Terminals** turns it off |
+| `familiar.cards.keyAnswers` | `false` | true / false; machine scope | A card answers a request the session is waiting on (no hook request) with one fixed key: allow once only for a one-line shell command, a file read or a web fetch whose request the session names exactly; every other request can only be denied. Works with Claude Code CLI 2.1.348 up to below 2.2.0 |
+| `familiar.cards.terminalSessions` | `false` | true / false; machine scope | Approval requests of Claude Code sessions started in a terminal of this editor are answered in the panel. Needs CLI 2.1.280 or later; not on Windows. **Familiar: Stop Approval Cards in Terminals** turns it off |
 | `familiar.autoCompact` | `true` | `true`, `false` | After a "Prompt is too long" error the CLI did not handle, compact once and queue the failed message again |
 | `familiar.contextRing.threshold` | `50` | 0 to 100 | Share of the context window, in percent, from which the context ring shows in the session box |
 | `familiar.searchIndexMaxMB` | `64` | 8 to 1024 | Caps the memory the search index may use |

@@ -677,3 +677,11 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **While it runs.** The transcript shows a "Compacting conversation…" row with a sliding wavy line (the CLI's own wording, spike section 2); the context ring appears even below its threshold and turns; reduced motion stops both (the durations are tokens and go to zero). The footer fact `compacting` is true from the host's send until the boundary, so a compaction the CLI starts by itself cannot be shown before its boundary (no record exists at its start).
 
 **After an automatic compaction.** The failed message is not written into the CLI: it is held at the front of the queue (send now, edit, remove) before `/compact` is typed, and goes out when the compaction's boundary shows. A compaction that fails leaves it held: sending it by itself would fail again and compact again. `/compact` itself is typed as before.
+
+## D-9d. Release 2.0.0 ships both approval settings off (2026-12-22)
+
+**Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": false` in 2.0.0. This replaces the defaults of D-9c for the release. The code of both routes is unchanged; the approvals button offers to turn them on.
+
+**Why.** A release may carry `keyAnswers` on only with the owner's written approval in `docs/security/key-route-release-approval.md`, which does not exist; only the owner writes it.
+
+**To default on again.** The owner writes that file for the released commit (conditions in D-9c), then both defaults return to `true` in a later release.

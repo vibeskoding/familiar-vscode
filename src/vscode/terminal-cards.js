@@ -1,7 +1,7 @@
 'use strict';
 // The editor side of the terminal approval cards: the setting, the stop command, the first-run question, the notes after a change. The work
-// itself is in terminal-env.js (no `vscode` import there). The setting is on by default (owner order 2026-12-22), so the first-run question became a
-// one-time information notice shown when the variable is first applied; the stop command turns it off.
+// itself is in terminal-env.js (no `vscode` import there). The setting is off by default in a release; the approvals popover offers to turn it on
+// (with the consent question). A profile that has it on without having been told gets a one-time information notice; the stop command turns it off.
 const vscode = require('vscode');
 const notify = require('./notify');
 const { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT } = require('./terminal-env');

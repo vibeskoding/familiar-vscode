@@ -2,7 +2,7 @@
   "name": "familiar",
   "displayName": "Familiar",
   "description": "A companion to the Claude Code extension: close the chat tab and the session keeps working in the background; search, resume and manage every session from one sidebar. The VS Code side of Familiar, whose main app is for mobile. Unofficial, no telemetry.",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "publisher": "vibeskoding",
   "license": "MIT",
   "private": true,
@@ -1129,15 +1129,15 @@
         },
         "familiar.cards.keyAnswers": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "scope": "machine",
-          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. On by default in the development line; turn it off here. Read from your user settings only (a workspace cannot set it)."
+          "markdownDescription": "Answer a tool permission, question or plan that a session is waiting on from its card in the Familiar chat panel when the request did not come through the approval hook. A click on the card writes one fixed key into the session (1 to allow once, Esc to deny), only after Familiar has read the session again and confirmed that the same request is still open. Allow is offered only for a one-line shell command, a file read and a web fetch whose request the session itself names exactly; every other request (file writes and edits, multi-line commands, search, plans, questions, tools of other servers) can only be denied here. Off by default. Read from your user settings only (a workspace cannot set it)."
         },
         "familiar.cards.terminalSessions": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "scope": "machine",
-          "markdownDescription": "Let approval requests of Claude Code sessions started in a terminal of this editor be answered in the Familiar chat panel (on by default; a one-time notice says so). Familiar adds one environment variable (`CLAUDE_CODE_PLUGIN_DIRS`) to the terminals it opens after you turn this on, pointing at a small plugin folder in Familiar's own storage. It never decides by itself: the terminal dialog stays in charge when no answer arrives. Terminals that are already open need a restart. Needs Claude Code CLI 2.1.280 or later. Read from your user settings only (a workspace cannot set it). The command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable."
+          "markdownDescription": "Let approval requests of Claude Code sessions started in a terminal of this editor be answered in the Familiar chat panel (off by default). Familiar adds one environment variable (`CLAUDE_CODE_PLUGIN_DIRS`) to the terminals it opens after you turn this on, pointing at a small plugin folder in Familiar's own storage. It never decides by itself: the terminal dialog stays in charge when no answer arrives. Terminals that are already open need a restart. Needs Claude Code CLI 2.1.280 or later. Read from your user settings only (a workspace cannot set it). The command **Familiar: Stop Approval Cards in Terminals** turns it off and removes the variable."
         },
         "familiar.otherFolderOpen": {
           "type": "string",

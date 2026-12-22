@@ -13,7 +13,7 @@ We aim to acknowledge a report within 7 days and to tell you the plan within 30 
 
 ## Supported versions
 
-Only the latest release is supported, and fixes are not backported. Before 1.0 that is the latest 0.x release; from 1.0 it is the latest 1.x release.
+Only the latest release is supported, and fixes are not backported. Before 1.0 that is the latest 0.x release; from 1.0 it is the latest release.
 
 | Version | Supported |
 |---|---|

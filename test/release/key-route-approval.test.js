@@ -14,9 +14,9 @@ const reader = (text) => (file) => {
 const okGit = () => '';
 const run = (m, release, text, git = okGit) => checkKeyRouteApproval(m, { release, root: '/repo', read: reader(text), git });
 
-test('the committed manifest: both settings default on in the development line, and a release then needs the approval file', () => {
-  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, true);
-  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].default, true);
+test('the committed manifest: both settings default off, so a release needs no approval file', () => {
+  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, false);
+  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].default, false);
   assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].scope, 'machine');
 });
 
@@ -86,12 +86,8 @@ test('terminalSessions default on must be named in the approval file (L-8): a pr
   assert.deepEqual(run(manifest(false, false), true, undefined), { problems: [], warnings: [] });
 });
 
-test('the real checkout: the approval file is absent, so the development manifest passes in CI and fails a release', () => {
-  const dev = checkKeyRouteApproval(MANIFEST, { release: false });
-  const release = checkKeyRouteApproval(MANIFEST, { release: true });
-  assert.deepEqual(dev.problems, []);
-  assert.ok(dev.warnings.some((w) => /key-route-release-approval\.md does not exist/.test(w)));
-  assert.equal(release.problems.length, 2, 'keyAnswers and terminalSessions are both unapproved');
+test('the real checkout: both settings are off, so a release passes this check without the approval file', () => {
+  for (const release of [true, false]) assert.deepEqual(checkKeyRouteApproval(MANIFEST, { release }), { problems: [], warnings: [] });
 });
 
 test('the preflight runs this check on every push and fails the release on its problems', () => {

@@ -30,12 +30,12 @@ function load({ version = '2.1.348' } = {}) {
   return { fake, context, panels, cfg, wired, calls, synced, storage, messages, terminalCards, done: hook.uninstall };
 }
 
-test('the setting is a boolean, machine scope, default on (owner order 2026-12-22); the stop command is in the manifest and registered', () => {
+test('the setting is a boolean, machine scope, default off; the stop command is in the manifest and registered', () => {
   const prop = MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'];
   assert.equal(prop.type, 'boolean');
-  assert.equal(prop.default, true);
+  assert.equal(prop.default, false);
   assert.equal(prop.scope, 'machine');
-  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, true);
+  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, false);
   assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].scope, 'machine');
   assert.ok(MANIFEST.contributes.commands.some((c) => c.command === 'familiar.stopTerminalCards'));
   const t = load();
@@ -115,15 +115,28 @@ test('the stop command turns the setting off, removes the variable and the folde
   }
 });
 
-test('first run: one information notice, shown BEFORE the variable is first applied (activation), once, with nothing to answer and no setting written', async () => {
+test('default settings: a fresh profile gets no variable, no plugin folder and no notice', async () => {
   const t = load();
   try {
+    assert.equal(await t.wired.apply(), 'off');
+    assert.deepEqual(t.calls.filter((c) => c === 'prepend'), []);
+    assert.ok(!fs.existsSync(t.wired.env.pluginDir));
+    assert.deepEqual(t.messages(), []);
+    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], undefined);
+  } finally {
+    t.done();
+  }
+});
+
+test('setting on: one information notice, shown BEFORE the variable is first applied (activation), once, with nothing to answer and no setting written', async () => {
+  const t = load();
+  try {
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
     assert.equal(await t.wired.apply(), 'on');
     assert.equal(t.fake.state.messages.length, 1);
     assert.equal(t.calls.told, 1, 'the notice was already shown when the variable was put in place: no terminal carries it before the user was told');
     assert.equal(t.fake.state.messages[0].message, 'Familiar now watches approval requests of Claude Code sessions started in Visual Studio Code terminals. Turn off in settings.');
     assert.deepEqual(t.fake.state.messages[0].items || [], [], 'a notice, not a question');
-    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], undefined, 'the default is not written into the user settings');
     await t.wired.apply();
     await t.wired.apply();
     assert.equal(t.fake.state.messages.length, 1, 'told once');
@@ -132,7 +145,7 @@ test('first run: one information notice, shown BEFORE the variable is first appl
   }
 });
 
-test('first run: nothing is said when the user switched it off or turned it on themselves; a profile that was only asked before is told; a told profile is not', async () => {
+test('nothing is said when the setting is off or the user just turned it on; a profile with it on that was only asked before is told; a told profile is not', async () => {
   const off = load();
   try {
     off.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
@@ -145,8 +158,9 @@ test('first run: nothing is said when the user switched it off or turned it on t
   const earlier = load();
   try {
     await earlier.context.globalState.update('familiar.terminalCards.asked', true);
+    earlier.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
     await earlier.wired.apply();
-    assert.equal(earlier.fake.state.messages.length, 1, 'a profile that clicked Not Now to the old question has no stored false: the default turned it on, so it is told');
+    assert.equal(earlier.fake.state.messages.length, 1, 'the old asked key does not count as told');
   } finally {
     earlier.done();
   }
@@ -154,6 +168,7 @@ test('first run: nothing is said when the user switched it off or turned it on t
   try {
     assert.equal(told.terminalCards.ASKED_KEY, 'familiar.terminalCards.informed');
     await told.context.globalState.update(told.terminalCards.ASKED_KEY, true);
+    told.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
     await told.wired.apply();
     assert.equal(told.fake.state.messages.length, 0);
     assert.equal(told.calls.filter((c) => c === 'prepend').length, 1, 'the variable is still applied');
@@ -173,11 +188,11 @@ test('first run: nothing is said when the user switched it off or turned it on t
   }
 });
 
-test('a workspace cannot change it: the setting is machine scope, read from the user value (default on)', () => {
+test('a workspace cannot change it: the setting is machine scope, read from the user value (default off)', () => {
   const t = load();
   try {
     assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].scope, 'machine');
-    assert.equal(t.cfg().get('cards.terminalSessions'), true);
+    assert.equal(t.cfg().get('cards.terminalSessions'), false);
   } finally {
     t.done();
   }

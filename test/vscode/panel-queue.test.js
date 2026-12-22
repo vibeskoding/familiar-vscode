@@ -548,3 +548,63 @@ test('a turn that ended while background work still runs (state done, status bus
     t.cleanup();
   }
 });
+
+// ---------- the thumbnails of a waiting bubble ----------
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+const pictures = (panel) => panel.got('input.picture').map((m) => [m.clientId, m.n, m.mime]);
+
+/** An image file on disk, as the file list of a saved item names it. */
+function imageFile(name) {
+  const file = path.join(tempDir('queue-pic-'), name);
+  fs.writeFileSync(file, PNG);
+  return { kind: 'image', name, path: file, own: true };
+}
+
+test('after a reload, the waiting bubble of a written message gets the pictures of its [Image #N] tokens, in token order', async () => {
+  const input = makeInput();
+  input.delivered = async () => new Set();
+  input.adopt = () => {};
+  const t = setup({ input });
+  try {
+    const files = [imageFile('a.png'), { kind: 'file', name: 'n.txt', path: path.join(DOCS, 'n.txt'), own: false }, imageFile('b.png')];
+    await t.context.globalState.update(QUEUE_KEY, { [sid(1)]: [{ id: 'w1', text: 'see [Image #3] and [Image #1] and [Image #3]', files, named: [], sentAt: Date.now() }] });
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('input.picture').length >= 2, 'the pictures');
+    assert.deepEqual(pictures(panel).slice(0, 2), [['w1', 3, 'image/png'], ['w1', 1, 'image/png']]);
+    assert.equal(panel.got('input.picture')[0].data, PNG.toString('base64'));
+    const order = panel.got().map((m) => m.type);
+    assert.ok(order.indexOf('input.pending') < order.indexOf('input.picture'), 'the bubble exists before its pictures');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a held item that goes out gets its pictures with its bubble; a file that is gone is skipped', async () => {
+  const { t, panel, entry, queue } = await open();
+  try {
+    const gone = { kind: 'image', name: 'gone.png', path: path.join(DOCS, 'gone.png'), own: false };
+    queue.of(entry).queue.add({ id: 'h1', text: '[Image #1] [Image #2]', files: [gone, imageFile('two.png')], named: [] });
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'h1' });
+    await waitFor(() => panel.got('input.picture').length === 1, 'the picture');
+    assert.deepEqual(pictures(panel), [['h1', 2, 'image/png']]);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a page rebuilt while a sent message waits gets the pictures again', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    input.world.state = 'done';
+    const added = t.panels.composer.state(entry).attachments.add(imageFile('c.png').path);
+    panel.send({ v: 1, type: 'composer.send', text: 'look [Image #1]', clientId: 's1', attachments: [added.id] });
+    await waitFor(() => input.world.sends.length === 1, 'the send');
+    await flush();
+    await t.panels.composer.onReady(entry);
+    await waitFor(() => panel.got('input.picture').length === 1, 'the picture');
+    assert.deepEqual(pictures(panel), [['s1', 1, 'image/png']]);
+  } finally {
+    t.cleanup();
+  }
+});

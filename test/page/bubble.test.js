@@ -472,3 +472,18 @@ test('a sent "/compact" is a normal bubble with the text in the monospace face a
     await done();
   }
 });
+
+test('a waiting bubble drawn again after a reload takes the pictures the host sends for it; a picture for a bubble that is gone draws nothing', { skip }, async () => {
+  const { page, done } = await open(story());
+  try {
+    const gif = 'R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=';
+    const post = (message) => q(page, `window.postMessage(${JSON.stringify({ v: 1, ...message })}, '*'), true`);
+    await q(page, "window.familiarTranscript.setDelivery('w1', 'queued', 'look [Image #1]'), true");
+    await post({ type: 'input.picture', clientId: 'gone', n: 1, mime: 'image/gif', data: gif });
+    await post({ type: 'input.picture', clientId: 'w1', n: 1, mime: 'image/gif', data: gif });
+    await page.waitFor("document.querySelector('.pending .chip .thumb img')", { what: 'the thumbnail' });
+    assert.equal(await q(page, "document.querySelectorAll('.tx-item.pending').length"), 1);
+  } finally {
+    await done();
+  }
+});

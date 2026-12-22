@@ -1,7 +1,7 @@
 'use strict';
 // The editor side of the terminal approval cards: the setting, the stop command, the first-run question, the notes after a change. The work
 // itself is in terminal-env.js (no `vscode` import there). The setting is on by default (owner order 2026-12-22), so the first-run question became a
-// one-time information notice; the stop command turns it off.
+// one-time information notice shown when the variable is first applied; the stop command turns it off.
 const vscode = require('vscode');
 const notify = require('./notify');
 const { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT } = require('./terminal-env');
@@ -25,10 +25,29 @@ function register({ context, cfg, panels, cliVersion, life }) {
     enabled: () => cfg().get(SETTING) === true,
     inputs: () => panels.cards.terminalInputs(),
     cliVersion,
+    beforeApply: () => inform(),
   });
   let announced = env.state;
   /** True from the moment the user turned the setting on until the variable is in place: only then is the restart note due. */
   let turnedOn = false;
+
+  let telling = false;
+  /** Once per profile, right before the variable is first put in place (TerminalEnv `beforeApply`: activation, or the moment the key arrives), so no terminal carries it before the user was told: one information notice, nothing to answer. */
+  const inform = async () => {
+    if (telling || context.globalState.get(ASKED_KEY) === true) return;
+    telling = true;
+    if (turnedOn) {
+      // The user turned it on themselves a moment ago: they know. Remember it, say nothing.
+      await context.globalState.update(ASKED_KEY, true).finally(() => { telling = false; });
+      return;
+    }
+    try {
+      await context.globalState.update(ASKED_KEY, true);
+      notify.info(INFO_TEXT);
+    } finally {
+      telling = false;
+    }
+  };
 
   const apply = async (byUser = false) => {
     if (byUser && cfg().get(SETTING) === true) turnedOn = true;
@@ -43,19 +62,6 @@ function register({ context, cfg, panels, cliVersion, life }) {
     return state;
   };
   panels.cards.onKeys = () => { apply().catch(() => undefined); };
-
-  let telling = false;
-  /** Once per profile, when the first Familiar panel tab opens with the setting on: say so in one information notice (no question, nothing to answer). */
-  panels.cards.onTab = async () => {
-    if (telling || cfg().get(SETTING) !== true || context.globalState.get(ASKED_KEY) === true) return;
-    telling = true;
-    try {
-      await context.globalState.update(ASKED_KEY, true);
-      notify.info(INFO_TEXT);
-    } finally {
-      telling = false;
-    }
-  };
 
   const commands = {
     'familiar.stopTerminalCards': async () => {

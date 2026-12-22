@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { checkKeyRouteApproval, APPROVAL_FILE } = require('../../tools/release/key-route-approval');
+const { checkKeyRouteApproval, plainText, APPROVAL_FILE, CLI_RANGE, KEY_ROUTE_FILES } = require('../../tools/release/key-route-approval');
 const { MANIFEST } = require('../vscode/fake-vscode');
 
 const manifest = (key, terminal = false) => ({ contributes: { configuration: { properties: { 'familiar.cards.keyAnswers': { default: key }, 'familiar.cards.terminalSessions': { default: terminal } } } } });
@@ -11,7 +11,8 @@ const reader = (text) => (file) => {
   assert.equal(file, path.join('/repo', APPROVAL_FILE), 'it reads docs/security/key-route-release-approval.md and nothing else');
   return text;
 };
-const run = (m, release, text) => checkKeyRouteApproval(m, { release, root: '/repo', read: reader(text) });
+const okGit = () => '';
+const run = (m, release, text, git = okGit) => checkKeyRouteApproval(m, { release, root: '/repo', read: reader(text), git });
 
 test('the committed manifest: both settings default on in the development line, and a release then needs the approval file', () => {
   assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, true);
@@ -30,7 +31,7 @@ test('default on, no approval file: a problem in release mode that says exactly 
   assert.equal(release.problems.length, 1);
   assert.match(release.problems[0], /familiar\.cards\.keyAnswers has "default": true but docs\/security\/key-route-release-approval\.md does not exist\./);
   assert.match(release.problems[0], /set "default": false/);
-  assert.match(release.problems[0], /"Approved: YYYY-MM-DD", "Owner: <name>", "Commit: <sha>" and "CLI range: <from> to <below>"/);
+  assert.match(release.problems[0], /"Approved: YYYY-MM-DD", "Owner: <name>", "Commit: <sha>" and "CLI range: 2\.1\.348 to 2\.2\.0"/);
   assert.match(release.problems[0], /B5 dialog signatures, a real-CLI contract test per CLI release, and the result of the dogfood period/);
   assert.match(release.problems[0], /Do not create that file without the owner's decision/);
   const dev = run(manifest(true), false, undefined);
@@ -98,4 +99,61 @@ test('the preflight runs this check on every push and fails the release on its p
   assert.match(source, /require\('\.\/key-route-approval'\)/);
   assert.match(source, /checkKeyRouteApproval\(MANIFEST, \{ release: RELEASE \}\)[\s\S]*result\.problems\.forEach\(fail\)/);
   assert.match(source, /\n {2}checkKeyRoute\(\);/);
+});
+
+test('F-10d: the CLI range is the key table\'s version gate, read from the code', () => {
+  assert.equal(CLI_RANGE, '2.1.348 to 2.2.0');
+  for (const range of ['1.0.0 to 9.9.9', '2.1.348 to 2.3.0', '2.1.0 to 2.2.0', '2.1.348', '2.1.348 to 2.2.0 and more']) {
+    const { problems } = run(manifest(true), true, BASE.replace('2.1.348 to 2.2.0', range));
+    assert.equal(problems.length, 1, range);
+    assert.match(problems[0], /CLI range: 2\.1\.348 to 2\.2\.0/);
+  }
+});
+
+test('F-10c: plain lines only: a comment, a fence (backticks or tildes, even unclosed) or a line inside one is not an approval', () => {
+  assert.equal(plainText('a\n<!--\nb\n-->\nc').replace(/\n+/g, ' '), 'a c');
+  assert.equal(plainText('a\n<!-- never closed\nb'), 'a\n');
+  assert.equal(plainText('a\n```\nb\n```\nc'), 'a\nc');
+  assert.equal(plainText('a\n~~~~\nb\n~~~\nc\n~~~~\nd'), 'a\nd');
+  assert.equal(plainText('a\n```\nb\n~~~\nc'), 'a');
+  for (const wrapped of [`<!--\n${BASE}\n-->`, `\`\`\`\n${BASE}\n\`\`\``, `~~~\n${BASE}`, `<!-- ${BASE} -->`]) assert.equal(run(manifest(true), true, wrapped).problems.length, 1, wrapped.slice(0, 12));
+  assert.equal(run(manifest(true), true, `# Approval\n\n${BASE}`).problems.length, 0);
+});
+
+test('F-10a and F-10b: the default is read from an array configuration, from several objects and from configurationDefaults', () => {
+  const prop = (value) => ({ type: 'boolean', default: value });
+  const forms = [
+    { contributes: { configuration: [{ properties: { 'familiar.cards.keyAnswers': prop(true) } }] } },
+    { contributes: { configuration: [{ properties: { a: prop(false) } }, { properties: { 'familiar.cards.keyAnswers': prop(true) } }] } },
+    { contributes: { configuration: { properties: { 'familiar.cards.keyAnswers': prop(false) } }, configurationDefaults: { 'familiar.cards.keyAnswers': true } } },
+    { contributes: { configuration: [], configurationDefaults: { 'familiar.cards.keyAnswers': true } } },
+  ];
+  for (const m of forms) assert.equal(run(m, true, undefined).problems.length, 1, JSON.stringify(m).slice(0, 80));
+  const off = [{ contributes: { configuration: [{ properties: { 'familiar.cards.keyAnswers': prop(false) } }] } }, { contributes: { configuration: 5, configurationDefaults: 'x' } }, { contributes: {} }];
+  for (const m of off) assert.deepEqual(run(m, true, undefined).problems, [], JSON.stringify(m));
+  const terminal = { contributes: { configuration: [{ properties: {} }], configurationDefaults: { 'familiar.cards.terminalSessions': true } } };
+  assert.equal(run(terminal, true, undefined).problems.length, 1, 'terminalSessions through configurationDefaults is gated too');
+});
+
+test('the commit in the file must be in this repository, an ancestor of HEAD, with the key-route files unchanged since', () => {
+  const calls = [];
+  const gitWith = (fail) => (args) => {
+    calls.push(args.join(' '));
+    const key = args[0] === 'diff' ? 'diff' : args[0] === 'merge-base' ? 'ancestor' : 'known';
+    const out = fail[key];
+    if (out === 'exit') throw Object.assign(new Error('exit 1'), { status: 1 });
+    if (out === 'missing') throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    return typeof out === 'string' ? out : '';
+  };
+  assert.deepEqual(run(manifest(true), true, GOOD, gitWith({})).problems, []);
+  assert.deepEqual(calls.slice(0, 3), ['cat-file -e 0123abc^{commit}', 'merge-base --is-ancestor 0123abc HEAD', `diff --name-only 0123abc HEAD -- ${KEY_ROUTE_FILES.join(' ')}`]);
+  assert.match(run(manifest(true), true, GOOD, gitWith({ known: 'exit' })).problems[0], /commit 0123abc is not in this repository/);
+  assert.match(run(manifest(true), true, GOOD, gitWith({ ancestor: 'exit' })).problems[0], /not an ancestor of HEAD/);
+  assert.match(run(manifest(true), true, GOOD, gitWith({ diff: 'src/core/waiting-hint.js\n' })).problems[0], /key-route files changed after the approved commit 0123abc: src\/core\/waiting-hint\.js/);
+  const noGit = run(manifest(true), true, GOOD, gitWith({ known: 'missing' }));
+  assert.deepEqual(noGit.problems, []);
+  assert.match(noGit.warnings.join('\n'), /could not be checked because git is not available/);
+  const dev = run(manifest(true), false, GOOD, gitWith({ ancestor: 'exit' }));
+  assert.deepEqual(dev.problems, []);
+  assert.match(dev.warnings[0], /out of date/);
 });

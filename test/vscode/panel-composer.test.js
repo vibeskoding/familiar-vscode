@@ -584,8 +584,6 @@ test('menu rows: a command row sends its command; a handled event raises its eve
     assert.deepEqual(t.events.find((e) => e.type === 'composer.menuAction'), { type: 'composer.menuAction', sessionId: sid(1), row: 'agents', event: 'agents', text: '' });
     panel.send({ v: 1, type: 'composer.command', id: 'extSettings' });
     await waitFor(() => t.fake.state.executed.some((c) => c[0] === 'workbench.action.openSettings'), 'the settings');
-    panel.send({ v: 1, type: 'composer.command', id: 'oldLook' });
-    await waitFor(() => t.fake.state.executed.some((c) => c[0] === 'workbench.action.openSettings' && c[1] === 'familiar.officialPanel.enabled'), 'the setting of the other surface');
     panel.send({ v: 1, type: 'composer.command', id: 'terminal' });
     await waitFor(() => input.calls.reveal.length === 1, 'the terminal');
     panel.send({ v: 1, type: 'composer.command', id: 'help' });
@@ -1010,7 +1008,7 @@ test('the Ultracode row types /effort ultracode on or off from the state it read
   const { t, panel, entry } = await open({ input });
   try {
     const row = (id) => panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === id);
-    assert.deepEqual([row('workflows').on, row('fallback').on], [null, null], 'unknown until read');
+    assert.deepEqual([row('workflows').on, row('fallback').on], [null, true], 'Ultracode is unknown until read; a file without switchModelsOnFlag means on (the CLI\'s own /config says so)');
     panel.send({ v: 1, type: 'composer.command', id: 'workflows' });
     await waitFor(() => input.calls.send.length === 1, 'the command');
     assert.equal(input.calls.send[0][1], '/effort ultracode on');
@@ -1026,17 +1024,26 @@ test('the Ultracode row types /effort ultracode on or off from the state it read
     fs.mkdirSync(t.configDir, { recursive: true });
     fs.writeFileSync(file, '{"model":"opus","theme":"dark"}');
     panel.send({ v: 1, type: 'composer.command', id: 'fallback' });
-    await waitFor(() => fs.readFileSync(file, 'utf8').includes('switchModelsOnFlag'), 'the setting');
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', theme: 'dark', switchModelsOnFlag: true });
+    await waitFor(() => fs.existsSync(`${file}.familiar-bak`) && fs.readFileSync(file, 'utf8').includes('switchModelsOnFlag'), 'the setting and the backup');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', theme: 'dark', switchModelsOnFlag: false }, 'the first click turns the default off');
+    assert.equal(fs.readFileSync(`${file}.familiar-bak`, 'utf8'), '{"model":"opus","theme":"dark"}');
     await t.panels.composer.refresh(entry);
-    await waitFor(() => row('fallback').on === true, 'the switch state');
+    await waitFor(() => row('fallback').on === false, 'the switch state');
     panel.send({ v: 1, type: 'composer.command', id: 'fallback' });
-    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).switchModelsOnFlag === false, 'the setting off');
+    await waitFor(() => JSON.parse(fs.readFileSync(file, 'utf8')).switchModelsOnFlag === true, 'the setting on again');
     // A settings file that is not plain JSON is left as it is, with a note.
     fs.writeFileSync(file, '{ // comment\n "model": "opus" }');
     panel.send({ v: 1, type: 'composer.command', id: 'fallback' });
     await waitFor(() => notices(panel).some((n) => /not plain JSON/.test(n)), 'the note');
     assert.equal(fs.readFileSync(file, 'utf8'), '{ // comment\n "model": "opus" }');
+    // A link to somewhere outside the Claude folder is refused with its own note.
+    fs.rmSync(file);
+    const elsewhere = path.join(path.dirname(t.configDir), 'elsewhere.json');
+    fs.writeFileSync(elsewhere, '{}');
+    fs.symlinkSync(elsewhere, file);
+    panel.send({ v: 1, type: 'composer.command', id: 'fallback' });
+    await waitFor(() => notices(panel).some((n) => /link to somewhere outside the settings folder/.test(n)), 'the link note');
+    assert.equal(fs.readFileSync(elsewhere, 'utf8'), '{}');
     assert.equal(input.calls.send.length, 2, 'the flagged-message switch types nothing');
   } finally {
     t.cleanup();

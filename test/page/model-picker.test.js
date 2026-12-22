@@ -103,6 +103,11 @@ test('step 1 lists Default and the families with description and price; the curr
     assert.equal(list[3].hint, 'The best combination of speed and intelligence · $2/$10 per Mtok');
     assert.match(list[4].hint, /\$0\.10\/\$0\.50 per Mtok, over 100k tokens \$0\.50\/\$2\.50$/);
     assert.equal(await page.evaluate("document.querySelector('#cmp-pop .cmp-model-row[data-current] svg use').getAttribute('href')"), '#ci-check');
+    // The checked row says which model the session really runs; no other row, and not the Default row, claims one.
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].map((r) => (r.querySelector('.cmp-model-now') || {}).textContent || '')"), ['', '', '', 'Currently Sonnet 5.6', '']);
+    await page.post(sessionOf({ model: 'Opus 5.5', modelKey: 'claude-opus-5-5', modelRaw: 'claude-opus-5-5' }));
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].map((r) => (r.querySelector('.cmp-model-now') || {}).textContent || '')"), ['', 'Currently Opus 5.5', '', '', ''], 'it follows the session: this session runs Opus 5.5 while the Default row still says Opus 5.6');
+    await page.post(sessionOf());
     assert.equal(await page.evaluate("document.activeElement.className"), 'cmp-list cmp-model-list', 'the list owns the focus');
     await shot(page, 'picker-step1');
   } finally {

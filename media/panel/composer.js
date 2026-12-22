@@ -745,10 +745,10 @@
   const currentFamily = () => (catalogue ? catalogue.families.find((f) => f.versions.some((v) => v.key === session.modelKey)) : undefined);
 
   /** A two-line row of the model picker: title (and an optional tag), the description and price below it, a check mark at the right for the current one. */
-  function modelRow({ id, title, tag, hint, checked, run, left }) {
+  function modelRow({ id, title, tag, hint, now, checked, run, left }) {
     const head = h('span', { cls: 'cmp-model-title' }, [h('span', { cls: 'cmp-model-name', text: title }), ...(tag ? [h('span', { cls: 'cmp-model-tag', text: tag })] : [])]);
     const node = h('li', { cls: 'cmp-row cmp-model-row', attrs: { role: 'option', id: `cmp-opt-${id}`, 'aria-selected': 'false', 'aria-checked': String(Boolean(checked)), tabindex: '-1' } }, [
-      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), checked ? icon('check') : h('span'),
+      head, h('span', { cls: 'cmp-model-hint', text: hint || '' }), ...(now ? [h('span', { cls: 'cmp-model-now', text: now })] : []), checked ? icon('check') : h('span'),
     ]);
     if (checked) node.dataset.current = 'true';
     node.addEventListener('click', run);
@@ -807,7 +807,7 @@
       const d = catalogue.default;
       list.append(modelRow({ id: 'model-default', title: t('cmp.model.default'), hint: modelHint(t('cmp.model.default.desc', { name: d.name }), d.price), run: () => pickModel(d.key) }));
       const mine = currentFamily();
-      for (const f of catalogue.families) list.append(modelRow({ id: `model-${f.id}`, title: f.name, hint: modelHint(f.description, f.price), checked: f === mine, run: () => openModelMenu(f.id) }));
+      for (const f of catalogue.families) list.append(modelRow({ id: `model-${f.id}`, title: f.name, hint: modelHint(f.description, f.price), checked: f === mine, now: f === mine && session.model ? t('cmp.model.now', { name: session.model }) : '', run: () => openModelMenu(f.id) }));
     }
     list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), effortRow(), ultracodeRow());
   }

@@ -533,3 +533,13 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 **Why.** The owner is the risk owner and accepted the dogfood period that the independent review required for default-on ("then fix it", after being told the approvals icon would often read "not watched").
 
 **Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.
+
+## D-W3-no-previous-design. The "Use the previous design" row of the command menu is removed (2026-12-22, owner rule: every row must work)
+
+**Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work.
+
+**Why.** The reference offers a switch back to an old look. Familiar has no earlier design to switch to, so the row could only be a placeholder or open an unrelated setting (`familiar.officialPanel.enabled`, tried and dropped).
+
+**Contract.** FC-MNU-02 loses the row and the total drops by one (34 rows in Familiar after the 0.4 count of 35 less this one); `spec-diff3` updates the contract rows on `docs/chat-panel-plan`.
+
+**Undo.** Restore the row `{ id: 'oldLook', ... action: { host: 'oldLook' } }` in `src/core/composer-menu.js`, its two copy keys and the host action, once there is a previous design.

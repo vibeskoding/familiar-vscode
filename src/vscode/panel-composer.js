@@ -53,6 +53,8 @@ const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
 const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same' });
 const PRESS_KEY = 'familiar.panel.modePress';
+/** The note for a settings write that was refused, by its reason. */
+const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
@@ -354,8 +356,8 @@ class PanelComposer {
     const out = {};
     const ultracode = (composer.facts || {}).ultracode;
     if (typeof ultracode === 'boolean') out.workflows = ultracode;
-    const flag = (composer.flags || {}).switchModelsOnFlag;
-    if (typeof flag === 'boolean') out.fallback = flag;
+    // A file without the key means on: the CLI's own /config says "Switch automatically" then (spike 2026-12-22).
+    out.fallback = (composer.flags || {}).switchModelsOnFlag !== false;
     return out;
   }
 
@@ -646,8 +648,10 @@ class PanelComposer {
   /** The flagged-message switch: the CLI's `switchModelsOnFlag` setting, flipped in the user's settings file; the CLI reloads the file while it runs. */
   async toggleFallback(entry) {
     const flags = this.state(entry).flags || {};
-    const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: flags.switchModelsOnFlag !== true });
-    if (!result.ok) this.note(entry, result.reason === 'parse' ? 'cmp.note.settings.parse' : 'cmp.note.settings.write');
+    // Unset means on: the CLI's /config shows "Switch automatically" for a file without the key (spike 2026-12-22, logs-config.txt).
+    const on = flags.switchModelsOnFlag !== false;
+    const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: !on });
+    if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
     this.refresh(entry).catch(NOOP);
   }
 
@@ -745,7 +749,6 @@ class PanelComposer {
   async hostAction(entry, name) {
     if (name === 'terminal') await this.terminal(entry);
     else if (name === 'settings') await vscode.commands.executeCommand('workbench.action.openSettings', 'familiar');
-    else if (name === 'oldLook') await vscode.commands.executeCommand('workbench.action.openSettings', 'familiar.officialPanel.enabled');
     else if (name === 'ultracode') await this.setUltracode(entry, (this.state(entry).facts || {}).ultracode !== true);
     else if (name === 'fallback') await this.toggleFallback(entry);
     else if (name === 'export') await this.exportSession(entry);

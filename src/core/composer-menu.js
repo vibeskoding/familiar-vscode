@@ -56,7 +56,6 @@ const ROWS = Object.freeze({
   settings: [
     { id: 'extSettings', icon: 'gear', label: 'menu.extSettings', action: { host: 'settings' } },
     { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { local: 'focus' } },
-    { id: 'oldLook', icon: 'discard', label: 'menu.oldLook', hint: 'menu.oldLook.hint', action: { host: 'oldLook' } },
   ],
   account: [
     { id: 'usage', icon: 'graph', label: 'menu.usage', action: { command: 'usage' } },

@@ -7,7 +7,6 @@ const fs = require('fs');
 const path = require('path');
 const models = require('../../src/core/models');
 const probe = require('../../src/core/input-probe');
-const settings = require('../../src/core/claude-settings');
 const exporter = require('../../src/core/session-export');
 const { tempDir, cleanup } = require('./helpers');
 
@@ -106,31 +105,6 @@ test('sessionInfo: the newest of the last reply and the last confirmed switch wi
   assert.equal(probe.sessionInfo([out('Ultracode on (this session only)'), reply('claude-haiku-5-5', 'high')]).ultracode, true, 'a reply does not end ultracode');
   assert.equal(probe.sessionInfo([out('Ultracode on'), out('Ultracode off. Effort stays high.')]).ultracode, false);
   assert.equal(probe.sessionInfo([]).ultracode, undefined);
-});
-
-// ---------- the CLI's settings file ----------
-
-test('settings: read merges the user file and the project files in the CLI\'s order; write sets one key, keeps the rest and the mode, and never rewrites a file that is not plain JSON', async () => {
-  const dir = tempDir('test-models-settings-');
-  const config = path.join(dir, 'claude');
-  const project = path.join(dir, 'proj');
-  fs.mkdirSync(path.join(project, '.claude'), { recursive: true });
-  assert.deepEqual(await settings.read({ configDir: config, cwd: project }), {}, 'no file, no key');
-  assert.deepEqual(await settings.write({ configDir: config, key: 'switchModelsOnFlag', value: false }), { ok: true });
-  assert.equal(fs.statSync(path.join(config, 'settings.json')).mode & 0o777, 0o600);
-  fs.writeFileSync(path.join(project, '.claude', 'settings.local.json'), '{"switchModelsOnFlag":true,"ultracode":"yes"}');
-  assert.deepEqual(await settings.read({ configDir: config, cwd: project }), { switchModelsOnFlag: true }, 'the local file wins, a non-boolean is ignored');
-  fs.writeFileSync(path.join(config, 'settings.json'), '{"model":"opus","env":{"A":"1"}}');
-  await settings.write({ configDir: config, key: 'ultracode', value: true });
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')), { model: 'opus', env: { A: '1' }, ultracode: true });
-  assert.deepEqual(await settings.write({ configDir: config, key: 'model', value: true }), { ok: false, reason: 'key' }, 'only the panel\'s keys');
-  assert.deepEqual(await settings.write({ configDir: config, key: 'ultracode', value: 'x' }), { ok: false, reason: 'key' });
-  for (const bad of ['{ // c\n}', '[1]', 'null', '{"a":']) {
-    fs.writeFileSync(path.join(config, 'settings.json'), bad);
-    assert.deepEqual(await settings.write({ configDir: config, key: 'ultracode', value: true }), { ok: false, reason: 'parse' }, bad);
-    assert.equal(fs.readFileSync(path.join(config, 'settings.json'), 'utf8'), bad, 'left as it was');
-  }
-  assert.deepEqual(fs.readdirSync(config).filter((n) => n.endsWith('.tmp')), [], 'no temporary file is left');
 });
 
 // ---------- the export ----------

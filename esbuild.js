@@ -70,6 +70,9 @@ async function main() {
       entryPoints: ['src/webview/preview.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'preview.js'), ...common,
     },
     {
+      entryPoints: ['src/webview/report-page.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'report.js'), ...common,
+    },
+    {
       entryPoints: ['src/webview/image-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'image-viewer.js'), ...common,
     },
     ...LANGUAGES.map(languageEntry),

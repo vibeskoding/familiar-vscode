@@ -12,6 +12,7 @@ const agents = require('./agents-protocol');
 const card = require('./card-protocol');
 const sq = require('./sq-protocol');
 const digest = require('./digest-protocol');
+const { FEATURE_IDS } = require('./report-features');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -153,6 +154,14 @@ const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting'
 const TODO = { id: { string: 80 }, text: { string: 4000 }, active: { string: 4000 }, state: { enum: ['pending', 'active', 'done'] } };
 const WORKING = { since: { int: [0, 8640000000000000] }, tokens: { optional: { int: [0, 1e9] } }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
 
+/** The fields of the Report Issue dialog. */
+const REPORT_FORM = Object.freeze({
+  problem: { string: 200 }, feature: { enum: FEATURE_IDS }, notes: { string: MAX_CLIP_CHARS }, include: 'boolean', diagnostics: { string: MAX_CLIP_CHARS },
+});
+const REPORT_PROBLEM = Object.freeze({
+  id: { string: 200 }, feature: { enum: FEATURE_IDS }, cause: { string: 1000 }, effect: { string: 2000 }, time: { string: 40 }, count: { int: [1, MAX_INDEX] },
+});
+
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
 const INBOUND = Object.freeze({
   ...composer.INBOUND,
@@ -210,6 +219,15 @@ const INBOUND = Object.freeze({
   'panel.reload': {},
   'session.takeover': {},
   'session.showTab': {},
+  // ---- Report Issue ----
+  'report.ready': {},
+  'report.close': {},
+  'report.open': { width: { int: [0, MAX_INDEX] }, code: { optional: { string: 80 } }, feature: { optional: { enum: FEATURE_IDS } } },
+  'report.clear': { width: { int: [0, MAX_INDEX] } },
+  'report.preview': { ...REPORT_FORM, images: { int: [0, MAX_INDEX] }, seq: { int: [0, MAX_INDEX] } },
+  // The pictures the user picked, pasted or dropped, as PNG base64 the page drew (never a file name or a path).
+  'report.submit': { ...REPORT_FORM, confirmed: 'boolean', images: { array: { string: MAX_PICTURE_CHARS }, max: 1000 } },
+  'report.fault': { kind: { enum: ['page.error', 'page.rejection', 'load.stuck', 'diagram.failed'] }, stack: { string: MAX_PATH_CHARS }, root: { string: MAX_URL_CHARS } },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...agents.AGENTS_INBOUND,
@@ -275,6 +293,14 @@ const OUTBOUND = Object.freeze({
   'recall.tail': { from: { int: [0, RECALL_MAX] }, items: { array: { shape: RECALL_ITEM }, max: RECALL_MAX } },
   // The keybinding of the History command: the page opens the popover, or closes it when it is open.
   'history.toggle': {},
+  // ---- Report Issue ----
+  'report.enabled': { on: 'boolean' },
+  'report.show': { code: { optional: { string: 80 } }, feature: { optional: { enum: FEATURE_IDS } } },
+  'report.data': {
+    problems: { array: { shape: REPORT_PROBLEM }, max: 1000 }, selected: { string: 200 }, feature: { enum: FEATURE_IDS }, diagnostics: { string: MAX_CLIP_CHARS },
+  },
+  'report.preview': { text: { string: MAX_CLIP_CHARS }, seq: { int: [0, MAX_INDEX] } },
+  'report.done': { state: { enum: ['opened', 'clipboard', 'failed', 'review'] }, files: { array: { string: 80 }, max: 1001 }, folder: { string: MAX_PATH_CHARS } },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
   ...agents.AGENTS_OUTBOUND,

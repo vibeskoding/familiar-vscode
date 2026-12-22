@@ -209,3 +209,13 @@ test('guard: repeated declarations are linear, and style words that name object 
   ]));
   assert.doesNotMatch(svg, /undefined|NaN|\[native/);
 });
+
+test('guard: a small compressed page of countless label lines or cells trips the output budget', async () => {
+  const lines = s.model([s.vertex('a', `x${'&#10;'.repeat(1e6)}y`, '', 0, 0, 40, 40)]);
+  const cells = s.model(Array.from({ length: 100000 }, (_, i) => s.vertex(`n${i}`, '', 'shape=doubleEllipse;dashed=1;', i, 0, 10, 10)));
+  for (const xml of [lines, cells]) {
+    const [page] = await pagesOf(`<mxfile><diagram>${s.compressed(xml)}</diagram></mxfile>`);
+    const model = await page.load();
+    await quick(() => assert.throws(() => drawPage(model), { code: 'TOO_LARGE' }));
+  }
+});

@@ -599,6 +599,8 @@
       });
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), retry);
       return;
+    } else if (tone === 'error' && text && document.body && document.body.dataset && document.body.dataset.report === 'on') {
+      el.notice.replaceChildren(h('span', { cls: 'cmp-notice-text', text }), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'composer', 'aria-label': 'Report this problem' } }));
     } else el.notice.textContent = text;
     if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }

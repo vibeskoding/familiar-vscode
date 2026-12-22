@@ -95,6 +95,7 @@ class Transcripts {
     const tx = entry.tx;
     if (!tx || !tx.inited || tx.errored || entry.disposed) return;
     tx.errored = true;
+    notify.record('transcript.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
   }
 
@@ -155,6 +156,7 @@ class Transcripts {
   /** The error that takes the bar's place while nothing is shown yet; later problems keep the list and use `fail`. */
   failLoad(entry, tx) {
     if (entry.tx !== tx || entry.disposed || tx.inited) return;
+    notify.record('transcript.failed');
     this.post(entry, panelProtocol.message('transcript.status', { epoch: tx.session.epoch, status: 'error' }));
   }
 

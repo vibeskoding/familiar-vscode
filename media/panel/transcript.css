@@ -1200,8 +1200,20 @@ figure.code:focus-within .code-copy,
   align-self: center;
   align-items: baseline;
   gap: var(--familiar-tx-meta-gap);
-  margin-inline-start: auto;
   font-size: var(--familiar-tx-small-size);
+}
+
+/* The chevron follows the last text (10 to the glyph after text, 6 after the meta, as in the group header, LC-140 and LC-200), the row stays the click target; a row with no meta draws none, and only the blocked badge keeps the column edge (LC-209). */
+.meta:empty {
+  display: none;
+}
+
+.meta:empty + .chev {
+  margin-inline-start: calc(var(--familiar-tx-chevron-gap-text) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap));
+}
+
+.row[data-state="blocked"] .meta {
+  margin-inline-start: auto;
 }
 
 .meta .muted,
@@ -1213,7 +1225,7 @@ figure.code:focus-within .code-copy,
 .chev {
   align-self: center;
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
-  margin-inline: calc(var(--familiar-tx-meta-gap) - var(--familiar-tx-action-pitch) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
+  margin-inline: calc(var(--familiar-tx-chevron-gap) - (var(--familiar-tx-action-pitch) - var(--familiar-tx-group-chevron)) / 2 - var(--familiar-tx-desc-gap)) calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
 }
 
 .badge {
@@ -1662,9 +1674,16 @@ kbd {
 }
 
 .row-diff {
+  order: 1;
   align-self: center;
+  margin-inline-end: calc(var(--familiar-tx-chevron-inset) - var(--familiar-tx-action-pitch) / 2);
   margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-tx-action-pitch)) / 2);
   opacity: 0;
+}
+
+/* The open-in-editor button is drawn after the chevron (the chevron follows the text), the tab order is unchanged. */
+.row-diff + .chev {
+  margin-inline-end: calc(-1 * var(--familiar-tx-desc-gap));
 }
 
 .row:hover .row-diff,

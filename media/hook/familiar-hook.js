@@ -123,7 +123,7 @@ function state(buffer) {
   if (typeof payload.session_id === 'string' && SESSION_ID.test(payload.session_id)) extra.session = payload.session_id;
   if (typeof payload.tool_name === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(payload.tool_name)) extra.tool = payload.tool_name;
   if (typeof payload.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(payload.permission_mode)) extra.mode = payload.permission_mode;
-  if (typeof payload.agent_id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(payload.agent_id)) extra.agent = payload.agent_id;
+  if (typeof payload.agent_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(payload.agent_id)) extra.agent = payload.agent_id;
   log('state', extra);
   quit();
 }

@@ -75,7 +75,7 @@ class PanelInput {
       onStep,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
-    this.openCalls = new OpenCalls({ records, locate: (sessionId) => this.locate(sessionId) });
+    this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The dialog on the screen, read right before a key (condition B5): without it no key is written.
     const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.

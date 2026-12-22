@@ -146,8 +146,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.hidden = false;
   }
 
-  // The jump button is centred on the column, which lies in the scroller without its scrollbar gutter (LC-049).
-  const placeLatest = () => el.latest.style.setProperty('--familiar-tx-column-centre', `${el.scroller.offsetLeft + el.scroller.clientWidth / 2}px`);
+  // The jump button is centred on the column itself, whatever the scrollbar gutters do to the scroller (LC-049).
+  const placeLatest = () => {
+    const column = el.spacer.getBoundingClientRect();
+    el.latest.style.setProperty('--familiar-tx-column-centre', `${column.left - el.latest.parentElement.getBoundingClientRect().left + column.width / 2}px`);
+  };
   new ResizeObserver(placeLatest).observe(el.scroller);
   placeLatest();
 

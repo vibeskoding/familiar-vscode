@@ -116,7 +116,8 @@ test('the running marks read the one token: no stylesheet names the activity amb
   assert.match(read('composer.css'), /\.cmp-dots i \{[^}]*background: var\(--familiar-activity\)/, 'the agents chip dots');
   assert.match(read('transcript.css'), /\.dots i \{[^}]*background: var\(--familiar-activity\)/, 'the working-line dots');
   assert.match(read('transcript.css'), /\.mark\[data-state="running"\] \{[^}]*solid var\(--familiar-activity\)/, 'the group ring');
-  assert.match(read('agents.css'), /\.agt-mark i \{[^}]*background: var\(--familiar-activity\)/, 'the three dots of a running agent (LC-326)');
+  // The Agents window states a session status by colour alone, so its running dots are the status orange of docs/status-icons.md (owner, 2026-12-22).
+  assert.match(read('agents.css'), /\.agt-mark i \{[^}]*background: var\(--familiar-agt-running\)/, 'the three dots of a running agent (LC-326)');
 });
 
 test('the card accent (pending permission, question and plan cards) is the needs-input yellow of the bullets, not the running orange, and reaches 3:1 on the card surface', () => {

@@ -290,7 +290,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     list.hidden = count === 0 || !open;
     if (toggle.getAttribute('aria-expanded') !== String(open)) {
       toggle.setAttribute('aria-expanded', String(open));
-      toggle.querySelector('.glyph').innerHTML = svg(open ? 'chevron-down' : 'chevron-right');
+      markup(toggle.querySelector('.glyph'), svg(open ? 'chevron-down' : 'chevron-right'));
     }
     const label = t('agt.done', { n: count });
     const text = toggle.querySelector('.agt-done-text');

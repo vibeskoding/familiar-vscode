@@ -14,7 +14,6 @@ const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 const { knownBug } = require('../lib/expect-fail');
 const knownB2 = knownBug({ bug: 'E9-B2', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
-const knownB3 = knownBug({ bug: 'E9-B3', owner: 'panel-e3', added: '2026-12-22', expires: '2027-01-05' });
 const knownB4 = knownBug({ bug: 'E9-B4', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
 const knownB5 = knownBug({ bug: 'E9-B5', owner: 'panel-e4', added: '2026-12-22', expires: '2027-01-05' });
 
@@ -215,7 +214,7 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
       assert.deepEqual([after.text, after.shell], ['', false], 'empty and out of shell state');
     });
 
-    knownB3(it)('draws a sent command as one row on the user side: "$ command" and a closed Output part, no Errors part for an empty one, no tool group, no bubble (SHL-G, FC-SHL-11, 12)', async () => {
+    it('draws a sent command as one row on the user side: "$ command" and a closed Output part, no Errors part for an empty one, no tool group, no bubble (SHL-G, FC-SHL-11, 12)', async () => {
       await openShell();
       await page.setText('!ls docs');
       await waitFor('Send', async () => sendEnabled(await composer(page)));

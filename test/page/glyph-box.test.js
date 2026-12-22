@@ -77,6 +77,7 @@ async function openAt(dpr) {
   await page.waitFor("document.querySelectorAll('.row .chev').length === 3", { what: 'the rows' });
   await page.evaluate("document.querySelectorAll('.row .chev')[2].click(), true");
   await page.evaluate("document.querySelectorAll('.row .chev')[1].click(), true");
+  await page.evaluate("document.querySelector('.shell-part button.shell-label').click(), true");
   await page.waitFor("document.querySelector('.cmd .out') && document.querySelectorAll('.block.diff').length === 2 && document.querySelector('.shell-part .out')", { what: 'every surface' });
   await page.waitFor("document.querySelector('figure.code code.hljs')", { what: 'the coloured block' });
   await page.frames();

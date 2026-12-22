@@ -1650,6 +1650,32 @@ kbd {
   font-size: var(--familiar-tx-small-size);
 }
 
+button.shell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--familiar-tx-small-size);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.shell-label .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+button.shell-label:hover {
+  color: var(--familiar-fg);
+}
+
+button.shell-label:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .shell-part.err .out {
   color: var(--familiar-error);
 }

@@ -1261,6 +1261,37 @@ test('no snapshot (the CLI cannot be asked): the seed catalogue answers, nothing
   }
 });
 
+test('project settings of the session folder are read only in a trusted workspace and never through a link or past 1 MiB (F-14, decision 24)', async () => {
+  const input = makeInput();
+  const { t, panel, entry } = await open({ input });
+  try {
+    const row = () => panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'fallback');
+    assert.equal(row().on, true, 'no key anywhere: on');
+    const dir = path.join(entry.state.cwd, '.claude');
+    fs.mkdirSync(dir, { recursive: true });
+    const local = path.join(dir, 'settings.local.json');
+    fs.writeFileSync(local, '{"switchModelsOnFlag":false}');
+    t.fake.state.trusted = false;
+    await t.panels.composer.refresh(entry);
+    assert.equal(row().on, true, 'an untrusted workspace: the project file is not read');
+    t.fake.state.trusted = true;
+    await t.panels.composer.refresh(entry);
+    await waitFor(() => row().on === false, 'the trusted project file');
+    fs.rmSync(local);
+    fs.symlinkSync('/dev/zero', local);
+    await t.panels.composer.refresh(entry);
+    await waitFor(() => row().on === true, 'a link to a device reads as absent');
+    fs.rmSync(local);
+    fs.writeFileSync(local, Buffer.alloc(2 * 1024 * 1024, 0x20));
+    await t.panels.composer.refresh(entry);
+    await waitFor(() => row().on === true, 'a 2 MiB file reads as absent');
+    assert.equal(t.panels.composer.folderTrusted(path.join(path.dirname(entry.state.cwd), 'elsewhere')), false, 'a folder that is not open here is not covered by the trust');
+  } finally {
+    fs.rmSync(path.join(entry.state.cwd, '.claude'), { recursive: true, force: true });
+    t.cleanup();
+  }
+});
+
 // ---------- editor context chips (FC-CMP-05) ----------
 
 /** A fake text editor on `file` with a selection from (`line0`, `col0`) to (`line1`, `col1`), 0-based as VS Code has it. */

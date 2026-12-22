@@ -1,0 +1,5473 @@
+{
+  "schema": 1,
+  "function": "digestRows",
+  "description": "Replies and prompts in transcript order in, the rows of the decision digest out ({ counts, rows }): state, section, order, the texts a click sends and whether each goes through the composer (draft). The client-local rev is not pinned.",
+  "source": [
+    "familiar-vscode (MIT) branch feat/digest-core, tip b1ea243: test/fixtures/digest/{parse,schema,vectors}.json and src/core/digest-*.js, spec docs/chat-panel/design/decision-digest.md and digest-vectors.md",
+    "cases without a vsc origin are decisions of this corpus (FORMAT.md, \"Digest\"); their expectations are written from the rules and checked against the reference"
+  ],
+  "cases": [
+    {
+      "id": "a-reply-with-two-questions-and-one-decision-counts-order-of-the-block-sent-texts",
+      "description": "a reply with two questions and one decision: counts, order of the block, sent texts",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Decision 7\",\"choice\":\"A\"},{\"kind\":\"question\",\"id\":\"O-9\",\"text\":\"Question O-9?\",\"options\":[{\"label\":\"A\",\"recommended\":true},{\"label\":\"B\"},{\"label\":\"C\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 2,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "d:7",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 7",
+              "undoText": "undo #7"
+            },
+            {
+              "key": "q:O-9",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-9?",
+              "safe": [
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false,
+                false
+              ],
+              "sends": [
+                "O-9: A",
+                "O-9: B",
+                "O-9: C"
+              ],
+              "draft": [
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-this-panel-sent-answered-with-the-text-after-the-id",
+      "description": "an answer this panel sent: answered, with the text after the id",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-this-panel-did-not-send-terminal-phone-answered-elsewhere",
+      "description": "an answer this panel did not send (terminal, phone): answered elsewhere",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: custom words",
+            "own": false
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "elsewhere",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "answer": "custom words",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "blanks-around-the-colon-and-before-the-id-still-answer",
+      "description": "blanks around the colon and before the id still answer",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "  \n O-4 : x",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "answer": "x",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-o-4-yes",
+      "description": "not an answer: \"o-4: yes\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "o-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-o-44-yes",
+      "description": "not an answer: \"O-44: yes\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-44: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-o-4-yes-2",
+      "description": "not an answer: \"O-4 yes\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4 yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-x-o-4-yes",
+      "description": "not an answer: \"x O-4: yes\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "x O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-o-yes",
+      "description": "not an answer: \"O-: yes\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer",
+      "description": "not an answer: \"\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-answer-o-4",
+      "description": "not an answer: \"O-4\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-id-with-a-colon-is-matched-whole-a-1-yes-answers-a-1",
+      "description": "an id with a colon is matched whole: A:1: yes answers A:1",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A:1\",\"text\":\"Question A:1?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "A:1: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:A:1",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question A:1?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "A:1: yes",
+                "A:1: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-id-that-starts-another-id-o-4-is-not-o-44",
+      "description": "an id that starts another id: O-4 is not O-44",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-44\",\"text\":\"Question O-44?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-44: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:O-44",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question O-44?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-44: yes",
+                "O-44: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "undo-form-undo-3-answers-decision-3",
+      "description": "undo form \"undo #3\" answers decision 3",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Decision 3",
+              "answer": "undo #3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "undo-form-undo-3-answers-decision-3-2",
+      "description": "undo form \"Undo 3\" answers decision 3",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "Undo 3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Decision 3",
+              "answer": "Undo 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "undo-form-undo-3-answers-decision-3-3",
+      "description": "undo form \"UNDO   #3\" answers decision 3",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "UNDO   #3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Decision 3",
+              "answer": "UNDO   #3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "undo-form-undo-3-5-answers-decision-3-only",
+      "description": "undo form \"undo #3, #5\" answers decision 3 only",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"},{\"kind\":\"decision\",\"n\":5,\"text\":\"Decision 5\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3, #5",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Decision 3",
+              "answer": "undo #3, #5",
+              "undoText": "undo #3"
+            },
+            {
+              "key": "d:5",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 5",
+              "undoText": "undo #5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-undo-33",
+      "description": "not an undo: \"undo #33\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #33",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-undo-3",
+      "description": "not an undo: \"undo#3\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo#3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-undo",
+      "description": "not an undo: \"undo\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-undo-2",
+      "description": "not an undo: \"undo #\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-undo-0",
+      "description": "not an undo: \"undo #0\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #0",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "not-an-undo-please-undo-3",
+      "description": "not an undo: \"please undo #3\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "please undo #3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-decision-that-is-not-undoable-has-no-undo-text",
+      "description": "a decision that is not undoable has no undo text",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\",\"undoable\":false}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 3",
+              "undoText": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-later-block-with-the-same-key-supersedes-the-open-one-newest-message-first",
+      "description": "a later block with the same key supersedes the open one; newest message first",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Changed?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a2",
+              "text": "Changed?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "asked-again-after-an-answer-the-old-one-stays-answered-the-new-one-waits",
+      "description": "asked again after an answer: the old one stays answered, the new one waits",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a2",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-decision-revised-after-an-undo-the-new-one-stands-the-old-one-stays-undone",
+      "description": "a decision revised after an undo: the new one stands, the old one stays undone",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3",
+            "own": true
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Decision 3\",\"choice\":\"A\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a2",
+              "text": "Decision 3",
+              "undoText": "undo #3"
+            },
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Decision 3",
+              "answer": "undo #3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-before-the-question-was-asked-does-nothing",
+      "description": "an answer before the question was asked does nothing",
+      "input": [
+        [
+          {
+            "role": "user",
+            "id": "u0",
+            "text": "O-4: yes",
+            "own": true
+          },
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "the-same-key-twice-in-one-block-neither-item-is-kept-ambiguous-the-rest-of-the-block-stays",
+      "description": "the same key twice in one block: neither item is kept (ambiguous), the rest of the block stays",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Second?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"question\",\"id\":\"O-5\",\"text\":\"Other?\",\"options\":[{\"label\":\"ok\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-5",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Other?",
+              "safe": [
+                true
+              ],
+              "rec": [
+                false
+              ],
+              "sends": [
+                "O-5: ok"
+              ],
+              "draft": [
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "two-replies-the-newer-message-is-listed-first",
+      "description": "two replies: the newer message is listed first",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A-1\",\"text\":\"Question A-1?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"B-1\",\"text\":\"Question B-1?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 2,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:B-1",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a2",
+              "text": "Question B-1?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "B-1: yes",
+                "B-1: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:A-1",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question A-1?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "A-1: yes",
+                "A-1: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-option-with-a-bidi-control-is-not-clickable-and-sends-nothing-the-others-work",
+      "description": "an option with a bidi control is not clickable and sends nothing; the others work",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"bad\u202elabel\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                false
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                ""
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-option-with-a-zero-width-space-a-control-and-a-tag-character-is-not-clickable-an-unclickable-option-is-never-marked-recommended",
+      "description": "an option with a zero-width space, a control and a tag character is not clickable (an unclickable option is never marked recommended)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"a\u200bb\",\"recommended\":true},{\"label\":\"c\\u0007d\"},{\"label\":\"e\udb40\udc41f\"},{\"label\":\"ok\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                false,
+                false,
+                false,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "",
+                "",
+                "",
+                "O-4: ok"
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "unicode-labels-are-kept-rtl-letters-combining-marks-emoji-a-trailing-space",
+      "description": "Unicode labels are kept: RTL letters, combining marks, emoji, a trailing space",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"שלום\",\"recommended\":true},{\"label\":\"é\"},{\"label\":\"👍\"},{\"label\":\"yes \"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: שלום",
+                "O-4: é",
+                "O-4: 👍",
+                "O-4: yes "
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "more-than-one-recommended-option-only-the-first-is-marked",
+      "description": "more than one recommended option: only the first is marked",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"a\",\"recommended\":true},{\"label\":\"b\",\"recommended\":true}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: a",
+                "O-4: b"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-question-without-options-has-no-sent-text-reply-only",
+      "description": "a question without options has no sent text (Reply only)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-block-of-version-2-is-not-read",
+      "description": "a block of version 2 is not read",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":2,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "markup-in-the-text-stays-text",
+      "description": "markup in the text stays text",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"<img src=x onerror=\\\"alert(1)\\\"> **bold**\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "<img src=x onerror=\"alert(1)\"> **bold**",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "the-numbered-decided-for-you-list-gives-decisions-only-tagged-as-read-from-text",
+      "description": "the numbered Decided for you list gives decisions only, tagged as read from text",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Done.\n\n## Decided for you\n1. Use Mermaid\n#2 Keep the table\n3) Skip the demo\n\nWhat do you think?"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 3
+          },
+          "rows": [
+            {
+              "key": "d:1",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use Mermaid",
+              "tag": "text",
+              "undoText": "undo #1"
+            },
+            {
+              "key": "d:2",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Keep the table",
+              "tag": "text",
+              "undoText": "undo #2"
+            },
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Skip the demo",
+              "tag": "text",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "decided-for-you-inside-a-code-fence-or-a-sentence-is-not-read",
+      "description": "Decided for you inside a code fence or a sentence is not read",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "We Decided for you maybe.\n\n```\nDecided for you\n1. Not a decision\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "a-fenced-block-in-the-same-reply-wins-over-the-list",
+      "description": "a fenced block in the same reply wins over the list",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "## Decided for you\n1. From the list\n\nReply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Decision 7\",\"choice\":\"A\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:7",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Decision 7",
+              "undoText": "undo #7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-moves-a-decision-to-earlier-and-out-of-the-count-a-newer-revision-is-unseen-again",
+      "description": "Seen moves a decision to Earlier and out of the count; a newer revision is unseen again",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Decision 7\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "seen": [
+              {
+                "key": "d:7",
+                "rev": "a1"
+              }
+            ]
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:7",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "seen",
+              "msg": "a1",
+              "text": "Decision 7",
+              "undoText": "undo #7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-belongs-to-one-revision-the-same-decision-in-a-newer-reply-is-unseen",
+      "description": "Seen belongs to one revision: the same decision in a newer reply is unseen",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Decision 7\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7,\"text\":\"Decision 7\",\"choice\":\"A\"}]}\n```\n"
+          },
+          {
+            "seen": [
+              {
+                "key": "d:7",
+                "rev": "a1"
+              }
+            ]
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:7",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a2",
+              "text": "Decision 7",
+              "undoText": "undo #7"
+            },
+            {
+              "key": "d:7",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "Decision 7",
+              "undoText": "undo #7"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-may-be-long-its-text-is-kept-display-only",
+      "description": "an answer may be long: its text is kept (display only)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Question O-4?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Question O-4?",
+              "answer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "json-nested-257-levels-is-not-a-digest-no-row",
+      "description": "JSON nested 257 levels is not a digest: no row",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "json-nested-exactly-256-levels-is-read",
+      "description": "JSON nested exactly 256 levels is read",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"t\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "t",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-click-for-the-revision-of-a1-whose-message-lands-while-a1-is-still-the-latest-answered-here",
+      "description": "a click for the revision of a1 whose message lands while a1 is still the latest: answered here",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "q:O-4",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "First?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-queued-click-for-a1-lands-after-a2-replaced-the-item-it-does-not-answer-a2-a2-stays-open-and-says-it-changed-a1-is-superseded",
+      "description": "a queued click for a1 lands after a2 replaced the item: it does not answer a2, a2 stays open and says it changed; a1 is superseded",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "q:O-4",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Changed?\",\"options\":[{\"label\":\"ok\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a2",
+              "text": "Changed?",
+              "stale": true,
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: ok",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "First?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-prompt-that-this-client-did-not-send-answers-the-latest-revision-even-if-it-was-written-for-an-older-one",
+      "description": "a prompt that this client did not send answers the latest revision even if it was written for an older one",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Changed?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": false
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "elsewhere",
+              "msg": "a2",
+              "text": "Changed?",
+              "answer": "yes",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "First?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-with-trailing-unicode-white-space-nbsp-still-matches-the-option-trimming-is-the-ecmascript-whitespace-set",
+      "description": "an answer with trailing Unicode white space (NBSP) still matches the option: trimming is the ECMAScript whitespace set",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes\u00a0",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "First?",
+              "answer": "yes\u00a0",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-answer-written-for-the-second-option-with-an-ideographic-space-before-the-colon",
+      "description": "an answer written for the second option with an ideographic space before the colon",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4\u3000: no",
+            "own": false
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "First?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no"
+              ],
+              "draft": [
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-counts-after-a-comma-bracket-or-quote",
+      "description": "yes,@file  (@file)  \"@file\"  [@file]  '@file'  @file  and a sentence with \" @file\" are sent through the composer",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes,@file\"},{\"label\":\"(@file)\"},{\"label\":\"\\\"@file\\\"\"},{\"label\":\"[@file]\"},{\"label\":\"'@file'\"},{\"label\":\"@file\"},{\"label\":\"see @src/a.js now\"},{\"label\":\"a\u00a0@x\"},{\"label\":\"-@x\"},{\"label\":\"=@x\"},{\"label\":\"{@x}\"},{\"label\":\"😀@x\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes,@file",
+                "O-4: (@file)",
+                "O-4: \"@file\"",
+                "O-4: [@file]",
+                "O-4: '@file'",
+                "O-4: @file",
+                "O-4: see @src/a.js now",
+                "O-4: a\u00a0@x",
+                "O-4: -@x",
+                "O-4: =@x",
+                "O-4: {@x}",
+                "O-4: 😀@x"
+              ],
+              "draft": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-does-not-count-inside-a-word-or-address",
+      "description": "user@host  a@b.com  x.@file  _@x  1@x  and an @ alone or before a space are sent at once",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"user@host\"},{\"label\":\"a@b.com\"},{\"label\":\"x.@file\"},{\"label\":\"_@x\"},{\"label\":\"1@x\"},{\"label\":\"@\"},{\"label\":\"a @\"},{\"label\":\"@ x\"},{\"label\":\"a @ b\"},{\"label\":\"@\u00a0x\"},{\"label\":\"@\u3000x\"},{\"label\":\"mail me: a@b\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: user@host",
+                "O-4: a@b.com",
+                "O-4: x.@file",
+                "O-4: _@x",
+                "O-4: 1@x",
+                "O-4: @",
+                "O-4: a @",
+                "O-4: @ x",
+                "O-4: a @ b",
+                "O-4: @\u00a0x",
+                "O-4: @\u3000x",
+                "O-4: mail me: a@b"
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-after-a-letter-or-digit-of-another-script",
+      "description": "a letter or a number of any script before the @ makes it part of a word",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"é@x\"},{\"label\":\"α@x\"},{\"label\":\"д@x\"},{\"label\":\"ש@x\"},{\"label\":\"م@x\"},{\"label\":\"你@x\"},{\"label\":\"٣@x\"},{\"label\":\"²@x\"},{\"label\":\"Ⅰ@x\"},{\"label\":\"½@x\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: é@x",
+                "O-4: α@x",
+                "O-4: д@x",
+                "O-4: ש@x",
+                "O-4: م@x",
+                "O-4: 你@x",
+                "O-4: ٣@x",
+                "O-4: ²@x",
+                "O-4: Ⅰ@x",
+                "O-4: ½@x"
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-after-an-astral-letter-or-digit",
+      "description": "a letter or a digit outside the BMP is one character, so the @ after it is inside a word; an emoji is not a letter",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"𝐀@x\"},{\"label\":\"𠀀@x\"},{\"label\":\"𝟘@x\"},{\"label\":\"😀@x\"},{\"label\":\"😀𝐀@x\"},{\"label\":\"𝐀😀@x\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: 𝐀@x",
+                "O-4: 𠀀@x",
+                "O-4: 𝟘@x",
+                "O-4: 😀@x",
+                "O-4: 😀𝐀@x",
+                "O-4: 𝐀😀@x"
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                true,
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-after-a-mark-or-a-symbol",
+      "description": "a combining mark, a currency sign, a punctuation mark and a space before the @ are not word characters",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"é@x\"},{\"label\":\"$@x\"},{\"label\":\"#@x\"},{\"label\":\"!@x\"},{\"label\":\"/@x\"},{\"label\":\"\u00a0@x\"},{\"label\":\"\\t@x\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                false
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: é@x",
+                "O-4: $@x",
+                "O-4: #@x",
+                "O-4: !@x",
+                "O-4: /@x",
+                "O-4: \u00a0@x",
+                ""
+              ],
+              "draft": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-mention-twice-and-after-another-at",
+      "description": "@@x counts (the first @ is followed by a non-space); a@@x counts through the second",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"@@x\"},{\"label\":\"a@@x\"},{\"label\":\"a@b@c\"},{\"label\":\"a@b @c\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: @@x",
+                "O-4: a@@x",
+                "O-4: a@b@c",
+                "O-4: a@b @c"
+              ],
+              "draft": [
+                true,
+                true,
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-image-token",
+      "description": "the token [Image #n] is a draft; near misses are not",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"[Image #1]\"},{\"label\":\"see [Image #12] here\"},{\"label\":\"[Image #]\"},{\"label\":\"[Image #x]\"},{\"label\":\"[image #1]\"},{\"label\":\"Image #1\"},{\"label\":\"[Image 1]\"},{\"label\":\"[Image  #1]\"},{\"label\":\"[Image #١]\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: [Image #1]",
+                "O-4: see [Image #12] here",
+                "O-4: [Image #]",
+                "O-4: [Image #x]",
+                "O-4: [image #1]",
+                "O-4: Image #1",
+                "O-4: [Image 1]",
+                "O-4: [Image  #1]",
+                "O-4: [Image #١]"
+              ],
+              "draft": [
+                true,
+                true,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-slash-command",
+      "description": "a first character / after white space is a command",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"/compact\"},{\"label\":\"  /compact\"},{\"label\":\"\u00a0/x\"},{\"label\":\"\u3000/x\"},{\"label\":\"/\"},{\"label\":\"a/b\"},{\"label\":\"yes/no\"},{\"label\":\"1/2\"},{\"label\":\" a /b\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: /compact",
+                "O-4:   /compact",
+                "O-4: \u00a0/x",
+                "O-4: \u3000/x",
+                "O-4: /",
+                "O-4: a/b",
+                "O-4: yes/no",
+                "O-4: 1/2",
+                "O-4:  a /b"
+              ],
+              "draft": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-shell-line",
+      "description": "a first character ! after white space is a shell line",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"!ls\"},{\"label\":\"  !ls\"},{\"label\":\"\u00a0!x\"},{\"label\":\"!\"},{\"label\":\"yes!\"},{\"label\":\"a !b\"},{\"label\":\"!!\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: !ls",
+                "O-4:   !ls",
+                "O-4: \u00a0!x",
+                "O-4: !",
+                "O-4: yes!",
+                "O-4: a !b",
+                "O-4: !!"
+              ],
+              "draft": [
+                true,
+                true,
+                true,
+                true,
+                false,
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-zero-width-before-the-slash-is-not-a-command",
+      "description": "U+200B is not white space, so the label does not start with a slash (it is also not clickable)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"\u200b/x\"},{\"label\":\"\ufeff/x\"},{\"label\":\"\u00ad!x\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                false,
+                false,
+                false
+              ],
+              "rec": [
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "",
+                "",
+                ""
+              ],
+              "draft": [
+                false,
+                true,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-length-boundaries",
+      "description": "200 code units go at once; 201 go through the composer",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},{\"label\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "O-4: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "O-4: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "O-4: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              ],
+              "draft": [
+                false,
+                false,
+                true,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-length-counts-code-units-not-code-points",
+      "description": "100 emoji are 200 units; 101 are 202; 100 emoji and a letter are 201; 200 BMP letters are 200",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"},{\"label\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"},{\"label\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a\"},{\"label\":\"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"},{\"label\":\"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+                "O-4: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+                "O-4: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a",
+                "O-4: éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+                "O-4: ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+              ],
+              "draft": [
+                false,
+                true,
+                true,
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-length-counts-white-space-too",
+      "description": "a long label of spaces and a letter: the length counts every unit",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a                                                                                                                                                                                                       \"},{\"label\":\"a                                                                                                                                                                                                        \"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: a                                                                                                                                                                                                       ",
+                "O-4: a                                                                                                                                                                                                        "
+              ],
+              "draft": [
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-line-feed-needs-review-but-is-not-clickable",
+      "description": "a label with a line feed is unsafe (no click) and its draft flag is true; a tab is unsafe but not a draft",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"a\\nb\"},{\"label\":\"a\\r\\nb\"},{\"label\":\"\\na\"},{\"label\":\"a\\tb\"},{\"label\":\"a b\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                false,
+                false,
+                false,
+                false,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "",
+                "",
+                "",
+                "",
+                "O-4: a b"
+              ],
+              "draft": [
+                true,
+                true,
+                true,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-plain-labels-are-sent-at-once",
+      "description": "ordinary labels",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"},{\"label\":\"Use Mermaid\"},{\"label\":\"café\"},{\"label\":\"你好\"},{\"label\":\"10%\"},{\"label\":\"a-b\"},{\"label\":\"x: y\"},{\"label\":\"❤\ufe0f\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true
+              ],
+              "rec": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "O-4: yes",
+                "O-4: no",
+                "O-4: Use Mermaid",
+                "O-4: café",
+                "O-4: 你好",
+                "O-4: 10%",
+                "O-4: a-b",
+                "O-4: x: y",
+                "O-4: ❤\ufe0f"
+              ],
+              "draft": [
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-hidden-character-and-a-mention-both-apply",
+      "description": "a hidden character makes the option unclickable; the draft flag still follows the label",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"@x\u200b\"},{\"label\":\"a\u202eb\"},{\"label\":\"/x\u200b\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                false,
+                false,
+                false
+              ],
+              "rec": [
+                false,
+                false,
+                false
+              ],
+              "sends": [
+                "",
+                "",
+                ""
+              ],
+              "draft": [
+                true,
+                false,
+                true
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-a-draft-option-still-has-its-send-text",
+      "description": "sends holds the text a click on the option would put in the composer; draft says it is never sent at once",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"@src/a.js\",\"recommended\":true},{\"label\":\"no\"}]}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [
+                true,
+                true
+              ],
+              "rec": [
+                true,
+                false
+              ],
+              "sends": [
+                "O-4: @src/a.js",
+                "O-4: no"
+              ],
+              "draft": [
+                true,
+                false
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "route-draft-flags-of-the-vscode-vectors-are-all-false-except-these",
+      "description": "a question with no options has an empty draft list",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "duplicate-key-block-gives-no-rows",
+      "description": "a block with a repeated member name is not read: no rows, no counts",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1,\"text\":\"x\"}],\"v\":1}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "list-decisions-move-to-the-end-when-repeated",
+      "description": "the numbered list: a repeated number takes the place of its last line",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Decided for you\n1. a\n2. b\n1. c"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 2
+          },
+          "rows": [
+            {
+              "key": "d:2",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "b",
+              "tag": "text",
+              "undoText": "undo #2"
+            },
+            {
+              "key": "d:1",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "c",
+              "tag": "text",
+              "undoText": "undo #1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "list-decision-can-be-undone",
+      "description": "a decision read from the list is undoable",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Decided for you\n1. a"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #1",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:1",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "a",
+              "answer": "undo #1",
+              "tag": "text",
+              "undoText": "undo #1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "list-decision-ignores-a-question-id-prompt",
+      "description": "a prompt that looks like an id answer matches no item of a list",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Decided for you\n1. a"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:1",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "a",
+              "tag": "text",
+              "undoText": "undo #1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-non-breaking-space",
+      "description": "U+00A0 and U+3000 separate undo and the number",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo\u00a0\u3000#3 now",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo\u00a0\u3000#3 now",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-a-tab",
+      "description": "a tab separates undo and the number",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "UNDO\t#3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "UNDO\t#3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-leading-bom-and-spaces",
+      "description": "U+FEFF and U+2003 before the prompt are skipped",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "\ufeff\u2003undo 3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-leading-zeros",
+      "description": "undo #0003 is decision 3",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #0003",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo #0003",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-an-arabic-digit-is-not-an-undo",
+      "description": "digits are ASCII",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #٣",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-of-the-largest-safe-number",
+      "description": "undo #9007199254740991 answers decision 9007199254740991",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":9007199254740991,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #9007199254740991",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:9007199254740991",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo #9007199254740991",
+              "undoText": "undo #9007199254740991"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-of-an-unsafe-number-is-not-an-undo",
+      "description": "undo #9007199254740993 is nothing (not a safe integer)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #9007199254740993",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-a-huge-number-is-not-an-undo",
+      "description": "undo followed by 40 digits",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #9999999999999999999999999999999999999999",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-and-too-short-is-not-an-undo",
+      "description": "\"undo 3\" is six characters and is an undo; \"undo3\" is not",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-undo-at-the-end-of-six-characters",
+      "description": "the shortest undo prompt",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo 3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo 3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-id-ending-with-a-colon",
+      "description": "the id A: is answered by \"A:: x\" and not by \"A: x\"",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A:\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "A: x",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:A:",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-id-ending-with-a-colon-is-answered-with-two-colons",
+      "description": "A:: x answers the id A:",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A:\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "A:: x",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:A:",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "x",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-id-with-dots-and-dashes",
+      "description": "A.1-b: yes",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A.1-b\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "A.1-b: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:A.1-b",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-a-tab-before-the-colon",
+      "description": "blanks and tabs may stand between the id and the colon",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4\t : yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-a-line-feed-before-the-colon-is-not-an-answer",
+      "description": "only spaces and tabs",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4\n: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-a-no-break-space-before-the-colon-is-not-an-answer",
+      "description": "U+00A0 is not a blank here",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4\u00a0: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-a-no-break-space-after-the-colon-is-kept",
+      "description": "after the colon only spaces and tabs are removed",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4:\u00a0 yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "\u00a0 yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-tabs-after-the-colon-are-removed",
+      "description": "tabs and spaces after the colon",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4:\t \t yes \t",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes \t",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-a-zero-width-space-before-the-id-is-not-an-answer",
+      "description": "U+200B is not a blank",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "\u200bO-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-the-answer-on-the-next-line",
+      "description": "the answer text may hold line feeds",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: first\nsecond\r\nthird",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "first\nsecond\r\nthird",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-an-empty-answer",
+      "description": "\"O-4:\" alone answers with an empty text",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4:",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-longest-id-wins",
+      "description": "O-4 and O-4:b are both open: \"O-4:b: x\" answers O-4:b, \"O-4: x\" answers O-4",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"},{\"kind\":\"question\",\"id\":\"O-4:b\",\"text\":\"B?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4:b: x",
+            "own": true
+          },
+          {
+            "role": "user",
+            "id": "u2",
+            "text": "O-4: y",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "y",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            },
+            {
+              "key": "q:O-4:b",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "B?",
+              "answer": "x",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-answers-only-the-first-matching-item",
+      "description": "a prompt answers at most one item",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"A\",\"text\":\"Allow?\"},{\"kind\":\"decision\",\"n\":1,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "A: undo #1",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "q:A",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "undo #1",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            },
+            {
+              "key": "d:1",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-that-is-not-a-string-is-ignored",
+      "description": "a prompt whose text is a number does nothing",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": 5,
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-without-own-is-answered-elsewhere",
+      "description": "own missing means this client did not send it",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "elsewhere",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "prompt-with-own-not-true-is-answered-elsewhere",
+      "description": "only the boolean true counts as own",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": "true"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "elsewhere",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-on-a-question-changes-nothing",
+      "description": "Seen is for decisions only",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "seen": [
+              {
+                "key": "q:O-4",
+                "rev": "a1"
+              }
+            ]
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-on-an-undone-decision-stays-undone",
+      "description": "the answer wins over Seen",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3",
+            "own": true
+          },
+          {
+            "seen": [
+              {
+                "key": "d:3",
+                "rev": "a1"
+              }
+            ]
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo #3",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-before-the-reply-still-applies",
+      "description": "a Seen record may come before the reply that carries the revision",
+      "input": [
+        [
+          {
+            "seen": [
+              {
+                "key": "d:3",
+                "rev": "a1"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "seen",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "seen-for-another-key-or-reply-changes-nothing",
+      "description": "the key and the reply must both match",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "seen": [
+              {
+                "key": "d:4",
+                "rev": "a1"
+              },
+              {
+                "key": "d:3",
+                "rev": "a2"
+              }
+            ]
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "decision-that-is-not-undoable-keeps-no-undo-text-and-no-answer-path",
+      "description": "undoable false: undoText is empty; a prompt \"undo #3\" still answers it (the text path is the prompt, not the button)",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\",\"undoable\":false}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "undone",
+              "msg": "a1",
+              "text": "Use A",
+              "answer": "undo #3",
+              "undoText": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "two-questions-in-two-blocks-of-one-reply-with-the-same-id-keep-none",
+      "description": "the same key in two blocks of one reply: neither is kept",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n\nReply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Again?\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "events-that-are-not-objects-or-unknown-are-ignored",
+      "description": "null, a number and an event with an unknown role change nothing",
+      "input": [
+        [
+          null,
+          5,
+          {
+            "role": "system",
+            "id": "s1",
+            "text": "O-4: yes"
+          },
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 1,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "waiting",
+              "state": "open",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "no-events-no-rows",
+      "description": "an empty session",
+      "input": [
+        []
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "reply-with-an-unreadable-block-gives-no-row",
+      "description": "nothing to show for a reply whose block is not a digest",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\nnope\n```\n"
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "reply-text-that-is-not-a-string-gives-no-row",
+      "description": "a reply whose text is a number",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": 7
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": []
+        }
+      }
+    },
+    {
+      "id": "sent-click-is-forgotten-after-the-prompt-matched",
+      "description": "a sent record is used once: the second answer of a re-asked question is not stale",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "q:O-4",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Again?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u2",
+            "text": "O-4: no",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a2",
+              "text": "Again?",
+              "answer": "no",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sent-click-for-the-same-reply-answers",
+      "description": "a click recorded for the reply that is still the latest",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "q:O-4",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a1",
+              "text": "Allow?",
+              "answer": "yes",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sent-click-of-a-decision-for-an-older-reply-is-stale",
+      "description": "a queued undo for a1 lands after a2 replaced the decision: it does not answer a2",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "d:3",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":3,\"text\":\"Use A\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "undo #3",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 1
+          },
+          "rows": [
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "decided",
+              "state": "open",
+              "msg": "a2",
+              "text": "Use A",
+              "stale": true,
+              "undoText": "undo #3"
+            },
+            {
+              "key": "d:3",
+              "kind": "decision",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "Use A",
+              "undoText": "undo #3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "stale-mark-is-dropped-when-the-item-is-answered-later",
+      "description": "after the stale prompt, a new own prompt answers the latest revision: the row is answered and not stale",
+      "input": [
+        [
+          {
+            "role": "assistant",
+            "id": "a1",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\"}]}\n```\n"
+          },
+          {
+            "sent": {
+              "key": "q:O-4",
+              "msg": "a1"
+            }
+          },
+          {
+            "role": "assistant",
+            "id": "a2",
+            "text": "Reply.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Again?\"}]}\n```\n"
+          },
+          {
+            "role": "user",
+            "id": "u1",
+            "text": "O-4: yes",
+            "own": true
+          },
+          {
+            "role": "user",
+            "id": "u2",
+            "text": "O-4: ok",
+            "own": true
+          }
+        ]
+      ],
+      "expect": {
+        "ok": {
+          "counts": {
+            "waiting": 0,
+            "decided": 0
+          },
+          "rows": [
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "answered",
+              "msg": "a2",
+              "text": "Again?",
+              "answer": "ok",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            },
+            {
+              "key": "q:O-4",
+              "kind": "question",
+              "section": "earlier",
+              "state": "superseded",
+              "msg": "a1",
+              "text": "Allow?",
+              "safe": [],
+              "rec": [],
+              "sends": [],
+              "draft": []
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

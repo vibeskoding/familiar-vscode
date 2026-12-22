@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const cp = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const host = require('../../src/core/host');
 const gitdiff = require('../../src/core/gitdiff');
@@ -13,11 +12,15 @@ const { tempDir, cleanup } = require('./helpers');
 
 const HAS_GIT = cp.spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
 const CACHE = path.resolve(__dirname, '..', '..', '.cache');
+// An isolated global config: an empty FILE. The null device is no use as a config path: Git for Windows cannot open `\\.\nul` ("unable to access").
+fs.mkdirSync(CACHE, { recursive: true });
+const EMPTY_CONFIG = path.join(CACHE, 'gitdiff-test-empty.gitconfig');
+fs.writeFileSync(EMPTY_CONFIG, '');
 const GIT_ENV = {
-  ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+  ...process.env, GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
   GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
 };
-const ceiling = (o) => ({ ...o, env: { ...o.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: CACHE } });
+const ceiling = (o) => ({ ...o, env: { ...o.env, GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_CEILING_DIRECTORIES: CACHE } });
 // The scratch folders lie inside this checkout: a ceiling stops git from finding the checkout's own repository above them.
 const run = (file, args, o) => host.run(file, args, ceiling(o));
 const read = (dir, options) => gitdiff.readDiff(dir, { run, trustedRoots: [CACHE], ...options });
@@ -326,7 +329,7 @@ test('every git call has a timeout, never a shell, and the argument list holds t
     assert.equal(c.file, 'git');
     assert.ok(c.o.timeoutMs > 0 && c.o.maxBuffer > 0, 'bounded');
     assert.ok(c.args.includes('core.fsmonitor='));
-    assert.ok(c.args.includes(`core.hooksPath=${os.devNull}`));
+    assert.ok(c.args.includes(`core.hooksPath=${gitdiff.noHooksDir()}`), 'every call has no hooks');
   }
   const diff = calls.find((c) => c.args.includes('--numstat'));
   for (const flag of ['-z', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all', '--relative', 'HEAD', `diff.renameLimit=${gitdiff.RENAME_LIMIT}`]) assert.ok(diff.args.includes(flag), flag);
@@ -451,7 +454,7 @@ test('a repository whose root is the trusted folder, or lies below it, is read a
 
 // ---------- hooks, and the rename limit ----------
 
-test('a hook of the repository is not run by the diff: control (plain git), sensitivity (the same call without the switch) and the call itself', opts, async () => {
+test('a hook of the repository is not run by the diff: control (plain git), sensitivity (the same call without the switch) and the call itself', opts, async (t) => {
   const dir = repo({ 'a.txt': 'a\n' });
   const marker = path.join(tempDir('test-gitdiff-hook-'), 'hook.ran');
   // A path git's own shell understands on every platform.
@@ -468,7 +471,10 @@ test('a hook of the repository is not run by the diff: control (plain git), sens
   };
   dirty(2001);
   git(dir, 'diff', '--raw', '--numstat', '-z', 'HEAD', '--', '.');
-  assert.equal(fired(), true, 'control: a stat-dirty file makes plain git refresh the index and run post-index-change');
+  const controlFired = fired();
+  // Where the control hook cannot run at all (a Windows runner without a usable `sh` for hooks) the rest proves nothing: say so, do not pass silently.
+  if (!controlFired && process.platform === 'win32') return t.skip('plain git did not run the control hook on this runner');
+  assert.equal(controlFired, true, 'control: a stat-dirty file makes plain git refresh the index and run post-index-change');
   dirty(2002);
   await read(dir, { run: without });
   assert.equal(fired(), true, 'sensitivity: without core.hooksPath the extension\'s own call runs the hook');
@@ -580,4 +586,32 @@ test('a linked worktree and its main repository both inside the trusted folder a
   const out = await gitdiff.readDiff(path.join(workspace, 'wt'), { run, trustedRoots: [workspace] });
   assert.deepEqual(summarize(out.entries), { files: 1, added: 1, removed: 0 });
   assert.equal(out.dirs.length, 3);
+});
+
+// ---------- the empty directory that stands for "no hooks" ----------
+
+test('noHooksDir: an existing, empty, private directory; the same one each time; the path uses forward slashes', () => {
+  const dir = gitdiff.noHooksDir();
+  assert.equal(gitdiff.noHooksDir(), dir);
+  assert.ok(path.isAbsolute(dir.replace(/\//g, path.sep)), 'absolute');
+  assert.doesNotMatch(dir, /\\/, 'no backslash: it cannot be read as an escape in a -c value');
+  const real = dir.replace(/\//g, path.sep);
+  assert.equal(fs.statSync(real).isDirectory(), true);
+  assert.deepEqual(fs.readdirSync(real), []);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(real).mode & 0o777, 0o700, 'private to this user');
+  assert.ok(path.basename(real).startsWith('familiar-nohooks-'));
+});
+
+test('noHooksDir: a directory that was removed, or has gained a file (a hook), is replaced by a new empty one', () => {
+  const first = gitdiff.noHooksDir();
+  const real = first.replace(/\//g, path.sep);
+  fs.writeFileSync(path.join(real, 'post-index-change'), '#!/bin/sh\n');
+  const second = gitdiff.noHooksDir();
+  assert.notEqual(second, first, 'a folder holding a hook is never used');
+  assert.deepEqual(fs.readdirSync(second.replace(/\//g, path.sep)), []);
+  fs.rmdirSync(second.replace(/\//g, path.sep));
+  const third = gitdiff.noHooksDir();
+  assert.equal(fs.existsSync(third.replace(/\//g, path.sep)), true, 'made again after it was removed');
+  fs.rmSync(path.join(real, 'post-index-change'));
+  fs.rmdirSync(real);
 });

@@ -26,13 +26,45 @@ const LF = 0x0a;
 /**
  * Never run what a repository's own configuration names. A repository can name a command in five places that a diff reaches: a file
  * system monitor hook (`core.fsmonitor`: an empty value switches it off in every git version, `false` only in 2.37 and later), an
- * external diff, hooks (`git diff` may refresh the index, and git then runs the `post-index-change` hook: `core.hooksPath` at the
- * null device is what stops it, and a test proves it), the clean, smudge and process filters that `.gitattributes` assigns (see
+ * external diff, hooks (`git diff` may refresh the index, and git then runs the `post-index-change` hook: `core.hooksPath` at an
+ * empty private directory is what stops it, and a test proves it), the clean, smudge and process filters that `.gitattributes` assigns (see
  * `filterOverrides`) and the transport of a lazy fetch (see `gitEnv`). Text filters (textconv) and submodules are left out by flags
  * of the diff call. `GIT_CONFIG_NOSYSTEM` is not set: the system file of Git for Windows holds `core.autocrlf`, and without
  * it every line of a CRLF file would count as changed; the system file is written by the administrator, not by a repository.
  */
-const SAFE_CONFIG = ['-c', 'core.fsmonitor=', '-c', 'diff.external=', '-c', `core.hooksPath=${os.devNull}`];
+let emptyHooksDir;
+
+/**
+ * An empty directory, private to this user, for `core.hooksPath`. That setting names a DIRECTORY (git looks for `<path>/<hook name>`),
+ * so an empty one is the portable way to say "no hooks": the null device is not a directory, and Git for Windows cannot open
+ * `\\.\nul` as a path. Made once with `mkdtemp` (mode 0700; a Windows temp folder is private to the user by its ACL), made again if
+ * it was removed or has gained a file, and removed at exit. On Windows the path uses `/`, which git accepts and which cannot be read
+ * as an escape in a `-c` value. O(1).
+ */
+function noHooksDir() {
+  const usable = emptyHooksDir && (() => {
+    try {
+      return fs.readdirSync(emptyHooksDir).length === 0;
+    } catch {
+      return false;
+    }
+  })();
+  if (!usable) {
+    emptyHooksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-nohooks-'));
+    const made = emptyHooksDir;
+    process.once('exit', () => {
+      try {
+        fs.rmdirSync(made);
+      } catch {
+        // best effort: an empty folder in the temp folder is harmless
+      }
+    });
+  }
+  return emptyHooksDir.replace(/\\/g, '/');
+}
+
+/** The `-c` options every git call of this module carries (see the comment above). */
+const safeConfig = () => ['-c', 'core.fsmonitor=', '-c', 'diff.external=', '-c', `core.hooksPath=${noHooksDir()}`];
 /** `diff.renameLimit` is read from the repository's own config, where it can be raised to make rename detection take very long. */
 const RENAME_LIMIT = 1000;
 const DIFF_ARGS = [
@@ -128,7 +160,7 @@ async function countAdded(cwd, names, signal) {
 
 /** A git call in `cwd`; stdout as text. Rejects like `host.run`. */
 function git(args, { cwd, timeoutMs, signal, run, maxBuffer = GIT_MAX_BUFFER }) {
-  return run('git', [...SAFE_CONFIG, ...args], { cwd, timeoutMs, signal, maxBuffer, env: gitEnv() });
+  return run('git', [...safeConfig(), ...args], { cwd, timeoutMs, signal, maxBuffer, env: gitEnv() });
 }
 
 /**
@@ -230,4 +262,4 @@ async function readBase(cwd, rel, { timeoutMs = GIT_TIMEOUT_MS, signal, run = ho
   return git(['cat-file', 'blob', `HEAD:./${rel}`], { cwd, timeoutMs, signal, run, maxBuffer: MAX_BASE_BYTES });
 }
 
-module.exports = { readDiff, readBase, MAX_BASE_BYTES, RENAME_LIMIT, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };
+module.exports = { readDiff, readBase, noHooksDir, MAX_BASE_BYTES, RENAME_LIMIT, filterOverrides, MAX_FILTER_DRIVERS, countLines, countAdded, gitEnv, GIT_TIMEOUT_MS, MAX_COUNTED_FILES, MAX_FILE_BYTES };

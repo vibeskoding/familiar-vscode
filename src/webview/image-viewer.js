@@ -19,7 +19,7 @@ const button = (name, onClick) => {
 };
 const state = { n: 1, count: 1, natural: undefined, zoom: 1, fit: true };
 const img = h('img', { alt: '', draggable: 'false' });
-const stage = h('div', { class: 'dgv-stage', tabindex: '0', role: 'img', 'aria-label': t('imv.stage') }, img);
+const stage = h('div', { class: 'dgv-stage dgv-centered', tabindex: '0', role: 'img', 'aria-label': t('imv.stage') }, img);
 const level = h('span', { class: 'dgv-level', role: 'status' });
 const counter = h('span', { class: 'dgv-level', role: 'status' });
 const note = h('div', { class: 'dgv-note', role: 'status' });

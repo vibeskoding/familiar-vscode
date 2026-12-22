@@ -105,6 +105,16 @@ body.dgv {
   user-select: none;
 }
 
+.dgv-stage.dgv-centered {
+  display: flex;
+}
+
+/* A picture smaller than the stage sits in the middle (auto margins in a flex box stay safe when it is larger and scrolls). */
+.dgv-centered img {
+  flex: none;
+  margin: auto;
+}
+
 .dgv-stage img[hidden],
 .dgv-stage[hidden],
 .dgv-source[hidden] {

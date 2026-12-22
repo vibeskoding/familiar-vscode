@@ -155,6 +155,7 @@
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
   background: var(--familiar-widget-bg);
+  color: var(--familiar-text);
 }
 
 .bubble-text {
@@ -165,15 +166,20 @@
 .bubble.clampable:not(.expanded) .bubble-text {
   display: -webkit-box;
   overflow: hidden;
-  padding-inline-end: var(--familiar-tx-action-glyph);
+  padding-inline-end: var(--familiar-tx-chev-clear);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .bubble-chev {
   position: absolute;
-  inset-inline-end: var(--familiar-tx-chip-pad-x);
-  bottom: var(--familiar-tx-chip-pad-x);
+  inset-inline-end: var(--familiar-tx-chev-end);
+  bottom: var(--familiar-tx-chev-bottom);
+}
+
+.bubble-chev svg {
+  width: var(--familiar-tx-chev-size);
+  height: var(--familiar-tx-chev-size);
 }
 
 .bubble-text.slash {
@@ -194,6 +200,9 @@
   align-items: center;
   gap: var(--familiar-tx-chip-pad-x);
   height: var(--familiar-tx-chip-row-height);
+  padding-inline-end: var(--familiar-tx-chip-pad-x);
+  border-radius: var(--familiar-tx-chip-radius);
+  background: var(--familiar-bg);
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
 }
@@ -227,6 +236,8 @@
 }
 
 .tx-item.user > .msg-time {
+  color: var(--familiar-ref-muted);
+  font-size: var(--familiar-tx-small-size);
   position: absolute;
   inset-inline-end: 0;
   top: 100%;

@@ -30,11 +30,11 @@ test.after(async () => {
   cleanup();
 });
 
-async function open(transcript, { width = 600, height = 500, working = null } = {}) {
+async function open(transcript, { width = 600, height = 500, working = null, theme } = {}) {
   const file = path.join(tempDir('test-bubble-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
   const stand = new StandIn({ file, working });
-  const page = await browser.openPage(chrome, server, { width, height });
+  const page = await browser.openPage(chrome, server, { width, height, theme });
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
@@ -126,6 +126,26 @@ test('a message that waits to be sent is grey and turns back to the text colour 
     assert.equal(await q(page, "document.querySelector('.pending .delivery').textContent"), 'Queued');
     await q(page, "window.familiarTranscript.setDelivery('c1', 'failed', 'later'), true");
     assert.equal(await colour(), 'rgb(204, 204, 204)');
+  } finally {
+    await done();
+  }
+});
+
+test('bubble: radius 12, text #D6D6D6 in a dark theme, chevron 14 wide and 18 from the edge, time 12 px #989899', { skip }, async () => {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  t.user('A long message that has to wrap onto several lines so the bubble clamps it. '.repeat(6));
+  t.text('ok');
+  const { page, done } = await open(t, { theme: 'vscode-dark' });
+  try {
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).borderTopLeftRadius"), '12px');
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.bubble')).color"), 'rgb(214, 214, 214)');
+    const bubble = await box(page, '.bubble');
+    const glyph = await box(page, '.bubble-chev svg');
+    assert.equal(glyph.w, 14);
+    assert.equal(Math.round(bubble.right - glyph.right), 18);
+    assert.equal(Math.round((bubble.bottom - (glyph.top + glyph.bottom) / 2) * 2) / 2, 17.5, 'centred on the second line');
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).fontSize"), '12px');
+    assert.equal(await q(page, "getComputedStyle(document.querySelector('.tx-item.user > .msg-time')).color"), 'rgb(152, 152, 153)');
   } finally {
     await done();
   }

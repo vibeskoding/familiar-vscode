@@ -145,7 +145,7 @@ ${sprite()}
     <main class="column" id="column">
 ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     <div class="sq" id="sq" hidden></div>
-    <aside class="pane" id="pane" aria-labelledby="pane-title" hidden>
+    <aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>
       <div class="pane-header">
         ${svg('bookmark')}
         <h2 class="pane-title" id="pane-title">${escapeHtml(t('bm.title'))}</h2>

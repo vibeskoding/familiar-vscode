@@ -185,6 +185,11 @@ body {
   background: var(--familiar-bg);
 }
 
+/* The pane takes focus by script when a keyboard user opens it (tabindex -1); a click inside it must not draw a ring around the whole pane. */
+.pane:focus {
+  outline: none;
+}
+
 /* Below 640 px of panel width the pane covers the chat area (FC-BMK-11); keep in step with PANE_OVERLAY_BELOW_PX. */
 @container (max-width: 639px) {
   .pane {

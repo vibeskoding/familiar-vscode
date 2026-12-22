@@ -100,6 +100,7 @@
     el.pop.hidden = true;
     el.button.setAttribute('aria-expanded', 'false');
     bridge.post('history.choose', { n });
+    el.button.focus();
   }
 
   window.addEventListener('message', (event) => {

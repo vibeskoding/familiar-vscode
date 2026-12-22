@@ -9,7 +9,7 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
@@ -45,6 +45,10 @@
   let menuVersion = '';
   let focused = false;
   let popKind = '';
+  /** True after Esc in the box that had no other job: the next Shift+Tab moves focus back instead of stepping the mode (O-6), so the box is no trap. */
+  let leaveNext = false;
+  /** The control that had focus when the popover opened from a button (not the box), so closing it can give the focus back there. */
+  let popOrigin;
   let active = -1;
   let noticeTimer;
   let mentionSeq = 0;
@@ -227,6 +231,9 @@
     const shell = isShell();
     el.box.dataset.shell = String(shell);
     el.shell.hidden = !shell;
+    // Polite, once, when the box enters Shell state (contract copy shell.announce); empty again when it leaves, so the next entry is new text.
+    const said = shell ? t('shell.announce') : '';
+    if (el['shell-live'].textContent !== said) el['shell-live'].textContent = said;
     el['shell-note'].textContent = session.working ? t('cmp.shell.queued') : t('cmp.shell.idle');
   }
 
@@ -240,6 +247,7 @@
     const movable = { model: el.model, ring: el.ring, commands: el.cmds };
     for (const node of Object.values(movable)) node.style.display = '';
     el['clock-text'].hidden = false;
+    el['agents-label'].hidden = false;
     el.mode.dataset.short = 'false';
     for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
@@ -258,6 +266,8 @@
     el.more.hidden = moved.length === 0;
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
+    // Last resort at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over, so the agents chip keeps its dots; its name stays on the button.
+    el['agents-label'].hidden = el.footer.scrollWidth > el.footer.clientWidth;
   }
 
   function renderAll() {
@@ -303,17 +313,22 @@
 
   // ---------- popovers ----------
 
-  function closePop(refocus) {
+  /** `refocus` gives the focus back: to the box after a choice, and with `toOrigin` (Escape, a cancel) to the button the popover opened from. */
+  function closePop(refocus, toOrigin = false) {
+    const origin = toOrigin ? popOrigin : undefined;
     el.pop.hidden = true;
     el.pop.replaceChildren();
     popKind = '';
+    popOrigin = undefined;
     active = -1;
     mentionState = undefined;
     el.text.removeAttribute('aria-activedescendant');
-    if (refocus) el.text.focus();
+    if (!refocus) return;
+    (origin && origin.isConnected && !origin.hidden ? origin : el.text).focus();
   }
 
   function openPop(kind, small) {
+    if (!popKind) popOrigin = document.activeElement && document.activeElement !== el.text && !el.pop.contains(document.activeElement) && document.activeElement !== document.body ? document.activeElement : undefined;
     popKind = kind;
     el.pop.dataset.kind = PICKER_KINDS.includes(kind) ? kind : small ? 'small' : 'wide';
     el.pop.hidden = false;
@@ -322,13 +337,24 @@
 
   const options = () => [...el.pop.querySelectorAll('[role="option"]')];
 
+  /** The control that owns the highlighted row for a screen reader: the field or list inside the popover when focus is there, else the box. */
+  const popOwner = () => (document.activeElement && el.pop.contains(document.activeElement) ? document.activeElement : el.text);
+
+  /** A picker opened from a button takes the focus into its list, so the arrows, Enter and Escape reach it. */
+  function focusList(list) {
+    if (document.activeElement === el.text) return;
+    list.tabIndex = -1;
+    list.focus({ preventScroll: true });
+  }
+
   function setActive(index) {
     const all = options();
     if (!all.length) return;
     active = (index + all.length) % all.length;
     all.forEach((node, i) => node.setAttribute('aria-selected', String(i === active)));
     all[active].scrollIntoView({ block: 'nearest' });
-    el.text.setAttribute('aria-activedescendant', all[active].id);
+    for (const owner of [el.text, ...el.pop.querySelectorAll('.cmp-filter, .cmp-list')]) if (owner !== popOwner()) owner.removeAttribute('aria-activedescendant');
+    popOwner().setAttribute('aria-activedescendant', all[active].id);
   }
 
   /** The effort track of the menu row (LC-097): five dots and a thumb on the current one; it only shows the level, the row opens the picker. */
@@ -372,7 +398,7 @@
   /** The command menu (FC-MNU-01 to 10): a filter, the sections of the host's menu, then the session's own slash commands that match. */
   function openMenu(initialFilter) {
     openPop('menu');
-    const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
+    const filter = h('input', { cls: 'cmp-filter', attrs: { type: 'text', role: 'combobox', 'aria-expanded': 'true', 'aria-autocomplete': 'list', 'aria-label': t('menu.filter'), placeholder: t('menu.filter'), spellcheck: 'false', 'aria-controls': 'cmp-menu-list' } });
     const list = h('ul', { cls: 'cmp-list', attrs: { role: 'listbox', id: 'cmp-menu-list', 'aria-label': t('cmp.menu.aria') } });
     el.pop.replaceChildren(filter, list, h('div', { cls: 'cmp-version', text: menuVersion }));
     filter.value = initialFilter || '';
@@ -381,8 +407,8 @@
       setActive(0);
     };
     filter.addEventListener('input', draw);
-    draw();
     if (initialFilter === undefined) filter.focus();
+    draw();
   }
 
   function menuRows(filterText) {
@@ -478,6 +504,7 @@
       }));
     }
     el.pop.replaceChildren(list);
+    focusList(list);
     setActive(Math.max(0, session.modes.indexOf(session.mode)));
   }
 
@@ -505,6 +532,7 @@
     if (switches.length) list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }));
     for (const r of switches) list.append(row({ id: r.id, iconName: r.icon, label: r.label, reason: r.hint, off: r.state === 'disabled', on: switchState(r), run: () => runRow(r) }));
     el.pop.replaceChildren(list);
+    focusList(list);
     setActive(0);
   }
 
@@ -541,6 +569,7 @@
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
+    focusList(list);
     setActive(0);
   }
 
@@ -558,7 +587,7 @@
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      closePop(true);
+      closePop(true, true);
     }
   }
 
@@ -681,7 +710,7 @@
     });
     if (!action) return;
     event.preventDefault();
-    if (action === 'close') closePop(true);
+    if (action === 'close') closePop(true, true);
     else post('composer.stop');
   }
 
@@ -708,7 +737,11 @@
   /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
   const plain = (text) => (text.trimStart().startsWith('!') ? ` ${text}` : text);
 
+  const MODIFIER_KEYS = ['Shift', 'Control', 'Alt', 'Meta'];
+
   function onKeydown(event) {
+    const leave = leaveNext;
+    if (!MODIFIER_KEYS.includes(event.key)) leaveNext = false;
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
       popKey(event);
       return;
@@ -741,8 +774,10 @@
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
       if (!event.repeat && !event.isComposing) post('composer.stop');
-    } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
-      // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
+    } else if (event.key === 'Escape' && !event.isComposing) {
+      leaveNext = true;
+    } else if (event.key === 'Tab' && event.shiftKey && !leave && session.modeNext && !session.modePending) {
+      // Only when one step is possible, and not right after Esc (which hands the key back to the browser): otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
       stepMode(session.modeNext);
     }
@@ -955,6 +990,7 @@
   });
   el.text.addEventListener('blur', () => {
     focused = false;
+    leaveNext = false;
     renderBorder();
   });
   el.text.addEventListener('keyup', () => saveDraft());

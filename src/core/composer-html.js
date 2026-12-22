@@ -18,6 +18,7 @@ function composerHtml(t) {
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
+    <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
     <textarea class="cmp-text" id="cmp-text" rows="1" spellcheck="false" autocomplete="off" aria-label="${esc(t('cmp.box.aria'))}" placeholder="${esc(t('cmp.placeholder'))}" data-placeholder="${esc(t('cmp.placeholder'))}" data-placeholder-queue="${esc(t('cmp.placeholder.queue'))}" aria-autocomplete="list" aria-controls="cmp-pop"></textarea>
     <div class="cmp-size" id="cmp-size" hidden></div>

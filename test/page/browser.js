@@ -157,7 +157,7 @@ async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json' };
 
 /** A local server for the page: `/` is the panel HTML as the host builds it, `/media/panel/*` and `/dist/webview/*` the built files. */
-function startServer({ title = 'Session', composer = false } = {}) {
+function startServer({ title = 'Session', composer = false, cards = false } = {}) {
   const nonce = 'abcdef0123456789abcdef0123456789';
   let origin;
   const server = http.createServer((req, res) => {
@@ -167,6 +167,7 @@ function startServer({ title = 'Session', composer = false } = {}) {
       res.end(buildHtml({
         cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, historyUri: `${origin}/media/panel/history.js`, motionUri: `${origin}/media/panel/motion.css`, agentsStyleUri: `${origin}/media/panel/agents.css`, csp: { 'img-src': ['data:'] },
         sqStyleUri: `${origin}/media/panel/sq.css`,
+        cardUris: cards ? { logic: `${origin}/media/panel/card-logic.js`, script: `${origin}/media/panel/cards.js`, style: `${origin}/media/panel/cards.css` } : {},
         composerUris: composer ? { logic: `${origin}/media/panel/composer-logic.js`, script: `${origin}/media/panel/composer.js`, style: `${origin}/media/panel/composer.css` } : {},
         transcript: { scriptUri: `${origin}/dist/webview/transcript.js`, styleUri: `${origin}/media/panel/transcript.css`, assetBase: `${origin}/dist/webview` },
       }));

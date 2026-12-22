@@ -92,7 +92,7 @@ const diff = (planned, id, disk) => rb.diffOfCall(planned, id, { readDisk: async
 
 test('a new file: Write that created it starts from empty; a Write that replaced one has no known before and opens as a snippet', async () => {
   const created = planOf([write('t1', 'n.txt', 'one\ntwo'), result('t1', {}, { toolUseResult: { type: 'create' } })]);
-  assert.deepEqual(await diff(created, 't1'), { file: path.join(CWD, 'n.txt'), before: '', after: 'one\ntwo', mode: 'full', cut: false });
+  assert.deepEqual(await diff(created, 't1'), { file: path.join(CWD, 'n.txt'), before: '', after: 'one\ntwo', mode: 'full' });
   const updated = planOf([write('t1', 'n.txt', 'one'), result('t1', {}, { toolUseResult: { type: 'update' } })]);
   const d = await diff(updated, 't1');
   assert.equal(d.mode, 'snippet');
@@ -109,7 +109,7 @@ test('edits after a Write are applied to the known content, in order, whatever t
   assert.deepEqual([one.before, one.after, one.mode], ['alpha\nbeta\ngamma\n', 'alpha\nBETA\ngamma\n', 'full']);
   const multi = await diff(planned, 't3', undefined);
   assert.deepEqual([multi.before, multi.after], ['alpha\nBETA\ngamma\n', 'A+B\ngamma\n'], 'the second edit of a MultiEdit sees the first');
-  const whole = await rb.diffOfFile(planned.files.get(F), { readDisk: async () => undefined });
+  const whole = await rb.diffOfFile(planned, planned.files.get(F), { readDisk: async () => undefined });
   assert.deepEqual([whole.before, whole.after], ['', 'A+B\ngamma\n']);
 });
 
@@ -130,7 +130,7 @@ test('first call is an edit: the disk text with the calls undone is the start, t
   assert.deepEqual([first.before, first.after, first.mode], ['one\ntwo\nthree\n', 'ONE\ntwo\nthree\n', 'full']);
   const second = await diff(planned, 't2', disk);
   assert.deepEqual([second.before, second.after], ['ONE\ntwo\nthree\n', disk]);
-  const net = await rb.diffOfFile(planned.files.get(F), { readDisk: async () => disk });
+  const net = await rb.diffOfFile(planned, planned.files.get(F), { readDisk: async () => disk });
   assert.deepEqual([net.before, net.after, net.mode], ['one\ntwo\nthree\n', disk, 'full']);
 });
 
@@ -171,38 +171,75 @@ test('Unicode: astral characters, combining marks and emoji are matched by code 
   assert.equal(d.before, 'caf\u00e9 \ud83d\ude00 e\u0301\n');
 });
 
-test('an unknown id, and a call after the per-file chain limit, open as nothing and as a snippet', async () => {
+test('an unknown id opens nothing; a long chain of edits on one file rebuilds every call and the whole session, with no limit on the count', async () => {
+  const calls = 400;
   const lines = [write('w', 'a.txt', 'x0'), result('w', {}, { toolUseResult: { type: 'create' } })];
-  for (let i = 0; i < rb.MAX_OPS_PER_FILE + 1; i += 1) lines.push(edit(`e${i}`, 'a.txt', `x${i}`, `x${i + 1}`));
+  for (let i = 0; i < calls; i += 1) lines.push(edit(`e${i}`, 'a.txt', `x${i}`, `x${i + 1}`));
   const planned = planOf(lines);
   assert.equal(await diff(planned, 'nope'), undefined);
-  const inChain = await diff(planned, 'e10');
-  assert.deepEqual([inChain.mode, inChain.before, inChain.after], ['full', 'x10', 'x11']);
-  const beyond = await diff(planned, `e${rb.MAX_OPS_PER_FILE}`);
-  assert.deepEqual([beyond.mode, beyond.before], ['snippet', `x${rb.MAX_OPS_PER_FILE}`]);
-  const net = await rb.diffOfFile(planned.files.get(F), {});
-  assert.equal(net.mode, 'snippet', 'the whole-session diff needs every call');
+  for (const i of [0, 10, 199, 200, calls - 1]) {
+    const d = await diff(planned, `e${i}`);
+    assert.deepEqual([d.mode, d.before, d.after], ['full', `x${i}`, `x${i + 1}`], `call ${i}`);
+  }
+  const net = await rb.diffOfFile(planned, planned.files.get(F), {});
+  assert.deepEqual([net.mode, net.before, net.after], ['full', '', `x${calls}`]);
+});
+
+test('a long session: thousands of calls and files are all listed and each opens, nothing is dropped', async () => {
+  const lines = [];
+  const files = 2500;
+  for (let i = 0; i < files; i += 1) lines.push(edit(`t${i}`, `f${i}.txt`, 'a', 'b'));
+  for (let i = 0; i < 3000; i += 1) lines.push(edit(`m${i}`, 'many.txt', `v${i}`, `v${i + 1}`));
+  const planned = planOf(lines);
+  assert.equal(rb.listFiles(planned).length, files + 1);
+  assert.equal(planned.byId.size, files + 3000);
+  const d = await diff(planned, `t${files - 1}`, 'b');
+  assert.deepEqual([d.mode, d.before, d.after], ['full', 'a', 'b']);
+  const last = await diff(planned, 'm2999', 'v3000');
+  assert.deepEqual([last.mode, last.before, last.after], ['full', 'v2999', 'v3000']);
 });
 
 // ---------- limits ----------
 
-test('a huge Write: over the character cap one side is refused and the snippet is cut; at the cap exactly it is rebuilt (limit and limit + 1)', async () => {
-  const at = 'a'.repeat(rb.MAX_CONTENT_CHARS);
-  const over = `${at}b`;
-  const planned = planOf([write('t1', 'a.txt', at), result('t1', {}, { toolUseResult: { type: 'create' } }), write('t2', 'b.txt', over), result('t2', {}, { toolUseResult: { type: 'create' } })]);
-  const ok = await diff(planned, 't1');
-  assert.deepEqual([ok.mode, ok.after.length], ['full', rb.MAX_CONTENT_CHARS]);
-  const big = await diff(planned, 't2');
-  assert.equal(big.mode, 'snippet');
-  assert.equal(big.after.length, rb.MAX_CONTENT_CHARS);
-  assert.equal(big.cut, true);
+test('a file over a million characters is rebuilt whole: a Write of 3 MB and an edit in it', async () => {
+  const big = `${'a'.repeat(3000000)}needle${'b'.repeat(10)}`;
+  const planned = planOf([write('t1', 'a.txt', big), result('t1', {}, { toolUseResult: { type: 'create' } }), edit('t2', 'a.txt', 'needle', 'NEEDLE')]);
+  const d = await diff(planned, 't2');
+  assert.equal(d.mode, 'full');
+  assert.equal(d.before.length, big.length);
+  assert.equal(d.after, big.replace('needle', 'NEEDLE'));
 });
 
-test('a disk file over the cap is not read into the anchor', async () => {
+test('memory safeguard: replace_all of one character by a thousand, on 1 MB, is refused before it allocates and opens as a snippet', async () => {
+  const lines = [write('t1', 'a.txt', 'a'.repeat(1000000)), result('t1', {}, { toolUseResult: { type: 'create' } }), edit('t2', 'a.txt', 'a', 'b'.repeat(1000), { replace_all: true })];
+  const planned = planOf(lines);
+  const t0 = Date.now();
+  const d = await diff(planned, 't2');
+  assert.equal(d.mode, 'snippet');
+  assert.deepEqual([d.before, d.after.length], ['a', 1000]);
+  assert.ok(Date.now() - t0 < 2000, 'refused by arithmetic, not after building a billion characters');
+  assert.equal(rb.applyEdit('a'.repeat(1000000), { o: 'a', n: 'b'.repeat(1000), all: true }), undefined);
+  assert.equal(rb.undoEdit('b'.repeat(1000000), { o: 'a'.repeat(1000), n: 'b', all: true }), undefined, 'undo is guarded too');
+  assert.equal(rb.applyEdit('a'.repeat(1000), { o: 'a', n: 'bb', all: true }).length, 2000, 'a result under the cap still applies');
+  const edge = rb.MAX_STATE_CHARS;
+  assert.equal(rb.applyEdit('a'.repeat(10), { o: 'a', n: 'b'.repeat(Math.floor(edge / 10) + 1), all: true }), undefined, 'one over the cap');
+});
+
+test('memory safeguard: when the second edit of a MultiEdit would pass the cap, the call opens as a snippet and nothing is built', async () => {
+  const planned = planOf([
+    write('t1', 'a.txt', `${'a'.repeat(1000000)}END`), result('t1', {}, { toolUseResult: { type: 'create' } }),
+    call('t2', 'MultiEdit', { file_path: 'a.txt', edits: [{ old_string: 'END', new_string: 'end' }, { old_string: 'a', new_string: 'b'.repeat(1000), replace_all: true }] }),
+  ]);
+  const d = await diff(planned, 't2');
+  assert.deepEqual([d.mode, d.before, d.after.length], ['snippet', 'END\na', 'end'.length + 1 + 1000]);
+});
+
+test('readInside: a file over the read size is not read whole (limit and limit + 1)', async () => {
   const dir = tempDir('test-diffrebuild-');
   const file = path.join(dir, 'big.txt');
-  fs.writeFileSync(file, 'x'.repeat(rb.MAX_CONTENT_CHARS * 4 + 1));
-  assert.equal(await rb.readInside(file, [dir]), undefined);
+  fs.writeFileSync(file, 'x'.repeat(100));
+  assert.equal((await rb.readInside(file, [dir], { maxBytes: 100 })).length, 100);
+  assert.equal(await rb.readInside(file, [dir], { maxBytes: 99 }), undefined);
   fs.writeFileSync(file, 'ok\r\nline');
   assert.equal(await rb.readInside(file, [dir]), 'ok\nline');
 });
@@ -222,43 +259,38 @@ test('readInside: refuses a file outside the roots, a missing file, a directory 
   assert.equal(await rb.readInside(path.join(out, 'secret.txt'), [out]), 'secret');
 });
 
-test('collect: calls over the count limit are dropped, the retained-text budget turns a call into a cut snippet', () => {
-  const many = [];
-  for (let i = 0; i < rb.MAX_OPS + 3; i += 1) many.push(edit(`t${i}`, 'a.txt', 'a', 'b'));
-  const scan = rb.collect(many);
-  assert.equal(scan.ops.length, rb.MAX_OPS);
-  assert.equal(scan.truncated, true);
-  const c = new rb.Collector();
-  const chunk = 'z'.repeat(rb.MAX_CONTENT_CHARS);
-  const n = Math.floor(rb.MAX_RETAINED_CHARS / rb.MAX_CONTENT_CHARS);
-  for (let i = 0; i < n + 1; i += 1) c.add(write(`w${i}`, `f${i}.txt`, chunk));
-  const result2 = c.result();
-  assert.equal(result2.ops.length, n + 1);
-  assert.equal(result2.ops[n].dropped, true);
-  assert.equal(result2.ops[n].content, '');
-  assert.equal(rb.snippetOf(result2.ops[n]).cut, true);
-});
-
 // ---------- the transcript file ----------
 
-test('scanTranscript: streams the file, skips a record over the size cap and keeps the lines around it, reads a last line without a newline', async () => {
+test('scanTranscript: a record over the size safeguard is skipped and the lines around it are kept (limit and limit + 1); a last line without a newline is read', async () => {
   const dir = tempDir('test-diffrebuild-');
   const file = path.join(dir, 'session.jsonl');
-  const huge = JSON.stringify({ type: 'user', message: { content: 'tool_use '.concat('q'.repeat(rb.MAX_RECORD_BYTES + 10)) } });
-  fs.writeFileSync(file, [edit('t1', 'a.txt', 'a', 'b'), huge, edit('t2', 'a.txt', 'c', 'd')].join('\n'));
-  const scan = await rb.scanTranscript(file);
-  assert.deepEqual(scan.ops.map((o) => o.id), ['t1', 't2']);
+  const filler = (n) => JSON.stringify({ type: 'user', message: { content: `tool_use ${'q'.repeat(n)}` } });
+  const small = edit('t1', 'a.txt', 'a', 'b');
+  const last = edit('t3', 'a.txt', 'c', 'd');
+  fs.writeFileSync(file, [small, filler(5000), edit('t2', 'a.txt', 'x', 'y'), last].join('\n'));
+  assert.deepEqual((await rb.scanTranscript(file, { maxRecordBytes: 1000 })).ops.map((o) => o.id), ['t1', 't2', 't3'], 'a long line without a call costs nothing');
+  const hugeCall = edit('h', 'a.txt', 'a', 'b'.repeat(2000));
+  fs.writeFileSync(file, [small, hugeCall, last].join('\n'));
+  const exact = Buffer.byteLength(hugeCall);
+  assert.deepEqual((await rb.scanTranscript(file, { maxRecordBytes: exact })).ops.map((o) => o.id), ['t1', 'h', 't3'], 'at the limit the call is read');
+  assert.deepEqual((await rb.scanTranscript(file, { maxRecordBytes: exact - 1 })).ops.map((o) => o.id), ['t1', 't3'], 'one over: the call line is skipped');
+  assert.deepEqual((await rb.scanTranscript(file)).ops.map((o) => o.id), ['t1', 'h', 't3'], 'and read with the default');
   assert.deepEqual((await rb.scanTranscript(path.join(dir, 'missing.jsonl'))).ops, []);
 });
 
-test('scanTranscript: a record split across read chunks and a multi-byte character on a chunk edge are read whole', async () => {
+test('scanTranscript: a call keeps its position, so its text is read again later; a record split across read chunks and a multi-byte character on a chunk edge are whole', async () => {
   const dir = tempDir('test-diffrebuild-');
   const file = path.join(dir, 'session.jsonl');
   const text = '\u65e5'.repeat(100000);
   fs.writeFileSync(file, `${write('t1', 'a.txt', text)}\n${edit('t2', 'a.txt', '\u{1f600}', 'x')}\n`);
   const scan = await rb.scanTranscript(file);
-  assert.equal(scan.ops[0].content, text);
-  assert.equal(scan.ops[1].edits[0].o, '\u{1f600}');
+  assert.deepEqual(Object.keys(scan.ops[0]).sort(), ['file', 'id', 'len', 'off', 'tool'], 'no text is kept per call');
+  const planned = rb.plan(scan, { cwd: CWD, roots: [CWD] });
+  assert.equal((await rb.diffOfCall(planned, 't1')).after, text);
+  const loaded = await rb.loadOps(planned, planned.files.get(F));
+  assert.equal(loaded[1].edits[0].o, '\u{1f600}');
+  fs.writeFileSync(file, 'rewritten\n');
+  assert.equal(await rb.diffOfCall(planned, 't1'), undefined, 'a transcript that no longer holds the call opens nothing');
 });
 
 test('scanTranscript: an aborted signal stops the read', async () => {

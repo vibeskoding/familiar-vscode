@@ -37,13 +37,21 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 ## D-4. How the edit diffs are rebuilt, and what they may read (2026-12-22)
 
-**Decision.** A click on an Edit, MultiEdit or Write row sends `transcript.openDiff { id }` (the tool call id; the page never sends a path). The host reads the session's transcript itself (streamed, 8 MiB per record, 256 MiB per scan), groups the calls by file, leaves out calls whose result is an error, and rebuilds both sides: a `Write` gives the whole content; edits apply to the content known at that point; when the first call on a file is an edit and the session has no `Write` of it, the file on disk is the end state and the calls are undone from it, trusted only if applying them again gives the disk text back. Otherwise the tool's own `old_string` and `new_string` open, with the title "edit text only". Both sides are `familiar-diff:` documents held in memory (128 documents, 32 million characters), keyed by a random key; the provider reads no file and has no write side.
+**Decision.** A click on an Edit, MultiEdit or Write row sends `transcript.openDiff { id }` (the tool call id; the page never sends a path). The host streams the session's transcript, keeping per call only its id, tool, file and byte position (no text), groups the calls by file, and leaves out calls whose result is an error. When a diff is asked for, it reads the text of that one file's calls again from the transcript and rebuilds both sides: a `Write` gives the whole content; edits apply to the content known at that point; when the first call on a file is an edit and the session has no `Write` of it, the file on disk is the end state and the calls are undone from it, trusted only if applying them again gives the disk text back. Otherwise the tool's own `old_string` and `new_string` open, with the title "edit text only". Both sides are `familiar-diff:` documents held in memory until their editor closes; the provider reads no file and has no write side.
 
-**Why.** The transcript holds the tool input, not the file; disk text is a trusted anchor only when it verifiably reproduces. A path in the transcript is untrusted, so a file is read only inside the session folder and its added folders (after `realpath`, so a link cannot leave them), only in a trusted window, at most 1 million characters, and only for that anchor.
+**No limit a user can meet (owner rule, 2026-12-22: the context window is the maximum).** Any number of calls, files, calls per file, transcript size, or file size up to the safeguards below. Memory is kept down by computing per file and per click, not by capping.
 
-**Limits.** 200 calls per file in a chain (later ones open as snippets), 5,000 calls and 2,000 files per session, 64 million characters of tool text kept; line endings are shown as LF. Rebuilding one diff is O(calls x length), at most 200 x 1 million characters.
+**Safeguards kept, each only against a crafted or corrupt file (untrusted data), each with its reason.**
 
-**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") are not in the contract's copy catalogue; the designer decides the wording. The list of edited files (`changes.files`) needs a trigger in the page; the folders added to a session (`addedDirs`) are not known to the host until E4/E7 record them.
+| Safeguard | Value | Reason |
+|---|---|---|
+| One transcript line held whole to parse it | 64 MiB | A line is read into memory to be parsed; without a bound, one huge line exhausts memory. A line over it is skipped and the rest is read on. |
+| One string in a rebuild, a disk file read whole | 128 Mi characters | An edit's result length is computed first (`length + matches x (new - old)`) and refused above it, before any allocation: a short `old_string` with many matches and a long `new_string` would otherwise build a string of billions of characters (V8 throws above about 512 Mi). Refusal opens the snippet, not an error. The disk anchor is read whole, so the same bound. |
+| Id of a call | 80 characters | The page protocol's field limit; real ids are about 30. |
+
+A file is read only inside the session folder and its added folders (after `realpath`, so a link cannot leave them) and only in a trusted window. Rebuilding one diff is O(calls of that file x text length); scanning is O(transcript bytes) in constant memory.
+
+**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") await the wording of the copy owner. The list of edited files (`changes.files`) needs a page button next to the diff pill; the folders added to a session (`addedDirs`) are wired at integration.
 
 ## Open items
 

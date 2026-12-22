@@ -4,6 +4,7 @@ module.exports = {
   cliversion: require('./cliversion'),
   continuation: require('./continuation'),
   diagnostics: require('./diagnostics'),
+  diffrebuild: require('./diffrebuild'),
   diffstat: require('./diffstat'),
   gitdiff: require('./gitdiff'),
   grouping: require('./grouping'),

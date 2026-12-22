@@ -275,6 +275,7 @@ function makeWorkspace(state, configuration) {
     onDidChangeWorkspaceFolders: new FakeEmitter().event,
     onDidGrantWorkspaceTrust: state.trustGranted.event,
     onDidSaveTextDocument: state.saved.event,
+    onDidCloseTextDocument: state.closedDocs.event,
     registerTextDocumentContentProvider: (scheme, provider) => {
       state.contentProviders.set(scheme, provider);
       return { dispose: () => state.contentProviders.delete(scheme) };
@@ -299,6 +300,7 @@ function createFake(options = {}) {
     windowState: new FakeEmitter(),
     tabsChanged: new FakeEmitter(),
     saved: new FakeEmitter(),
+    closedDocs: new FakeEmitter(),
     cspSource: options.cspSource,
     tabGroups: options.tabGroups || [],
     closedTabs: [],

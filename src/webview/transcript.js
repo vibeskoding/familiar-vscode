@@ -6,6 +6,7 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
+const { flatQuoteNodes } = require('./quote');
 const { waveSpan } = require('./wave');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
@@ -36,6 +37,8 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** Characters of a prompt that the pinned bar holds. */
+const PINNED_CHARS = 300;
 /** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
 const JUMP_MS = 1500;
 const HIT_HIGHLIGHT = 'familiar-hit';
@@ -239,9 +242,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    const text = item.text.replace(/\s+/g, ' ').slice(0, 300);
+    const text = item.text.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
-      h('span', { class: 'pinned-text', 'aria-hidden': 'true', text }));
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(item.text.slice(0, PINNED_CHARS))));
     bar.addEventListener('click', () => {
       list.scrollToIndex(item.i);
       el.scroller.focus({ preventScroll: true });
@@ -249,7 +252,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
     const label = bar.querySelector('.pinned-text');
-    if (label.scrollHeight > label.clientHeight) {
+    if (label.scrollHeight > label.clientHeight || [...label.children].some((line) => line.scrollWidth > line.clientWidth)) {
       bar.classList.add('clamped');
       bar.append(markup(h('span', { class: 'pinned-chev glyph', 'aria-hidden': 'true' }), svg('chevron-down')));
     }

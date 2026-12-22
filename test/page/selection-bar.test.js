@@ -250,6 +250,60 @@ test('Quote inserts the quoted lines in the composer, clears the selection and c
   }
 });
 
+const composer = (page) => ev(page, `{ const f = document.getElementById('cmp-text'); return { value: f.value, start: f.selectionStart, end: f.selectionEnd, focused: document.activeElement === f, bottomGap: f.scrollHeight - f.clientHeight - f.scrollTop }; }`);
+
+/** A real pointer click on the toolbar's Quote button. */
+async function clickQuote(page) {
+  const point = await ev(page, `{ const b = document.querySelector('.tx-selbar [data-act=quote]').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }`);
+  for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await page.send('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', buttons, clickCount: 1 });
+  await page.frames();
+}
+
+test('Quote by pointer focuses the composer with the caret one line below the quote, for an empty box, a draft and a repeat; the typed reply is drawn outside the quote', { skip }, async () => {
+  const { page, done } = await open(sample());
+  try {
+    await drag(page);
+    const picked = (await ev(page, 'getSelection().toString()')).trim();
+    await clickQuote(page);
+    let box = await composer(page);
+    assert.equal(box.value, `> ${picked}\n`);
+    assert.deepEqual([box.focused, box.start, box.end], [true, box.value.length, box.value.length]);
+    await page.send('Input.insertText', { text: 'my reply' });
+    await drag(page);
+    await clickQuote(page);
+    box = await composer(page);
+    assert.equal(box.value, `> ${picked}\nmy reply\n> ${picked}\n`);
+    assert.deepEqual([box.focused, box.start], [true, box.value.length]);
+    await page.send('Input.insertText', { text: 'second' });
+    await run(page, "document.getElementById('cmp-send').click()");
+    await page.frames();
+    const sent = page.sent.find((m) => m.type === 'composer.send');
+    assert.equal(sent.text, `> ${picked}\nmy reply\n> ${picked}\nsecond`);
+    const bubble = await ev(page, `{ const b = document.querySelector('.tx-item.user.pending .bubble-text'); return b && { text: b.textContent, quotes: [...b.querySelectorAll('blockquote')].map((e) => e.textContent) }; }`);
+    assert.deepEqual(bubble, { text: sent.text, quotes: [`> ${picked}\n`, `> ${picked}\n`] });
+  } finally {
+    await done();
+  }
+});
+
+test('Quote from the keyboard focuses the composer; a long draft scrolls so that the caret is visible at 320 px', { skip }, async () => {
+  const { page, done } = await open(sample(), { width: 320, height: 500 });
+  try {
+    await ev(page, "(() => { const f = document.getElementById('cmp-text'); f.value = Array.from({ length: 60 }, (_, n) => `draft line ${n}`).join('\\n'); f.dispatchEvent(new Event('input')); f.scrollTop = 0; f.setSelectionRange(0, 0); return true; })()");
+    await drag(page, 6, 30);
+    await run(page, "document.querySelector('.tx-selbar [data-act=quote]').focus()");
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await page.frames();
+    const box = await composer(page);
+    assert.deepEqual([box.focused, box.start, box.value.endsWith('\n'), box.value.endsWith('\n\n')], [true, box.value.length, true, false]);
+    assert.ok(box.bottomGap <= 1, `the caret line is in view (gap ${box.bottomGap})`);
+    await shot(page, 'quote-caret-320');
+  } finally {
+    await done();
+  }
+});
+
 test('Side question opens the popup with the selection as its context; asking with no typed question sends the text itself, with one it sends a quote and the question', { skip }, async () => {
   const { page, done } = await open(sample());
   try {

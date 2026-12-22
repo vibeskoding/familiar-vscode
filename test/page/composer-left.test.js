@@ -31,7 +31,7 @@ async function open(width, session) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
   page.onMessage = () => undefined;
   await page.send('Page.navigate', { url: `${server.origin}/` });
-  await page.waitFor('window.familiarPanel && document.getElementById("cmp-footer")', { what: 'the composer' });
+  await page.waitFor('window.familiarPanel && window.familiarComposer && document.getElementById("cmp-footer")', { what: 'the composer' });
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(SESSION(session));
   await page.frames();

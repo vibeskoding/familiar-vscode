@@ -19,7 +19,7 @@ let server;
 test.before(async () => {
   if (skip) return;
   browser.ensureBuilt();
-  server = await browser.startServer();
+  server = await browser.startServer({ composer: true });
   chrome = await browser.launchBrowser(executable);
 });
 
@@ -78,7 +78,7 @@ test('the dock floats at the bottom edge, the list is padded by its height, and 
       const todo = document.getElementById('tx-todo').getBoundingClientRect();
       const dock = document.getElementById('dock').getBoundingClientRect();
       const scroller = document.getElementById('tx-scroller');
-      return { todoTop: todo.top, dockTop: dock.top, dockBottom: dock.bottom, height: innerHeight, pad: parseFloat(getComputedStyle(scroller).paddingBottom), dockH: dock.height };
+      return { dockBottom: dock.bottom, todoTop: todo.top, dockTop: dock.top, height: innerHeight, pad: parseFloat(getComputedStyle(scroller).paddingBottom), dockH: dock.height };
     })())`));
     assert.ok(Math.abs(m.dockBottom - m.height) <= 0.5, 'the dock sits on the bottom edge');
     assert.ok(m.todoTop >= m.dockTop - 0.5, 'the task list is inside the dock');

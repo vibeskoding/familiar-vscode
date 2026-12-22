@@ -36,7 +36,7 @@ async function open(width, { session = {}, git = GIT() } = {}) {
   const sent = [];
   page.onMessage = (m) => sent.push(m);
   await page.send('Page.navigate', { url: `${server.origin}/` });
-  await page.waitFor('window.familiarPanel && document.getElementById("cmp-footer")', { what: 'the composer' });
+  await page.waitFor('window.familiarPanel && window.familiarComposer && document.getElementById("cmp-footer")', { what: 'the composer' });
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(SESSION(session));
   if (git) await page.post(git);

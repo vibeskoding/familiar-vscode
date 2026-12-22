@@ -36,7 +36,7 @@ async function open(width) {
   page.posted = [];
   page.onMessage = (msg) => page.posted.push(msg);
   await page.send('Page.navigate', { url: `${server.origin}/` });
-  await page.waitFor('window.familiarPanel && document.getElementById("cmp-footer")', { what: 'the composer' });
+  await page.waitFor('window.familiarPanel && window.familiarComposer && document.getElementById("cmp-footer")', { what: 'the composer' });
   await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(SESSION);
   await page.frames();

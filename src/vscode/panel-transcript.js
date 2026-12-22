@@ -93,7 +93,8 @@ class Transcripts {
     const { cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [] };
+    // `partial`: the index holds only the end of the file. `owes`: the page has that end and waits for the older entries.
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false, todos: [], partial: false, owes: false, backfilling: undefined };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: session.file }),
@@ -154,14 +155,27 @@ class Transcripts {
   async load(entry, tx) {
     const preview = await this.showLatest(entry, tx);
     await tx.tail.start();
+    if (entry.disposed || entry.tx !== tx) return;
+    // The older entries are read also for a page that went away meanwhile: the index must not stay at the end of the file.
+    if (tx.partial && await this.backfill(tx) === undefined) return;
     if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    if (!preview) {
-      await this.sendInit(entry, tx);
-      return;
+    if (!preview) await this.sendInit(entry, tx);
+    else if (tx.owes) {
+      tx.owes = false;
+      await this.sendInit(entry, tx, { history: tx.shift });
     }
-    const shift = await tx.session.backfill();
-    if (entry.disposed || !entry.ready || entry.tx !== tx) return;
-    await this.sendInit(entry, tx, { history: shift });
+  }
+
+  /** Index the whole file, one read for all who ask; undefined when the session moved to another file meanwhile. */
+  backfill(tx) {
+    tx.backfilling = tx.backfilling || tx.session.backfill().then((shift) => {
+      if (shift !== undefined) {
+        tx.partial = false;
+        tx.shift = shift;
+      }
+      return shift;
+    }).finally(() => { tx.backfilling = undefined; });
+    return tx.backfilling;
   }
 
   /**
@@ -169,13 +183,17 @@ class Transcripts {
    * indexed, a saved position that is not the end) or no file yet.
    */
   async showLatest(entry, tx) {
-    const scroll = entry.state.scroll;
-    if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
-    const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
-    if (!file || entry.tx !== tx) return false;
-    await tx.session.setFile(file);
-    if (!await tx.session.openTail()) return false;
+    if (!tx.partial) {
+      const scroll = entry.state.scroll;
+      if (tx.session.size > 0 || (scroll && !scroll.stick)) return false;
+      const file = await resolveTranscript(entry.state.sessionId, { configDir: this.configDir, hint: tx.session.file });
+      if (!file || entry.tx !== tx) return false;
+      await tx.session.setFile(file);
+      if (!await tx.session.openTail()) return false;
+      tx.partial = true;
+    }
     if (entry.disposed || !entry.ready || entry.tx !== tx) return false;
+    tx.owes = true;
     await this.sendInit(entry, tx, { partial: true });
     return true;
   }
@@ -190,6 +208,8 @@ class Transcripts {
     const { scroll, ...state } = entry.state;
     entry.state = state;
     tx.inited = false;
+    tx.partial = false;
+    tx.owes = false;
     await tx.tail.retarget();
     if (entry.disposed || !entry.ready) return;
     await this.sendInit(entry, tx);

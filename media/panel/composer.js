@@ -1102,7 +1102,7 @@
 
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
-  function send({ now = false } = {}) {
+  function send({ now = false, queue = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
@@ -1111,7 +1111,7 @@
     const leaving = isLeaveCommand(text);
     if ((!text.trim() && !shown.length) || (!leaving && (!canSend() || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
-      sendWhenNamed = { now };
+      sendWhenNamed = { now, queue };
       return;
     }
     sendWhenNamed = false;
@@ -1128,7 +1128,7 @@
       if (Object.keys(pics).length) waiting.push(pics);
       // While the session works (or messages are held) the host holds this one in its queue and draws it above the box: no bubble until it is sent.
       // A new session that is still starting is held whatever the key: there is nothing to write to yet.
-      const holds = session.draft === true || (!now && (session.working || held.size > 0));
+      const holds = session.draft === true || (queue && (session.working || held.size > 0));
       if (!holds && window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
       if (!holds) expectWork(text);
     }
@@ -1140,7 +1140,7 @@
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
     }
-    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}) });
+    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}), ...(queue ? { queue: true } : {}) });
     el.text.value = '';
     chips = [];
     thumbs.clear();
@@ -1600,7 +1600,7 @@
   });
   el.text.addEventListener('mouseup', snapSelection);
   el.send.addEventListener('click', () => !isOff(el.send) && send());
-  el.queue.addEventListener('click', () => !isOff(el.queue) && send());
+  el.queue.addEventListener('click', () => !isOff(el.queue) && send({ queue: true }));
   el.stop.addEventListener('click', () => !isOff(el.stop) && post('composer.stop'));
   el.add.addEventListener('click', () => post('composer.attach'));
   el.cmds.addEventListener('click', () => (popKind === 'menu' ? closePop(true) : openMenu()));

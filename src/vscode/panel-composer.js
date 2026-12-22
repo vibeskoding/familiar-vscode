@@ -748,7 +748,7 @@ class PanelComposer {
   holdInOrder(entry, msg, text, named) {
     const composer = this.state(entry);
     const turn = (composer.deciding || Promise.resolve()).then(async () => {
-      if (!(await this.queue.shouldHold(entry, text))) return false;
+      if (!(await this.queue.shouldHold(entry, text, msg.queue === true))) return false;
       this.queue.hold(entry, msg, named);
       return true;
     });

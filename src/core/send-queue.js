@@ -17,7 +17,7 @@ function cleanItem(raw) {
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string');
   // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
   // `sentAt`: written and not yet seen in the transcript. `unconfirmed`: written or tried, never seen; it waits for the user and is never sent by itself.
-  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}) };
+  const marks = { ...(raw.afterCompaction === true ? { afterCompaction: true } : {}), ...(raw.manual === true ? { manual: true } : {}), ...(Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}), ...(raw.unconfirmed === true ? { unconfirmed: true } : {}) };
   return { id: raw.id, text: raw.text, files, named, ...marks };
 }
 

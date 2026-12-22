@@ -191,14 +191,14 @@ class PanelQueue {
   }
 
   /** The session is free for the next item: live, ours to write to, not working, not waiting for an answer. */
-  async free(entry) {
+  async free(entry, { duringTurn = false } = {}) {
     const { composer } = this;
     const sessionId = entry.state.sessionId;
     const state = composer.state(entry);
     // Nothing is released while a compaction is in flight: the CLI would take it into the context that is being compacted.
     if (!sessionId || !composer.active || this.notReady(entry) || state.auto.phase === 'compacting' || (state.facts || {}).readOnly) return false;
     const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
-    return Boolean(row) && !turnRunning(row) && !isWaiting(row);
+    return Boolean(row) && (duringTurn || !turnRunning(row)) && !isWaiting(row);
   }
 
   /** Send the first item when the turn has ended (one per turn: the hold covers the moment before the new turn shows). O(1) per poll. */
@@ -207,11 +207,12 @@ class PanelQueue {
     if (held.releasing || this.clock() < held.holdUntil || entry.disposed) return;
     held.releasing = true;
     try {
-      if (!(await this.free(entry))) return;
       const first = held.queue.first();
       // The failed message waits for its compaction: if that failed it stays, and the user sends, edits or removes it.
-      if (!first || first.afterCompaction) return;
-      held.holdUntil = this.clock() + HOLD_MS;
+      if (!first || first.afterCompaction || first.unconfirmed) return;
+      // An item held with the Queue button waits for the end of the turn; any other one goes in as soon as the session can take it.
+      if (!(await this.free(entry, { duringTurn: !first.manual }))) return;
+      held.holdUntil = this.clock() + (first.manual ? HOLD_MS : POLL_MS);
       await this.dispatch(entry, first.id);
     } finally {
       held.releasing = false;
@@ -293,10 +294,13 @@ class PanelQueue {
    * fresh listing, asked for at most CHECK_MS, does not say otherwise (the facts can be a turn old, and a message sent right after a turn must not
    * wait for the poll). A listing that hangs counts as no answer: the facts stand. A command (a text starting with `/`) is never held: it runs as typed.
    */
-  async shouldHold(entry, text) {
+  async shouldHold(entry, text, queue = false) {
     const held = this.of(entry);
     if (this.notReady(entry)) return true;
     if (isCommand(text)) return false;
+    if (this.composer.state(entry).auto.phase === 'compacting') return true;
+    // Enter writes at once, as in the CLI (it takes the message into the running turn); only the Queue button holds.
+    if (!queue) return false;
     if (held.queue.first()) return true;
     if ((this.composer.state(entry).facts || {}).working !== true) return false;
     const sessionId = entry.state.sessionId;
@@ -318,7 +322,7 @@ class PanelQueue {
     const sessionId = entry.state.sessionId;
     const state = composer.state(entry);
     const files = state.attachments.take(msg.attachments).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
-    this.of(entry).queue.add({ id: msg.clientId, text: msg.text, files, named });
+    this.of(entry).queue.add({ id: msg.clientId, text: msg.text, files, named, ...(msg.queue === true ? { manual: true } : {}) });
     if (sessionId) composer.recordOwners(sessionId, files).catch(NOOP);
     composer.panels.post(entry, panelProtocol.message('composer.attachments', { items: state.attachments.list() }));
     this.changed(entry);

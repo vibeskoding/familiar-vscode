@@ -95,7 +95,7 @@ const SIZES = Object.freeze({
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
   'tx-block-radius-lg': '6px',
-  'tx-table-radius': '10px',
+  'tx-table-radius': '7px',
   'tx-code-radius': '8px',
   'tx-cell-pad-y': '4px',
   'tx-cell-chip-pad-x': '4px',
@@ -335,7 +335,7 @@ const FIXED = Object.freeze({
     'table-border': '#323334',
     'table-divider': '#333334', // LC-286: row dividers
     'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
-    'table-text': '#C9C9C9',
+    'table-text': '#BFBFBF',
     'table-head-text': '#D6D6D6',
     'scrollbar-thumb': '#737373',
     // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.

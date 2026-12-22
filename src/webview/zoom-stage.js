@@ -13,6 +13,11 @@ const restore = (stage, held) => scrollers(stage).forEach((box, i) => {
   box.scrollTop = held[i].top;
 });
 
+/** The picture of a drawing: the element itself, or the image under the page picker of a drawing with several pages. */
+const pictureOf = (element) => (element.tagName === 'IMG' ? element : element.querySelector('.rnd-paged > img'));
+/** The size an image declares (the renderer sets it before the image is drawn). */
+const declared = (image) => ({ width: Number(image.getAttribute('width')), height: Number(image.getAttribute('height')) });
+
 /** `level` shows the percentage through `format(percent)`. */
 function createZoomStage({ stage, level, format }) {
   let content;
@@ -21,12 +26,13 @@ function createZoomStage({ stage, level, format }) {
   let fit = true;
   let drag;
 
-  const isPicture = () => Boolean(content) && content.tagName === 'IMG';
+  let picture;
+  const isPicture = () => Boolean(picture);
   const visible = () => !stage.hidden && stage.clientWidth > 0;
 
   function paint() {
-    content.style.width = `${natural.width * zoom}px`;
-    content.style.height = `${natural.height * zoom}px`;
+    picture.style.width = `${natural.width * zoom}px`;
+    picture.style.height = `${natural.height * zoom}px`;
     level.textContent = format(Math.round(zoom * 100));
   }
 
@@ -94,7 +100,8 @@ function createZoomStage({ stage, level, format }) {
       const held = keep && content ? scrollsOf(stage) : undefined;
       const chosen = Boolean(held) && !fit;
       content = element;
-      natural = size;
+      picture = pictureOf(element) || undefined;
+      natural = size || (picture && declared(picture));
       stage.classList.toggle('dgv-picture', isPicture());
       stage.replaceChildren(element);
       if (chosen && isPicture()) paint();
@@ -107,6 +114,7 @@ function createZoomStage({ stage, level, format }) {
     },
     clear() {
       content = undefined;
+      picture = undefined;
       stage.replaceChildren();
       level.textContent = '';
     },
@@ -115,6 +123,13 @@ function createZoomStage({ stage, level, format }) {
       if (fit) fitNow();
     },
     isPicture,
+    /** Another page of a drawing was put into the same element: it has its own size. */
+    resized() {
+      if (!picture || picture === content) return;
+      natural = declared(picture);
+      if (fit) fitNow();
+      else paint();
+    },
     zoomIn: () => setZoom(zoom * ZOOM_STEP, false),
     zoomOut: () => setZoom(zoom / ZOOM_STEP, false),
     actual: () => setZoom(1, false),

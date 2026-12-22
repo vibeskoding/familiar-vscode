@@ -64,7 +64,7 @@ const env = {
   nonce,
   post: (type, payload = {}) => api.postMessage({ type, ...payload }),
   // The stage scrolls its content itself: a node that grows (Show all) keeps the reader's place.
-  resized: () => {},
+  resized: () => zoom.resized(),
   colour: (code, word) => colourer.colour(code, word),
   // Credentials are hidden until asked for, in the tree and in the source.
   mask: true,

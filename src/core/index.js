@@ -85,6 +85,7 @@ module.exports = {
   'motion-tokens': require('./motion-tokens'),
   notice: require('./notice'),
   'panel-bookmarks-protocol': require('./panel-bookmarks-protocol'),
+  'panel-boot': require('./panel-boot'),
   'panel-copy': require('./panel-copy'),
   'panel-follow': require('./panel-follow'),
   'panel-format': require('./panel-format'),

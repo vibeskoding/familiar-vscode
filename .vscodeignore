@@ -7,5 +7,6 @@
 !CHANGELOG.md
 !LICENSE
 !NOTICE.md
-!dist/webview/**
-dist/webview/**/*.map
+!dist/webview/*.js
+!dist/webview/lang/*.js
+!dist/webview/LICENSES.txt

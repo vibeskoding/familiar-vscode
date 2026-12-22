@@ -1367,9 +1367,9 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
     assert.equal(c.meta, 'rgb(152, 152, 153)', 'F5: fixed #989899 in a dark theme');
     assert.equal(c.queued, 'rgb(152, 152, 153)');
     assert.equal(c.label, 'rgb(152, 152, 153)', 'the kind label is the muted role, fixed #989899 in a dark theme (SR-04)');
-    assert.equal(c.ring, 'rgb(14, 112, 192)', 'F9: the stand-in activity colour, not the brand orange');
-    assert.equal(c.running, 'rgb(14, 112, 192)');
-    assert.match(c.halo, /^(rgba\(14, 112, 192, 0\.3\)|color\(srgb 0\.0549\d* 0\.439\d* 0\.752\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
+    assert.equal(c.ring, 'rgb(255, 154, 31)', 'the activity role is the FIXED amber in a dark theme, not the brand orange');
+    assert.equal(c.running, 'rgb(255, 154, 31)');
+    assert.match(c.halo, /^(rgba\(255, 154, 31, 0\.3\)|color\(srgb 1 0\.60\d* 0\.12\d* \/ 0\.3\))/, 'the halo is the same colour at 30 %');
     assert.equal(c.rule, 'rgb(39, 40, 41)');
     assert.equal(c.done, 'rgb(137, 209, 133)');
     assert.equal(c.blocked, 'rgb(204, 167, 0)');
@@ -1379,9 +1379,21 @@ test('TOL-C: computed colours: meta #989899 in a dark theme and the theme variab
   const light = await open(mixedGroup(), { working: WORKING, theme: 'vscode-light' });
   try {
     await light.page.evaluate(vars);
-    assert.equal((await light.page.evaluate(read)).meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+    const lightColours = await light.page.evaluate(read);
+    assert.equal(lightColours.meta, 'rgb(140, 140, 140)', 'other theme kinds keep the variable');
+    assert.equal(lightColours.ring, 'rgb(186, 108, 0)', 'the activity role is the darker FIXED amber in a light theme');
   } finally {
     await light.done();
+  }
+  const contrast = await open(mixedGroup(), { working: WORKING, theme: 'vscode-dark vscode-high-contrast' });
+  try {
+    await contrast.page.evaluate(vars);
+    await contrast.page.evaluate("document.documentElement.style.setProperty('--vscode-contrastActiveBorder', 'rgb(243, 133, 24)'), true");
+    const contrastColours = await contrast.page.evaluate(read);
+    assert.equal(contrastColours.ring, 'rgb(243, 133, 24)', 'high contrast: the theme own contrast colour, not the amber');
+    assert.equal(contrastColours.running, 'rgb(243, 133, 24)');
+  } finally {
+    await contrast.done();
   }
 });
 

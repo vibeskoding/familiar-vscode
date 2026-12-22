@@ -267,7 +267,9 @@ const COLOURS = Object.freeze({
   focus: 'var(--vscode-focusBorder)',
   // ---- E3 ---- Colour roles of the transcript (layout contract section 11); syntax roles follow the editor theme's symbol colours
   // (R7 of the render spike: the page has no token colours of the editor, the nearest theme variables are the symbol icon colours).
-  activity: 'var(--vscode-progressBar-background)',
+  // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
+  // contrast colour, else the progress bar colour, for every other kind.
+  activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
@@ -381,6 +383,9 @@ const FIXED = Object.freeze({
     'dg-action': '#989899',
     'dg-underline': '#79797A',
     'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
+    // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
+    // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
+    activity: '#FF9A1F',
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
@@ -393,6 +398,9 @@ const FIXED = Object.freeze({
     'hl-property': '#001080',
     'hl-meta': '#23758D',
     'hl-comment': '#008000',
+    // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
+    // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
+    activity: '#BA6C00',
   }),
 });
 

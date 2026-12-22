@@ -18,7 +18,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 
 /** An input channel on fakes: records every call, answers from `state`. */
 function makeInput() {
-  const calls = { send: [], stop: [], retry: [], press: [], reveal: [], rewind: [], addDir: [], poll: 0 };
+  const calls = { send: [], stop: [], retry: [], press: [], reveal: [], rewind: [], addDir: [], sendNow: [], takeBack: [], poll: 0 };
   const state = {
     row: { jobId: 'aa000001', cwd: DOCS, state: 'done', waitingFor: undefined, row: { id: 'aa000001', kind: 'background', pid: 7, state: 'done', sessionId: sid(1), cwd: DOCS } },
     records: [], commands: new Set(['compact', 'mcp', 'model', 'effort', 'context']), sendResult: { status: 'sent' }, stopResult: 'stopped', pressResult: 'sent', pressDelay: 0, tracking: false, retryResult: { status: 'sent' },
@@ -34,6 +34,8 @@ function makeInput() {
     retry: async (clientId) => { calls.retry.push(clientId); return state.retryResult; },
     pressMode: async (sessionId) => { calls.press.push(sessionId); if (state.pressDelay) await new Promise((r) => setTimeout(r, state.pressDelay)); return state.pressResult; },
     reveal: async (sessionId) => { calls.reveal.push(sessionId); return 'shown'; },
+    sendNow: async (sessionId) => { calls.sendNow.push(sessionId); return state.sendNowResult || { status: 'sent' }; },
+    takeBack: async (sessionId) => { calls.takeBack.push(sessionId); return state.takeBackResult || { status: 'nothing' }; },
     rewind: async (sessionId) => { calls.rewind.push(sessionId); return state.rewindResult || 'shown'; },
     addDir: async (sessionId, folder) => { calls.addDir.push([sessionId, folder]); return state.addDirResult || { status: 'sent' }; },
     poll: async () => { calls.poll += 1; },
@@ -218,6 +220,78 @@ test('retry: asks the channel; an unknown message says so', async () => {
     input.state.retryResult = { status: 'unknown' };
     panel.send({ v: 1, type: 'composer.retry', clientId: 'c9' });
     await waitFor(() => notices(panel).length > 0, 'a note');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('send now: asks the channel once, says nothing when it went out, and a refusal while the session waits shows the reason', async () => {
+  const { t, panel, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.sendNow' });
+    await waitFor(() => input.calls.sendNow.length > 0, 'send now');
+    assert.deepEqual(input.calls.sendNow, [sid(1)]);
+    await flush();
+    assert.deepEqual(notices(panel), []);
+    input.state.sendNowResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.sendNow' });
+    await waitFor(() => notices(panel).length > 0, 'the waiting note');
+    input.state.sendNowResult = { status: 'failed' };
+    panel.send({ v: 1, type: 'composer.sendNow' });
+    await waitFor(() => notices(panel).length > 1, 'the failure note');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('send now with a send in flight reaches the channel after that send', async () => {
+  const input = makeInput();
+  const order = [];
+  let release;
+  input.send = async (sessionId, text) => { await new Promise((r) => { release = r; }); order.push('send'); return { status: 'queued' }; };
+  input.sendNow = async () => { order.push('sendNow'); return { status: 'sent' }; };
+  const { t, panel } = await open({ input });
+  try {
+    panel.send({ v: 1, type: 'composer.send', text: 'later', clientId: 'c1', attachments: [] });
+    panel.send({ v: 1, type: 'composer.sendNow' });
+    await flush();
+    await flush();
+    assert.deepEqual(order, [], 'send now waits for the send');
+    release();
+    await waitFor(() => order.length === 2, 'both');
+    assert.deepEqual(order, ['send', 'sendNow']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('take back: the page gets the original text of each entry, oldest first, and the entries are forgotten by the host', async () => {
+  const { t, panel, input, entry } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.send', text: 'first', clientId: 'q1', attachments: [] });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    input.state.takeBackResult = { status: 'taken', items: [{ clientId: 'q1', text: 'first\n@/x/y' }] };
+    panel.send({ v: 1, type: 'composer.takeBack' });
+    await waitFor(() => panel.got('composer.takenBack').length > 0, 'the take back');
+    assert.deepEqual(panel.got('composer.takenBack')[0].items, [{ clientId: 'q1', text: 'first' }]);
+    assert.equal(t.panels.composer.state(entry).pending.has('q1'), false);
+    input.state.takeBackResult = { status: 'nothing' };
+    panel.send({ v: 1, type: 'composer.takeBack' });
+    await flush();
+    await flush();
+    assert.equal(panel.got('composer.takenBack').length, 1, 'nothing taken, nothing posted');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('take back while the session waits refuses with the waiting reason and posts nothing', async () => {
+  const { t, panel, input } = await open();
+  try {
+    input.state.takeBackResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.takeBack' });
+    await waitFor(() => notices(panel).length > 0, 'the note');
+    assert.equal(panel.got('composer.takenBack').length, 0);
   } finally {
     t.cleanup();
   }

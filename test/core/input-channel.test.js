@@ -727,3 +727,130 @@ test('rewind: a turn that starts between the two Esc is not stopped by the secon
   assert.ok(reads >= 2);
   channel.dispose();
 });
+
+// ---------- the queue: send now and take back (documented keys: Ctrl+X Ctrl+S, Up from the first line) ----------
+
+const queueTwo = async (channel, world) => {
+  world.accept = () => false;
+  await channel.send(SID, 'first', { clientId: 'q1' });
+  await channel.send(SID, 'second', { clientId: 'q2' });
+};
+
+test('send now writes the chord Ctrl+X Ctrl+S once and nothing else; the entries stay Queued until the transcript shows them', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  await queueTwo(channel, world);
+  log.writes.length = 0;
+  assert.deepEqual(await channel.sendNow(SID), { status: 'sent' });
+  assert.deepEqual(log.writes, [frames.KEYS.sendNow]);
+  assert.equal(log.writes[0], '\u0018\u0013');
+  assert.deepEqual(log.deliveries, [['q1', 'queued'], ['q2', 'queued']]);
+  channel.dispose();
+});
+
+test('send now with nothing queued, or after the turn ended, writes nothing and opens nothing', async () => {
+  const idle = setup({ state: 'working' });
+  assert.deepEqual(await idle.channel.sendNow(SID), { status: 'nothing' });
+  assert.deepEqual(idle.log.opened, []);
+  idle.channel.dispose();
+  const ended = setup({ state: 'working' });
+  await queueTwo(ended.channel, ended.world);
+  ended.world.row.state = 'done';
+  ended.log.writes.length = 0;
+  assert.deepEqual(await ended.channel.sendNow(SID), { status: 'nothing' });
+  assert.deepEqual(ended.log.writes, []);
+  ended.channel.dispose();
+});
+
+for (const kind of WAITING) {
+  test(`send now and take back never write into a waiting session (${kind.name})`, async () => {
+    const { channel, log, world } = setup({ state: 'working' });
+    await queueTwo(channel, world);
+    log.writes.length = 0;
+    Object.assign(world.row, { state: kind.state, waitingFor: kind.waitingFor, row: kind.raw });
+    assert.deepEqual(await channel.sendNow(SID), { status: 'refused', reason: 'waiting' });
+    assert.deepEqual(await channel.takeBack(SID), { status: 'refused', reason: 'waiting' });
+    assert.deepEqual(log.writes, [], 'not one byte');
+    assert.equal(channel.delivery.queuedOf(SID).length, 2, 'the entries are still Queued');
+    channel.dispose();
+  });
+}
+
+test('take back writes Up, empties the terminal box, returns the texts oldest first and forgets the entries', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  await queueTwo(channel, world);
+  log.writes.length = 0;
+  const result = await channel.takeBack(SID);
+  assert.deepEqual(result, { status: 'taken', items: [{ clientId: 'q1', text: 'first' }, { clientId: 'q2', text: 'second' }] });
+  assert.deepEqual(log.writes, [frames.KEYS.takeBack, frames.KEYS.clearLine, frames.KEYS.eraseBack, frames.KEYS.clearLine]);
+  assert.equal(channel.delivery.queuedOf(SID).length, 0);
+  assert.equal(channel.tracking, false, 'a taken entry is no longer polled for');
+  for (const bytes of log.writes) assert.equal(frames.isKnownFrame(bytes), true);
+  channel.dispose();
+});
+
+test('take back clears one line more for each line of a multi-line entry', async () => {
+  const { channel, log, world } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, 'a\nb\nc', { clientId: 'm1' });
+  log.writes.length = 0;
+  await channel.takeBack(SID);
+  const clears = log.writes.filter((w) => w === frames.KEYS.clearLine).length;
+  assert.equal(clears, 3);
+  assert.equal(log.writes.filter((w) => w === frames.KEYS.eraseBack).length, 2);
+  channel.dispose();
+});
+
+test('take back with nothing queued, or an idle session, writes no Up (Up would walk the command history)', async () => {
+  const none = setup({ state: 'working' });
+  assert.deepEqual(await none.channel.takeBack(SID), { status: 'nothing' });
+  assert.deepEqual(none.log.writes, []);
+  none.channel.dispose();
+  const ended = setup({ state: 'working' });
+  await queueTwo(ended.channel, ended.world);
+  ended.world.row.state = 'done';
+  ended.log.writes.length = 0;
+  assert.deepEqual(await ended.channel.takeBack(SID), { status: 'nothing' });
+  assert.deepEqual(ended.log.writes, []);
+  ended.channel.dispose();
+});
+
+test('take back leaves a queued shell command in the queue when a message is queued with it; a lone shell command is taken', async () => {
+  const mixed = setup({ state: 'working' });
+  mixed.world.accept = () => false;
+  await mixed.channel.send(SID, '!ls', { clientId: 's1' });
+  await mixed.channel.send(SID, 'hello', { clientId: 'm1' });
+  const result = await mixed.channel.takeBack(SID);
+  assert.deepEqual(result.items, [{ clientId: 'm1', text: 'hello' }]);
+  assert.deepEqual(mixed.channel.delivery.queuedOf(SID).map((q) => q.clientId), ['s1']);
+  mixed.channel.dispose();
+  const lone = setup({ state: 'working' });
+  lone.world.accept = () => false;
+  await lone.channel.send(SID, '!ls', { clientId: 's1' });
+  assert.deepEqual((await lone.channel.takeBack(SID)).items, [{ clientId: 's1', text: '!ls' }]);
+  lone.channel.dispose();
+});
+
+test('take back: an entry that the transcript shows as started is Sent, not taken back (no double send)', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  await queueTwo(channel, world);
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'first' } });
+  const result = await channel.takeBack(SID);
+  assert.deepEqual(result.items.map((i) => i.clientId), ['q2']);
+  assert.deepEqual(log.deliveries.at(-1), ['q1', 'sent']);
+  channel.dispose();
+});
+
+test('a queued entry stays Queued until its own prompt shows: the prompt of the older entry does not make the younger one Sent', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  await queueTwo(channel, world);
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'first' } });
+  await channel.poll();
+  await channel.poll();
+  await channel.poll();
+  assert.deepEqual(log.deliveries.filter(([, s]) => s === 'sent'), [['q1', 'sent']]);
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: 'second' } });
+  await channel.poll();
+  assert.deepEqual(log.deliveries.filter(([, s]) => s === 'sent'), [['q1', 'sent'], ['q2', 'sent']]);
+  channel.dispose();
+});

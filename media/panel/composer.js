@@ -51,6 +51,8 @@
   let mentionState;
   let counter = 0;
   const pending = new Map();
+  /** The ids of this panel's messages that are Queued (the agent has not started on them): the page's own copy of the host's queue. */
+  const queued = new Set();
   const widths = {};
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -646,6 +648,7 @@
     const bubble = !(side && side.name === 'btw');
     if (bubble) {
       pending.set(clientId, text);
+      if (session.working) queued.add(clientId);
       if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
     }
     post('composer.send', { text, clientId, attachments: chips.map((c) => c.id), ...contextKept() });
@@ -655,6 +658,7 @@
     renderAll();
     saveDraft();
     el.text.focus();
+    return true;
   }
 
   /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
@@ -679,6 +683,29 @@
     else post('composer.stop');
   }
 
+  /** Send what is queued now; the host holds this until a send in flight reached the channel. */
+  function flushQueue() {
+    if (queued.size && session.working) post('composer.sendNow');
+  }
+
+  /**
+   * Ctrl or Cmd+Enter: the typed text is queued first, then the queue goes out at once. Idle, or in Shell state, the key is a plain send (the CLI
+   * only queues a command there).
+   */
+  function sendNowKey() {
+    const shell = isShell();
+    send();
+    if (!shell) flushQueue();
+  }
+
+  /** Take the queued messages back into the box (Up from the first line, or the button of the queue). */
+  function takeBack() {
+    if (queued.size && session.working) post('composer.takeBack');
+  }
+
+  /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
+  const plain = (text) => (text.trimStart().startsWith('!') ? ` ${text}` : text);
+
   function onKeydown(event) {
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
       popKey(event);
@@ -694,7 +721,14 @@
         }
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+      event.preventDefault();
+      sendNowKey();
+    } else if (event.key === 'ArrowUp' && !event.shiftKey && !event.isComposing && queued.size && el.text.selectionStart === 0 && el.text.selectionEnd === 0) {
+      // Up from the first line, as in the CLI: a box with its caret on the first row has nowhere to go, so the key takes the queue back.
+      event.preventDefault();
+      takeBack();
+    } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {
@@ -784,6 +818,8 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
+    if (state === 'queued') queued.add(clientId);
+    else queued.delete(clientId);
     if (state === 'sent') {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
@@ -858,11 +894,29 @@
       }
       saveDraft();
     },
+    // The CLI gave the queued entries back: their bubbles go and their text goes into the box ahead of what is typed there, one entry per line.
+    'composer.takenBack': (msg) => {
+      const items = Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.clientId === 'string' && typeof i.text === 'string') : [];
+      if (!items.length) return;
+      for (const item of items) {
+        pending.delete(item.clientId);
+        queued.delete(item.clientId);
+        unsent = unsent.filter((u) => u.clientId !== item.clientId);
+        if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(item.clientId);
+      }
+      const back = plain(items.map((i) => i.text).join('\n'));
+      el.text.value = el.text.value ? `${back}\n${el.text.value}` : back;
+      el.text.setSelectionRange(back.length, back.length);
+      renderAll();
+      saveDraft();
+      el.text.focus();
+    },
     // Nothing was written (a refusal): the bubble goes and the text returns to the box.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
       pending.delete(msg.clientId);
+      queued.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
@@ -920,6 +974,8 @@
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
+  window.addEventListener('familiar:sendNow', () => flushQueue());
+  window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 

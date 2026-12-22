@@ -40,6 +40,9 @@ const INBOUND = Object.freeze({
   'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } } },
   'composer.stop': {},
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
+  // The queue (FC-SND, interactive-mode docs): send what is queued now, or take it back into the box. Neither carries text: the host knows its own queue.
+  'composer.sendNow': {},
+  'composer.takeBack': {},
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
   'composer.mode': { mode: { enum: MODES } },
   'composer.model': { model: { enum: MODELS } },
@@ -80,6 +83,8 @@ const OUTBOUND = Object.freeze({
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
+  // The entries the CLI gave back from its queue: their bubbles go and their text goes into the box, ahead of what is typed there.
+  'composer.takenBack': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   'composer.focus': {},

@@ -9,8 +9,15 @@ const CR = '\r';
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
 
-/** Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab cycles the mode. */
-const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z` });
+/**
+ * Fixed single-key frames. Esc stops a turn (never Ctrl+C); Ctrl+U clears the prompt line; Enter answers the first option of a dialog; Shift+Tab
+ * cycles the mode. The queue keys are the documented ones (interactive-mode, "Queue messages while Claude works", read 2026-12-22): Ctrl+X then
+ * Ctrl+S is the send-now chord that works in any terminal (Ctrl+Enter arrives as plain Enter in terminals without extended keys, which would
+ * queue a draft instead), and Up from the first line takes the queued entries back. Backspace only joins the lines a take-back left in the box.
+ */
+const KEYS = Object.freeze({
+  escape: ESC, clearLine: '\u0015', enter: CR, cycleMode: `${ESC}[Z`, sendNow: '\u0018\u0013', takeBack: `${ESC}[A`, eraseBack: '\u007f',
+});
 
 /**
  * Rewind: the CLI's rewind dialog opens on Esc twice at an idle prompt, which only its TUI offers. Two separate Esc writes, not one pair of bytes,

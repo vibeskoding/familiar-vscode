@@ -349,7 +349,7 @@
   width: var(--familiar-cmp-agent-dot);
   height: var(--familiar-cmp-agent-dot);
   border-radius: 50%;
-  background: var(--familiar-cmp-activity);
+  background: var(--familiar-activity);
 }
 
 /* Model and effort (LC-079): the friendly name in the text colour, the effort muted, 5 apart. */

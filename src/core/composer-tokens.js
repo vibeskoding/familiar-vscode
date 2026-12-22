@@ -12,6 +12,9 @@ const SIZES = Object.freeze({
   // Bypass: the send and stop fills are the danger colour at 30 % over the box fill (the reference's tinted look, by eye; the sample is pending).
   'cmp-tint': '30%',
   'cmp-tint-hover': '40%',
+  // The gap from the clock to the mode glyph is 13 (LC-080, spec-diff G-17): the footer gap 8 plus 5. Hover is 10 % brighter (LC-083, our design).
+  'cmp-clock-gap': '5px',
+  'cmp-hover-brightness': '1.1',
   'cmp-action-glyph': '14px',
   'cmp-stop-glyph': '12px',
   'cmp-line': '21px',

@@ -227,6 +227,10 @@
   color: var(--familiar-cmp-warning);
 }
 
+.cmp-clock {
+  margin-inline-end: var(--familiar-cmp-clock-gap);
+}
+
 .cmp-clock-text {
   color: var(--familiar-muted);
 }
@@ -291,7 +295,7 @@
   height: var(--familiar-cmp-action-size);
   padding: 0;
   border-radius: var(--familiar-cmp-action-radius);
-  background: var(--familiar-cmp-button-bg);
+  background: var(--familiar-cmp-activity);
   color: var(--familiar-cmp-button-fg);
 }
 
@@ -306,11 +310,12 @@
 }
 
 .cmp-action:hover {
-  background: var(--familiar-cmp-button-hover);
+  filter: brightness(var(--familiar-cmp-hover-brightness));
 }
 
 .cmp-box[data-mode="bypassPermissions"] .cmp-action:hover {
   background: color-mix(in srgb, var(--familiar-cmp-error) var(--familiar-cmp-tint-hover), var(--familiar-cmp-input-bg));
+  filter: none;
 }
 
 .cmp-queue {

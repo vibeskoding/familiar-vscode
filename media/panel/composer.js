@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-text', 'ctxtext', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -315,6 +315,11 @@
   function renderFooterFacts() {
     el.agents.hidden = session.agents <= 0;
     el['agents-label'].textContent = agentsLabel();
+    el.tasks.hidden = tasksCount() <= 0;
+    el['tasks-label'].textContent = tasksLabel();
+    el.tasks.setAttribute('aria-label', t('cmp.tasks.aria', { n: tasksCount() }));
+    el.tasks.title = el.tasks.getAttribute('aria-label');
+    renderHeaderContext();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = logic.modelLabel(session.model);
     el['model-effort'].textContent = session.effort ? (COPY[`cmp.effort.${session.effort}`] || logic.modelLabel(session.effort)) : '';
@@ -358,6 +363,27 @@
   }
 
   /** FC-CMP-11: measure each item at its natural width, then move the ones that do not fit, in the contract's order, into the More options menu. */
+  const tasksCount = () => (Number.isInteger(session.tasks) ? session.tasks : 0);
+  const tasksLabel = () => (tasksCount() === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasksCount() }));
+
+  /**
+   * The context window as text in the header, before the add-folder button: "861k/1M 86%" (the host's figures, the ring's data), muted, warning from 80 % and
+   * danger from 95 % like the ring; hidden when the figures are unknown. Its name and tooltip say it in words. The header is the page's, the facts are the session's.
+   */
+  const headerContext = byId('hdr-ctx');
+
+  function renderHeaderContext() {
+    if (!headerContext) return;
+    const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
+    headerContext.hidden = !session.ctx || percent === undefined;
+    if (headerContext.hidden) return;
+    headerContext.textContent = session.ctx;
+    headerContext.dataset.tone = logic.ringTone(percent);
+    const words = typeof session.ctxWords === 'string' && session.ctxWords ? session.ctxWords : session.ctx;
+    headerContext.setAttribute('aria-label', words);
+    headerContext.title = words;
+  }
+
   const agentsLabel = () => (session.agents === 1 ? t('cmp.agents.one') : t('cmp.agents', { n: session.agents }));
 
   function layoutFooter() {
@@ -367,7 +393,9 @@
     el['agents-label'].textContent = agentsLabel();
     el.mode.dataset.short = 'false';
     el.queue.dataset.short = 'false';
-    for (const [name, node] of [['add', el.add], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
+    el['tasks-label'].textContent = tasksLabel();
+    el.tasks.style.display = '';
+    for (const [name, node] of [['add', el.add], ['tasks', el.tasks], ['agents', el.agents], ['mode', el.mode], ['send', el.send], ['stop', el.stop], ['queue', el.queue]]) widths[name] = node.hidden ? 0 : node.offsetWidth;
     widths.clockGlyph = el.clock.hidden ? 0 : GLYPH;
     widths.clock = el.clock.hidden ? 0 : el['clock-text'].offsetWidth;
     for (const [name, node] of Object.entries(movable)) widths[name] = node.hidden ? 0 : node.offsetWidth;
@@ -385,10 +413,17 @@
     el.more.dataset.moved = moved.join(' ');
     el.more.dataset.dot = String(session.drift && moved.includes('commands'));
     // Last resorts at 320 px (reflow, WCAG 1.4.10): everything movable is gone and the row still runs over. Each step is taken only while it does, in this
-    // order: the mode shows its icon only, the agents chip its count only, Queue its icon only. Send, Queue and Stop stay in the box at their 26 px target.
+    // order: the mode shows its icon only, the agents chip its count only, the tasks chip its count only and then goes into the menu, Queue shows its icon only.
+    // Send, Queue and Stop stay in the box at their 26 px target.
     const steps = [
       () => { el.mode.dataset.short = 'icon'; },
       () => { el['agents-label'].textContent = String(session.agents); },
+      () => { el['tasks-label'].textContent = String(tasksCount()); },
+      () => {
+        el.tasks.style.display = 'none';
+        el.more.hidden = false;
+        el.more.dataset.moved = [...moved, ...(el.tasks.hidden ? [] : ['tasks'])].join(' ');
+      },
       () => { el.queue.dataset.short = 'true'; },
     ];
     for (const step of steps) {
@@ -415,9 +450,8 @@
   /** The host's last word on the branch and the pull request (`composer.git`). */
   let git = { branch: null, pr: null };
 
-  /** Branch, pull request, background tasks and context figures in one line under the box; what does not fit is dropped in this order: context, then the tasks' words. */
+  /** Branch, pull request and digest in one line under the box; the branch name is cut with an ellipsis by the style. */
   function renderStatus() {
-    const tasks = Number.isInteger(session.tasks) ? session.tasks : 0;
     const { branch, pr } = git;
     el.branch.hidden = !branch;
     if (branch) {
@@ -434,28 +468,7 @@
       el.pr.setAttribute('aria-label', label);
       el.pr.title = label;
     }
-    el.tasks.hidden = tasks <= 0;
-    el['tasks-text'].textContent = tasks === 1 ? t('cmp.tasks.one') : t('cmp.tasks', { n: tasks });
-    const tasksLabel = t('cmp.tasks.aria', { n: tasks });
-    el.tasks.setAttribute('aria-label', tasksLabel);
-    el.tasks.title = tasksLabel;
-    el.ctxtext.hidden = !session.ctx;
-    el.ctxtext.textContent = session.ctx || '';
-    el.ctxtext.title = session.ctx ? t('cmp.ctx.text.aria', { text: session.ctx }) : '';
-    el.status.hidden = [el.branch, el.pr, el.tasks, el.ctxtext, el.digest].every((node) => node.hidden);
-    layoutStatus();
-  }
-
-  /** Measure the row at its natural width; drop the context figures, then shorten the tasks ("11 tasks", then "11"), until it fits. The branch name is cut with an ellipsis by the style. */
-  function layoutStatus() {
-    el.ctxtext.style.display = '';
-    el.status.dataset.fit = 'natural';
-    const over = () => el.status.scrollWidth > el.status.clientWidth;
-    const tasks = Number.isInteger(session.tasks) ? session.tasks : 0;
-    if (over() && !el.ctxtext.hidden) el.ctxtext.style.display = 'none';
-    if (over() && !el.tasks.hidden) el['tasks-text'].textContent = t('cmp.tasks.short', { n: tasks });
-    if (over() && !el.tasks.hidden) el['tasks-text'].textContent = String(tasks);
-    delete el.status.dataset.fit;
+    el.status.hidden = [el.branch, el.pr, el.digest].every((node) => node.hidden);
   }
 
   // ---------- notices ----------
@@ -734,6 +747,7 @@
       model: () => row({ id: 'more-model', label: t('cmp.model'), value: [logic.modelLabel(session.model), el['model-effort'].textContent].filter(Boolean).join(' '), run: openModelMenu }),
       ring: () => row({ id: 'more-ring', label: t('cmp.ctx.compact'), value: el.ring.title, run: openCtxMenu }),
       commands: () => row({ id: 'more-cmds', iconName: 'slash-box', label: t('cmp.cmds'), run: () => openMenu() }),
+      tasks: () => row({ id: 'more-tasks', label: t('cmp.tasks.aria', { n: tasksCount() }), run: () => { closePop(false); post('composer.command', { id: 'agents', text: 'tasks' }); } }),
     };
     for (const name of moved) list.append(entries[name]());
     el.pop.replaceChildren(list);
@@ -1356,7 +1370,7 @@
   el.ring.addEventListener('click', () => (popKind === 'ctx' ? closePop(true) : openCtxMenu()));
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
-  el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents' }));
+  el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
   el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
   el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
   el.pop.addEventListener('keydown', popKey);
@@ -1371,7 +1385,6 @@
   window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutStatus()).observe(el.status);
 
   /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
   window.familiarComposer = Object.freeze({

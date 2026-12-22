@@ -782,3 +782,28 @@ textarea {
   background: var(--familiar-scrollbar-thumb-hover);
 }
 
+
+/* The context window as text in the header (owner, 2026-12-22): "861k/1M 86%", muted, tabular figures, the warning tone from 80 % and the danger tone from 95 %
+   like the ring. It is the first header item to drop: below 480 px the context ring in the composer is the only place it shows. The title truncates before the buttons. */
+.ctx {
+  flex: none;
+  margin-inline: var(--familiar-header-ctx-gap) var(--familiar-header-ctx-gap-after);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-header-ctx-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ctx[data-tone="warning"] {
+  color: var(--familiar-cmp-warning);
+}
+
+.ctx[data-tone="danger"] {
+  color: var(--familiar-cmp-danger);
+}
+
+@media (max-width: 480px) {
+  .ctx {
+    display: none;
+  }
+}

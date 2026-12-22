@@ -41,6 +41,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.composer.attachSelection` | boolean | true or false |
 | `familiar.officialPanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
+| `familiar.contextRing.threshold` | number | any number from 0 to 100 |
 | `familiar.continueOnClose` | boolean | true or false |
 | `familiar.autoHandoff` | boolean | true or false |
 | `familiar.notify` | boolean | true or false |
@@ -51,7 +52,6 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.move.addPreviousFolder` | boolean | true or false |
 | `familiar.background.groupBy` | string | `folder`, `custom` |
 | `familiar.sortBy` | string | `nameAsc`, `nameDesc`, `timeDesc`, `timeAsc`, `statusAsc`, `statusDesc` |
-| `familiar.contextRing.threshold` | number | any number from 0 to 100 |
 | `familiar.searchIndexMaxMB` | number | any number from 8 to 1024 |
 
 Narrowing what a setting accepts, for example a higher minimum or a lower maximum, is a removal. Widening it is an addition. An unknown value of an enumerated setting is treated as its default, never as an error. `familiar.sortBy` also still accepts the values `name` and `lastActive` of earlier versions (they mean `nameAsc` and `timeDesc`); they are legacy aliases that stay.

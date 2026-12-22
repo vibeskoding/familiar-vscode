@@ -677,7 +677,7 @@
     if (event.key !== 'Escape' || event.target === el.text) return;
     const action = logic.escapeAction({
       popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
-      composing: event.isComposing, overlay: event.target instanceof Element && Boolean(event.target.closest(OVERLAY)), handled: event.defaultPrevented,
+      composing: event.isComposing, overlay: Boolean(event.target && event.target.closest && event.target.closest(OVERLAY)), handled: event.defaultPrevented,
     });
     if (!action) return;
     event.preventDefault();

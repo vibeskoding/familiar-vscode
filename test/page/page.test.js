@@ -502,7 +502,7 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
     early.forEach(handler);
     await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the transcript' });
     await page.waitFor("document.querySelector('.pending .delivery').textContent !== ''", { what: 'the delivery line' });
-    assert.deepEqual(await text(page, '.pending .delivery'), ['Queued', 'Not sent Retry']);
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Sent, waiting for the agent', 'Not sent Retry']);
     assert.equal(await count(page, '.pending .bubble-text .chip'), 1, 'the token is a chip without a thumbnail');
     assert.equal(await count(page, '.pending .bubble-text .thumb.has-img'), 0);
     assert.doesNotMatch((await text(page, '.pending .bubble-text'))[0], /\[Image #1\]/);
@@ -521,7 +521,7 @@ test('FC-TRN-21: the composer can draw a message that is not in the transcript y
     assert.deepEqual(await text(page, '.pending .bubble-text'), ['Hello there']);
     assert.deepEqual(await text(page, '.pending .delivery'), ['Sending\u2026']);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued'), true");
-    assert.deepEqual(await text(page, '.pending .delivery'), ['Queued']);
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Sent, waiting for the agent']);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'failed'), true");
     assert.deepEqual(await text(page, '.pending .delivery'), ['Not sent Retry']);
     assert.equal(await page.evaluate("document.querySelector('.pending .delivery').dataset.state"), 'failed');

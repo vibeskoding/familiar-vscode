@@ -62,6 +62,9 @@ for (const width of [320, 400, 600]) {
       assert.equal(Math.round(sent[1].top - sent[0].bottom), 10, 'a bubble after a bubble');
       await q(page, `window.familiarTranscript.setDelivery('c1', 'queued', 'second waiting'), window.familiarTranscript.setDelivery('c2', 'queued', '[Image #1] third waiting', { 1: ${JSON.stringify(PNG)} }), true`);
       await page.frames();
+      // A waiting bubble rises into its place: measure where it lands, not a frame of the way there.
+      await q(page, "document.querySelectorAll('.pending').forEach((e) => e.getAnimations().forEach((a) => a.finish())), true");
+      await page.frames();
       const bubbles = [await q(page, rect('.pending .bubble', 0)), await q(page, rect('.pending .bubble', 1))];
       const captions = [await q(page, rect('.pending .delivery', 0)), await q(page, rect('.pending .delivery', 1))];
       assert.equal(Math.round(captions[0].top - bubbles[0].bottom), 4, 'caption tucked under its bubble');

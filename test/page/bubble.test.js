@@ -105,14 +105,14 @@ test('while the agent works Rewind to here says "Stop the turn first" and does n
   }
 });
 
-test('a message that waits to be sent (Queued or Sending) is grey', { skip }, async () => {
+test('a message that waits (written and not yet read, or Sending) is grey', { skip }, async () => {
   const { page, done } = await open(story());
   try {
     await q(page, "document.documentElement.style.setProperty('--vscode-foreground', 'rgb(204, 204, 204)'), document.documentElement.style.setProperty('--vscode-descriptionForeground', 'rgb(157, 157, 157)'), true");
     await q(page, "window.familiarTranscript.setDelivery('c1', 'queued', 'later'), true");
     const colour = () => q(page, "getComputedStyle(document.querySelector('.pending .bubble-text')).color");
     assert.equal(await colour(), 'rgb(157, 157, 157)');
-    assert.equal(await q(page, "document.querySelector('.pending .delivery').textContent"), 'Queued');
+    assert.equal(await q(page, "document.querySelector('.pending .delivery').textContent"), 'Sent, waiting for the agent');
     await q(page, "window.familiarTranscript.removeDelivery('c1'), window.familiarTranscript.setDelivery('c2', 'sending', 'now'), true");
     assert.equal(await colour(), 'rgb(157, 157, 157)', 'Sending is grey too');
   } finally {

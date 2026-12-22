@@ -125,11 +125,19 @@ class PanelCards {
   /** The key pair that signs decisions arrived (after the host read its secret storage): the cards of the open tabs start. */
   setKeys(keys) {
     this.signer = spoolAuth.signerOf(keys);
+    this.keysUnavailable = false;
     this.ready = this.ready.then(() => this.startSpool()).then(() => {
       for (const entry of this.panels.entries.values()) this.refresh(entry);
       if (this.onKeys) this.onKeys();
     });
     return this.ready;
+  }
+
+  /** The secret storage did not give a signing key (it never answered, or failed): no hook can print a signed decision, so cards stay off and the panel says so. A key that arrives later (`setKeys`) turns them on. */
+  setKeysUnavailable() {
+    if (this.signer) return;
+    this.keysUnavailable = true;
+    for (const entry of this.panels.entries.values()) this.refresh(entry);
   }
 
   /**
@@ -345,6 +353,7 @@ class PanelCards {
 
   noticeOf(rec) {
     if (rec.mode === BYPASS) return 'bypass';
+    if (this.keysUnavailable && !this.signer) return 'nokey';
     return this.userHook || rec.covered ? 'none' : 'hookoff';
   }
 

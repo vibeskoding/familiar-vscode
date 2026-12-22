@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('../core/helpers');
 const spoolAuth = require('../../src/core/spool-auth');
-const { loadKeys, SECRET_NAME } = require('../../src/vscode/hook-keys');
+const { loadKeys, loadKeysBounded, SECRET_NAME, KEYS_WAIT_MS } = require('../../src/vscode/hook-keys');
 
 test.after(h.cleanup);
 
@@ -83,4 +83,60 @@ test('a storage that loses the write fails closed: no pair is returned that is n
   const secrets = makeSecrets();
   secrets.store = async () => {};
   await assert.rejects(loadKeys(secrets, { lockFile: lockIn() }), /could not be stored/);
+});
+
+/** A clock for the bound: timers fire by hand, and clearing is recorded. */
+function fakeClock() {
+  const timers = [];
+  return { timers, set: (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length - 1; }, clear: (id) => { if (timers[id]) timers[id].cleared = true; }, fire: () => timers.filter((t) => !t.cleared).forEach((t) => { t.cleared = true; t.fn(); }) };
+}
+
+test('bounded: a storage that answers in time delivers the keys, never reports unavailable, and clears its timer', async () => {
+  const clock = fakeClock();
+  const got = { keys: undefined, unavailable: [] };
+  await loadKeysBounded(makeSecrets(), { lockFile: lockIn(), onKeys: (k) => { got.keys = k; }, onUnavailable: (r) => got.unavailable.push(r), setTimer: clock.set, clearTimer: clock.clear });
+  assert.ok(spoolAuth.isPublicKey(got.keys.publicKey));
+  assert.deepEqual(got.unavailable, []);
+  assert.equal(clock.timers[0].ms, KEYS_WAIT_MS);
+  assert.equal(clock.timers[0].cleared, true);
+});
+
+test('bounded: a storage that never answers is reported after the wait and nothing blocks; no key is made or stored by Familiar', async () => {
+  const clock = fakeClock();
+  const never = new Promise(() => {});
+  const secrets = { get: () => never, store: () => never };
+  const got = { keys: undefined, unavailable: [] };
+  const done = loadKeysBounded(secrets, { lockFile: lockIn(), onKeys: (k) => { got.keys = k; }, onUnavailable: (r) => got.unavailable.push(r), setTimer: clock.set, clearTimer: clock.clear });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(got.unavailable, [], 'not before the wait is over');
+  clock.fire();
+  await done;
+  assert.deepEqual(got.unavailable, ['the secret storage did not answer']);
+  assert.equal(got.keys, undefined);
+});
+
+test('bounded: an answer that comes late, after the report, still delivers the keys', async () => {
+  const clock = fakeClock();
+  const real = makeSecrets();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const secrets = { get: async (k) => { await gate; return real.get(k); }, store: (k, v) => real.store(k, v) };
+  const got = { keys: undefined, unavailable: [] };
+  const done = loadKeysBounded(secrets, { lockFile: lockIn(), onKeys: (k) => { got.keys = k; }, onUnavailable: (r) => got.unavailable.push(r), setTimer: clock.set, clearTimer: clock.clear });
+  clock.fire();
+  await done;
+  assert.equal(got.unavailable.length, 1);
+  release();
+  for (let i = 0; i < 400 && !got.keys; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(spoolAuth.isPublicKey(got.keys.publicKey), 'the late answer turns the cards on');
+});
+
+test('bounded: a storage that fails is reported at once with its reason, and a missing storage too', async () => {
+  const clock = fakeClock();
+  const got = [];
+  await loadKeysBounded({ get: async () => { throw new Error('keyring locked'); } }, { lockFile: lockIn(), onKeys: () => got.push('keys'), onUnavailable: (r) => got.push(r), setTimer: clock.set, clearTimer: clock.clear });
+  assert.deepEqual(got, ['keyring locked']);
+  assert.equal(clock.timers[0].cleared, true);
+  await loadKeysBounded(undefined, { onKeys: () => got.push('keys'), onUnavailable: (r) => got.push(r), setTimer: clock.set, clearTimer: clock.clear });
+  assert.equal(got[1], 'no secret storage');
 });

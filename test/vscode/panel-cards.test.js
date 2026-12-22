@@ -63,7 +63,7 @@ class FakeLife {
 }
 
 /** A card host whose start-up work (sweep, hook programs, spool listening) is awaited by `sim.ready()`; tests await it once before using the spool. */
-function setup({ storage = true, sessionId = SID, draftId } = {}) {
+function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
   const storageDir = h.tempDir('test-cards-');
   const life = new FakeLife();
   const posted = [];
@@ -75,7 +75,7 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
-    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life,
+    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys, life,
     openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
@@ -157,6 +157,29 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   await assert.rejects(sim.cards.sessionSettings(SID), /not available/);
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[0].notice, 'hookoff');
+  sim.dispose();
+});
+
+test('no signing key (the secret storage never answered): the panel says approvals are unavailable, no hook is made, and a key that arrives late turns the cards on', async () => {
+  const sim = setup({ keys: null });
+  await sim.cards.onReady(sim.entry);
+  assert.equal(sim.posted[0].notice, 'hookoff', 'before the wait is over it is the ordinary notice');
+  sim.cards.setKeysUnavailable();
+  assert.deepEqual(sim.posted.filter((m) => m.type === 'card.notice').map((m) => m.notice), ['nokey']);
+  await assert.rejects(sim.cards.sessionSettings(sim.key), /not available/);
+  assert.equal(sim.cards.spool, undefined, 'no spool and no lease without a key');
+  await sim.cards.setKeys(KEYS);
+  assert.equal(sim.posted.filter((m) => m.type === 'card.notice').pop().notice, 'hookoff', 'the note goes when the key arrives');
+  const made = await sim.cards.sessionSettings(sim.key);
+  assert.equal(made.args[0], '--settings');
+  sim.dispose();
+});
+
+test('setKeysUnavailable after a key exists changes nothing', async () => {
+  const sim = setup();
+  await sim.cards.onReady(sim.entry);
+  sim.cards.setKeysUnavailable();
+  assert.deepEqual(sim.posted.filter((m) => m.type === 'card.notice'), []);
   sim.dispose();
 });
 

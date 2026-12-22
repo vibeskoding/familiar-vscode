@@ -1,0 +1,239 @@
+'use strict';
+// One session's transcript as the chat panel's list needs it (no `vscode` import): the index of `transcript-index.js`, windows of
+// items for the virtualised list, height estimates, the text of one entry for Copy, and the file lookup by session id (a session's
+// file moves when `/cd` relocates it). Nothing here watches the file; `transcript-tail.js` calls `refresh` when it changes.
+const fs = require('fs');
+const path = require('path');
+const ids = require('./ids');
+const { openRegular } = require('./util');
+const { TranscriptIndex, K, E, RENDER_CAP } = require('./transcript-index');
+const items = require('./transcript-items');
+
+/** Items of one window at most (render spike: a window of 200 held the shared extension host 10 to 25 ms, so a few dozen). */
+const MAX_WINDOW = 60;
+/** Bytes of records one window may read; a window stops early when the next entry would pass it (at least one entry is always read). */
+const WINDOW_BYTES = 8 * 1024 * 1024;
+/** Records closer than this share one read. */
+const SPAN_GAP = 64 * 1024;
+const TRANSCRIPT_EXT = '.jsonl';
+const MAX_PROJECT_DIRS = 2000;
+
+/** Estimated height (CSS px) of an entry before it is measured; the page corrects it (spike: mean error 0.5, total +12 %). */
+function estimateHeight(kind, bytes, records) {
+  const LINE = 21;
+  const lines = (n, perLine) => Math.max(1, Math.ceil(n / perLine));
+  if (kind === E.USER) return Math.min(120, 35 + LINE * Math.min(lines(bytes, 90) - 1, 3));
+  if (kind === E.ASSISTANT) return Math.min(2400, 30 + LINE * lines(Math.min(bytes, 60000), 100));
+  if (kind === E.TOOLS) return 28 + 31 * Math.min(Math.ceil(records / 2), 12);
+  if (kind === E.COMPACT) return 56;
+  return 28;
+}
+
+/**
+ * The transcript file of session `sessionId` under `<configDir>/projects/<project>/<id>.jsonl`: `hint` (a path the caller already
+ * knows) first, else a search of the project folders. Resolves undefined when there is none. At most MAX_PROJECT_DIRS folders are
+ * listed. O(project folders) per search.
+ */
+async function resolveTranscript(sessionId, { configDir, hint } = {}) {
+  if (!ids.isSessionId(sessionId)) return undefined;
+  const name = `${sessionId}${TRANSCRIPT_EXT}`;
+  const isFile = async (file) => {
+    const st = await fs.promises.lstat(file).catch(() => undefined);
+    return Boolean(st && st.isFile());
+  };
+  if (ids.isAbsolutePath(hint) && path.basename(hint) === name && await isFile(hint)) return hint;
+  if (!ids.isAbsolutePath(configDir)) return undefined;
+  const base = path.join(configDir, 'projects');
+  const dirs = (await fs.promises.readdir(base).catch(() => [])).slice(0, MAX_PROJECT_DIRS);
+  for (const dir of dirs) {
+    const file = path.join(base, dir, name);
+    if (await isFile(file)) return file;
+  }
+  return undefined;
+}
+
+class TranscriptSession {
+  /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it). */
+  constructor({ file, cwd } = {}) {
+    this.file = file;
+    this.cwd = cwd;
+    this.index = new TranscriptIndex();
+  }
+
+  get epoch() {
+    return this.index.epoch;
+  }
+
+  get size() {
+    return this.index.size;
+  }
+
+  /** Point at another file (the session moved). The index restarts: a different file is a different list. */
+  setFile(file) {
+    if (file === this.file) return;
+    this.file = file;
+    this.index.reset();
+  }
+
+  /** Read what was appended: see `TranscriptIndex.update`. Rejects when the file cannot be read. */
+  refresh() {
+    return this.index.update(this.file);
+  }
+
+  /** Height estimates of every entry from `from` (an array of whole numbers). O(entries). */
+  estimates(from = 0) {
+    const out = [];
+    for (let i = from; i < this.index.entries.length; i += 1) {
+      const recs = this.index.recordsOf(i);
+      out.push(estimateHeight(this.index.entries[i].kind, recs.reduce((n, r) => n + this.index.len[r], 0), recs.length));
+    }
+    return out;
+  }
+
+  /**
+   * Items for entries [from, to), at most MAX_WINDOW and WINDOW_BYTES of records, fewer when the budget ends first. Resolves
+   * `{ from, items }`. Reads each span of nearby records once. O(bytes of the records read).
+   */
+  async window(from, to) {
+    const ix = this.index;
+    const start = Math.max(0, Math.min(from, ix.size));
+    let end = Math.max(start, Math.min(to, ix.size, start + MAX_WINDOW));
+    let bytes = 0;
+    for (let i = start; i < end; i += 1) {
+      bytes += ix.recordsOf(i).reduce((n, r) => n + (ix.big[r] ? 0 : ix.len[r]), 0);
+      if (bytes > WINDOW_BYTES && i > start) {
+        end = i;
+        break;
+      }
+    }
+    const wanted = new Set();
+    for (let i = start; i < end; i += 1) for (const r of ix.recordsOf(i)) if (!ix.big[r]) wanted.add(r);
+    const docs = await this.readDocs([...wanted]);
+    const out = [];
+    for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
+    return { from: start, items: out };
+  }
+
+  itemOf(i, docs) {
+    const ix = this.index;
+    const entry = ix.entries[i];
+    const recs = ix.recordsOf(i);
+    const list = recs.map((r) => {
+      const at = ix.chainPos[r];
+      const next = at >= 0 && at + 1 < ix.chain.length ? ix.time[ix.chain[at + 1]] : 0;
+      return { doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1, time: ix.time[r], nextTime: next };
+    });
+    const typeName = recs.length === 1 ? ix.typeName.get(recs[0]) : undefined;
+    return items.buildItem(i, entry, list, ix.idOf(i), { cwd: this.cwd, typeName });
+  }
+
+  /** Parsed records for record indexes `recs`: a Map from index to object (a record that is not JSON is left out). */
+  async readDocs(recs) {
+    const ix = this.index;
+    const out = new Map();
+    if (!recs.length) return out;
+    const sorted = [...recs].sort((a, b) => ix.off[a] - ix.off[b]);
+    const spans = [];
+    for (const r of sorted) {
+      const last = spans[spans.length - 1];
+      const end = ix.off[r] + ix.len[r];
+      if (last && ix.off[r] - last.end <= SPAN_GAP && end - last.start <= WINDOW_BYTES) {
+        last.end = end;
+        last.recs.push(r);
+      } else {
+        spans.push({ start: ix.off[r], end, recs: [r] });
+      }
+    }
+    const handle = await openRegular(this.file);
+    try {
+      for (const span of spans) {
+        const buf = Buffer.alloc(span.end - span.start);
+        const { bytesRead } = await handle.read(buf, 0, buf.length, span.start);
+        for (const r of span.recs) {
+          const from = ix.off[r] - span.start;
+          if (from + ix.len[r] > bytesRead) continue;
+          try {
+            out.set(r, JSON.parse(buf.toString('utf8', from, from + ix.len[r])));
+          } catch {
+            // A line that is not JSON is drawn as an unsupported item.
+          }
+        }
+      }
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+    return out;
+  }
+
+  /** The records of entry `i` as `{ doc, size, big }`, read now. */
+  async docsOf(i) {
+    const ix = this.index;
+    const recs = ix.recordsOf(i);
+    const docs = await this.readDocs(recs.filter((r) => !ix.big[r]));
+    return recs.map((r) => ({ doc: ix.big[r] ? null : docs.get(r) || null, size: ix.len[r], big: ix.big[r] === 1 }));
+  }
+
+  /** The whole text of the user message or reply at entry `i` (for Copy), or undefined. */
+  async textOf(i) {
+    const entry = this.index.entries[i];
+    if (!entry || (entry.kind !== E.USER && entry.kind !== E.ASSISTANT)) return undefined;
+    return items.fullText(entry.kind, await this.docsOf(i));
+  }
+
+  /** The full result text of row `row` of the tools entry `i` (up to the cap), or undefined. */
+  async resultOf(i, row) {
+    const entry = this.index.entries[i];
+    if (!entry || entry.kind !== E.TOOLS) return undefined;
+    return items.fullResult(await this.docsOf(i), row, { cwd: this.cwd });
+  }
+
+  /** The file of row `row` of the tools entry `i` (a path the transcript named) and the first line of its range, or undefined. */
+  async fileOf(i, row) {
+    const entry = this.index.entries[i];
+    if (!entry || entry.kind !== E.TOOLS) return undefined;
+    const list = (await this.windowRows(i))[row];
+    return list && list.file ? { path: list.file.path, line: list.range ? list.range.from : undefined } : undefined;
+  }
+
+  async windowRows(i) {
+    const { items: got } = await this.window(i, i + 1);
+    return got[0] && got[0].rows ? got[0].rows : [];
+  }
+
+  /** The raw text of record(s) of entry `i`, for the large-item Open action: the first record, whole, read from the file. */
+  async rawOf(i) {
+    const ix = this.index;
+    if (i < 0 || i >= ix.size) return undefined;
+    const r = ix.recordsOf(i)[0];
+    const handle = await openRegular(this.file);
+    try {
+      const buf = Buffer.alloc(ix.len[r]);
+      const { bytesRead } = await handle.read(buf, 0, buf.length, ix.off[r]);
+      return buf.toString('utf8', 0, bytesRead);
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+  }
+
+  /** True when entry `i` is a large item (over the render cap). */
+  isLarge(i) {
+    const ix = this.index;
+    return i >= 0 && i < ix.size && ix.recordsOf(i).some((r) => ix.big[r] === 1);
+  }
+
+  /** The newest user prompt's time (ms) and whether the last record is one the CLI is still answering; for the working line. */
+  turnState() {
+    const ix = this.index;
+    let lastUser = -1;
+    for (let i = ix.size - 1; i >= 0; i -= 1) {
+      if (ix.entries[i].kind === E.USER) {
+        lastUser = i;
+        break;
+      }
+    }
+    const lastKind = ix.chain.length ? ix.kind[ix.chain[ix.chain.length - 1]] : K.SKIP;
+    return { since: lastUser >= 0 ? ix.time[ix.recordsOf(lastUser)[0]] : 0, open: lastKind !== K.ASSISTANT && lastKind !== K.ERROR && lastKind !== K.SKIP && ix.size > 0 };
+  }
+}
+
+module.exports = { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP };

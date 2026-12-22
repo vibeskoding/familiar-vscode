@@ -819,35 +819,60 @@ figure.diagram {
   color: var(--familiar-muted);
 }
 
+/* A system line (a background task that ended, a slash command, a local command's output): LC-195 and LC-042, an info glyph and 12 px muted text,
+   10 above and below, at the column left; the status word is plain muted text (an error colour when it failed), the detail folds under it. */
 .tx-item.notice {
-  padding-top: var(--familiar-tx-leadin-gap);
+  padding-block: var(--familiar-tx-system-pad);
   color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
 }
 
 .notice-line {
   display: flex;
   align-items: center;
-  gap: var(--familiar-tx-chip-pad-x);
-  min-height: var(--familiar-tx-group-height);
+  gap: var(--familiar-tx-system-gap);
+}
+
+.notice-line .icon {
+  width: var(--familiar-tx-system-glyph);
+  height: var(--familiar-tx-system-glyph);
 }
 
 .notice-status {
   flex: none;
-  box-sizing: border-box;
-  height: var(--familiar-tx-badge-height);
-  padding-inline: var(--familiar-tx-badge-pad);
-  border-radius: var(--familiar-tx-block-radius-lg);
-  background: var(--familiar-widget-bg);
-  font-size: var(--familiar-tx-small-size);
-  line-height: var(--familiar-tx-badge-height);
+  white-space: nowrap;
 }
 
 .notice-status[data-state="failed"] {
   color: var(--familiar-error);
 }
 
+.notice-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notice-toggle .icon {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+}
+
+.notice-toggle:hover {
+  color: var(--familiar-fg);
+}
+
+.notice-toggle:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 .notice-detail {
-  margin: 0 0 0 var(--familiar-tx-label-start);
+  margin: var(--familiar-tx-system-gap) 0 0 calc(var(--familiar-tx-system-glyph) + var(--familiar-tx-system-gap));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: var(--familiar-tx-block-radius);
@@ -855,8 +880,15 @@ figure.diagram {
   color: var(--familiar-fg);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: calc(12 * var(--familiar-tx-code-line));
+  max-height: calc(var(--familiar-tx-notice-detail-rows) * var(--familiar-tx-code-line));
   overflow: auto;
+}
+
+.sys-note {
+  margin-inline-start: var(--familiar-tx-label-start);
+  padding-block: var(--familiar-tx-chip-pad-x);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-tx-small-size);
 }
 
 .tx-item.note.error .glyph {

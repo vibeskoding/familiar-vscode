@@ -9,7 +9,7 @@
 //
 // The records form a tree by `parentUuid` (a rewind starts a new branch). The ACTIVE CHAIN is the path from the root to the
 // newest record; entries (what the list draws) are built from that chain only. A record the reader cannot place is never lost:
-// a record that looks like conversation but cannot be read becomes an "unsupported item" entry, every other unknown type is skipped, and a malformed line is skipped.
+// only the types of CONVERSATION_TYPES are drawn (an allow-list: every other type is skipped, never an "unsupported item"); a user or assistant record whose content cannot be read becomes an "unsupported item" entry; a malformed line is skipped.
 //
 // Complexity: n records, B bytes. `update` O(new bytes) time and O(CHUNK + RENDER_CAP) space; an append that continues the chain
 // is O(1) for the chain and O(length of the current turn) for the entries; a branch (rewind) rebuilds the chain in O(n).

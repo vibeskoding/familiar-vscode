@@ -1,7 +1,7 @@
 'use strict';
 // From parsed transcript records to the plain objects the chat panel draws (no `vscode` import): one item per entry of the index.
-// Everything here is a pure function of the records it is given. A record it cannot read never throws: the item becomes an
-// "unsupported item" (FC-TRN-24). Texts are capped, because the page holds a window of items, not the file; the full text is a
+// Everything here is a pure function of the records it is given. A user or assistant record it cannot read never throws: the item becomes an
+// "unsupported item" (FC-TRN-24; the CLI's own bookkeeping records are not drawn at all, see the allow-list in transcript-index.js). Texts are capped, because the page holds a window of items, not the file; the full text is a
 // separate request (`fullText`).
 //
 // Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, error, unsupported, large. Every item has `i` (its index)
@@ -58,12 +58,15 @@ function blocksOf(doc) {
   return Array.isArray(content) ? content.filter(isObject) : [];
 }
 
-/** Text of a tool result block (a string or text blocks). */
-function resultText(block) {
+/** `{ text, notes }` of a tool result block (a string or text blocks), as notice.js `splitResult` draws it. */
+function resultParts(block) {
   const c = block && block.content;
-  if (typeof c === 'string') return notice.resultText(c);
-  return Array.isArray(c) ? notice.resultText(c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n')) : '';
+  if (typeof c === 'string') return notice.splitResult(c);
+  return notice.splitResult(Array.isArray(c) ? c.filter((x) => isObject(x) && typeof x.text === 'string').map((x) => x.text).join('\n') : '');
 }
+
+/** Text of a tool result block. */
+const resultText = (block) => resultParts(block).text;
 
 const lineCount = (text) => (text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0);
 
@@ -132,7 +135,9 @@ function toolRow(block, res, ctx) {
     if (r) row.range = r;
     row.desc = '';
   }
-  const text = res ? resultText(res.block) : '';
+  const parts = res ? resultParts(res.block) : { text: '', notes: [] };
+  const text = parts.text;
+  if (parts.notes.length) row.notes = parts.notes.map((n) => ({ tag: n.tag, ...capped('text', n.text) }));
   const extra = res && isObject(res.extra) ? res.extra : {};
   if (res) {
     row.state = 'done';
@@ -155,6 +160,7 @@ function cleanRow(row) {
     row.hook.text = visibleText(row.hook.text);
     row.hook.event = visibleLine(row.hook.event);
   }
+  if (row.notes) for (const n of row.notes) n.text = visibleText(n.text);
   if (body && body.t === 'cmd') {
     body.cmd = visibleText(body.cmd);
     if (body.out !== undefined) body.out = visibleText(body.out);

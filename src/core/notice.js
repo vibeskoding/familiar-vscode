@@ -8,8 +8,9 @@
 // caveat (`local-command-caveat`) and every `system-reminder` block are instructions for the model and are never drawn.
 // The editor extension adds `ide_opened_file` and `ide_selection` blocks to a prompt for the model; they are hidden the same way. A
 // block that sits inside a prompt the user typed (before or after it) is cut out of the text; a prompt of only such blocks is not drawn.
-// Tool output carries them too (a read result ends with a system reminder) and wraps errors in `tool_use_error` and large outputs in
-// `persisted-output`: `resultText` below removes the first and unwraps the others, so no raw tag shows anywhere.
+// Tool output is different: a read result ends with a system reminder the CLI appended, and only that last block is cut. A hidden-tag
+// block anywhere else in a result came from a file or a page the agent read (untrusted), so it is kept and shown as a system note, never
+// deleted. Errors are wrapped in `tool_use_error` and large outputs in `persisted-output`: `splitResult` unwraps them.
 // Complexity: O(length of the text).
 
 /** Outer tags whose record is never drawn. */
@@ -21,28 +22,92 @@ const VARIANT_OF_TAG = Object.freeze({
 
 const MAX_SUMMARY = 200;
 const MAX_DETAIL = 4000;
-const INNER_RE = /<([a-z][a-z_-]{0,40})>([\s\S]*?)<\/\1>/g;
+const INNER_OPENER_RE = /<([a-z][a-z_-]{0,40})>/g;
 const OUTER_RE = /^\s*<([a-z][a-z_-]{0,40})>/;
 /** Inner tags of a task notification that carry nothing the user reads. */
 const QUIET_TAGS = new Set(['tool-use-id', 'summary', 'status']);
 
-const HIDDEN_BLOCK_RE = new RegExp(`<(${HIDDEN_TAGS.join('|')})>[\\s\\S]*?</\\1>`, 'g');
+const HIDDEN_OPENER_RE = new RegExp(`<(${HIDDEN_TAGS.join('|')})>`, 'g');
 /** Tags a tool result wraps its own text in; the text inside is what the user reads. */
 const RESULT_WRAP_RE = /<\/?(?:tool_use_error|persisted-output)>/g;
+
+/**
+ * Calls `visit(tag, inner, start, end)` for each complete `<tag>...</tag>` block whose opener matches `openerRe` (group 1 is the tag), in
+ * order; the blocks inside a block are not visited. An opener with no closer after it is not a block, and the search for a closer of that tag
+ * is made once. O(length): one pass finds the openers, a closer is looked for only after its opener, and the next opener is looked for
+ * after the closer. (A lazy pattern with a back-reference would scan to the end for every unclosed opener: O(openers x length), and text
+ * that quotes a tag thousands of times is common in tool output.)
+ */
+function eachBlock(text, openerRe, visit) {
+  const unclosed = new Set();
+  const re = new RegExp(openerRe.source, 'g');
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const tag = m[1];
+    if (unclosed.has(tag)) continue;
+    const close = `</${tag}>`;
+    const end = text.indexOf(close, re.lastIndex);
+    if (end < 0) {
+      unclosed.add(tag);
+      continue;
+    }
+    visit(tag, text.slice(re.lastIndex, end), m.index, end + close.length);
+    re.lastIndex = end + close.length;
+  }
+}
 
 /** `text` without its complete hidden blocks (a system reminder, a caveat, an editor context block) and the blank run each leaves. O(length). */
 function stripHidden(text) {
   if (!text.includes('<')) return text;
-  const cut = text.replace(HIDDEN_BLOCK_RE, '');
-  return cut === text ? text : cut.replace(/\n{3,}/g, '\n\n').trim();
+  let out = '';
+  let copied = 0;
+  eachBlock(text, HIDDEN_OPENER_RE, (tag, inner, start, end) => {
+    out += text.slice(copied, start);
+    copied = end;
+  });
+  if (!copied) return text;
+  return `${out}${text.slice(copied)}`.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** A tool result's text as drawn: hidden blocks removed, its own wrapper tags (error, persisted output) taken off. O(length). */
-function resultText(text) {
-  const stripped = stripHidden(text);
-  const bare = stripped.replace(RESULT_WRAP_RE, '');
-  return bare === stripped ? stripped : bare.trim();
+const REMINDER_OPEN = '<system-reminder>';
+const REMINDER_CLOSE = '</system-reminder>';
+
+/**
+ * `text` without the one reminder block the CLI appends at the very end of a tool result: only a block that closes at the end of the text,
+ * and only the last. A block anywhere else is text the model received from a file or a page, so it is never cut here (see `splitResult`).
+ * O(length).
+ */
+function cutTrailingReminder(text) {
+  const end = text.trimEnd();
+  if (!end.endsWith(REMINDER_CLOSE)) return text;
+  const start = end.lastIndexOf(REMINDER_OPEN);
+  if (start < 0 || end.indexOf(REMINDER_CLOSE, start) !== end.length - REMINDER_CLOSE.length) return text;
+  return end.slice(0, start).trimEnd();
 }
+
+/**
+ * A tool result as drawn: `{ text, notes }`. The trailing reminder of the CLI is cut; every other hidden-tag block (a reminder in the middle,
+ * a caveat, an editor block) moves out of the text into `notes` (`{ tag, text }`, in order), which the page shows as a collapsed system note,
+ * so nothing a file or a page put in front of the model is hidden from the user. The wrapper tags of an error and of a saved output are
+ * taken off and the text inside stays. O(length).
+ */
+function splitResult(text) {
+  const body = cutTrailingReminder(text);
+  if (!body.includes('<')) return { text: body, notes: [] };
+  const notes = [];
+  let out = '';
+  let copied = 0;
+  eachBlock(body, HIDDEN_OPENER_RE, (tag, inner, start, end) => {
+    out += body.slice(copied, start);
+    copied = end;
+    notes.push({ tag, text: inner.trim() });
+  });
+  const kept = copied ? `${out}${body.slice(copied)}`.replace(/\n{3,}/g, '\n\n') : body;
+  const bare = kept.replace(RESULT_WRAP_RE, '');
+  return { text: copied || bare !== kept ? bare.trim() : body, notes };
+}
+
+/** The text of a tool result as drawn (see `splitResult`). */
+const resultText = (text) => splitResult(text).text;
 
 /** Whether message `content` (a string, or blocks) holds anything the user can read once the hidden blocks are cut: text left over, or an image. O(length). */
 function hasVisibleContent(content) {
@@ -73,11 +138,10 @@ function unwrap(text) {
 function innerTags(text) {
   const out = {};
   const ids = [];
-  for (const m of text.matchAll(INNER_RE)) {
-    const name = m[1];
-    if (name === 'task-id') ids.push(m[2].trim());
-    else if (!Object.prototype.hasOwnProperty.call(out, name)) out[name] = m[2].trim();
-  }
+  eachBlock(text, INNER_OPENER_RE, (name, value) => {
+    if (name === 'task-id') ids.push(value.trim());
+    else if (!Object.prototype.hasOwnProperty.call(out, name)) out[name] = value.trim();
+  });
   if (ids.length) out['task-id'] = ids.join(', ');
   return out;
 }
@@ -102,4 +166,4 @@ function parseNotice(text, variant) {
   return { variant: 'output', status: '', summary: oneLine(body, MAX_SUMMARY), detail: body.length > MAX_SUMMARY || body.includes('\n') ? body.slice(0, MAX_DETAIL) : '', name: '' };
 }
 
-module.exports = { outerTag, isHidden, variantOf, parseNotice, stripHidden, resultText, hasVisibleContent, HIDDEN_TAGS, MAX_SUMMARY, MAX_DETAIL };
+module.exports = { outerTag, isHidden, variantOf, parseNotice, stripHidden, splitResult, resultText, hasVisibleContent, HIDDEN_TAGS, MAX_SUMMARY, MAX_DETAIL };

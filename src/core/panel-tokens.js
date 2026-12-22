@@ -93,6 +93,11 @@ const SIZES = Object.freeze({
   'tx-divider-gap': '10px',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
+  // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.
+  'tx-system-pad': '10px',
+  'tx-system-glyph': '14px',
+  'tx-system-gap': '8px',
+  'tx-notice-detail-rows': '12',
   'tx-pinned-height': '28px',
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',

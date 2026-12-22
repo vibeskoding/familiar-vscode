@@ -169,6 +169,10 @@ const COPY = Object.freeze({
   'tool.showMore': 'Show {n} more',
   'tool.fullCommand': 'Show the full command',
   'tool.fullText': 'Show the full text',
+  // Ours (no reference wording): text a file or a page put in a tool result, kept and shown collapsed.
+  'tool.note': 'System note',
+  'tool.note.show': 'Show the system note',
+  'tool.note.hide': 'Hide the system note',
   'trn.showFull': 'Show the full message',
   'shell.label': 'You ran a command',
   'shell.stdout': 'Output',

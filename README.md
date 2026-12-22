@@ -36,6 +36,23 @@ One click opens a session in its own tab, whatever its folder.
 - **Stay in control.** Pick the model and effort, watch the task list and the lines the session changed.
 - **Decide faster.** Sessions started from the panel show approval requests as cards, and replies with a decision digest get answer buttons.
 - **Keep the good parts.** Bookmark replies, quote a selection, ask a side question, expand Mermaid diagrams.
+- **Steer the queue.** Send now, edit or remove each queued message on its own.
+- **Run the session from its header.** The **⋯** menu renames, moves, adds folders, copies and deletes; the Agents window shows sub-agents and background commands.
+- **Ride out a full context.** After a "Prompt is too long" error the CLI did not handle, Familiar compacts once and queues your message again.
+<!-- UNMERGED feat/panel-int: remove if not in the release -->
+- **Type at full speed.** Enter sends at once, even while a turn runs; the **Queue** button holds a message for later.
+- **Find it again.** Search this chat and jump to a message; Up arrow brings back what you sent before.
+- **Read status at a glance.** In the sidebar, colour shows the status; shape shows where the folder is and whether the session was forked.
+<!-- /UNMERGED feat/panel-int -->
+<!-- UNMERGED feat/code-links: remove if not merged -->
+- **Jump from code.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside coloured code blocks.
+<!-- /UNMERGED feat/code-links -->
+<!-- UNMERGED feat/render-registry and its format branches: remove if not merged -->
+- **See more than text.** Mermaid, Graphviz, draw.io, Excalidraw, math, tables and images are drawn in the chat. HTML and scripts are shown as source, never run.
+<!-- /UNMERGED feat/render-registry -->
+<!-- UNMERGED feat/report-issue: remove if not merged -->
+- **Report a problem.** **Report Issue** prepares a GitHub issue that you read and submit yourself; Familiar sends nothing.
+<!-- /UNMERGED feat/report-issue -->
 
 Familiar writes into a session only what you type or pick. A session that is open in the Claude Code panel opens to read, so the conversation is never forked.
 

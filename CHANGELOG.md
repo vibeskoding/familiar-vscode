@@ -42,12 +42,30 @@ If you want the 1.x hand-off to the Claude Code panel back, turn on `familiar.of
 - A session that waits in a terminal Familiar cannot answer (an external terminal, the Claude Code panel) shows a read-only card in its Familiar tab: the full request and the line "This request is waiting in the terminal where the session started". It has no button and writes nothing; it reads the CLI's own session file and the session's transcript.
 - When a message fails with "Prompt is too long" and the CLI does not compact by itself, Familiar sends `/compact` once and queues the failed message again as a visible item (setting `familiar.autoCompact`, on by default; it never repeats for the same error, and a failed compaction shows a Compact now retry).
 - A compaction is drawn as a wavy rule with "Compacted · 97% of 1M context · 14:32" ("Auto-compacted" when the CLI did it), the summary folded under it; while it runs the transcript shows a Compacting conversation row and the context ring turns.
+- Each queued message has its own **Send now**, **Edit** and **Remove from queue** (with Undo).
+- An Agents window lists the main agent, sub-agents and background commands of a session.
+<!-- UNMERGED feat/panel-int: remove if not in the release -->
+- The History popover searches the messages of this chat and jumps to the one you pick; Up and Down arrow in the message box recall the messages you sent.
+- Enter sends at once, also while a turn runs; only the **Queue** button holds a message.
+<!-- /UNMERGED feat/panel-int -->
+<!-- UNMERGED feat/code-links: remove if not merged -->
+- Paths and URLs inside coloured code blocks are links. Links open with Ctrl+click (Cmd+click on a Mac, or Alt/Option+click, following your multi-cursor modifier) or from the keyboard; a plain click only selects.
+<!-- /UNMERGED feat/code-links -->
+<!-- UNMERGED feat/render-registry and its format branches: remove if not merged -->
+- The chat draws Graphviz, draw.io, Excalidraw, math, tables and images besides Mermaid. HTML and scripts are shown as source and never run.
+<!-- /UNMERGED feat/render-registry -->
+<!-- UNMERGED feat/report-issue: remove if not merged -->
+- **Report Issue** opens a prefilled GitHub issue that you review and submit; Familiar sends nothing. While `familiar.reportIssue.enabled` is on (default), Familiar keeps a short local list of problems it saw, without message text, titles or paths.
+<!-- /UNMERGED feat/report-issue -->
 
 ### Changed
 
 - The session menu labels: Attach to Terminal is now Open in Terminal (on by default; a setting you turned off stays off), Move to Folder is Change Directory, Restart on Current Version is Restart, Rename is Rename Session, Delete is Delete Session, Dismiss is Dismiss Background. Open in Familiar Panel is gone from the menu: Open (and a click on a row) does it.
 - The add-folder button of the chat panel header is gone; Add Directory is in the session menu.
 - Mermaid diagrams of every type the bundled library draws (gantt, pie, journey, timeline, git graph, quadrant, xy chart, state, class, ER and more) use one palette in dark, light and high-contrast themes: steel-blue fills, a bright blue border, neutral greys and a coral for today and critical items.
+<!-- UNMERGED feat/panel-int: if in the release, keep the next bullet and delete the one after it; otherwise delete the next bullet -->
+- New session-tree bullets: colour shows the status (idle, running, needs input, done, killed, archived); shape shows where the folder is and whether the session was forked.
+<!-- /UNMERGED feat/panel-int -->
 - The status column of the session tree is even: a working session shows a ring of the size and weight of the dot and ring bullets with a turning arc in Familiar's amber (a light and a dark file in `media/`), instead of the larger, thinner blue spinner. The row's description and screen-reader label still say "Working"; the arc stops under reduced motion.
 - A session that the Claude Code panel holds is not opened a second time (that would fork it): Open says "Open in the Claude Code panel, or close it there first". Its state label is now "In Claude Code panel"; a session with a tab in the Familiar panel is marked "Familiar panel: open in this window" in its tooltip and in its screen reader label.
 - The command ids do not change; only where they show does.

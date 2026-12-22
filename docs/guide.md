@@ -81,6 +81,27 @@ Click the search icon in a section title, or run **Familiar: Search Sessions…*
 
 ## Bullet legend
 
+<!-- UNMERGED feat/panel-int: if in the release, keep this block and delete the old legend below it (down to "Actions", keeping the colour legend link); otherwise delete this block -->
+The **colour** is the status. The **shape** shows where the session's folder is.
+
+| Colour | Status |
+|---|---|
+| Purple | Idle |
+| Orange, spinning arc (any shape) | Running |
+| Yellow | Needs input |
+| Green | Done |
+| Red | Killed |
+| Grey | Archived |
+
+| Shape | Folder |
+|---|---|
+| Full dot | This window's folder |
+| Half-filled ring | Below this window's folder |
+| Empty ring | Outside this window's folders |
+
+A forked session has a cut through its shape.
+<!-- /UNMERGED feat/panel-int -->
+
 The **colour** is the state. The **shape** shows whether a process is still running: a **full dot** means it runs, a **ring** means it has stopped or was retired.
 
 | Bullet | Meaning |
@@ -139,6 +160,25 @@ Both are user settings only; a workspace cannot set them.
 ### The session menu of the Familiar panel
 
 The **⋯** button at the end of the panel header opens the session's menu: **Open in Terminal**, **Rename Session…**, **Dismiss Background** (asks first; runs `claude rm <id>`, which keeps the conversation and deletes the job's worktree only when Claude Code finds that safe), **Change Directory…**, **Add Directory…**, **Manage Directory…**, **Copy Title**, **Copy Session ID**, **Copy Directory** and **Delete Session…** (the same question as in the sidebar). An item that cannot work now is dimmed and says why.
+
+### Queue, agents and compaction
+
+- **Queue.** Each queued message has **Send now**, **Edit** and **Remove from queue** (with **Undo**).
+- **Agents window.** It lists the main agent, sub-agents and background commands. Open it from the Agents row of the command menu.
+- **Auto-compact.** After a "Prompt is too long" error the CLI did not handle, Familiar sends `/compact` once and queues the message again (`familiar.autoCompact`).
+<!-- UNMERGED feat/panel-int: remove if not in the release -->
+- **Enter** sends at once, also while a turn runs. The **Queue** button holds a message.
+- **History** searches the messages of this chat and jumps to the one you pick. Up and Down arrow in the message box recall what you sent.
+<!-- /UNMERGED feat/panel-int -->
+<!-- UNMERGED feat/code-links: remove if not merged -->
+- **Links.** Ctrl+click (Cmd+click on a Mac) opens a path or URL, also inside code blocks; with `editor.multiCursorModifier` set to Ctrl/Cmd, use Alt (Option) instead. A plain click only selects.
+<!-- /UNMERGED feat/code-links -->
+<!-- UNMERGED feat/render-registry and its format branches: remove if not merged -->
+- **Formats.** Mermaid, Graphviz, draw.io, Excalidraw, math, tables and images are drawn; an image or SVG in a reply loads when you click. HTML and scripts are shown as source and never run.
+<!-- /UNMERGED feat/render-registry -->
+<!-- UNMERGED feat/report-issue: remove if not merged -->
+- **Report Issue** (Command Palette or a view's `…` menu) prepares a GitHub issue that you read and submit. Credentials, email and IP addresses, and user, host and home folder names are removed from the text; images are not redacted, so black out private areas before you attach them. Turn it off with `familiar.reportIssue.enabled`.
+<!-- /UNMERGED feat/report-issue -->
 
 ### The changes count in the Familiar panel
 

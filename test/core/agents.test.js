@@ -507,3 +507,14 @@ test('a continued session: links to an earlier session\'s agent files are no age
   assert.deepEqual(agents.map((r) => [r.file, r.state]), [['own1', 'running'], ['quiet1', 'done']]);
   assert.equal(runningCount(rows), 1);
 });
+
+test('a transcript replaced by one that begins the same is read again from the start', async () => {
+  const file = path.join(h.tempDir('test-ledger-'), `${SID}.jsonl`);
+  const opening = h.user('x'.repeat(400));
+  h.writeJsonl(file, [opening, bashCall('toolu_old', 'sleep 1'), result('toolu_old', { backgroundTaskId: 'bold00001' })]);
+  const ledger = new MainLedger({ file });
+  await ledger.update();
+  h.writeJsonl(file, [opening, bashCall('toolu_new', 'sleep 2'), result('toolu_new', { backgroundTaskId: 'bnew00001' }), h.user('a later line that makes the new file longer than the old one was')]);
+  assert.equal(await ledger.update(), true);
+  assert.deepEqual([...ledger.calls.keys()], ['toolu_new']);
+});

@@ -8,6 +8,7 @@
 // **[UNVERIFIED]** the usage figures of a notification (`subagent_tokens`, `tool_uses`, `duration_ms`) are the shape of CLI 2.1.353.
 const fs = require('fs');
 const { readLines, openRegular } = require('./util');
+const { bytesBefore } = require('./call-tracker');
 const { notificationsOf: parseNotes, END_STATE } = require('./task-notes');
 
 const HEAD_BYTES = 256;
@@ -34,6 +35,8 @@ class MainLedger {
   reset() {
     this.offset = 0;
     this.head = '';
+    /** The bytes before `offset`: another file of the same session begins the same way, so the head alone cannot tell. */
+    this.mark = Buffer.alloc(0);
     /** The time of the last prompt a person typed in the main conversation (the start of the turn in progress), or NaN. */
     this.lastPromptAt = NaN;
     /** Calls by tool_use id: `{ id, kind: 'agent' | 'command', label, task, prompt, command, bg, at, agentId?, taskId?, output?, ended?, error?, tally? }`. */
@@ -51,6 +54,7 @@ class MainLedger {
   async update() {
     let size;
     let head;
+    let same;
     try {
       const handle = await openRegular(this.file);
       try {
@@ -58,6 +62,7 @@ class MainLedger {
         const buf = Buffer.alloc(Math.min(HEAD_BYTES, size));
         await handle.read(buf, 0, buf.length, 0);
         head = buf.toString('latin1');
+        same = size >= this.offset && this.mark.equals(await bytesBefore(handle, this.offset));
       } finally {
         await handle.close();
       }
@@ -65,12 +70,18 @@ class MainLedger {
       this.reset();
       return false;
     }
-    if (size < this.offset || (this.offset > 0 && !head.startsWith(this.head))) this.reset();
+    if (!same || (this.offset > 0 && !head.startsWith(this.head))) this.reset();
     if (this.offset === 0) this.head = head;
     if (size === this.offset) return false;
     const state = {};
     for await (const line of readLines(this.file, { start: this.offset, state })) this.take(line);
     this.offset = state.offset;
+    const after = await openRegular(this.file);
+    try {
+      this.mark = await bytesBefore(after, this.offset);
+    } finally {
+      await after.close();
+    }
     return true;
   }
 

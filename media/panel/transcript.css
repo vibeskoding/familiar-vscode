@@ -316,16 +316,86 @@
   font-weight: var(--familiar-tx-slash-weight);
 }
 
-/* Quote lines of the user's own text (bubble, waiting bubble, pinned prompt): a left bar and a tint, the `>` kept for Copy but not drawn. */
+/* Quote lines of the user's own text (bubble, waiting bubble, pinned prompt), drawn like a reply quote: an accent bar with rounded corners, a light
+   wash, smaller muted text. The `>` is kept for Copy but not drawn. */
 .user-quote,
 .pinned-quote {
   display: block;
-  margin: 0;
-  padding-inline: var(--familiar-tx-chip-pad-x);
-  border-inline-start: 3px solid var(--familiar-quote-border);
-  /* A light wash of the text colour, so it shows on the bubble fill in every theme. */
-  background: color-mix(in srgb, var(--familiar-fg) 8%, transparent);
+  margin: var(--familiar-tx-quote-gap) 0;
+  padding: var(--familiar-tx-quote-pad-y) var(--familiar-tx-quote-pad-x);
+  border-inline-start: 3px solid var(--familiar-link);
+  border-radius: var(--familiar-tx-quote-radius);
+  /* A wash of the text colour: a step off the bubble fill in every theme. */
+  background: color-mix(in srgb, var(--familiar-fg) 6%, transparent);
   color: var(--familiar-muted);
+  font-size: var(--familiar-tx-quote-size);
+  line-height: var(--familiar-tx-quote-line);
+}
+
+.user-quote.head {
+  margin-top: 0;
+}
+
+.user-quote.tail {
+  margin-bottom: 0;
+}
+
+.quote-body {
+  overflow: hidden;
+  max-height: calc(var(--familiar-tx-quote-lines) * var(--familiar-tx-quote-line));
+}
+
+.user-quote.open > .quote-body {
+  max-height: none;
+}
+
+.quote-more {
+  /* Not a block: a block here would add an empty line to a copied selection. It still stands on its own line, after the block of the quote. */
+  display: inline-block;
+  vertical-align: top;
+  user-select: none;
+  min-height: var(--familiar-target-min);
+  margin-bottom: calc(-1 * var(--familiar-tx-quote-pad-y));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Its words are not the message's: drawn from an attribute, they are no part of the bubble's text, so a selection and Copy never hold them. */
+.quote-more::after {
+  content: attr(data-label);
+}
+
+.quote-more[hidden] {
+  display: none;
+}
+
+.quote-more:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* A collapsed bubble: the line clamp does not count lines inside a box that clips, so the quote stops clipping and the clamp takes its lines. */
+.bubble.clampable:not(.expanded) .quote-body {
+  overflow: visible;
+  max-height: none;
+}
+
+.bubble.clampable:not(.expanded) .quote-more {
+  display: none;
+}
+
+/* A collapsed bubble that begins with a quote shows one line of the quote and one of the reply, not two lines of what was quoted. */
+.bubble.clampable:not(.expanded) .bubble-text:has(> .user-quote.head:not(.tail)) {
+  display: block;
+  max-height: calc(var(--familiar-tx-quote-line) + 2 * var(--familiar-tx-quote-pad-y) + var(--familiar-tx-quote-gap) + 1lh);
+}
+
+.bubble.clampable:not(.expanded) .user-quote.head:not(.tail) > .quote-body {
+  overflow: hidden;
+  max-height: var(--familiar-tx-quote-line);
 }
 
 .quote-mark {
@@ -334,18 +404,35 @@
   line-height: 0;
 }
 
-/* In the pinned bar each part is one line: the line clamp does not count the lines of a block inside it, so the height is capped instead. */
-.pinned-text:has(> .pinned-quote) {
-  display: block;
-  max-height: calc(var(--familiar-tx-pinned-lines) * 1lh);
-}
-
 .pinned-quote,
 .pinned-rest {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* The pinned bar is one line a part, and no more parts than its two lines. */
+.pinned-text:has(> .pinned-quote) {
+  display: block;
+}
+
+.pinned-text > .pinned-quote,
+.pinned-text > .pinned-rest {
+  margin-block: 0;
+}
+
+.pinned-text > .pinned-quote + .pinned-rest {
+  margin-top: var(--familiar-tx-quote-gap);
+}
+
+.pinned-text > .pinned-rest + .pinned-quote {
+  margin-top: var(--familiar-tx-quote-gap);
+}
+
+.pinned-text > .pinned-quote ~ :nth-child(n+3),
+.pinned-text > .pinned-rest ~ :nth-child(n+3) {
+  display: none;
 }
 
 /* Attachment chips (LC-035): a thumbnail box and a 12 px muted label, the row 8 clear of the text. */

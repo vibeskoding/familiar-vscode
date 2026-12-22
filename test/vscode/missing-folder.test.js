@@ -60,7 +60,7 @@ test('a session whose folder cannot stand in (a file is in its path) is explaine
     const ask = warnings(t)[0];
     assert.match(ask.message, /^"Release 0\.1\.0" cannot open: its folder .* is not available \(.*now-a-file is not a folder\)\. Make it available again, for example by mounting its drive\.$/);
     assert.ok(ask.message.includes(cwd), ask.message);
-    assert.deepEqual(ask.items, [], 'no move is offered');
+    assert.deepEqual(ask.items, ['Report'], 'no move is offered');
     assert.equal(ask.modal, false);
     assert.equal(ask.detail, undefined, 'the text is in the message, not in a detail');
     assert.deepEqual(infos(t), [], 'no move offer');

@@ -66,7 +66,7 @@ test('hostile TeX makes no link, image, id, request or script, and stays inside 
   }
 });
 
-test('the fence switches to its source by keyboard, the full view keeps the formula, a wide block takes focus', { skip }, async () => {
+test('the fence switches to its source by keyboard, the full view opens the preview tab, a wide block takes focus', { skip }, async () => {
   const { page, clean, done } = await open(reply(SAMPLE));
   try {
     await page.waitFor("document.querySelector('figure.rnd .rnd-box math')", { what: 'the fence' });
@@ -74,8 +74,15 @@ test('the fence switches to its source by keyboard, the full view keeps the form
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.waitFor("document.querySelector('figure.rnd').dataset.view === 'source'", { what: 'the source view' });
+    const sent = [];
+    const host = page.onMessage;
+    page.onMessage = (m) => {
+      sent.push(m);
+      return host(m);
+    };
     await page.evaluate("document.querySelector('figure.rnd [aria-label=\"Open full view\"]').click(), true");
-    await page.waitFor("document.querySelector('.rnd-full math')", { what: 'the full view' });
+    for (let i = 0; i < 50 && !sent.some((m) => m.type === 'preview.open'); i += 1) await page.frames();
+    assert.deepEqual(sent.filter((m) => m.type === 'preview.open').map((m) => m.lang), ['math'], 'the host is asked for the preview tab');
     assert.equal(await page.evaluate("[...document.querySelectorAll('.md > .math-block')].some((b) => b.tabIndex === 0)"), true);
     assert.deepEqual(await clean(), CLEAN);
   } finally {

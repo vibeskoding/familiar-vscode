@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-62 commands and 25 settings in total (Watch all sessions: 2 commands and 1 setting added).
+63 commands and 26 settings in total.
 
 ### Added
 - Watch all sessions: one button in the approvals popover (or **Familiar: Watch All Sessions**, or the setting `familiar.cards.watchAll`, off by default) adds a hook to your user-level Claude Code settings after you confirm, so a permission request of any session on this computer can be answered in the chat panel while that session is open there. Your other settings and hooks stay, a copy of the file is saved first, and **Stop Watching All Sessions** removes exactly what was added. The hook does nothing when Familiar is not there. It is refused when the editor runs from an AppImage mount, a temporary folder or a place another user can write. Linux and macOS.
@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
-- Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
+- Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.
 - After Reload Window, on New Session and on a slow or remote window the chat panel no longer flashes as a bare page (a large heading, plain buttons and a text box without style). Until its files are in, it shows one loading bar and one line and then appears once; if a file cannot be loaded it says so and offers Reload panel. A new session keeps saying "Starting the session…" until it is ready, and a tab whose new session was interrupted by a window reload offers Retry and keeps the messages typed for it.
 - Chat panel: a permission request of a background sub-agent now gets a card, with the agent's name and the whole command; before, a session waiting on one showed nothing. When the request cannot be proven to be the only open one, the card has no answer button, says why and offers Open terminal.
 - Chat panel: a sub-agent's waiting card is no longer removed when the main turn ends or another agent's tool finishes, and two agents asking for the same command each get a card.
@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the Open terminal button of a card did nothing; it now opens the session's terminal.
 
 ### Added
+- Report Issue (the chat panel's session menu, the sidebar title menu, the command **Familiar: Report Issue** and a **Report** button next to errors): opens a prefilled GitHub issue with a fixed layout that you read and submit with your own account; nothing is sent by Familiar. Familiar keeps a short local list of the problems it saw (cause and effect only), redacts credentials and personal data from every text, and can save screenshots you black out yourself for you to drag into the issue. New setting `familiar.reportIssue.enabled` (on by default; off records nothing, deletes the list and hides everything about reporting).
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.
 - Up and Down in the chat panel's message box walk through the messages this chat has sent, as in a shell, newest first and all the way back to the first one (messages sent from the terminal or another device count, slash commands too). Up works on the first line of the text or in an empty box, Down on the last line; your unsent draft and its attachments come back when you step past the newest. It never waits for the host, works at key-repeat speed, and leaves the arrows to an open slash menu or mention list and to an IME composition.

@@ -49,6 +49,7 @@
     "familiar.rename",
     "familiar.renameAlias",
     "familiar.renameGroup",
+    "familiar.reportIssue",
     "familiar.resetAlias",
     "familiar.respawn",
     "familiar.restoreDeleted",
@@ -177,6 +178,10 @@
     "familiar.pollSeconds": {
       "type": "number",
       "minimum": 2
+    },
+    "familiar.reportIssue.enabled": {
+      "type": "boolean",
+      "scope": "machine"
     },
     "familiar.searchIndexMaxMB": {
       "type": "number",

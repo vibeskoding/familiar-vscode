@@ -105,7 +105,6 @@
 .crd-fold-glyph {
   width: var(--familiar-crd-fold-glyph-size);
   height: var(--familiar-crd-fold-glyph-size);
-  transition: none;
 }
 
 .crd-fold[aria-expanded="false"] .crd-fold-glyph {

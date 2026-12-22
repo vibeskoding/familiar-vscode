@@ -205,7 +205,7 @@
   background: var(--familiar-cmp-info);
 }
 
-/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. The motion is UNMEASURED: our own period and opacity range until the reference is recorded. */
+/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. Its pulse is in motion.css. */
 .cmp-agents,
 .cmp-model {
   padding: 0 var(--familiar-cmp-chip-pad);
@@ -235,28 +235,6 @@
   height: var(--familiar-cmp-agent-dot);
   border-radius: 50%;
   background: var(--familiar-cmp-activity);
-  animation: cmp-pulse var(--familiar-cmp-agent-pulse) ease-in-out infinite;
-}
-
-.cmp-dots i:last-child {
-  animation-delay: calc(var(--familiar-cmp-agent-pulse) / 2);
-}
-
-@keyframes cmp-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cmp-dots i {
-    animation: none;
-  }
 }
 
 /* Model and effort (LC-079): the friendly name in the text colour, the effort muted, 5 apart. */
@@ -383,8 +361,7 @@
   color: var(--familiar-cmp-error);
 }
 
-/* Popovers: one container, above the box, opened by a button or by typing / or @. The open motion (a short fade and rise) is our own value:
-   the reference's is unmeasured, so no parity is claimed for it; reduced motion turns it off. */
+/* Popovers: one container, above the box, opened by a button or by typing / or @. Its open motion is in motion.css. */
 .cmp-pop {
   position: absolute;
   inset-inline: 0;
@@ -399,20 +376,6 @@
   border-radius: var(--familiar-cmp-pop-radius);
   background: var(--familiar-cmp-pop-bg);
   box-shadow: 0 0 var(--familiar-cmp-footer-gap) var(--familiar-cmp-pop-shadow);
-  animation: cmp-pop-in var(--familiar-cmp-pop-motion) ease-out;
-}
-
-@keyframes cmp-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--familiar-cmp-pop-rise));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cmp-pop {
-    animation: none;
-  }
 }
 
 /* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */

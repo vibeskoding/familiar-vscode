@@ -20,7 +20,6 @@ const { MORE_ROWS } = require('./render');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
-const FLASH_MS = 1500;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
@@ -230,7 +229,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const node = list.elementAt(index);
       if (node && node.dataset.filled) {
         node.classList.add('tx-flash');
-        setTimeout(() => node.classList.remove('tx-flash'), FLASH_MS);
+        node.addEventListener('animationend', () => node.classList.remove('tx-flash'), { once: true });
       } else if ((frames += 1) < 60) {
         requestAnimationFrame(flash);
       }
@@ -338,7 +337,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function toggleGroup(index) {
     if (ui.openGroups.has(index)) ui.openGroups.delete(index);
     else ui.openGroups.add(index);
-    list.refresh(index);
+    list.refresh(index, { kind: 'group', open: ui.openGroups.has(index) });
   }
 
   function toggleRow(index, row) {
@@ -348,7 +347,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const key = `${index}:${row}`;
     const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
     ui.openRows.set(key, !open);
-    list.refresh(index);
+    list.refresh(index, { kind: 'row', row, open: !open });
   }
 
   function flash(button, key) {

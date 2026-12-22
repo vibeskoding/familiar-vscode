@@ -145,8 +145,6 @@ const SIZES = Object.freeze({
   'tx-action-pitch': '25px',
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
-  // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
-  'tx-fade': '150ms ease-out',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
   'tx-divider-gap': '10px',
@@ -173,8 +171,6 @@ const SIZES = Object.freeze({
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
-  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
-  'history-fade': '120ms',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
@@ -246,8 +242,9 @@ const PANE_OVERLAY_BELOW_PX = 640;
 const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
+const motionTokens = require('./motion-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 
@@ -257,7 +254,7 @@ const prop = (name) => `${PREFIX}${name}`;
 /** `:root { --familiar-...: ...; }`, one property per token, in a stable order. O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `:root {\n${lines.join('\n')}\n}\n`;
+  return `:root {\n${lines.join('\n')}\n}\n${motionTokens.reducedMotionCss()}`;
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */

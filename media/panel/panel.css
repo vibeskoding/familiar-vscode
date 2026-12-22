@@ -644,15 +644,3 @@ body {
   background: var(--familiar-scrollbar-thumb-hover);
 }
 
-/* The popover fades in. UNMEASURED: the reference's motion is not recorded yet, so this is our own value (no parity claimed). */
-@media (prefers-reduced-motion: no-preference) {
-  .history:not([hidden]) {
-    animation: familiar-history-in var(--familiar-history-fade) ease-out;
-  }
-}
-
-@keyframes familiar-history-in {
-  from {
-    opacity: 0;
-  }
-}

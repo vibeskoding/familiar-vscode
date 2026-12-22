@@ -974,8 +974,16 @@ kbd {
 }
 
 .diagram-box img {
+  display: block;
+  max-width: 100%;
+  max-height: var(--familiar-tx-diagram-max);
+  margin-inline: auto;
+}
+
+/* Zoomed: the picture is scaled against the box width and the box scrolls (FC-TRN-26: 1x to 8x of the fit). */
+.diagram-box[data-zoomed] img {
   max-width: none;
-  width: 100%;
+  max-height: none;
 }
 
 figure.diagram[data-view="source"] .diagram-box,

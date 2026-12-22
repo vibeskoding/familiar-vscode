@@ -10,17 +10,12 @@ const { ids } = require('../core');
 const panelCopy = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { safeUrl } = require('../core/panel-links');
-const { TranscriptSession, resolveTranscript, MAX_WINDOW } = require('../core/transcript-session');
+const { TranscriptSession, resolveTranscript } = require('../core/transcript-session');
 const { Tail } = require('../core/transcript-tail');
 const { Bookmarks } = require('../core/bookmarks');
 const { NOOP } = require('./lifecycle');
 const notify = require('./notify');
 
-/** Items sent with `init` when the page has no saved position: the last screen. */
-const INIT_TAIL = 40;
-/** Items sent with `init` around a saved anchor. */
-const INIT_BEFORE = 8;
-const INIT_AFTER = 32;
 const SAVED_MS = 3000;
 const ITEM_SCHEME = 'familiar-item';
 /** Large items kept for the read-only editor tab (each can be many MiB). */
@@ -132,19 +127,16 @@ class Transcripts {
   async sendInit(entry, tx) {
     const { session } = tx;
     tx.missing = tx.missing && session.size === 0;
-    const n = session.size;
     const scroll = entry.state.scroll || null;
-    const from = scroll && scroll.anchor < n && !scroll.stick ? Math.max(0, scroll.anchor - INIT_BEFORE) : Math.max(0, n - INIT_TAIL);
-    const to = scroll && !scroll.stick ? from + INIT_BEFORE + INIT_AFTER : n;
-    const { from: start, items } = await session.window(from, Math.min(to, from + MAX_WINDOW));
+    const body = await session.initPayload(scroll);
     if (entry.disposed || !entry.ready) return;
     tx.inited = true;
-    tx.epoch = session.epoch;
+    tx.seq = 0;
+    tx.epoch = body.epoch;
     tx.working = this.workingOf(entry, tx);
-    const status = n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
+    const status = body.n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
-      epoch: session.epoch, status, n, est: session.estimates(), from: start, items, copy: panelCopy.transcriptCopy(),
-      bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
+      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
     }));
   }
 
@@ -156,12 +148,10 @@ class Transcripts {
       await this.sendInit(entry, tx);
       return;
     }
-    const n = session.size;
-    const from = Math.min(result.from, n);
-    const { items } = await session.window(from, from + MAX_WINDOW);
+    const body = await session.appendPayload(result.from, tx.seq + 1);
     if (entry.disposed || !entry.ready) return;
-    tx.seq += 1;
-    this.post(entry, panelProtocol.message('transcript.append', { epoch: session.epoch, seq: tx.seq, from, n, est: session.estimates(from), items }));
+    tx.seq = body.seq;
+    this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
   }
 

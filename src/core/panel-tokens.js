@@ -57,7 +57,7 @@ const SIZES = Object.freeze({
   // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
   'tx-code-size': '11px',
   'tx-code-line': '16px',
-  'code-font': 'var(--vscode-editor-font-family)',
+  'code-font': 'var(--vscode-editor-font-family, monospace)',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',

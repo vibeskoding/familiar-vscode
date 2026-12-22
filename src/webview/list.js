@@ -79,7 +79,8 @@ class VirtualList {
 
   /** `transcript.append`: the list is now `n` long and its items from `from` on changed. Resolves whether the view was at the end. */
   append({ from, n, est, items }) {
-    const wasStuck = this.stick;
+    // The flag follows the scroll events, which arrive after the scroll itself: a turn that lands in between is judged by where the view is now.
+    const wasStuck = this.stick || this.distanceFromEnd() <= STICK_PX;
     for (let i = from; i < Math.max(this.n, n); i += 1) this.cache.delete(i);
     this.fen.replaceFrom(from, est);
     const measured = new Uint8Array(n);

@@ -12,6 +12,7 @@ const format = require('../core/panel-format');
 const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
+const { LONG_CHARS } = require('../core/text-parts');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -71,9 +72,20 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return d ? h('time', { class: 'msg-time', datetime: d.toISOString(), title: d.toLocaleString(locale), text: clock(ms) }) : undefined;
   };
 
-  /** The text of a message: the whole of it once the user asked for it, else what the window carried. */
-  const messageText = (item, key) => (ui.full.has(`${item.i}:msg`) ? ui.full.get(`${item.i}:msg`) : item[key]);
-  const fullMessageButton = (item) => (item.cut && !ui.full.has(`${item.i}:msg`) ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full-msg', text: t('trn.showFull') }) : undefined);
+  /** `source` as Markdown inside `box`; a long one in parts that are drawn as they come near the view (long-text.js). */
+  function markdownInto(box, source, key) {
+    if (!ui.long || source.length <= LONG_CHARS) {
+      markup(box, renderMarkdown(source));
+      return box;
+    }
+    const draw = (part) => {
+      const holder = document.createElement('div');
+      markup(holder, renderMarkdown(part));
+      return [...holder.childNodes];
+    };
+    box.append(...ui.long.build(source, { key, draw, root: ui.root }));
+    return box;
+  }
 
   /** Rewind to here (LC-037): while the agent works it stays in the tab order, says why ("Stop the turn first") and does nothing. */
   function rewindButton() {
@@ -153,10 +165,18 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     }), t('trn.quote.more'));
   }
 
+  /** The numbers of the pictures `text` places in itself, among the `count` the message has. O(length). */
+  const placedImages = (text, count) => new Set([...text.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])).filter((n) => n >= 1 && n <= count));
+
+  function promptParts(text, item) {
+    if (!ui.long || text.length <= LONG_CHARS) return textParts(text, item, new Set());
+    return ui.long.build(text, { key: `${item.id || item.i}:text`, draw: (part) => textParts(part, item, new Set()), markdown: false, root: ui.root });
+  }
+
   function user(item) {
-    const text = viewText(messageImages.splitImageMentions(messageText(item, 'text')).text);
-    const used = new Set();
-    const parts = textParts(text, item, used);
+    const text = viewText(messageImages.splitImageMentions(item.text).text);
+    const used = placedImages(text, item.images || 0);
+    const parts = promptParts(text, item);
     const shown = text.trim() !== '';
     const loose = [...Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false)), ...fileChips(item.files || [])];
     // A short message with no chip is one element, the bubble that holds its text (it can never reach the collapse line count, even at 320 px);
@@ -168,7 +188,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
       shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
-    return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble, fullMessageButton(item));
+    return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble);
   }
 
   function actions(item) {
@@ -182,8 +202,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
 
   function reply(item) {
     const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
-    markup(body, renderMarkdown(messageText(item, 'md')));
-    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, fullMessageButton(item), item.last ? actions(item) : undefined);
+    markdownInto(body, item.md, `${item.id || item.i}:md`);
+    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, item.last ? actions(item) : undefined);
   }
 
   /** The file part of a row: the name as a button that opens the file, the lines read, and the full path (LC-205). */
@@ -373,18 +393,15 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    * button that opens it in an editor tab and the outcome of the review once there is one.
    */
   function plan(item, r, index) {
-    const full = ui.full.has(`${item.i}:${index}:plan`);
-    const text = full ? ui.full.get(`${item.i}:${index}:plan`) : r.body.md;
     const body = h('div', { class: 'md plan-text' });
-    markup(body, renderMarkdown(text));
+    markdownInto(body, r.body.md, `${item.i}:${index}:plan`);
     const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
     return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
       h('div', { class: 'plan-head' },
         h('span', { class: 'plan-title', text: t('tool.plan.title') }),
         h('span', { class: 'plan-outcome', text: outcome }),
         h('button', { type: 'button', class: 'icon-button plan-open', 'data-act': 'plan', 'data-row': String(index), 'aria-label': t('tool.plan.open'), title: t('tool.plan.open') }, icon('go-to-file'))),
-      body,
-      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+      body);
   }
 
   function group(item) {
@@ -492,7 +509,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
       waveSpan('rule'));
     const wrap = h('div', { class: 'tx-item compact' }, head);
-    if (open && item.summary) markup(wrap.appendChild(h('div', { class: 'block md summary' })), renderMarkdown(item.summary));
+    if (open && item.summary) markdownInto(wrap.appendChild(h('div', { class: 'block md summary' })), item.summary, `${item.i}:summary`);
     return wrap;
   }
 

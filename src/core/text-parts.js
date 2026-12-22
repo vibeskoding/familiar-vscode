@@ -1,0 +1,112 @@
+'use strict';
+// Cuts a long message into parts that are drawn one at a time (webview/long-text.js), so a message of any length is shown whole without a long
+// task. A part ends at a blank line before a new block when there is one, else at a line end past twice the target; a fenced block is never cut
+// (a huge one is chunked by the code renderer), and a single line past twice the target is cut at a space. The parts joined are the source; in
+// Markdown a forced cut inside a table repeats its header, and a part gets the one-line link and footnote definitions it names, both only in what
+// is drawn. Pure; O(length) time and memory.
+
+/** Characters a part aims for. */
+const PART_CHARS = 6000;
+/** A message longer than this is drawn in parts. */
+const LONG_CHARS = 40000;
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const BLOCK_CONTINUES = /^(?:\s|[-*+>|]|\d{1,9}[.)]\s)/;
+const TABLE_RULE = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+const DEFINITION = /^ {0,3}\[([^\]\n]{1,200})\]:[ \t]*\S/;
+const LABEL = /\[([^\]\n]{1,200})\]/g;
+
+/** `line` in pieces of at most `max` characters, cut after a space where there is one. O(length). */
+function cutLine(line, max) {
+  const out = [];
+  let at = 0;
+  while (line.length - at > max) {
+    const space = line.lastIndexOf(' ', at + max - 1);
+    const end = space > at + max / 2 ? space + 1 : at + max;
+    out.push(line.slice(at, end));
+    at = end;
+  }
+  out.push(line.slice(at));
+  return out;
+}
+
+/** The lines of `source`, each with its newline; a line longer than `max` outside a fence comes in pieces. O(length). */
+const linesOf = (source) => source.split(/(?<=\n)/);
+
+/**
+ * The parts of `source` as `{ source, draw }`: `source` is the slice of the text, `draw` what is rendered (the same, plus a repeated table header
+ * or the definitions it names when `markdown`).
+ */
+function splitText(source, { markdown = true, target = PART_CHARS } = {}) {
+  const parts = [];
+  const definitions = new Map();
+  let held = [];
+  let size = 0;
+  let fence;
+  let header = '';
+  let previous = '';
+  let prefix = '';
+
+  const flush = () => {
+    if (!held.length) return;
+    const text = held.join('');
+    parts.push({ source: text, prefix });
+    held = [];
+    size = 0;
+    prefix = '';
+  };
+  const take = (line) => {
+    held.push(line);
+    size += line.length;
+  };
+
+  for (const whole of linesOf(source)) {
+    const mark = markdown ? FENCE.exec(whole) : null;
+    if (fence) {
+      take(whole);
+      if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && whole.trim() === mark[1]) fence = undefined;
+      previous = whole;
+      continue;
+    }
+    if (mark) {
+      if (size >= target) flush();
+      fence = mark[1];
+      header = '';
+      take(whole);
+      previous = whole;
+      continue;
+    }
+    for (const line of whole.length > 2 * target ? cutLine(whole, target) : [whole]) {
+      const blank = previous.trim() === '' && previous !== '';
+      if (size >= target && blank && !(markdown && BLOCK_CONTINUES.test(line))) flush();
+      else if (size >= 2 * target) {
+        flush();
+        if (header && line.includes('|')) prefix = header;
+      }
+      if (markdown) {
+        if (!line.includes('|')) header = '';
+        else if (!header && TABLE_RULE.test(line) && previous.includes('|')) header = previous + line;
+        const definition = DEFINITION.exec(line);
+        if (definition) definitions.set(definition[1].toLowerCase(), line.endsWith('\n') ? line : `${line}\n`);
+      }
+      take(line);
+      previous = line;
+    }
+  }
+  flush();
+  return parts.map((part) => ({ source: part.source, draw: part.prefix + part.source + definitionsFor(part.source, definitions) }));
+}
+
+/** The definition lines `text` names and does not hold, as a block to append. O(length of the text + definitions found). */
+function definitionsFor(text, definitions) {
+  if (!definitions.size) return '';
+  const wanted = new Set();
+  for (const match of text.matchAll(LABEL)) {
+    const name = match[1].toLowerCase();
+    const line = definitions.get(name);
+    if (line && !text.includes(line.trimEnd())) wanted.add(line);
+  }
+  return wanted.size ? `\n\n${[...wanted].join('')}` : '';
+}
+
+module.exports = { splitText, PART_CHARS, LONG_CHARS };

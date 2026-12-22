@@ -295,6 +295,27 @@ function codePathOf(text) {
   return hit ? { start: 0, end: t.length, ...hit } : undefined;
 }
 
+/** True for the file part of a Markdown link: any local name, but no scheme, host, network or device form, or pattern. O(length). */
+function linkPlausible(base) {
+  if (!base || isNetworkPath(base) || isGlob(base) || /^~[\\/]{2}/.test(base)) return false;
+  const colon = base.indexOf(':');
+  return colon < 0 || (colon === 1 && hasDrive(base));
+}
+
+/**
+ * The local path of a Markdown link target `href` (`[x](docs/a%20b.md#L3)`), as `judge` gives it, or undefined: an address, an anchor or a share is
+ * not one. The host still checks that the file exists before the panel links it. O(length).
+ */
+function linkPathOf(href) {
+  let text = String(href);
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // A stray `%` is part of the name.
+  }
+  return judge(text, linkPlausible);
+}
+
 /**
  * How the panel shows `written` (a path as the text wrote it): relative to `cwd` when it lies inside it, `~/…` when it lies under `home` but
  * outside the project, else exactly as written. A relative path is never changed. Pure; O(length).
@@ -327,4 +348,4 @@ function absoluteOf(written, { cwd, home } = {}) {
   return root ? `${root}${sep}${rest.join(sep)}` : `/${rest.join('/')}`;
 }
 
-module.exports = { scanPaths, pathOf, codePathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };
+module.exports = { scanPaths, pathOf, codePathOf, linkPathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };

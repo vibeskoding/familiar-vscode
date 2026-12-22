@@ -2599,3 +2599,20 @@ body:not(.link-mod) .file-link:hover {
 .compacting-row {
   padding-block: var(--familiar-tx-system-pad);
 }
+
+/* A huge code block is laid out chunk by chunk, near the view only; a chunk is as wide as its longest line. */
+.code-chunk {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  content-visibility: auto;
+}
+
+figure.code.wrap .code-chunk {
+  width: auto;
+}
+
+/* A collapsed long prompt shows the start of its first part only. */
+.bubble.clampable:not(.expanded) .long-part ~ .long-part {
+  display: none;
+}

@@ -29,6 +29,8 @@ const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
+const { createLongText } = require('./long-text');
+const { watchDialogCode } = require('./dialog-code');
 const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
@@ -148,7 +150,19 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const markdown = createMarkdown(t, { files });
   const renderMarkdown = (source) => markdown(source);
 
+  /** A part of a long message drawn after the message is on the page gets what the whole item got: formats, digest cards, quotes. */
+  function enhancePart(part) {
+    const node = part.closest('.tx-item');
+    const item = node && list.itemAt(Number(node.dataset.i));
+    if (!item) return;
+    if (item.k === 'assistant' && digestCards) for (const figure of part.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
+    formats.enhance(part, { ...item, id: `${item.id || item.i}#${part.dataset.partN}` });
+    fitQuotes(part);
+  }
+
   function build() {
+    ui.root = el.scroller;
+    ui.long = createLongText({ onFill: enhancePart });
     colourer = createColourer({ assets, nonce, done: (piece, code) => { if (code.closest('figure.code')) linkCode(piece, files); } });
     formats = createRendererPage({
       t, post, assets, nonce,
@@ -296,7 +310,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    const text = item.text.replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
+    const text = item.text.slice(0, PINNED_CHARS * 4).replace(/\s+/g, ' ').slice(0, PINNED_CHARS);
     const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
       h('span', { class: 'pinned-text', 'aria-hidden': 'true' }, flatQuoteNodes(item.text.slice(0, PINNED_CHARS))));
     bar.addEventListener('click', () => {
@@ -997,7 +1011,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
     plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     'view-image': (target) => post('transcript.view', { epoch, item: itemOf(target), n: Number(target.dataset.n) }),
-    'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
     'more-rows': (target) => {
       const index = itemOf(target);
       const item = list.itemAt(index);
@@ -1032,10 +1045,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'table-copy': (target) => {
       post('transcript.clip', { text: target.closest('.table').dataset.md });
-      const label = target.querySelector('span');
-      const before = label.textContent;
-      label.textContent = t('trn.copied');
-      setTimeout(() => { label.textContent = before; }, COPIED_MS);
+      flash(target, 'trn.copied');
     },
     'table-more': (target) => {
       const open = target.getAttribute('aria-expanded') !== 'true';
@@ -1146,6 +1156,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   fitCodeSize();
   const unwatchTables = watchTables(document.body);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
+  // The dialogs (Agents, Decisions) draw the same Markdown outside the list.
+  const dialogCode = watchDialogCode({
+    scroller: el.scroller, colour: (code, word) => colourer.colour(code, word), actions,
+    openLink: (link) => {
+      const url = safeUrl(link.dataset.url);
+      if (url) post('transcript.link', { url });
+    },
+  });
+
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
     formats.themeChanged();
@@ -1165,6 +1184,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     agentSub.dispose();
     formats.dispose();
     colourer.clear();
+    ui.long.clear();
+    dialogCode.dispose();
   });
 
   window.familiarTranscript = Object.freeze({ setFocus, setOwnCompactions, setCompacting, setContextLimit: (n) => { ui.contextLimit = Number.isFinite(n) && n > 0 ? n : undefined; }, setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });

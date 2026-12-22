@@ -11,7 +11,8 @@ const COUNT = { int: [0, 2147483647] };
 const MAX_ROWS = 100000;
 const MAX_CALLS = 1000;
 const MAX_SUB_ITEMS = 2000;
-const MAX_TEXT = 200000;
+/** The host-to-page ceiling of one string: a prompt or a report is sent whole. */
+const MAX_TEXT = 67108864;
 /** The most bytes of one command output the host reads and sends (a sanity bound against a runaway file; the file stays whole on disk). */
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 const STATE = { enum: ['running', 'done', 'failed', 'stopped', 'unknown', 'working', 'idle', 'input'] };

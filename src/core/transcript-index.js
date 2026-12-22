@@ -548,7 +548,7 @@ class TranscriptIndex {
       if (e.kind === E.USER) {
         finalSeen = false;
         newest = false;
-      } else if (e.kind === E.ASSISTANT) {
+      } else if (e.kind === E.ASSISTANT || e.kind === E.LARGE) {
         e.last = finalSeen ? 0 : (newest ? 2 : 1);
         finalSeen = true;
       }

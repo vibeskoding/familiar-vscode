@@ -121,7 +121,7 @@ function createFileLinks({ post, t, root, hint }) {
       askedAt.clear();
       for (const el of drawn()) {
         // Code blocks (no `data-orig`) and mentions show the text as written.
-        if (el.dataset.orig !== undefined && !el.classList.contains('mention')) el.textContent = label(infoOf(el));
+        if (el.dataset.orig !== undefined && el.dataset.label === undefined && !el.classList.contains('mention')) el.textContent = label(infoOf(el));
         paint(el);
         want(el.dataset.path);
       }
@@ -137,6 +137,12 @@ function createFileLinks({ post, t, root, hint }) {
       const info = { path: hit.path, suffix: hit.suffix, line: hit.line, col: hit.col };
       const tag = chip ? 'code' : 'span';
       return `<${tag} class="${chip ? 'inline ' : ''}fpath"${attrHtml(attrs(info, orig))}>${esc(label(info))}</${tag}>`;
+    },
+
+    /** The candidate around the label `inner` (rendered HTML) of a Markdown link to a file: the label stays as written. */
+    wrap(hit, inner) {
+      const info = { path: hit.path, suffix: hit.suffix, line: hit.line, col: hit.col };
+      return `<span class="fpath"${attrHtml({ ...attrs(info, undefined), 'data-label': '' })}>${inner}</span>`;
     },
 
     /** `text` as strings and candidate spans (DOM nodes): for the parts of the page that build nodes, not Markdown. */

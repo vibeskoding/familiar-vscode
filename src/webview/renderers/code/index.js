@@ -6,6 +6,23 @@ const { pathOf } = require('../../../core/path-scan');
 
 /** Lines a code block shows before "Show more" (the stylesheet's `--familiar-tx-code-collapse-lines` holds the same number). */
 const CODE_LINES = 20;
+/** A block longer than this is laid out in chunks of lines, so that only those near the view cost a layout (`.code-chunk` in transcript.css). */
+const HUGE_CHARS = 40000;
+const CHUNK_CHARS = 4000;
+const LINE_PX = 20;
+
+/** `text` cut at line ends into pieces of about CHUNK_CHARS (a longer line is its own piece). O(length). */
+function chunks(text) {
+  const out = [];
+  let from = 0;
+  while (from < text.length) {
+    const line = text.indexOf('\n', from + CHUNK_CHARS);
+    const end = line < 0 ? text.length : line + 1;
+    out.push(text.slice(from, end));
+    from = end;
+  }
+  return out;
+}
 
 /**
  * The HTML of the code box. `file`: the file name the fence gave, a path link when `files` (file-links.js) is there. `digest`: the block may
@@ -19,8 +36,9 @@ function codeBox({ text, lang, file, files, digest, t, escapeHtml }) {
   const actions = button('code-copy', 'data-act="code-copy"', 'code.copy', svg('copy')) + button('code-wrap', 'data-code="wrap" aria-pressed="false"', 'code.wrap', svg('wrap'))
     + button('code-open', 'data-code="open"', 'code.open', svg('go-to-file'));
   const more = long ? `<button type="button" class="link-button code-more" data-code="more" aria-expanded="false">${escapeHtml(t('code.more'))}</button>` : '';
+  const body = text.length > HUGE_CHARS ? chunks(text).map((part) => `<span class="code-chunk">${escapeHtml(part)}</span>`).join('') : escapeHtml(text);
   return `<figure class="code"${lang ? ` data-lang="${escapeHtml(lang)}"` : ''}${digest ? ' data-digest="1"' : ''}${long ? ' data-long="1"' : ''}><figcaption class="code-head">${label}`
-    + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre>${more}</figure>\n`;
+    + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${body}</code></pre>${more}</figure>\n`;
 }
 
 module.exports = {
@@ -34,7 +52,13 @@ module.exports = {
       for (const figure of node.querySelectorAll('figure.code')) {
         if (restoreCode) restoreCode(figure, `${item.id || item.i}:${block++}`);
         const code = figure.querySelector('code');
-        if (code) colour(code, figure.dataset.lang);
+        if (!code) continue;
+        const pieces = code.querySelectorAll(':scope > .code-chunk');
+        if (!pieces.length) colour(code, figure.dataset.lang);
+        for (const piece of pieces) {
+          piece.style.containIntrinsicBlockSize = `auto ${piece.textContent.split('\n').length * LINE_PX}px`;
+          colour(piece, figure.dataset.lang);
+        }
       }
     },
   }),

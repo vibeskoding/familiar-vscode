@@ -8,6 +8,7 @@ const SIZES = Object.freeze({
   'cmp-pad-x': '12px',
   'cmp-text-top': '10px',
   'cmp-line': '21px',
+  'cmp-code-line': '16px',
   'cmp-footer-height': '26px',
   'cmp-footer-gap': '8px',
   'cmp-footer-pad': '5px',

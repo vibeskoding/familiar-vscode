@@ -15,6 +15,7 @@ const ROWS = Object.freeze({
   context: [
     { id: 'attach', icon: 'attach', label: 'menu.attach', action: { local: 'attach' } },
     { id: 'mention', icon: 'mention', label: 'menu.mention', action: { local: 'mention' } },
+    { id: 'shell', icon: 'terminal', label: 'menu.shell', hint: 'menu.shell.hint', action: { local: 'shell' } },
   ],
   session: [
     { id: 'rewind', icon: 'discard', label: 'menu.rewind', hint: 'menu.rewind.hint', action: { command: 'rewind' } },

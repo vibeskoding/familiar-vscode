@@ -8,7 +8,8 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const probes = require('../core/input-probe');
-const { requireTrust } = require('./cli');
+const panelTrust = require('../core/panel-trust');
+const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
@@ -33,11 +34,12 @@ class PanelInput {
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
    * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner` and `openTerminal` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), onDelivery, onStep, runner = host.run, openTerminal }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
     this.configDir = configDir;
+    this.folders = folders;
     this.available = true;
     this.registry = new CommandRegistry(claudePath, { runner });
     this.closed = new WeakSet();
@@ -83,22 +85,31 @@ class PanelInput {
     }
   }
 
-  /** The commands of the session's folder, read without a model turn; undefined when they cannot be read. */
+  /**
+   * The commands of the session's folder, read without a model turn; undefined when they cannot be read. The probe runs the CLI in that folder
+   * (its hooks and MCP servers start), so it runs only in a trusted window and for a folder that passes the same rule as the diff count
+   * (E2, panel-trust); otherwise nothing is spawned and the static lists stand in.
+   */
   async commands(sessionId) {
     const row = await this.agentRow(sessionId, { maxAgeMs: FOOTER_MAX_AGE_MS });
     if (!row) return undefined;
+    const trust = panelTrust.folderTrust(row.cwd, { workspaceTrusted: isTrusted(), folders: this.folders() });
+    if (!isTrusted() || trust !== panelTrust.TRUSTED) return undefined;
     return this.registry.commands(row.cwd).catch(() => undefined);
   }
 
-  /** `check` against the session's own list; a list that cannot be read refuses every command (it is never guessed). */
+  /** `check` against the session's own list; without a list (not trusted, or the run failed) only the static text and dialog commands pass. */
   async checkText(sessionId, text) {
-    if (!text.startsWith('/')) return { ok: true };
+    if (!text.trim().startsWith('/')) return { ok: true };
     const list = await this.commands(sessionId);
-    return check(text, list && list.names);
+    return check(text, list && list.names, list && list.terminal);
   }
 
-  send(sessionId, text, options) {
-    return this.channel.send(sessionId, text, options);
+  async send(sessionId, text, options) {
+    const result = await this.channel.send(sessionId, text, options);
+    // These commands change the list of commands: read it again next time.
+    if (/^\s*\/(reload-skills|reload-plugins|add-dir)\b/.test(text)) this.registry.byFolder.clear();
+    return result;
   }
 
   stop(sessionId) {

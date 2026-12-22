@@ -447,24 +447,19 @@ test('Shift+Tab takes the one next step, with no confirmation when none is neede
   assert.equal(t.posted('composer.mode').length, 0);
 });
 
-test('a step that leaves Plan or lands on Bypass asks first and names the effect; only the confirm button posts, with confirmed', () => {
+test('the page never asks for a confirmation and never sends one: a step posts only the mode (the extension asks the user, every time)', () => {
   const t = load();
   live(t, { mode: 'plan', modeNext: 'auto', modeNeedsConfirm: true });
   t.key('Tab', { shiftKey: true });
-  assert.equal(t.posted('composer.mode').length, 0);
-  assert.match(t.el('pop').textContent, /next mode may be Bypass, which runs every tool without asking/);
-  const go = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
-  assert.equal(go.textContent, 'Switch to Auto');
-  go.emit('click');
-  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'auto', confirmed: true, type: 'composer.mode' }]);
+  assert.deepEqual(t.posted('composer.mode'), [{ mode: 'auto', type: 'composer.mode' }]);
+  assert.equal(t.el('pop').hidden, true, 'no question in the page');
   t.host(SESSION({ mode: 'acceptEdits', modeNext: 'bypassPermissions', modeNeedsConfirm: true, modes: ['default', 'acceptEdits', 'bypassPermissions', 'auto'] }));
   t.el('mode').emit('click');
   const bypass = t.el('pop').querySelectorAll('[role="option"]').find((r) => r.children[1].textContent === 'Bypass');
   assert.equal(bypass.dataset.tone, 'danger');
   bypass.emit('click');
-  assert.match(t.el('pop').textContent, /Runs every tool without asking\. No approval cards appear\./);
-  t.key('Escape');
-  assert.equal(t.posted('composer.mode').length, 1, 'closing the question posts nothing');
+  assert.deepEqual(t.posted('composer.mode').at(-1), { mode: 'bypassPermissions', type: 'composer.mode' });
+  assert.ok(t.posted('composer.mode').every((m) => !('confirmed' in m)));
 });
 
 test('after a Shift+Tab the footer says the mode is unknown, every row says to send a message, and the border is neutral', () => {
@@ -680,4 +675,160 @@ test('a click outside the popover closes it, a click inside does not; the add bu
 test('the script does nothing and throws nothing when the shared page object is missing', () => {
   const context = vm.createContext({ window: {}, document: {} });
   assert.doesNotThrow(() => vm.runInContext(SOURCE, context));
+});
+
+// ---------- shell mode: a leading ! ----------
+
+test('a text that starts with ! is the Shell state: a glyph and label, the monospace look, the idle note; Backspace and Esc leave it', () => {
+  const t = load();
+  live(t);
+  assert.deepEqual([t.el('shell').hidden, t.el('box').dataset.shell], [true, 'false']);
+  t.type('!');
+  assert.deepEqual([t.el('shell').hidden, t.el('box').dataset.shell, t.el('shell-note').textContent], [false, 'true', 'Runs as a shell command, without the agent']);
+  t.type('!ls -la');
+  assert.equal(t.el('box').dataset.shell, 'true');
+  assert.equal(t.key('Escape').defaultPrevented, true);
+  assert.deepEqual([t.el('text').value, t.el('box').dataset.shell], ['ls -la', 'false'], 'Esc leaves Shell state and keeps the text');
+  t.type('!');
+  t.type('');
+  assert.equal(t.el('box').dataset.shell, 'false', 'Backspace on a lone ! leaves it');
+  t.type('echo !not shell');
+  assert.equal(t.el('box').dataset.shell, 'false', 'only a leading ! counts');
+  t.type('  !pwd');
+  assert.equal(t.el('box').dataset.shell, 'true', 'the CLI sees the trimmed text');
+});
+
+test('Shell state while the agent works says the command runs when the turn ends; Esc then stops the turn, not the Shell state', () => {
+  const t = load();
+  live(t, { working: true });
+  t.type('!make test');
+  assert.equal(t.el('shell-note').textContent, 'Runs when the turn ends');
+  t.key('Escape');
+  assert.equal(t.posted('composer.stop').length, 1);
+  assert.equal(t.el('text').value, '!make test');
+});
+
+test('Send posts a shell command as one message with its bubble like any other; Queue says Queued while working', () => {
+  const t = load();
+  live(t);
+  t.type('! echo famspike');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send')[0].text, '! echo famspike');
+  assert.equal(t.transcriptCalls[0][1], 'sending');
+  const w = load();
+  live(w, { working: true });
+  w.type('!ls');
+  w.el('queue').emit('click');
+  assert.equal(w.transcriptCalls[0][1], 'queued');
+});
+
+test('the Shell command menu row puts the box in Shell state only when the user chooses it, and nothing sends it', () => {
+  const t = load();
+  live(t);
+  t.host({ ...MENU(), sections: [{ id: 'context', label: 'Context', rows: [{ id: 'shell', icon: 'terminal', label: 'Shell command', hint: 'Runs without the agent', value: '', state: 'enabled', local: 'shell' }] }] });
+  t.el('cmds').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.deepEqual([t.el('text').value, t.el('box').dataset.shell], ['!', 'true']);
+  assert.equal(t.posted('composer.send').length, 0);
+  t.type('hello');
+  t.el('cmds').emit('click');
+  t.el('pop').querySelectorAll('[role="option"]')[0].emit('click');
+  assert.equal(t.el('text').value, '!hello', 'existing text is kept and becomes the command; the user still presses Send');
+  assert.equal(t.posted('composer.send').length, 0);
+});
+
+test('nothing the page does by itself can start a text with !: a quote, a mention, a slash command and a restored draft that the user did not type', () => {
+  const t = load();
+  live(t);
+  t.window.familiarComposer.insertQuote('!rm -rf build');
+  assert.equal(t.el('text').value, '> !rm -rf build\n\n');
+  assert.equal(t.el('box').dataset.shell, 'false');
+  t.type('');
+  t.window.familiarComposer.insertQuote('line one\n!second line');
+  assert.ok(!t.el('text').value.trimStart().startsWith('!'));
+  assert.equal(t.el('box').dataset.shell, 'false');
+  t.window.familiarComposer.insertQuote('');
+  assert.ok(!t.el('text').value.trimStart().startsWith('!'));
+  assert.equal(t.posted('composer.send').length, 0, 'a quote never sends');
+  t.type('see ');
+  t.host({ v: V, type: 'composer.mentions', seq: 1, items: [{ path: '!weird', dir: false }] });
+  t.type('@we', 3);
+  const seq = t.posted('composer.mention').at(-1).seq;
+  t.host({ v: V, type: 'composer.mentions', seq, items: [{ path: '!weird.js', dir: false }] });
+  t.key('Enter');
+  assert.equal(t.el('text').value, '@!weird.js ');
+  assert.equal(t.el('box').dataset.shell, 'false');
+});
+
+test('pasting a multi-line block that starts with ! warns in one line that it will run as a shell command; a single line, or any other text, does not', () => {
+  const t = load();
+  const paste = (text) => t.el('text').emit('paste', { clipboardData: { files: [], getData: () => text }, preventDefault() {} });
+  paste('!echo one\necho two');
+  assert.equal(t.el('notice').textContent, 'This text starts with ! and will run as a shell command');
+  assert.equal(t.el('notice').dataset.tone, 'error');
+  const u = load();
+  const quiet = (text) => u.el('text').emit('paste', { clipboardData: { files: [], getData: () => text }, preventDefault() {} });
+  quiet('!echo one');
+  quiet('echo one\n!echo two');
+  quiet('no bang\nat all');
+  assert.equal(u.el('notice').textContent, '');
+  const w = load();
+  w.el('text').emit('paste', { clipboardData: { files: [] }, preventDefault() {} });
+  assert.equal(w.el('notice').textContent, '');
+});
+
+// ---------- refused, pending and unsent messages ----------
+
+test('a refused message: the bubble is removed and the text comes back to the box in front of what is there; no Not sent and no Retry', () => {
+  const t = load();
+  const removed = [];
+  t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
+  live(t);
+  t.type('looks fine');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  t.type('already typing');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.deepEqual(removed, [clientId]);
+  assert.equal(t.el('text').value, 'looks fine\nalready typing');
+  t.host({ v: V, type: 'input.refused', clientId, reason: 'waiting' });
+  assert.equal(t.el('text').value, 'looks fine\nalready typing', 'a second message for the same id does nothing');
+  assert.ok(!t.transcriptCalls.some((c) => c[1] === 'failed'));
+});
+
+test('the host replays the messages that are not Sent after a rebuild; unsent text of the saved draft that the host no longer knows goes back into the box', () => {
+  const t = load({ stored: { composer: { text: 'draft', caret: 5, attachments: [], unsent: [{ clientId: 'gone', text: 'lost message' }, { clientId: 'known', text: 'known message' }] } } });
+  live(t);
+  t.host({ v: V, type: 'input.pending', items: [{ clientId: 'known', state: 'failed', text: 'known message' }, { clientId: 'q', state: 'queued', text: 'queued one' }, 'junk', { clientId: 5 }] });
+  assert.deepEqual(t.transcriptCalls.map((c) => [c[0], c[1], c[2]]), [['known', 'failed', 'known message'], ['q', 'queued', 'queued one']]);
+  assert.equal(t.el('text').value, 'lost message\ndraft', 'what the host does not know is not lost');
+  assert.deepEqual(t.state().composer.unsent, [{ clientId: 'known', text: 'known message' }]);
+  t.host({ v: V, type: 'input.delivery', clientId: 'known', state: 'sent' });
+  assert.deepEqual(t.state().composer.unsent, []);
+});
+
+test('a message that fails is kept in the saved draft (at most five) until it is Sent, so a reload does not lose it', () => {
+  const t = load();
+  live(t);
+  for (let i = 0; i < 7; i += 1) {
+    t.type(`m${i}`);
+    t.key('Enter');
+    t.host({ v: V, type: 'input.delivery', clientId: t.posted('composer.send').at(-1).clientId, state: 'failed' });
+  }
+  assert.equal(t.state().composer.unsent.length, 5);
+  assert.equal(t.state().composer.unsent.at(-1).text, 'm6');
+});
+
+// ---------- hidden characters ----------
+
+test('hidden characters (bidi, zero width) stay in the text and the box says it holds them; plain text says nothing', () => {
+  const t = load();
+  live(t);
+  t.type('invoice\u202Efdp.exe');
+  assert.deepEqual([t.el('size').hidden, t.el('size').textContent], [false, 'Hidden characters in this text: U+202E']);
+  assert.equal(t.el('text').value, 'invoice\u202Efdp.exe');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send')[0].text, 'invoice\u202Efdp.exe', 'sent as typed: the host decides, the user was told');
+  t.type('plain');
+  assert.equal(t.el('size').hidden, true);
 });

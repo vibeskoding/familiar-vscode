@@ -9,7 +9,7 @@
   if (!shared || !logic) return;
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
-  const el = Object.fromEntries(['box', 'chips', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
+  const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
     'clock', 'clock-text', 'mode', 'mode-name', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
@@ -72,8 +72,11 @@
 
   // ---------- the draft (D-1) ----------
 
+  /** Messages that were not sent, kept in the saved draft so that they come back into the box (D-1): `{ clientId, text }`. */
+  let unsent = [];
+
   function saveDraft() {
-    remember({ composer: { text: el.text.value, caret: el.text.selectionStart, attachments: chips } });
+    remember({ composer: { text: el.text.value, caret: el.text.selectionStart, attachments: chips, unsent } });
   }
 
   function restoreDraft(stored) {
@@ -81,6 +84,7 @@
     el.text.value = stored.text;
     chips = Array.isArray(stored.attachments) ? stored.attachments.filter((c) => isObject(c) && typeof c.id === 'string') : [];
     if (Number.isInteger(stored.caret)) el.text.setSelectionRange(stored.caret, stored.caret);
+    unsent = Array.isArray(stored.unsent) ? stored.unsent.filter((u) => isObject(u) && typeof u.clientId === 'string' && typeof u.text === 'string') : [];
   }
 
   // ---------- rendering the box and the footer ----------
@@ -111,6 +115,12 @@
     el.size.dataset.over = String(size.over);
     const limit = number(logic.MAX_MESSAGE_BYTES);
     el.size.textContent = size.over ? t('cmp.size.over', { bytes: number(size.bytes), limit }) : t('cmp.size.counter', { bytes: number(size.bytes), limit });
+    // Bidi controls and zero-width characters are kept in the message, so the box says that it holds them.
+    const hidden = logic.hiddenChars(el.text.value);
+    if (!size.counter && hidden.length) {
+      el.size.hidden = false;
+      el.size.textContent = t('cmp.hidden', { list: hidden.join(', ') });
+    }
     return size;
   }
 
@@ -161,6 +171,16 @@
     el.cmds.dataset.dot = String(session.drift);
   }
 
+  /** A text that starts with ! runs as a shell command (the CLI's shell mode): the box says so, in monospace, and says when it runs. */
+  const isShell = () => el.text.value.trimStart().startsWith('!');
+
+  function renderShell() {
+    const shell = isShell();
+    el.box.dataset.shell = String(shell);
+    el.shell.hidden = !shell;
+    el['shell-note'].textContent = session.working ? t('cmp.shell.queued') : t('cmp.shell.idle');
+  }
+
   function renderBorder() {
     el.box.dataset.border = logic.borderOf(session.mode, focused);
     el.box.dataset.working = String(session.working);
@@ -189,6 +209,7 @@
     renderRing();
     renderFooterFacts();
     renderBorder();
+    renderShell();
     autosize();
     layoutFooter();
   }
@@ -288,6 +309,13 @@
   function runRow(r, text) {
     if (r.local === 'attach') post('composer.attach');
     else if (r.local === 'mention') insertAtCaret('@');
+    else if (r.local === 'shell') {
+      // Only a click of the user puts the box in Shell state; nothing sends it.
+      if (!isShell()) el.text.value = `!${el.text.value}`;
+      closePop(true);
+      onInput();
+      return;
+    }
     else if (r.local === 'slash') {
       el.text.value = '/';
       onInput();
@@ -349,22 +377,11 @@
     setActive(Math.max(0, session.modes.indexOf(session.mode)));
   }
 
-  /** One step to the next mode; a step that lands on Bypass or leaves Plan asks first and names what it may do (the host asks again nothing: it takes `confirmed`). */
+  /** One step to the next mode. The extension asks the user to confirm every step; the page sends no confirmation. */
   function stepMode(mode) {
-    if (!session.modeNeedsConfirm) {
-      post('composer.mode', { mode });
-      closePop(true);
-      return;
-    }
-    openPop('mode', true);
-    const text = mode === 'bypassPermissions' ? t('mode.bypassPermissions.hint') : t('cmp.mode.confirm.text');
-    const go = h('button', { cls: 'cmp-pop-button', text: t('cmp.mode.confirm', { mode: t(`mode.${mode}`) }), attrs: { type: 'button' } });
-    go.addEventListener('click', () => {
-      post('composer.mode', { mode, confirmed: true });
-      closePop(true);
-    });
-    el.pop.replaceChildren(h('p', { cls: 'cmp-note-row', text }), go);
-    go.focus();
+    // The host asks the user, every time; the page only names the step.
+    post('composer.mode', { mode });
+    closePop(true);
   }
 
   function openModelMenu() {
@@ -533,6 +550,11 @@
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       send();
+    } else if (event.key === 'Escape' && !session.working && isShell()) {
+      // Esc leaves Shell state, as in the CLI; the command text stays.
+      event.preventDefault();
+      el.text.value = el.text.value.replace(/^(\s*)!/, '$1');
+      onInput();
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
       post('composer.stop');
@@ -545,6 +567,8 @@
 
   /** Pasting a picture attaches it (FC-CMP-01): read as base64, size capped here and checked again by the host. */
   function onPaste(event) {
+    const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
+    if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
     const file = [...((event.clipboardData && event.clipboardData.files) || [])].find((f) => f.type.startsWith('image/'));
     if (!file) return;
     event.preventDefault();
@@ -562,9 +586,19 @@
     return typeof msg.live === 'boolean' && typeof msg.working === 'boolean' && typeof msg.modePending === 'boolean' && isObject(msg.clock) && Array.isArray(msg.modes);
   }
 
+  /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
+  function showDelivery(clientId, state, text) {
+    if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
+    if (state === 'sent') {
+      pending.delete(clientId);
+      unsent = unsent.filter((u) => u.clientId !== clientId);
+    } else if (state === 'failed' && !unsent.some((u) => u.clientId === clientId)) unsent = [...unsent, { clientId, text }].slice(-5);
+    saveDraft();
+  }
+
   const handlers = {
     init(msg) {
-      remember({ composer: { text: el.text.value, caret: el.text.selectionStart, attachments: chips } });
+      saveDraft();
       if (isObject(msg.state) && !msg.state.sessionId) el.text.focus();
     },
     'composer.session': (msg) => {
@@ -598,8 +632,35 @@
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
-      if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(msg.clientId, msg.state, text);
-      if (msg.state === 'sent') pending.delete(msg.clientId);
+      showDelivery(msg.clientId, msg.state, text);
+    },
+    // The host's messages that are not Sent yet, after the page was rebuilt; a draft's unsent text that the host does not know goes back into the box.
+    'input.pending': (msg) => {
+      const items = Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.clientId === 'string' && typeof i.text === 'string') : [];
+      for (const item of items) {
+        pending.set(item.clientId, item.text);
+        showDelivery(item.clientId, item.state, item.text);
+      }
+      const known = new Set(items.map((i) => i.clientId));
+      const lost = unsent.filter((u) => !known.has(u.clientId));
+      if (lost.length) {
+        const back = lost.map((u) => u.text).join('\n');
+        el.text.value = el.text.value ? `${back}\n${el.text.value}` : back;
+        unsent = unsent.filter((u) => known.has(u.clientId));
+        renderAll();
+      }
+      saveDraft();
+    },
+    // Nothing was written (a refusal): the bubble goes and the text returns to the box.
+    'input.refused': (msg) => {
+      const text = pending.get(msg.clientId);
+      if (text === undefined) return;
+      pending.delete(msg.clientId);
+      unsent = unsent.filter((u) => u.clientId !== msg.clientId);
+      if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
+      el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
+      renderAll();
+      saveDraft();
     },
   };
 

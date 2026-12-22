@@ -73,6 +73,27 @@
   text-overflow: ellipsis;
 }
 
+.cmp-shell {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-shell-label {
+  color: var(--familiar-fg);
+  font-weight: 600;
+}
+
+/* Shell state: the text is a shell command, drawn in the editor's monospace font smaller than body text (LC-230, LC-231). */
+.cmp-box[data-shell="true"] .cmp-text {
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.85em;
+  line-height: var(--familiar-cmp-code-line);
+}
+
 .cmp-text {
   box-sizing: border-box;
   width: 100%;

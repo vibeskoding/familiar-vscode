@@ -36,8 +36,7 @@ test('inbound: text over twice the byte limit, too many or non-string attachment
   assert.equal(inbound('composer.send', { text: 'hi' }).ok, false);
   assert.equal(inbound('composer.mode', { mode: 'bypassPermissions' }).ok, true);
   assert.equal(inbound('composer.mode', { mode: 'yolo' }).ok, false);
-  assert.deepEqual(inbound('composer.mode', { mode: 'auto', confirmed: true, extra: 1 }).msg, { mode: 'auto', confirmed: true, v: 1, type: 'composer.mode' });
-  assert.equal(inbound('composer.mode', { mode: 'auto', confirmed: 'yes' }).ok, false);
+  assert.deepEqual(inbound('composer.mode', { mode: 'auto', confirmed: true, extra: 1 }).msg, { mode: 'auto', v: 1, type: 'composer.mode' }, 'a confirmation flag from the page is dropped: the host asks the user itself');
   assert.equal(inbound('composer.model', { model: 'gpt' }).ok, false);
   assert.equal(inbound('composer.effort', { effort: 'xhigh' }).ok, true);
   assert.equal(inbound('composer.pasteImage', { mime: 'image/svg+xml', data: 'AA==' }).ok, false);
@@ -67,7 +66,7 @@ test('outbound: session, menu, notice and delivery payloads validate; a bad payl
 
 test('the saved draft: text, caret and chips are kept; chips without the right shape and extra keys are dropped; the caret is clamped', () => {
   const draft = composer.parseDraft({ text: 'hello', caret: 99, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt', path: '/etc/x' }, { id: 'bad id', kind: 'file', name: 'x' }, { id: 'b', kind: 'dir', name: 'x' }, 'x', null], extra: 1 });
-  assert.deepEqual(draft, { text: 'hello', caret: 5, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt' }] });
+  assert.deepEqual(draft, { text: 'hello', caret: 5, attachments: [{ id: 'a1', kind: 'file', name: 'n.txt' }], unsent: [] });
   assert.equal(composer.parseDraft({ text: 'a', caret: -3, attachments: [] }).caret, 0);
   assert.equal(composer.parseDraft({ text: 'abc' }).caret, 3);
   for (const bad of [undefined, null, 'x', [], { text: 5 }, { text: 'x'.repeat(composer.MAX_SEND_CHARS + 1) }]) assert.equal(composer.parseDraft(bad), undefined);
@@ -76,7 +75,7 @@ test('the saved draft: text, caret and chips are kept; chips without the right s
 
 test('parseState keeps a valid draft and survives a bad one (the tab is restored without it)', () => {
   const base = { v: protocol.STATE_VERSION, sessionId: SID, title: 'Docs sweep', bookmarksOpen: false, scroll: null };
-  assert.deepEqual(protocol.parseState({ ...base, composer: { text: 'hi', caret: 1, attachments: [], junk: 1 } }).composer, { text: 'hi', caret: 1, attachments: [] });
+  assert.deepEqual(protocol.parseState({ ...base, composer: { text: 'hi', caret: 1, attachments: [], junk: 1 } }).composer, { text: 'hi', caret: 1, attachments: [], unsent: [] });
   const bad = protocol.parseState({ ...base, composer: { text: 5 } });
   assert.ok(bad && bad.composer === undefined);
   assert.equal(protocol.parseState(base).composer, undefined);
@@ -87,7 +86,8 @@ test('parseState keeps a valid draft and survives a bad one (the tab is restored
 test('the menu has the contract sections in order with 2, 8, 5, 10, 3, 1 (usage; sign-in is a note, DV-P3) and 3 rows', () => {
   const sections = menu.build({ facts: { live: true } });
   assert.deepEqual(sections.map((s) => s.id), ['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
-  assert.deepEqual(sections.map((s) => s.rows.length), [2, 8, 5, 10, 3, 2, 3]);
+  assert.deepEqual(sections.map((s) => s.rows.length), [3, 8, 5, 10, 3, 2, 3]);
+  assert.equal(sections[0].rows[2].id, 'shell', 'the Shell command row puts the box in Shell state');
   assert.deepEqual(sections.find((s) => s.id === 'session').rows.map((r) => r.id), ['rewind', 'bookmarks', 'export', 'clear', 'compact', 'agents', 'runs', 'btw']);
   assert.equal(sections.find((s) => s.id === 'account').rows[1].state, 'note');
 });
@@ -115,6 +115,20 @@ test('menu: Compact follows the composer rules (busy, ended), the runs row is of
   assert.equal(find(menu.build({ facts: { effort: 'high' } }), 'effort').label, 'Effort (high)');
   assert.ok(find(menu.build({ facts: { drift: true } }), 'drift'));
   assert.equal(find(menu.build({ facts: { drift: false } }), 'drift'), undefined);
+});
+
+test('the saved draft keeps up to five unsent messages for the box and drops malformed ones (D-1: nothing typed is lost)', () => {
+  const draft = composer.parseDraft({ text: '', unsent: [{ clientId: 'c1', text: 'a', extra: 1 }, { clientId: 5, text: 'x' }, { clientId: 'c2' }, null, ...Array.from({ length: 8 }, (_, i) => ({ clientId: `k${i}`, text: 'm' }))] });
+  assert.deepEqual(draft.unsent[0], { clientId: 'c1', text: 'a' });
+  assert.equal(draft.unsent.length, 2, 'five are read, the malformed ones among them are dropped');
+  assert.deepEqual(composer.parseDraft({ text: '', unsent: 'x' }).unsent, []);
+  assert.deepEqual(composer.parseDraft({ text: '' }).unsent, []);
+});
+
+test('outbound: the pending messages and a refusal validate; a state outside the four is refused', () => {
+  assert.equal(protocol.message('input.pending', { items: [{ clientId: 'c', state: 'queued', text: 'hi' }] }).items.length, 1);
+  assert.throws(() => protocol.message('input.pending', { items: [{ clientId: 'c', state: 'lost', text: 'hi' }] }), /does not fit/);
+  assert.equal(protocol.message('input.refused', { clientId: 'c', reason: 'waiting' }).reason, 'waiting');
 });
 
 test('menu.find: every row id resolves to one action; an unknown id or a prototype key resolves to nothing', () => {
@@ -196,6 +210,15 @@ test('sessionPayload: after a Shift+Tab the mode is unknown until a prompt writt
   assert.deepEqual([after.mode, after.modePending], ['acceptEdits', false]);
 });
 
+test('context limit: a session over 200,000 tokens is a large-window session; the ring never reads above 100 percent of a limit the data contradicts', () => {
+  assert.equal(sessionInfo.contextLimit('claude-opus', 450000), 1000000);
+  assert.equal(sessionInfo.contextLimit('claude-opus', 200000), 200000);
+  assert.equal(sessionInfo.contextLimit('claude-opus[1m]', 10), 1000000);
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID };
+  const big = { type: 'assistant', timestamp: '2026-12-22T10:00:00.000Z', message: { model: 'claude-opus', usage: { input_tokens: 10, cache_read_input_tokens: 449990 } } };
+  assert.deepEqual(sessionInfo.sessionPayload({ row, records: [big], nowMs: T0, extensionVersion: '' }).tokens, { used: 450000, limit: 1000000 });
+});
+
 test('version drift: a higher major or minor than the highest tested; a higher patch alone is not drift (MNU-A)', () => {
   assert.equal(cliversion.isDrift('2.6.0', ['2.5.1']), true);
   assert.equal(cliversion.isDrift('2.5.9', ['2.5.0', '2.4.9']), false);
@@ -246,6 +269,15 @@ test('attachments: bounded, host-owned paths, ids are random, an unknown id is s
   assert.equal(set.take([first.id]).length, 1);
   assert.equal(set.size, composer.MAX_ATTACHMENTS - 1);
   assert.equal(set.clear().length, composer.MAX_ATTACHMENTS - 1);
+});
+
+test('attachments: a path with a space or an @ is refused (another mention could start), and so is a mention of it', () => {
+  const set = new attachments.AttachmentSet();
+  for (const bad of ['/home/u/dl/invoice @/home/u/.ssh/id_ed25519 .pdf', '/home/u/my docs/x.txt', '/home/u/x @.env y.pdf', '/home/u/a@b.txt']) assert.deepEqual(set.add(bad), { error: 'name' }, bad);
+  assert.deepEqual(set.add('/tmp/tab\there.txt'), { error: 'bad' }, 'a control character is refused first');
+  assert.equal(set.size, 0);
+  assert.ok(set.add('/home/u/ok-file.txt').id);
+  assert.deepEqual(['src/a.js', 'my docs/a.js', 'x @.env', 'a\tb'].filter(mentions.isMentionable), ['src/a.js']);
 });
 
 test('attachments: kind by extension, image type by its first bytes, names are one clean line, mentions go below the text', () => {

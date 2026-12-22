@@ -81,6 +81,17 @@ test('failed() leaves a Sent message alone and ignores an unknown id', () => {
   assert.deepEqual(changes.map((c) => c[1]), ['sending', 'sent']);
 });
 
+test('a queued message that is forgotten, and an evicted one, become Not sent (Retry) instead of staying Queued for ever', () => {
+  const { tracker, clock, changes } = setup();
+  tracker.start('q', { text: 'x', queued: true, sessionId: 's' });
+  clock.t += QUEUED_FORGET_MS;
+  tracker.tick();
+  assert.deepEqual(changes.at(-1), ['q', 'failed']);
+  const second = setup();
+  for (let i = 0; i < MAX_TRACKED + 1; i += 1) second.tracker.start(`m${i}`, { text: 'x', sessionId: 's' });
+  assert.deepEqual(second.changes.filter((c) => c[1] === 'failed'), [['m0', 'failed']]);
+});
+
 test('at most MAX_TRACKED messages are tracked: the oldest is forgotten first', () => {
   const { tracker } = setup();
   for (let i = 0; i < MAX_TRACKED + 5; i += 1) tracker.start(`m${i}`, { text: 'x', sessionId: 's' });

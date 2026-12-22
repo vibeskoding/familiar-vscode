@@ -27,7 +27,13 @@ class DeliveryTracker {
 
   /** A message is on its way: Sending, or Queued when the agent is working and the CLI will take it after the turn. */
   start(clientId, { text, queued = false, sessionId }) {
-    while (this.items.size >= MAX_TRACKED) this.items.delete(this.items.keys().next().value);
+    while (this.items.size >= MAX_TRACKED) {
+      // The oldest is dropped from tracking: its bubble must not stay Queued or Sending for ever, so it becomes Not sent (Retry).
+      const [oldId, old] = this.items.entries().next().value;
+      this.items.delete(oldId);
+      this.onChange(oldId, 'failed');
+      old.state = STATES.FAILED;
+    }
     const item = { clientId, text, sessionId, sentAt: this.now(), queued, state: undefined };
     this.items.set(clientId, item);
     this.set(item, queued ? STATES.QUEUED : STATES.SENDING);
@@ -66,7 +72,10 @@ class DeliveryTracker {
     const now = this.now();
     for (const item of this.items.values()) {
       if (item.state === STATES.SENDING && now - item.sentAt >= SENDING_TIMEOUT_MS) this.set(item, STATES.FAILED);
-      else if (item.state === STATES.QUEUED && now - item.sentAt >= QUEUED_FORGET_MS) this.items.delete(item.clientId);
+      else if (item.state === STATES.QUEUED && now - item.sentAt >= QUEUED_FORGET_MS) {
+        this.set(item, STATES.FAILED);
+        this.items.delete(item.clientId);
+      }
     }
   }
 

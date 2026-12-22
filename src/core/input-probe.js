@@ -4,7 +4,9 @@
 // The transcript is the CLI's own, undocumented format: every field is read defensively and a record that does not fit is skipped.
 const cacheClock = require('./cache-clock');
 
-const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>'];
+const COMMAND_PREFIXES = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>', '<bash-stdout>'];
+/** A shell command (typed with a leading !) is recorded as a user record `<bash-input> cmd</bash-input>`, then `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>` (observed 2026-12-22). */
+const SHELL_INPUT = '<bash-input>';
 const INTERRUPT_PREFIX = '[Request interrupted by user';
 
 /** The records of a transcript tail, in file order. The first line may be cut by the read and any line may be garbage: both are skipped. O(length). */
@@ -40,6 +42,7 @@ function inputKind(record) {
   const text = userText(record);
   if (!text) return undefined;
   if (text.startsWith(INTERRUPT_PREFIX)) return 'interrupt';
+  if (text.startsWith(SHELL_INPUT)) return 'command';
   if (COMMAND_PREFIXES.some((p) => text.startsWith(p))) return text.startsWith('<command-name>') ? 'command' : undefined;
   return record.rowSource === 'harness' ? undefined : 'prompt';
 }
@@ -70,13 +73,13 @@ function interruptedSince(records, sinceMs) {
  * True when the last prompt has no reply and no interrupt marker after it: a stop before the first token restores the prompt text into
  * the box, so the next paste would be glued to it (finding S2). Then the panel sends Ctrl+U first. O(n), one backward scan.
  */
-function draftMayRemain(records) {
+function draftMayRemain(records, { nowMs, minAgeMs = 0 } = {}) {
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = records[i];
     if (record.type === 'assistant' && cacheClock.isReply(record)) return false;
     const kind = inputKind(record);
     if (kind === 'interrupt' || kind === 'command') return false;
-    if (kind === 'prompt') return true;
+    if (kind === 'prompt') return nowMs === undefined || nowMs - Date.parse(record.timestamp) >= minAgeMs;
   }
   return false;
 }

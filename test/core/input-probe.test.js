@@ -49,6 +49,20 @@ test('a command that runs locally is a command through its system local_command 
   assert.equal(probe.draftMayRemain([user('essay', 0), local]), false, 'a command ends the scan: nothing is left in the box');
 });
 
+test('a shell command is a command through its bash-input record; its stdout record is nothing (observed with "! echo famspike")', () => {
+  assert.equal(probe.inputKind(user('<bash-input> echo famspike</bash-input>', 0)), 'command');
+  assert.equal(probe.inputKind(user('<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>', 0)), undefined);
+  assert.equal(probe.inputsSince([user('<bash-input> echo famspike</bash-input>', 1)], T0), 1);
+  assert.equal(probe.draftMayRemain([user('essay', 0), user('<bash-input> ls</bash-input>', 1)]), false);
+});
+
+test('draftMayRemain with an age: a prompt younger than the minimum is a turn, not a restored draft', () => {
+  const records = [user('essay', 0)];
+  assert.equal(probe.draftMayRemain(records, { nowMs: T0 + 1999, minAgeMs: 2000 }), false);
+  assert.equal(probe.draftMayRemain(records, { nowMs: T0 + 2000, minAgeMs: 2000 }), true);
+  assert.equal(probe.draftMayRemain(records), true);
+});
+
 test('interruptedSince looks for the interrupt record after the time', () => {
   const records = [user('[Request interrupted by user]', 5)];
   assert.equal(probe.interruptedSince(records, T0), true);

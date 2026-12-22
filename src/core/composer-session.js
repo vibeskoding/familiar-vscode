@@ -20,7 +20,7 @@ const modelLabel = (id) => (typeof id === 'string' && id ? id.replace(/^claude-/
  * The context window of a model id in tokens: 1,000,000 when the id marks the large window, else 200,000. **[UNVERIFIED]**: the CLI
  * does not report the limit to a companion; this is the documented default.
  */
-const contextLimit = (id) => (typeof id === 'string' && id.includes(LARGE_CONTEXT_MARK) ? LARGE_CONTEXT_LIMIT_TOKENS : CONTEXT_LIMIT_TOKENS);
+const contextLimit = (id, used = 0) => (typeof id === 'string' && id.includes(LARGE_CONTEXT_MARK) || used > CONTEXT_LIMIT_TOKENS ? LARGE_CONTEXT_LIMIT_TOKENS : CONTEXT_LIMIT_TOKENS);
 
 /**
  * The modes the picker offers: the CLI's order, without Bypass unless the session already runs in it (FC-CMP-09: Bypass only where it
@@ -75,7 +75,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     ...modeOffer(modesOf(mode || info.mode), mode),
     model: modelLabel(info.model),
     effort: info.effort ? info.effort.slice(0, 20) : null,
-    tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model) } : null,
+    tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model, info.contextTokens) } : null,
     agents,
     clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes },
     drift: Boolean(version) && cliversion.isDrift(version),

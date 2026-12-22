@@ -4,6 +4,8 @@ Behaviour-only document, written without reference source code or our implementa
 
 Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified by contract tests; F1 same job, same rules, our presentation may differ, verified by acceptance tests; F2 same task with the same look, position and size (owner floor: layout, position and size 1:1), verified by a side-by-side walk at 300, 400, 600 and 900 px plus acceptance tests. Gap priority is a separate axis (P1 to P4). **Version 0.3 (2026-12-22, checksum: recompute)** adds the class **ours**: no reference counterpart was observed, the behaviour is our own design adopted from the mobile app or from the owner, verified by acceptance tests, and kept outside the F0 to F2 floor; it adds rows P2-134 to P2-146 (S19, S20 and owner directive OD-7) and P2-301 to P2-331 (class ours). Column "Ref" cites inventory rows; "Evidence" cites observations; "Conf" is Obs1 (observed once), Doc (documented only), Brief, Unk (unknown).
 
+**Version 0.4 (2026-12-22, checksum: recompute)** adds 21 rows of class ours: P2-340 to P2-349 (shell mode), P2-350 to P2-353 (Open routing and the two flags) and P2-360 to P2-366 (input-channel safety, pill dash, display limits); P2-080 (clock) and P2-330, P2-331 are edited in place; deviations DV-A5 to A8 and DV-P8 are added; section 8 records the decisions of 0.4. The numbers P2-354 to P2-359 and P2-367 and above are left free on purpose. Owner decisions of 0.4: OD-8 (shell mode), OD-9 (Open routing and flags), OD-10 (add-folder unchanged).
+
 ## 1. Rows
 
 | ID | Class | Area | Capability (own words) | Ref | Evidence | Conf | Our status | Dev |
@@ -87,7 +89,7 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 | P2-077 | F2 | Composer | Agents chip (singular label "1 agent", 0.3; the chip opens the agents pane, P2-312) | CMP-09 | O006, O011, O012, O019, O020 | Obs3 | Planned | DV-P1 |
 | P2-078 | F2 | Composer | Context ring geometry | CMP-10 | O011 | Obs1 | Planned | DV-P1 |
 | P2-079 | F1 | Composer | Context ring appears past a threshold; compact action | CMP-10 | W-002, W-003 | Doc | Planned | |
-| P2-080 | F2 | Composer | Clock with minutes remaining; **0.3: definition pending SPK-cache (shared spike with the mobile app); until it reports the clock shows no invented number** | CMP-11 | O006, O013 | Obs1 | Planned | |
+| P2-080 | F2 | Composer | Clock with minutes remaining. **0.4: the SPK-cache definition replaces "pending"** (shared with the mobile app): the latest real main-session reply sets a 5-minute or 1-hour lifetime; minutes left rounded up; states hidden, warm, cooling (last fifth), cold; hidden while the session is working (decision #13); FC-CMP-17 | CMP-11 | O006, O013, SPK-cache | Obs1 + our spike | Planned | |
 | P2-081 | F2 | Composer | Mode button geometry | CMP-12 | O006, O013 | Obs2 | Planned | |
 | P2-082 | F1 | Composer | Mode picker and starting mode setting | MNU-12 | W-002, W-003 | Doc | Planned | |
 | P2-083 | F2 | Composer | Send button geometry, disabled look | CMP-13 | O013 | Obs1 | Planned | |
@@ -188,8 +190,29 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 | P2-327 | ours | Sessions (0.3) | Live switch from the read-only line to the composer when the holder lets go (M-34) | SI-SES-10 | M-34, FC-SES-07 | Ours | Planned | DV-A4 |
 | P2-328 | ours | Menus (0.3) | Version drift: no header icon; a dot on the commands button (or the More options button) and a Support row with the explanation and Open terminal (M-35) | SI-MNU-17 | M-35, FC-MNU-10 | Ours | Planned | DV-A4 |
 | P2-329 | ours | Sessions (0.3) | Deleted-session state with Go to sessions (M-37) | SI-SES-11 | M-37, FC-SES-08 | Ours | Planned | DV-A4 |
-| P2-330 | ours | Menus (0.3) | Session section gains Compact conversation, Agents, Workflow runs and Side question (34 rows in all) | SI-MNU-15 | M-27, M-14, M-13, M-12, FC-MNU-08 | Ours | Planned | DV-A2 |
-| P2-331 | ours | Copy (0.3) | One shared wording for each of the 30 copy conflicts and "session" as the noun everywhere (copy-resolution-0.3.md) | none (copy catalogue) | C-01 to C-30 | Ours | Planned | |
+| P2-330 | ours | Menus (0.3) | Session section gains Compact conversation, Agents, Workflow runs and Side question (34 rows in all; **35 since 0.4** with the Shell command row of P2-345) | SI-MNU-15 | M-27, M-14, M-13, M-12, FC-MNU-08 | Ours | Planned | DV-A2 |
+| P2-331 | ours | Copy (0.3) | One shared wording for each of the 30 copy conflicts and "session" as the noun everywhere (copy-resolution-0.3.md). **0.4:** the noun check was repeated on rules, examples and the catalogue (FC-CPY-01; catalogue section 10); the new-tab title is now "New session" | none (copy catalogue) | C-01 to C-30, decision #5 of 0.4 | Ours | Planned | |
+| P2-340 | ours | Composer (0.4) | Shell state of the box: entered by a leading exclamation mark typed in an empty box, shown by a "$" glyph and monospace code text at the OD-7 sizes; left by Backspace on an empty box or Esc | SI-CMP-26 | OD-8, FC-SHL-01 to 03 | Owner decision | Planned | DV-A5 |
+| P2-341 | ours | Composer (0.4) | A shell command is sent in the same frame as a message (leading mark restored); delivery states, size limit, Queue and Stop apply; Send tooltip "Run command" | SI-CMP-26 | OD-8, FC-SHL-04 | Owner decision | Planned | DV-A5 |
+| P2-342 | ours | Composer (0.4) | A shell command is never written into a waiting session: Send disabled with a reason, the command stays in the box | SI-CMP-29 | OD-8, FC-SHL-05, dec #23 | Owner decision | Planned | DV-A5 |
+| P2-343 | ours | Composer (0.4) | Quote and every programmatic insert never produce a leading exclamation mark or Shell state (a space goes before it) | SI-CMP-26 | OD-8, FC-SHL-06, FC-CMP-13, Q-8 | Owner decision; space our reading | Planned | DV-A5 |
+| P2-344 | ours | Composer (0.4) | A multi-line paste that starts with the mark is kept whole and shows a warning strip | SI-CMP-27 | OD-8, FC-SHL-07 | Owner decision | Planned | DV-A5 |
+| P2-345 | ours | Menus (0.4) | Command menu row "Shell command" (Context section, third row; 35 rows in the menu) puts the box in Shell state without inserting the mark | SI-MNU-18 | OD-8, FC-SHL-09, FC-MNU-03, Q-9 | Owner decision | Planned | DV-A5, DV-A2 |
+| P2-346 | ours | Composer (0.4) | While the agent works, a strip reads "Runs when the turn ends"; the panel states nothing about sandboxing because the state is unreadable | SI-CMP-27 | OD-8, FC-SHL-08, FC-SHL-10 | Owner decision | Planned | DV-A5 |
+| P2-347 | ours | Transcript (0.4) | Shell row, user-initiated: "$ command" in monospace, standard output and standard error as two folded parts, no exit status; not a tool call | SI-TRN-35 | OD-8, FC-SHL-11, Q-10 | Owner decision | Planned | DV-A5 |
+| P2-348 | ours | Transcript (0.4) | Pairing of the CLI's two user records (input marker, then output and error markers) into one shell row; a lone second record is an unsupported item | SI-TRN-35 | OD-8, FC-SHL-12 | Observed by the orchestrator, not by me | Planned | DV-A5 |
+| P2-349 | ours | Transcript (0.4) | Shared-corpus area `shellRecord` for the record pairs and their rows. **Placeholder**: pending the mobile session | SI-TRN-35 | FC-SHL-13 | Placeholder | Planned (placeholder) | DV-A5 |
+| P2-350 | ours | Sessions (0.4) | Open goes to the Familiar panel (new or focused tab) from the sessions view, history, bookmarks and links | none (behaviour) | OD-9, FC-OPN-01 | Owner decision | Planned | DV-A6 |
+| P2-351 | ours | Sessions (0.4) | "Attach on Terminal" is offered only with the setting `familiar.attachInTerminal.enabled`; default false; not in any menu or the palette otherwise | SI-SES-14 | OD-9, FC-OPN-02 | Owner decision | Planned | DV-A6 |
+| P2-352 | ours | Sessions (0.4) | The hand-off to the official panel is offered only with the setting `familiar.claudePanel.enabled`; default false | SI-SES-15 | OD-9, FC-OPN-03 | Owner decision | Planned | DV-A6 |
+| P2-353 | ours | Sessions (0.4) | Opening a session held by the official panel is refused with a one-line note unless the hand-off is on, when it is handed over | SI-SES-13 | OD-9, FC-OPN-04, Q-11 | Owner decision | Planned | DV-A6 |
+| P2-360 | ours | Input channel (0.4) | Never write into a waiting session; held-back actions listed; the one exception is the trust answer to the prompt the panel's own add-directory command caused | SI-CMP-29 | dec #23, FC-SND-09, FC-ADD-03, Q-12 | Orchestrator decision | Planned | DV-A7 |
+| P2-361 | ours | Menus (0.4) | The command probe runs only in trusted folders; otherwise the static list and a muted line | SI-MNU-19 | dec #24, FC-MNU-11, Q-13 | Orchestrator decision | Planned | DV-A7 |
+| P2-362 | ours | Composer (0.4) | Mode picker: a host modal on every step, one press per step, a persisted per-session lock, a stale reading counts as unknown | SI-CMP-28 | dec #25, FC-CMP-16, Q-14 | Orchestrator decision; lock release and limit open | Planned | DV-A7 |
+| P2-363 | ours | Header (0.4) | Diff pill shows a dash with a reason tooltip for an outside or untrusted folder | SI-HDR-13 | dec of 0.4, FC-HDR-14, Q-15 | Orchestrator decision | Planned | DV-P8 |
+| P2-364 | ours | Transcript (0.4) | Diagrams drawn only when visible, at most 3 automatically per reply; the rest offer Show preview; Mermaid limits unchanged | SI-TRN-36 | dec of 0.4, FC-TRN-37, FC-TRN-26 | Orchestrator decision | Planned | DV-A8 |
+| P2-365 | ours | Transcript (0.4) | Syntax colouring only for code blocks of at most 4,000 characters | none (behaviour) | dec of 0.4, FC-TRN-38 | Orchestrator decision | Planned | DV-A8 |
+| P2-366 | ours | Transcript (0.4) | A link's title shows its normalised URL | SI-TRN-37 | dec of 0.4, FC-TRN-39, Q-16 | Orchestrator decision | Planned | DV-A8 |
 
 ## 2. Summary (baseline, 2026-12-22, reference 2.1.353)
 
@@ -219,6 +242,18 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | Must-match set (owner OD-6, tolerance 2 px on every LC value) | P2-040 to 049, 054 to 056, 122, 129 to 132 and P2-134 to 142; the code text size and pitch of P2-138 and P2-141 follow OD-7 instead (DV-P7) |
 | Floor | F0 verified 0 of 1; F1 and F2 at least Implemented 0 of 150; F2 walks PASS 0 of 78 rows (4 widths each); class ours: acceptance tests passed 0 of 31; floor reached: **no** |
 
+### 2.2 Summary at 0.4 (2026-12-22; supersedes 2.1 where they differ)
+
+| Measure | Value |
+|---|---|
+| Rows | **203** = 182 of 0.3 + 21 (P2-340 to 349: 10, P2-350 to 353: 4, P2-360 to 366: 7, all class ours) |
+| By class | F0 1, F1 72, F2 78, ours 52 |
+| By status | Planned 200 (P2-307 and P2-349 as placeholders), Proposed 1 (P2-326), Descoped 1 (P2-065), Deferred 1 (P2-101), **Unknown 0** |
+| Rows by evidence | 97 observed, 40 documented only, 1 brief only, 21 owner decision (7 of 0.3 + 14: P2-340 to 353), 44 our design or orchestrator decision (37 of 0.3 + 7: P2-360 to 366); 0 reproduced from a fresh state. Total 203 |
+| Rows edited in place | P2-080 (clock defined), P2-330 (35 menu rows), P2-331 (noun check) |
+| Verified | 0 of 203 (nothing is built) |
+| Floor | F0 verified 0 of 1; F1 and F2 at least Implemented 0 of 150 (unchanged); F2 walks PASS 0 of 78 rows (unchanged); class ours: acceptance tests passed 0 of 52; floor reached: **no** |
+
 ## 3. Deviation register
 
 | Id | Rows | Reference behaviour | Our behaviour | Kind | Reason | State | Decider | Date |
@@ -234,10 +269,15 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | DV-P5 | 007 | Bookmark toggled state not observed | Codicons have no filled bookmark: toggled state shown by accent colour and pressed fill | difference | Icon set limit | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P6 | 006, 117 | The pill counts lines added and removed over the files the session edited; S16 lists files in ignored folders and under a second repository root, with status letters A and M; it updates live | The pill counts the git diff of the session's working directory against the repository's last commit; a folder that is not a repository shows no pill; hover shows a summary, click opens the changes view | difference | Product: owner decision OD-1 ("simple") | approved | owner | 2026-12-22 |
 | DV-A1 | 201 to 205 | The header group has no folder control | Add-folder button between history and new chat; the pill, bookmark and history buttons sit 30 px further left than in the reference; Move to Folder stays in Familiar's sidebar and session menu and uses the move-directory command when the session is live in the panel | additive | Product: owner request OD-5 | approved | owner | 2026-12-22 |
-| DV-A2 | 093, 330 | The Session section of the command menu has four rows | Eight rows: the four plus Compact conversation, Agents, Workflow runs and Side question; 34 rows in the menu | additive | Product: parity with the mobile app (G-02) and our own session control | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-A2 | 093, 330, 345 | The Session section of the command menu has four rows | Eight rows: the four plus Compact conversation, Agents, Workflow runs and Side question; 34 rows in the menu (**0.4: 35**, with the Shell command row in the Context section, DV-A5) | additive | Product: parity with the mobile app (G-02) and our own session control | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-A3 | 319 to 322 | The Bookmarks pane lists this session's bookmarks only; removal is silent | Adds the All sessions scope, global entry points, a picker, a record kept per machine, a limit of 500, gone-reply rules and Undo for removals | additive | Product: one bookmark model on both products (mobile SC-86) | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-A4 | 301 to 318, 323 to 329 | No counterpart observed | Our own designs adopted from the mobile app: message menu, delivery state, client tag, compaction figures, odd-item rows, table extras, side question, workflow and agents panes, card lifecycle, verbatim input, Needs you bar, terminal card, trust text, export, context popover, size limit, model row, other-client row (proposed), live switch, version drift, deleted session | additive | Product: parity with the mobile app (parity diff section 2) | approved (P2-326 proposed) | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P7 | 138, 141, 146 | Code text in diff snippets is larger than body text (about 14 px against 13 px, derived), in command blocks slightly smaller (about 12 px) | On every code surface the x-height of code text is 0.85 to 0.90 of the body x-height and the line pitch at most 0.80 of the body pitch; held by ratio, proved by a webview measurement | difference | Owner directive OD-7 | approved | owner | 2026-12-22 |
+| DV-A5 | 340 to 349 | Not observed: no counterpart seen for a shell state of the box | Leading exclamation mark enters a visible Shell state (glyph, monospace); same send frame; never into a waiting session; no programmatic leading mark; multi-line paste warning; "Runs when the turn ends"; a Shell command menu row (35 rows); transcript row `$ command` with two folded parts and no exit status; no sandbox statement | additive | Product: owner decision OD-8 (the sandbox state is unreadable, so nothing is claimed) | approved | owner | 2026-12-22 |
+| DV-A6 | 350 to 353 | Not observed | Open goes to the Familiar panel; Attach on Terminal and the hand-off to the official panel sit behind two settings, both false by default; a session held by the official panel is refused with a one-line note unless the hand-off is on | additive | Product: owner decision OD-9 | approved | owner | 2026-12-22 |
+| DV-A7 | 360 to 362 | Not observed | Nothing is written into a waiting session (one exception: the trust answer to the panel's own add-directory prompt); the command probe runs only in trusted folders; the mode picker works step by step with a host modal on every step, a persisted lock and a stale reading as unknown | additive | Safety of the input channel: decisions #23, #24, #25 | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P8 | 363 | Not observed: the reference pill for an untrusted or outside folder was not seen | The pill shows a dash with a reason tooltip, nothing counted | difference | Extends DV-P6: our rule counts git changes, which must not run in an untrusted folder | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-A8 | 364 to 366 | Not observed | Diagrams drawn only when visible and at most 3 automatically per reply; syntax colouring only up to 4,000 characters; a link's title shows its normalised URL | additive | Cost and safety limits of the panel | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-M1 | 058, 059 | Approval cards: numbered choices and Esc | Mobile: two buttons (Deny, Allow once) and a More entry; the words are shared | platform difference (between our two products) | Pointer and keyboard against touch | approved | orchestrator (auto mode; owner may undo), agreed with the mobile session | 2026-12-22 |
 | DV-M2 | 029, 106 | Code colours follow the VS Code theme | Mobile has its own code theme picker | platform difference | Editor theme is the platform convention | approved | same | 2026-12-22 |
 | DV-M3 | 045, 139, 140 | File icons follow the user's file icon theme, plus codicons | Mobile uses its own icon set | platform difference | Same | approved | same | 2026-12-22 |
@@ -253,6 +293,7 @@ Additive items (no reference row, no parity claim): one live session on several 
 | 2026-12-22 | decision record (deviations ruled, observations deferred) | 2.1.353 | none | 9 deviation rows, 9 Unknown rows | no status change; DV-P1 to DV-P5 proposed to approved | clean-room-parity-analyst |
 | 2026-12-22 | delta (contract 0.2: owner answers, S16 to S18, docs W-008 to W-010, add-folder addition) | 2.1.353 and later (S16 to S18 carry no version) | none | 25 rows added, 9 rows resolved, 3 evidence cells upgraded from brief to observed (P2-034, 035, 036) | 9 Unknown to Planned; DV-P4 superseded by DV-P6; DV-A1 added | clean-room-parity-analyst |
 | 2026-12-22 | delta (contract 0.3: mobile parity diff, copy resolution, side question, global bookmarks, owner screenshots S19 and S20, owner directive OD-7) | 2.1.353 and later (S19 and S20 carry no version) | none | 13 rows added from S19, S20 and OD-7; 31 rows of class ours added; 7 rows edited in place (P2-004, 077, 080, 086, 093, 108, 115); C-04 resolved | no status change except P2-326 Proposed; DV-A2, A3, A4, P7, M1 to M4 added | clean-room-parity-analyst |
+| 2026-12-22 | delta (contract 0.4: shell mode, Open routing and flags, add-folder unchanged, decisions #23, #24, #25 and #13, pill dash, display limits, noun check) | 2.1.353 and later (no new observation) | none | 21 rows added (class ours); 3 rows edited in place (P2-080, 330, 331); the clock is no longer pending | no status change; DV-A5 to A8 and DV-P8 added; DV-A2 count 34 to 35 | clean-room-parity-analyst |
 
 ## 5. Decisions recorded 2026-12-22 (orchestrator, decision mode auto; the owner may undo)
 
@@ -311,6 +352,27 @@ Questions the orchestrator may answer (each with a recommendation):
 |---|---|---|---|
 | Q-OD7 | Do inline code chips in running text belong to OD-7? The owner spoke of code-change snippets; the orchestrator said every code surface | A yes, every surface (LC-232 as written); B only snippets, command blocks and code blocks; inline chips stay as measured | A, one rule is simpler to test, and chips shrink by about one pixel |
 | Q-M4 | DV-M4: the status bar message instead of a snackbar with View | A accept; B add a View action through a notification | A |
+
+## 8. Decisions recorded for 0.4 (2026-12-22)
+
+Owner words are summarised in English; the source is the orchestrator's brief of 2026-12-22.
+
+| No | Decider | Decision | Effect |
+|---|---|---|---|
+| OD-8 | owner | Shell mode: a leading exclamation mark gives a visible Shell state (monospace, OD-7 sizes, "$" glyph); Backspace on an empty box or Esc leaves it; same send frame as a message; nothing is ever written into a waiting session; Quote and programmatic inserts never produce a leading mark; a multi-line paste starting with it warns; while working the box says "Runs when the turn ends"; the command menu gets a "Shell command" row; "Runs outside the sandbox" is not shown because the state is unreadable; the transcript row is user-initiated, `$ command`, two folded parts, no exit status; the CLI writes two user records; corpus area `shellRecord`, pending | P2-340 to 349; DV-A5; FC-SHL-01 to 13 |
+| OD-9 | owner | Open goes to the Familiar panel. "Attach on Terminal" sits behind `familiar.attachInTerminal.enabled` and the hand-off to the official panel behind `familiar.claudePanel.enabled`, both false by default; opening a session held by the official panel is refused with a one-line note unless the hand-off is on | P2-350 to 353; DV-A6; FC-OPN-01 to 04 |
+| OD-10 | owner | Add-folder stays as is (add-directory command, session scope); Move uses the move-directory command when the session is live | no new row; FC-ADD-08 worded; P2-202, 205 unchanged |
+| 1 | orchestrator (auto) | #23: never write into a waiting session; the only exception is the trust answer the panel's own add-directory command triggered | P2-360; FC-SND-09; DV-A7 |
+| 2 | orchestrator (auto) | #24: the command probe runs only in trusted folders; otherwise the static list | P2-361; FC-MNU-11; DV-A7 |
+| 3 | orchestrator (auto) | #25: the mode picker shows a host modal on every step, one press per step, a persisted per-session lock, and a stale reading counts as unknown | P2-362; FC-CMP-16; DV-A7 |
+| 4 | orchestrator (auto) | #13: the clock is hidden while the session works; the SPK-cache definition replaces "definition pending" | P2-080; FC-CMP-08, FC-CMP-17; Q-6 resolved |
+| 5 | orchestrator (auto) | Every user-visible "chat" noun becomes "session" | P2-331; FC-CPY-01; catalogue section 10 |
+| 6 | orchestrator (auto) | The diff pill for an outside or untrusted folder shows a dash with a reason tooltip | P2-363; FC-HDR-14; DV-P8 |
+| 7 | orchestrator (auto) | Mermaid limits stay; diagrams are drawn only when visible, at most 3 automatically per reply | P2-364; FC-TRN-37; DV-A8 |
+| 8 | orchestrator (auto) | highlight.js is capped at 4,000 characters | P2-365; FC-TRN-38; DV-A8 |
+| 9 | orchestrator (auto) | Links show the normalised URL as their title | P2-366; FC-TRN-39; DV-A8 |
+
+Open questions of 0.4 are Q-7 to Q-16 in feature-contracts section 15.7; Q-8, Q-12, Q-13 and Q-14 touch rows P2-343, 360, 361 and 362.
 
 Re-audit triggers: a new reference version (the owner's VS Code updates), the open observations OP-01 to OP-12, and before any release that claims parity.
 

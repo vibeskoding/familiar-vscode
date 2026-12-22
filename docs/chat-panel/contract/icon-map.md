@@ -1,4 +1,6 @@
-# Icon map: Familiar chat panel (contract E0, document 6 of 7, version 0.3)
+# Icon map: Familiar chat panel (contract E0, document 6 of 7, version 0.4)
+
+Version 0.4 (2026-12-22, checksum: recompute): section 8 adds 12 rows (172 in total) for shell mode, the Open flags, the diagram budget and the new lines. The Shell glyph is the text character "$", not a codicon. The pill dash and the "Mode unknown" label are text only and need no row.
 
 Version 0.3 (2026-12-22, checksum: recompute): section 7 adds 42 rows (160 in total). Row labels in sections 1 to 6 that said chat, go back or branch now follow `copy-catalogue.md` 0.3 (session, Rewind, Fork); the codicons are unchanged.
 
@@ -210,5 +212,26 @@ Names marked **[UNVERIFIED]** were not in the list checked on 2026-12-22 and are
 | Blocked row dot and group mark | `circle-filled` | warning role |
 
 Rows added in 0.3: **42**; total **160** (118 + 42). Rows with a caveat in this section: 8 (broadcast, clock, fold, play-circle twice, clear-all, circle-slash, arrow-small-right: a name to verify or a fallback).
+
+## 8. Added in 0.4
+
+Names marked **[UNVERIFIED]** were not in the list checked on 2026-12-22; the implementer confirms them as the note at the top says and uses the fallback when a name is missing. No sparkle, star or asterisk shape.
+
+| Control | Codicon | Note |
+|---|---|---|
+| Shell state glyph in the box and on the shell row | the text character "$" | not a codicon; monospace, muted role, OD-7 sizes |
+| Menu row: Shell command | `terminal-bash` | **[UNVERIFIED]**; fallback `terminal` (the Open in terminal row keeps `terminal`, so the two rows differ only in the fallback case by their labels) |
+| Paste warning strip | `warning` | 12 px, warning role |
+| "Runs when the turn ends" strip | `clock` | fallback `watch`; muted role |
+| Shell row: Output and Errors parts | `chevron-right` / `chevron-down` | closed / open |
+| Shell row: Copy | `copy` | |
+| Reason line under the box while the session waits | `info` | muted role |
+| Static command list line (folder not trusted) | `info` | |
+| Diagram not drawn: Show preview | `eye` | **[UNVERIFIED]**; fallback `play` |
+| Sessions view action: Attach on Terminal | `terminal` | only with its setting |
+| Sessions view action: hand-off to the official panel | `link-external` | only with its setting |
+| Open refused note | `info` | |
+
+Rows added in 0.4: **12**; total **172** (160 + 12). Rows with a caveat in this section: 3 (terminal-bash, clock, eye).
 
 Clean-room statement: icons chosen from the public codicon set by meaning; no reference icon was described, traced or reproduced.

@@ -2,7 +2,55 @@
 
 Reference: Claude Code extension for Visual Studio Code 2.1.353 (command-menu footer, OBS-PNL-010); screenshots S16 to S20 carry no version. Seen 2026-12-19 to 2026-12-22. Route R4, strict tier. Behaviour-only, written without reference source, DOM, CSS or strings files and without our implementation code. Written by the clean-room-parity-analyst role.
 
-## Status: **released 0.3** (2026-12-22)
+## Status: **released 0.4** (2026-12-22)
+
+Contract 0.4 folds in the owner decisions and the orchestrator's auto-mode decisions made after 0.3.1 (all 2026-12-22; decision mode auto, the owner may undo the auto ones). Behaviour-only, written without reference source or our implementation code; no reference material was read or needed for 0.4, and nothing in it was observed by me. Written by the clean-room-parity-analyst role (`panel-copy`), edited with Read, Write and Edit only: I cannot compute hashes, so **the checksum of every file I edited reads "recompute"**. The orchestrator recomputes them with `sha256sum`, writes them here and into `SHA256SUMS`, runs `sha256sum -c`, and only then hands 0.4 to the build side. The checksums of 0.3 and 0.3.1 for those five files are void.
+
+| File | Content at 0.4 | Rows | SHA-256 |
+|---|---|---|---|
+| surface-inventory.md | 207 inventory rows (194 + 13, kind G) | 207 | a81f6a752ff5b584f5b822150dceca90297d183ef893a3fd30e2c74972452f84 |
+| layout-contract.md | Unchanged from 0.3: 179 layout rows. Shell state, shell row, the strips and the Shell command row have no layout rows yet (feature-contracts Q-10) | 179 | 97268815568fedd10e117fa395ff9ea1085865568d4b536e5b2c266d8cdbea9c (unchanged) |
+| feature-contracts.md | 14 rules edited in place, section 15 added: 26 new rules (SHL 13, OPN 4, FC-SND-09, FC-MNU-11, FC-CMP-16, FC-CMP-17, FC-HDR-14, FC-TRN-37 to 39, FC-CPY-01), 14 examples, open items Q-7 to Q-16; Q-6 resolved | 13 areas + sections 14 and 15 | f6bafa9e7b661d3f2b8a2afb70d8613516b68ee962071032425e7721f1f3c343 |
+| parity-rows.md | 203 parity rows (182 + 21), 24 deviation entries (19 + DV-A5, A6, A7, A8, P8), decisions of 0.4 in section 8 (OD-8 to OD-10, 9 orchestrator decisions) | 203 | 85a3410ec78b739b80557f60a54d8cc1dbf1edffa8963d9b58c7a57048a86fbb |
+| copy-catalogue.md | 404 user-visible strings (373 + 31), noun check in 10.5 | 404 | 182974832769de0f388bfca58185e9d48195999b12e52a7cf288c41f4c59445b |
+| icon-map.md | 172 control-to-codicon rows (160 + 12) | 172 | 2627dea1a9960edeb4675acd0c055d13ed6d7bca2f3dbddf510ee493512f9b44 |
+| copy-resolution-0.3.md | Unchanged from 0.3: the 30 copy conflicts | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
+| RELEASE.md | This record (not in its own checksum) | n/a | not applicable |
+
+### Release statement 0.4
+
+"Behaviour contract 0.4 for the Familiar chat panel: contract 0.3.1 plus the owner's shell mode and Open routing, the orchestrator's safety rules for the input channel, the defined prompt-cache clock, the pill dash, the display limits and the noun check. Rows of class ours have no reference counterpart. Derived from our own decisions, our own spike and our own session records, without reference source or implementation code; no row is unknown; ten open items are listed with a recommendation."
+
+### What changed in 0.4
+
+| Area | Change |
+|---|---|
+| Shell mode (owner) | Leading exclamation mark gives a visible Shell state; leave by Backspace on an empty box or Esc; same send frame; never into a waiting session; no programmatic leading mark; multi-line paste warning; "Runs when the turn ends"; Shell command menu row (35 rows); no sandbox statement; user-initiated transcript row with two folded parts and no exit status; the CLI's two-record shape; corpus area `shellRecord` pending. Rows P2-340 to 349, FC-SHL-01 to 13, DV-A5 |
+| Open routing (owner) | Open goes to the Familiar panel; "Attach on Terminal" behind `familiar.attachInTerminal.enabled`, the hand-off behind `familiar.claudePanel.enabled`, both false by default; refusal of a session held by the official panel unless the hand-off is on. Rows P2-350 to 353, FC-OPN-01 to 04, DV-A6 |
+| Add-folder (owner) | Unchanged; the add-directory word and the move-directory word named in FC-ADD-08 |
+| Input channel (#23, #24, #25) | Never write into a waiting session (one exception: the trust answer of the panel's own add-directory prompt); command probe only in trusted folders; mode picker steps with a host modal, one press per step, a persisted lock, stale as unknown. Rows P2-360 to 362, DV-A7 |
+| Clock (#13) | Defined from SPK-cache (lifetime per reply, minutes rounded up, hidden, warm, cooling, cold) and hidden while working; "definition pending" removed from P2-080, FC-CMP-08 and two copy keys; Q-6 resolved |
+| Display (orchestrator) | Pill dash with reason tooltip (DV-P8); diagrams drawn only when visible, 3 automatic per reply, Mermaid limits kept; syntax colouring up to 4,000 characters; link title is the normalised URL (DV-A8) |
+| Noun | "chat" removed from user-visible text: 13 uses in 10 places; the catalogue had none; new key hdr.untitled |
+| Counts | Parity 182 to 203, inventory 194 to 207, catalogue 373 to 404, icons 160 to 172, deviations 19 to 24 |
+
+### For the gatekeeper (0.4)
+
+1. Recompute the checksums of the five edited files, run `sha256sum -c`, update the table above and log the release in PROVENANCE.md. Layout-contract and copy-resolution keep their 0.3 checksums.
+2. Run the automated specification check. New text holds tables and Given/When/Then lines only; the new plain words that look like code are the two setting ids, the two command words `/add-dir` and `/cd`, and the three record marker names (bash-input, bash-stdout, bash-stderr) in FC-SHL-12.
+3. Corpus: `shellRecord` is pending (the mobile session writes it); the SPK-cache corpus of 28 cases exists (`spikes/cache/reference/corpus.json`) but has no case for the "hidden while working" rule.
+4. Ten open items (feature-contracts 15.7, Q-7 to Q-16), each with a recommendation. Q-14 needs a number from the orchestrator (the freshness limit of a mode reading). Q-8 needs a corpus case.
+5. Layout rows for the shell state, the strips, the shell row and the menu row are not written; they would need the E9 walk or the orchestrator's go to set them by our design.
+
+### For counsel (a human lawyer; none is engaged) (0.4)
+
+- Interface words proposed for the approved list, added in 0.4: the command words `/add-dir` and `/cd`, the three record marker names of FC-SHL-12 (bash-input, bash-stdout, bash-stderr) and the exclamation mark as the CLI's shell prefix. Earlier proposals stand.
+- No trade-dress question is new: every row of 0.4 is our own design (class ours). The sandbox state is deliberately not shown.
+- Our two setting ids and the existing hand-off identifier `anthropic.claude-code` are the only places the official panel is named; copy never uses "Claude".
+
+Clean-room statement 0.4: inputs are the owner's and orchestrator's decisions of 2026-12-22 as briefed to me, our spike report SPK-cache, and our own contract files 0.3.1; strict tier; no read exception; no reference screenshot or page was opened for 0.4. The record shape in FC-SHL-12 and the "waiting" and "working" meanings come from the orchestrator and are not verified by me.
+
+## History: released 0.3 (2026-12-22)
 
 Released on the coordinator's instruction (decision mode auto; the owner may undo). I edited every file below after the checksums of 0.2 were taken and I cannot compute hashes, so **every checksum reads "recompute"**: the orchestrator recomputes them with `sha256sum`, writes them here and into `SHA256SUMS`, runs `sha256sum -c`, and only then hands 0.3 to the build side. The 0.2 checksums in the history section below are void.
 
@@ -138,3 +186,8 @@ Clean-room statement: inputs were ladder rungs 1 and 4 (public docs W-001 to W-0
 ## 0.3.1 (2026-12-22)
 
 FC-TRN-26 and P2-307 filled from the mobile Mermaid design (familiar-mobile `.cache/20261222_proto-icons/mermaid-design.md`, SC-100, DEC-143), edited by the orchestrator; checksums recomputed into `SHA256SUMS` and verified.
+
+
+## Checksum completion 0.4
+
+2026-12-22: the orchestrator recomputed the contract files for 0.4, wrote `SHA256SUMS` and verified it with `sha256sum -c`. Q-14 answer (decision #25 as built in E4): the per-session press lock is kept in global state and forgotten after 24 h; a mode reading is fresh only when it comes from a prompt written after the last press, otherwise the mode is unknown and no step is offered.

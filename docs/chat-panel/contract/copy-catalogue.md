@@ -1,4 +1,6 @@
-# Copy catalogue: Familiar chat panel (contract E0, document 5 of 7, version 0.3)
+# Copy catalogue: Familiar chat panel (contract E0, document 5 of 7, version 0.4)
+
+Version 0.4 (2026-12-22, checksum: recompute): section 10 adds 31 keys (404 in total) for shell mode, Open and its two settings, the mode steps, the clock's cold state, the pill dash, the new-tab title, the diagram budget and the link title. Two clock keys lose their "definition pending" marker (SPK-cache is defined). The two Mermaid switch keys are no longer placeholders (FC-TRN-26). The noun check of 0.4 found no shipped text with "chat" (section 10.5). Keys written for requests from the build agents appear in section 10.6.
 
 Version 0.3 (2026-12-22): "session" replaces "chat" as the noun in every shipped string (agreed decision, see `copy-resolution-0.3.md`); the 30 conflicts with the mobile app are resolved (section 1 to 8 edited in place, each changed key marked "0.3" in its Where column); section 9 adds the keys of the new rows P2-301 to P2-331 (9.1 to 9.6) and of the tool-call rows measured on S19 and S20 (9.7). Version 0.2 had 225 keys; the key count of 0.3 is at the end. Checksum: **recompute**.
 
@@ -135,8 +137,8 @@ Our own working verbs (cat-themed, from the mobile brief section 24 S6; never th
 | cmp.agents.aria | {n} agents running. Open the list | agents chip name (0.3) |
 | cmp.ctx.aria | {pct}% of context used | ring name and popover line (0.3) |
 | cmp.ctx.compact | Compact conversation | ring tooltip action (0.3) |
-| cmp.clock.aria | Prompt cache: {min} minutes left | clock name; definition pending SPK-cache (0.3) |
-| cmp.clock.min | {n}m | clock text; definition pending SPK-cache (0.3) |
+| cmp.clock.aria | Prompt cache: {min} minutes left | clock name; minutes rounded up (FC-CMP-17, 0.4) |
+| cmp.clock.min | {n}m | clock text, warm and cooling; hidden while the session works (FC-CMP-17, 0.4) |
 | cmp.mode.aria | Mode: {mode}. Change mode | mode button name |
 | cmp.send | Send | send tooltip |
 | cmp.stop | Stop | stop tooltip |
@@ -312,8 +314,8 @@ Keys for the rows P2-301 to P2-331. Where a text comes from a shared design of t
 | tbl.copy | Copy as Markdown | table action |
 | tbl.showAll | Show all {n} rows | table action when more than 50 rows |
 | tbl.showLess | Show fewer rows | table action, expanded |
-| code.mermaid.source | Source | diagram switch, **placeholder** until the Mermaid proposal arrives |
-| code.mermaid.preview | Preview | diagram switch, **placeholder** |
+| code.mermaid.source | Source | diagram switch (FC-TRN-26; no longer a placeholder in 0.4) |
+| code.mermaid.preview | Preview | diagram switch (FC-TRN-26; no longer a placeholder in 0.4) |
 | trn.model | Model set to {model} | system row after a model change |
 
 ### 9.2 Cards, waiting and trust
@@ -468,5 +470,73 @@ The kind labels are our own words, one per tool kind; they are not the tool name
 | trn.fork.title | Fork of {title} | title of a forked session |
 
 Count (rows counted from the file): 9 sections, **373 keys** = 225 of 0.2, plus 1 key added in sections 1 to 8 (trn.bookmark.off), plus 147 in section 9 (9.1: 28, 9.2: 26, 9.3: 20, 9.4: 20, 9.5: 15, 9.6: 21, 9.7: 17). Keys marked "(0.3)" in their Where column in sections 1 to 8 (text changed, or the two clock keys marked for the pending definition): 47 (48 matches of the marker minus the noun rule line). Two keys are placeholders: code.mermaid.source and code.mermaid.preview.
+
+## 10. Added in 0.4
+
+### 10.1 Shell mode
+
+| Key | Copy | Where |
+|---|---|---|
+| shell.announce | Shell command | polite announcement when the box enters Shell state |
+| shell.send | Run command | Send tooltip while the box is in Shell state |
+| wait.reason | Answer the request first | reason under the box while the session waits (FC-SND-09); also the reason on a disabled Send in Shell state |
+| shell.paste.warn | This paste starts with ! and has several lines. Sending it runs all of it as a shell command. | warning strip |
+| shell.queued | Runs when the turn ends | muted strip while the agent works |
+| menu.shell | Shell command | command menu row, Context section |
+| menu.shell.hint | Type a command to run | hint of that row |
+| shell.out | Output | folded part of a shell row (standard output) |
+| shell.err | Errors | folded part of a shell row (standard error) |
+| shell.copy | Copy command | tooltip of the Copy button on a shell row |
+
+### 10.2 Open and its two settings
+
+| Key | Copy | Where |
+|---|---|---|
+| open.refused | This session is open in another panel, so it was not opened here | one-line note when Open is refused (FC-OPN-04) |
+| act.attachTerminal | Attach on Terminal | sessions view action; only with the setting on |
+| act.handoff | Hand off to the other panel | sessions view action; only with the setting on |
+| set.attachTerminal | Show the Attach on Terminal action on sessions. Off by default. | description of `familiar.attachInTerminal.enabled` |
+| set.claudePanel | Allow handing sessions off to the other panel, and opening sessions it holds. Off by default. | description of `familiar.claudePanel.enabled` |
+
+### 10.3 Mode steps and the command list
+
+| Key | Copy | Where |
+|---|---|---|
+| mode.step.title | Change mode | title of the host modal, every step |
+| mode.step.body | This session changes mode one step at a time. Step {k}: switch to {mode}. | body of that modal |
+| mode.step.ok | Switch | confirm button of that modal |
+| mode.locked | A mode change is in progress | reason on the disabled mode picker |
+| mode.unknown | Mode unknown | mode button label while the reading is stale |
+| mode.unknown.tip | The current mode could not be read just now | tooltip of that label |
+| menu.static | Commands from this folder are not loaded because it is not trusted | muted line above the static command list (FC-MNU-11) |
+
+### 10.4 Clock, pill, titles and limits
+
+| Key | Copy | Where |
+|---|---|---|
+| cmp.clock.cold | cold | clock text when nothing is left |
+| cmp.clock.cold.aria | Prompt cache expired | clock name when cold |
+| hdr.diff.dash | – | pill text for an untrusted or outside folder (an en dash, muted) |
+| hdr.diff.untrusted | This folder is not trusted, so its changes are not counted | pill tooltip |
+| hdr.diff.outside | This folder is outside the folders open in this window, so its changes are not counted | pill tooltip |
+| hdr.untitled | New session | title of a new tab until the first message names it |
+| code.mermaid.show | Show preview | button of the gated and the budget states |
+| code.mermaid.budget | Not drawn automatically (this reply has more than 3 diagrams) | not-drawn state of a diagram (FC-TRN-37) |
+| link.title | {url} | title of a link: its normalised URL (FC-TRN-39) |
+
+### 10.5 Noun check ("session", not "chat")
+
+| Check | Result |
+|---|---|
+| Keys searched for the word "chat" in their copy, 404 keys | 0 shipped texts contain it |
+| Key names containing "chat" | 1 (trn.rewind.chat, text "Conversation only"); an id, never shown; kept so the build side's references stay valid |
+| Texts that call the thing a "conversation" | 12 uses, all for what a session holds (Restore files and conversation, Compact conversation, Conversation compacted, From this conversation only, and the like); kept by the noun rule |
+| Rules and examples of feature-contracts | 13 uses changed in 0.4, in 10 places (FC-HDR-01, 11, 13, HDR-A, FC-BMK-05, 06, ADD-D, FC-CRD-08, the Loading state name, OP-03): new tab title, no live session tooltip, error row note, button and state names. Remaining "chat area" mentions describe a screen region and are not shipped copy |
+
+### 10.6 Keys for build-agent requests
+
+None requested in this release. A request is answered with the key and the text and added here in the next version.
+
+Count (0.4): 10 sections; **404 keys** = 373 of 0.3 plus 31 in section 10 (10.1: 10, 10.2: 5, 10.3: 7, 10.4: 9). Keys with a changed Where column in sections 1 to 9: 4 (the two clock keys and the two Mermaid keys). Placeholders left: 0.
 
 Clean-room statement: copy is original; the reference's strings were cited by location only and none is reused; mode identifiers and the command words "rewind" and "btw" are public identifiers proposed for the approved interface list. Mobile wording quoted in `copy-resolution-0.3.md` is our own project's.

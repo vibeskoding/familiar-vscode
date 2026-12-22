@@ -1,4 +1,6 @@
-# Surface inventory: reference chat panel (contract E0, document 1 of 7, version 0.3)
+# Surface inventory: reference chat panel (contract E0, document 1 of 7, version 0.4)
+
+**Version 0.4 (2026-12-22, checksum: recompute):** sections 2.19 and 2.20 add 13 rows of our own design (kind G; 207 in total) for shell mode, the Open routing and its flags, the mode steps, the pill dash, the diagram budget and the link title. No screenshot was added and no reference observation stands behind them. The clock keeps its row (SI-CMP-17): its hidden state while working is a state, not a surface.
 
 **Version 0.3 (2026-12-22, checksum: recompute):** sections 2.16 to 2.18 add 47 rows (194 in total): 12 observed on the owner screenshots S19 and S20 (OBS-PNL-019, 020) and 35 of our own design from the mobile parity diff and the owner. S19 and S20 are classified as reference screenshots, owner's own session, no company data seen. Sections 3 to 7 are unchanged and keep their version labels.
 
@@ -360,6 +362,43 @@ Not part of the 2.0 chat panel unless the owner decides; Familiar's own sidebar 
 | **Total** | **194** | **+47** (12 observed, 35 our design) |
 
 By kind: O 105, D 43, B 3, G 43, U 0.
+
+### 2.19 Added in 0.4: shell mode (owner decision OD-8; kind G)
+
+| ID | Element | Evidence | Kind |
+|---|---|---|---|
+| SI-CMP-26 | Shell state of the box: "$" glyph, monospace code text at the OD-7 sizes, Send tooltip "Run command" | OD-8, FC-SHL-01 to 04, 06 | G |
+| SI-CMP-27 | Strips above the footer: multi-line paste warning, "Runs when the turn ends" (each 20 high, stacked) | OD-8, FC-SHL-07, 08 | G |
+| SI-CMP-29 | Reason line under the box while a session waits ("Answer the request first") | dec #23, FC-SND-09, FC-SHL-05 | G |
+| SI-MNU-18 | Command menu row "Shell command", third row of the Context section | OD-8, FC-SHL-09 | G |
+| SI-TRN-35 | Shell row: "$ command" line and two folded parts (Output, Errors), no exit status, working mark while the output is awaited | OD-8, FC-SHL-11, 12 | G |
+
+### 2.20 Added in 0.4: routing, steps, pill and limits (kind G)
+
+| ID | Element | Evidence | Kind |
+|---|---|---|---|
+| SI-SES-13 | One-line note when Open is refused for a session held by the official panel | OD-9, FC-OPN-04 | G |
+| SI-SES-14 | "Attach on Terminal" action in the sessions view (only with its setting) | OD-9, FC-OPN-02 | G |
+| SI-SES-15 | Hand-off action to the official panel in the sessions view (only with its setting) | OD-9, FC-OPN-03 | G |
+| SI-CMP-28 | Mode steps: the host's modal dialog on every step, the picker disabled while the lock holds, "Mode unknown" label | dec #25, FC-CMP-16 | G |
+| SI-MNU-19 | Muted line "Commands from this folder are not loaded because it is not trusted" above the static command list | dec #24, FC-MNU-11 | G |
+| SI-HDR-13 | Pill dash (muted) with a reason tooltip for an outside or untrusted folder | FC-HDR-14 | G |
+| SI-TRN-36 | Diagram not-drawn state with the Show preview button (budget of 3 per reply) | FC-TRN-37 | G |
+| SI-TRN-37 | Link title (hover text) showing the normalised URL | FC-TRN-39 | G |
+
+### 2.21 Counts at version 0.4 (207 rows)
+
+| Area | Rows | Change from 0.3 |
+|---|---|---|
+| CMP | 29 | +4 (SI-CMP-26, 27, 28, 29) |
+| MNU | 19 | +2 (SI-MNU-18, 19) |
+| TRN | 37 | +3 (SI-TRN-35, 36, 37) |
+| SES | 15 | +3 (SI-SES-13, 14, 15) |
+| HDR | 13 | +1 (SI-HDR-13) |
+| Others (PLC 8, ADD 4, CHG 5, WRK 4, EMP 3, BMK 14, TOL 31, CRD 16, AGT 4, SQ 5) | 94 | none |
+| **Total** | **207** | **+13** (all our design) |
+
+By kind: O 105, D 43, B 3, G 56, U 0.
 
 ## 3. Counts (version 0.1, superseded by section 6)
 

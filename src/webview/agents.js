@@ -16,6 +16,7 @@
 // "Show earlier agents".
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
+const { createLongText, markdownInto } = require('./long-text');
 const format = require('../core/panel-format');
 
 const ROWS_PAGE = 200;
@@ -51,6 +52,9 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   const entries = new Map();
   let dom;
   let traceCounter = 0;
+  /** A report of any length is drawn in parts near the view of the dialog; its code is coloured by the page's dialog observer. */
+  const longText = createLongText();
+  const reportInto = (box, source) => markdownInto(box, source, { long: longText, render: renderMarkdown, key: `${ui.view}:${ui.ref}`, root: dom.scroll });
 
   const rowOf = (ref) => ui.rows.find((r) => r.ref === ref);
   const stateWord = (row) => t(row.kind === 'main' ? `agt.main.${row.state}` : `agt.state.${row.state}`);
@@ -421,7 +425,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const long = info.report.length > LONG_CHARS || info.report.split('\n').length > LONG_LINES;
     const body = h('div', { class: `agt-report${ui.raw ? ' raw' : ' md'}${long && !ui.reportOpen ? ' clamped' : ''}`, role: 'article', 'aria-label': t('agt.report.aria') });
     if (ui.raw) body.textContent = info.report;
-    else markup(body, renderMarkdown(info.report));
+    else reportInto(body, info.report);
     return [
       h('button', { type: 'button', class: 'mini-button agt-link', 'data-act': 'raw', text: ui.raw ? t('agt.report.rendered') : t('agt.report.raw') }),
       body,
@@ -531,7 +535,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     }
     if (info && info.report) {
       const stamp = info.reportAt ? new Date(info.reportAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
-      kids.push(h('div', { class: 'agt-trace-report' }, markup(h('div', { class: 'agt-report md' }), renderMarkdown(info.report)), stamp ? h('time', { class: 'agt-trace-time agt-muted', text: stamp }) : undefined));
+      kids.push(h('div', { class: 'agt-trace-report' }, reportInto(h('div', { class: 'agt-report md' }), info.report), stamp ? h('time', { class: 'agt-trace-time agt-muted', text: stamp }) : undefined));
     }
     redraw(dom.traceView, kids);
     dom.footer.hidden = !(info && info.canOpen);
@@ -543,6 +547,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
 
   function setView(view) {
     ui.view = view;
+    longText.clear();
     dom.dialog.dataset.view = view;
     dom.headList.hidden = view !== 'list';
     dom.headDetail.hidden = view === 'list';
@@ -739,6 +744,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (!ui.open) return;
     ui.open = false;
     dom.layer.hidden = true;
+    longText.clear();
     setInert(false);
     stopTick();
     document.removeEventListener('keydown', onDocKey);

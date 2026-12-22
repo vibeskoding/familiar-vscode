@@ -13,6 +13,7 @@ const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
 const { LONG_CHARS } = require('../core/text-parts');
+const { markdownInto } = require('./long-text');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
@@ -73,19 +74,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   };
 
   /** `source` as Markdown inside `box`; a long one in parts that are drawn as they come near the view (long-text.js). */
-  function markdownInto(box, source, key) {
-    if (!ui.long || source.length <= LONG_CHARS) {
-      markup(box, renderMarkdown(source));
-      return box;
-    }
-    const draw = (part) => {
-      const holder = document.createElement('div');
-      markup(holder, renderMarkdown(part));
-      return [...holder.childNodes];
-    };
-    box.append(...ui.long.build(source, { key, draw, root: ui.root }));
-    return box;
-  }
+  const markdownBox = (box, source, key) => markdownInto(box, source, { long: ui.long, render: renderMarkdown, key, root: ui.root });
 
   /** Rewind to here (LC-037): while the agent works it stays in the tab order, says why ("Stop the turn first") and does nothing. */
   function rewindButton() {
@@ -202,7 +191,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
 
   function reply(item) {
     const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
-    markdownInto(body, item.md, `${item.id || item.i}:md`);
+    markdownBox(body, item.md, `${item.id || item.i}:md`);
     return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, item.last ? actions(item) : undefined);
   }
 
@@ -394,7 +383,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
    */
   function plan(item, r, index) {
     const body = h('div', { class: 'md plan-text' });
-    markdownInto(body, r.body.md, `${item.i}:${index}:plan`);
+    markdownBox(body, r.body.md, `${item.i}:${index}:plan`);
     const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
     return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
       h('div', { class: 'plan-head' },
@@ -510,7 +499,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
       waveSpan('rule'));
     const wrap = h('div', { class: 'tx-item compact' }, head);
-    if (open && item.summary) markdownInto(wrap.appendChild(h('div', { class: 'block md summary' })), item.summary, `${item.i}:summary`);
+    if (open && item.summary) markdownBox(wrap.appendChild(h('div', { class: 'block md summary' })), item.summary, `${item.i}:summary`);
     return wrap;
   }
 

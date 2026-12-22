@@ -771,3 +771,28 @@ test('the dialog is a modal centred both ways, at most 560 wide and 70 % of the 
     }
   }
 });
+
+test('a very large report is drawn in parts near the view, never in one go, and its end is reached by scrolling (detail and trace view)', { skip }, async () => {
+  const PARAGRAPHS = 12000;
+  const report = Array.from({ length: PARAGRAPHS }, (_, i) => `Paragraph ${i} of the report with **bold** and \`code\` text to draw.`).join('\n\n');
+  assert.ok(report.length > 800000);
+  const { page, done } = await open(plain());
+  const drawn = (view) => count(page, `${view} .agt-report p`);
+  const toEnd = () => page.evaluate("(() => { let n = document.querySelector('.agt-report'); while (n && !(n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement; n.scrollTop = n.scrollHeight; return true; })()");
+  try {
+    await openAgent(page, { detail: { ...DETAIL, report, reportAt: Date.now() } });
+    await page.waitFor("document.querySelector('.agt-report p')", { what: 'the report' });
+    assert.ok(await drawn('.agt-view-detail') < PARAGRAPHS / 4, `only the parts near the view are drawn, got ${await drawn('.agt-view-detail')}`);
+    await click(page, '[data-act="report-more"]');
+    await toEnd();
+    await page.waitFor(`document.querySelector('.agt-report').textContent.includes('Paragraph ${PARAGRAPHS - 1} of')`, { what: 'the end of the report' });
+    await toEnd();
+    assert.ok(await drawn('.agt-view-detail') < PARAGRAPHS, 'the parts never scrolled to stay undrawn');
+    await click(page, '.agt-footer button');
+    await page.waitFor("document.querySelector('.agt-trace-report p')", { what: 'the report in the trace view' });
+    assert.ok(await count(page, '.agt-trace-report p') < PARAGRAPHS / 4, 'the trace view draws it in parts too');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});

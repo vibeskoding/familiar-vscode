@@ -3,8 +3,8 @@
 // each in its own small task, so a message of any length shows fast and never freezes the page. An undrawn part holds its height (estimated, then
 // the last measured one), and a part drawn above the view moves the scroll position by what it gained, so the view stays. What was on screen is
 // drawn at once when the message is drawn again (a reply being written). Complexity: O(parts) elements, O(one part) work per draw.
-const { splitText } = require('../core/text-parts');
-const { h } = require('./dom');
+const { splitText, LONG_CHARS } = require('../core/text-parts');
+const { h, markup } = require('./dom');
 
 /** How far outside its scroller a part is drawn already. */
 const NEAR = '800px 0px';
@@ -14,6 +14,17 @@ const LINE_PX = 20;
 const LINE_CHARS = 80;
 
 const estimate = (text) => (text.split('\n').length + text.length / LINE_CHARS) * LINE_PX;
+
+/**
+ * `source` as Markdown inside `box`: in one go when it is short or there is no `long`, else in parts of `long` that are drawn as they come near
+ * the view of `root`. `key` names the message across redraws; `render(text)` is the closed-list Markdown renderer.
+ */
+function markdownInto(box, source, { long, render, key, root }) {
+  if (!long || source.length <= LONG_CHARS) return markup(box, render(source));
+  const draw = (part) => [...markup(document.createElement('div'), render(part)).childNodes];
+  box.append(...long.build(source, { key, draw, root }));
+  return box;
+}
 
 /** `onFill(element)` runs for each part drawn after the message is on the page. */
 function createLongText({ onFill = () => {} } = {}) {
@@ -87,4 +98,4 @@ function createLongText({ onFill = () => {} } = {}) {
   };
 }
 
-module.exports = { createLongText };
+module.exports = { createLongText, markdownInto };

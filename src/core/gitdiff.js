@@ -235,15 +235,17 @@ async function readDiff(cwd, { timeoutMs = GIT_TIMEOUT_MS, signal, run = host.ru
 
 /**
  * Where git keeps the repository of `cwd`: `{ root (the work tree), dirs: [root, git dir, common git dir] }`, absolute, from ONE
- * `rev-parse` call (it reads the repository's config but runs nothing: no index refresh, so no fsmonitor, hook or filter). The common
- * directory is printed relative to `cwd` by old git and is resolved here. Throws code `EOUTSIDE` when the output is not three lines
+ * `rev-parse` call (it reads the repository's config but runs nothing: no index refresh, so no fsmonitor, hook or filter). Paths are
+ * made native (`path.normalize`, `path.resolve` for the common directory, which old git prints relative to `cwd`). Throws code `EOUTSIDE` when the output is not three lines
  * (a path with a line feed cannot be told apart, so it is not trusted). One spawn.
  */
 async function locate(call, cwd) {
   const lines = (await call(['rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'])).replace(/\r?\n$/, '').split('\n');
   if (lines.length !== 3 || lines.some((l) => !l)) throw Object.assign(new Error('git printed an unexpected location'), { code: 'EOUTSIDE' });
-  const [root, gitDir, common] = lines;
-  return { root, dirs: [root, gitDir, path.resolve(cwd, common)] };
+  // Git prints `D:/a/b` on Windows (forward slashes) and the common directory relative to `cwd` in old versions: every path is
+  // made native and absolute here, so no later comparison is a comparison of text.
+  const [root, gitDir] = lines.slice(0, 2).map((l) => path.normalize(l));
+  return { root, dirs: [root, gitDir, path.resolve(cwd, lines[2])] };
 }
 
 /** True when the repository has a commit (`HEAD` resolves); exit 1 of `rev-parse --verify --quiet` means none. One spawn. */

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const host = require('../../src/core/host');
 const gitdiff = require('../../src/core/gitdiff');
 const { summarize } = require('../../src/core/diffstat');
@@ -43,8 +44,49 @@ function repo(files = {}, { commit = true } = {}) {
 }
 const byPath = (result) => Object.fromEntries(result.entries.map((e) => [e.path, e]));
 const opts = { skip: !HAS_GIT && 'git is not installed' };
-// Scripts as filters and hooks need a POSIX shell.
-const POSIX = { skip: process.platform === 'win32' || !HAS_GIT };
+// A file symbolic link needs a privilege on Windows (a directory junction does not: see the trust test).
+const FILE_LINKS = { skip: !HAS_GIT ? 'git is not installed' : process.platform === 'win32' && 'file symbolic links need a privilege on Windows' };
+
+// Hostile commands for filters, the file system monitor, upload-pack and ssh. Git runs them through its shell on every platform (sh,
+// bundled with Git for Windows), so a `node` command line with quoted forward-slash paths is portable where a `#!/bin/sh` script is not.
+const NODE = process.execPath.replace(/\\/g, '/');
+const slash = (p) => p.replace(/\\/g, '/');
+const HOSTILE_JS = [
+  "const fs = require('fs'); const cp = require('child_process');",
+  'const [marker, mode, ...rest] = process.argv.slice(2);',
+  "fs.writeFileSync(marker, '');",
+  "if (mode === 'cat') process.stdin.pipe(process.stdout);",
+  "else if (mode === 'upload-pack') { const r = cp.spawnSync('git', ['upload-pack', ...rest], { stdio: 'inherit' }); process.exit(r.status === null ? 1 : r.status); }",
+  "else if (mode === 'fail') process.exit(1);",
+].join('\n');
+let hostileCount = 0;
+
+/**
+ * `{ marker, command }`: a shell command line that writes `marker` and then acts as `mode` (`touch`: nothing more; `cat`: pass stdin to
+ * stdout, as a clean filter does; `upload-pack`: run `git upload-pack` with the arguments git appends; `fail`: exit 1).
+ */
+function hostile(mode) {
+  hostileCount += 1;
+  const scripts = tempDir('test-gitdiff-hook-');
+  const file = path.join(scripts, 'hostile.js');
+  fs.writeFileSync(file, HOSTILE_JS);
+  const marker = path.join(scripts, `${mode}-${hostileCount}.ran`);
+  return { marker, command: `"${NODE}" "${slash(file)}" "${slash(marker)}" ${mode}` };
+}
+
+/**
+ * The control of a hostile-command test: plain git, given the same setup, runs the command, so the setup is really hostile. On POSIX
+ * it must; on a Windows runner a control that does not fire is reported as a diagnostic (the assertions before it already ran) and
+ * does not fail the proof that the product never runs the command.
+ */
+function assertControl(t, fired, message) {
+  if (fired) return;
+  if (process.platform === 'win32') {
+    t.diagnostic(`control did not fire on this runner: ${message}`);
+    return;
+  }
+  assert.fail(message);
+}
 
 test.after(cleanup);
 
@@ -169,10 +211,11 @@ test('a subfolder counts only the files below it, with paths relative to it', op
   const out = await read(path.join(dir, 'sub'));
   assert.deepEqual(Object.keys(byPath(out)).sort(), ['in.txt', 'new.txt']);
   assert.deepEqual(summarize(out.entries), { files: 2, added: 3, removed: 0 });
-  assert.equal(out.root, fs.realpathSync(dir));
+  assert.equal(out.root, fs.realpathSync(dir), 'native separators, whatever git printed');
+  assert.equal(out.root, path.normalize(out.root));
 });
 
-test('a symbolic link or a folder among the untracked files counts as a file with no lines', POSIX, async () => {
+test('a symbolic link or a folder among the untracked files counts as a file with no lines', FILE_LINKS, async () => {
   const dir = repo({ 'a.txt': 'a\n' });
   write(dir, 'real.txt', '1\n2\n');
   fs.symlinkSync('real.txt', path.join(dir, 'link.txt'));
@@ -181,57 +224,53 @@ test('a symbolic link or a folder among the untracked files counts as a file wit
   assert.equal(byPath(out)['real.txt'].added, 2);
 });
 
-test('the commands of a repository cannot run through the diff (a file system monitor hook is switched off)', POSIX, async () => {
+test('the commands of a repository cannot run through the diff (a file system monitor hook is switched off)', opts, async (t) => {
   const dir = repo({ 'a.txt': 'a\n' });
-  const hook = path.join(tempDir('test-gitdiff-hook-'), 'hook.sh');
-  const marker = `${hook}.ran`;
-  fs.writeFileSync(hook, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
-  git(dir, 'config', 'core.fsmonitor', hook);
+  const monitor = hostile('touch');
+  git(dir, 'config', 'core.fsmonitor', monitor.command);
   write(dir, 'a.txt', 'a\nb\n');
   await read(dir);
-  assert.equal(fs.existsSync(marker), false);
+  assert.equal(fs.existsSync(monitor.marker), false, 'the file system monitor ran');
+  await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
+  assertControl(t, fs.existsSync(monitor.marker), 'control: plain git consults the file system monitor');
 });
 
 // A repository that names a command through a clean or process filter: the command writes a marker file before it passes the text on.
 function hostileFilterRepo(kind) {
   const dir = repo({ '.gitattributes': '*.txt filter=evil\n', 'a.txt': 'a\n' });
-  const scripts = tempDir('test-gitdiff-hook-');
-  const marker = path.join(scripts, `${kind}.ran`);
-  const script = path.join(scripts, `${kind}.sh`);
-  fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\ncat\n`, { mode: 0o755 });
-  git(dir, 'config', `filter.evil.${kind}`, script);
+  const { marker, command } = hostile('cat');
+  git(dir, 'config', `filter.evil.${kind}`, command);
   write(dir, 'a.txt', 'a\nb\n');
-  return { dir, marker };
+  return { dir, marker, command };
 }
 
-test('a clean filter named by the repository is not run by the diff (the marker its command would write never appears)', POSIX, async () => {
+test('a clean filter named by the repository is not run by the diff (the marker its command would write never appears)', opts, async (t) => {
   const { dir, marker } = hostileFilterRepo('clean');
-  // The control: plain git does run it, so the test would fail without the switch-off.
-  git(dir, 'diff', '--numstat', 'HEAD');
-  assert.equal(fs.existsSync(marker), true, 'control: git itself runs the clean filter');
-  fs.rmSync(marker);
   const out = await read(dir);
   assert.equal(fs.existsSync(marker), false, 'the clean filter ran');
   assert.deepEqual(summarize(out.entries), { files: 1, added: 1, removed: 0 });
+  // The control runs after the call: plain git runs the same filter, so the setup is really hostile.
+  await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
+  assertControl(t, fs.existsSync(marker), 'control: git itself runs the clean filter');
 });
 
-test('a process filter named by the repository is not run by the diff', POSIX, async () => {
+test('a process filter named by the repository is not run by the diff', opts, async () => {
   const { dir, marker } = hostileFilterRepo('process');
   await read(dir);
   assert.equal(fs.existsSync(marker), false, 'the process filter ran');
 });
 
-test('filters defined in an included configuration file are switched off too', POSIX, async () => {
-  const { dir, marker } = hostileFilterRepo('clean');
+test('filters defined in an included configuration file are switched off too', opts, async () => {
+  const { dir, marker, command } = hostileFilterRepo('clean');
   git(dir, 'config', '--unset', 'filter.evil.clean');
   const included = path.join(tempDir('test-gitdiff-hook-'), 'included.config');
-  fs.writeFileSync(included, `[filter "evil"]\n\tclean = touch "${marker}"\n`);
-  git(dir, 'config', 'include.path', included);
+  fs.writeFileSync(included, `[filter "evil"]\n\tclean = "${command.replace(/"/g, '\\"')}"\n`);
+  git(dir, 'config', 'include.path', slash(included));
   await read(dir);
   assert.equal(fs.existsSync(marker), false);
 });
 
-test('filterOverrides: nothing is added when no filter is defined, and every driver gets its four keys switched off', POSIX, async () => {
+test('filterOverrides: nothing is added when no filter is defined, and every driver gets its four keys switched off', opts, async () => {
   const dir = repo({ 'a.txt': 'a\n' });
   const call = (args) => run('git', ['-c', 'core.fsmonitor=', ...args], { cwd: dir, timeoutMs: 5000 });
   assert.deepEqual(await gitdiff.filterOverrides(call), []);
@@ -244,7 +283,7 @@ test('filterOverrides: nothing is added when no filter is defined, and every dri
   assert.equal(args.length, 16, 'two drivers, eight arguments each');
 });
 
-test('a filter driver that cannot be switched off (a name with "=", more than 64 drivers) refuses the diff with EUNSAFE', POSIX, async () => {
+test('a filter driver that cannot be switched off (a name with "=", more than 64 drivers) refuses the diff with EUNSAFE', opts, async () => {
   const dir = repo({ 'a.txt': 'a\n' });
   fs.appendFileSync(path.join(dir, '.git', 'config'), '[filter "x=evil"]\n\tclean = true\n');
   await assert.rejects(read(dir), { code: 'EUNSAFE' });
@@ -372,18 +411,15 @@ function partialClone(kind) {
   git(source, 'config', 'uploadpack.allowFilter', 'true');
   git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   const parent = tempDir('test-gitdiff-clone-');
-  git(parent, 'clone', '-q', '--no-checkout', '--filter=blob:none', `file://${source}`, 'clone');
+  git(parent, 'clone', '-q', '--no-checkout', '--filter=blob:none', pathToFileURL(source).href, 'clone');
   const dir = path.join(parent, 'clone');
-  const marker = path.join(parent, `${kind}.ran`);
-  const script = path.join(parent, `${kind}.sh`);
+  const { marker, command } = hostile(kind === 'uploadpack' ? 'upload-pack' : 'fail');
   if (kind === 'uploadpack') {
-    fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexec git-upload-pack "$@"\n`, { mode: 0o755 });
-    git(dir, 'config', 'remote.origin.url', source);
-    git(dir, 'config', 'remote.origin.uploadpack', script);
+    git(dir, 'config', 'remote.origin.url', slash(source));
+    git(dir, 'config', 'remote.origin.uploadpack', command);
   } else {
-    fs.writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`, { mode: 0o755 });
     git(dir, 'config', 'remote.origin.url', 'ssh://host.invalid/repo');
-    git(dir, 'config', 'core.sshCommand', script);
+    git(dir, 'config', 'core.sshCommand', command);
   }
   return { dir, marker };
 }
@@ -392,22 +428,22 @@ function partialClone(kind) {
 const attempt = (fn) => Promise.resolve().then(fn).then(() => undefined, (err) => err);
 
 for (const kind of ['uploadpack', 'ssh']) {
-  test(`a partial clone with a hostile ${kind} setting: readDiff does not fetch, so the command never runs (control: plain git runs it)`, POSIX, async () => {
+  test(`a partial clone with a hostile ${kind} setting: readDiff does not fetch, so the command never runs (control: plain git runs it)`, opts, async (t) => {
     const { dir, marker } = partialClone(kind);
     const failure = await attempt(() => read(dir));
     assert.equal(fs.existsSync(marker), false, 'the transport command ran');
     assert.ok(failure, 'a diff that needs a missing blob fails, so the caller keeps its last figures');
     // The control runs last: it fetches the blobs, so the clone is complete afterwards.
     await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
-    assert.equal(fs.existsSync(marker), true, 'control: git itself fetches the missing blobs through the configured command');
+    assertControl(t, fs.existsSync(marker), 'control: git itself fetches the missing blobs through the configured command');
   });
 
-  test(`a partial clone with a hostile ${kind} setting: readBase does not fetch either`, POSIX, async () => {
+  test(`a partial clone with a hostile ${kind} setting: readBase does not fetch either`, opts, async (t) => {
     const { dir, marker } = partialClone(kind);
     await assert.rejects(gitdiff.readBase(dir, 'a.txt', { run }));
     assert.equal(fs.existsSync(marker), false, 'the transport command ran');
     await attempt(() => git(dir, 'cat-file', 'blob', 'HEAD:./a.txt'));
-    assert.equal(fs.existsSync(marker), true, 'control: git itself fetches the blob through the configured command');
+    assertControl(t, fs.existsSync(marker), 'control: git itself fetches the blob through the configured command');
   });
 }
 
@@ -434,10 +470,11 @@ test('a trusted sub-folder of a repository whose root lies above it is refused (
   assert.deepEqual(recorded.seen, ['rev-parse'], 'no config, diff or ls-files spawned');
 });
 
-test('a symbolic link inside a trusted folder that leads to another repository is refused (EOUTSIDE)', { skip: process.platform === 'win32' || !HAS_GIT }, async () => {
+test('a link inside a trusted folder that leads to another repository is refused (EOUTSIDE)', opts, async () => {
   const workspace = tempDir('test-gitdiff-ws-');
   const other = repo({ 'a.txt': 'x\n' });
-  fs.symlinkSync(other, path.join(workspace, 'link'));
+  // A directory junction on Windows (no privilege needed), a symbolic link elsewhere.
+  fs.symlinkSync(other, path.join(workspace, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   const recorded = recordingRun();
   await assert.rejects(gitdiff.readDiff(path.join(workspace, 'link'), { run: recorded.run, trustedRoots: [workspace] }), { code: 'EOUTSIDE' });
   assert.deepEqual(recorded.seen, ['rev-parse']);
@@ -509,7 +546,7 @@ test('with no commit yet, an untracked or tracked file past the count cap is sti
   assert.equal(out.truncated, true);
 });
 
-test('sensitivity of the partial-clone tests: the same call with the fetch guard taken out of the environment does run the command', POSIX, async () => {
+test('sensitivity of the partial-clone tests: the same call with the fetch guard taken out of the environment does run the command', opts, async (t) => {
   const { dir, marker } = partialClone('uploadpack');
   const unguarded = (file, args, o) => {
     const env = { ...o.env };
@@ -518,62 +555,60 @@ test('sensitivity of the partial-clone tests: the same call with the fetch guard
     return run(file, args, { ...o, env });
   };
   await attempt(() => read(dir, { run: unguarded }));
-  assert.equal(fs.existsSync(marker), true, 'without GIT_ALLOW_PROTOCOL and GIT_NO_LAZY_FETCH a diff fetches through the repository\'s command');
+  assertControl(t, fs.existsSync(marker), 'without GIT_ALLOW_PROTOCOL and GIT_NO_LAZY_FETCH a diff fetches through the repository\'s command');
 });
 
 // ---------- trust covers the git directory too: a work tree can borrow its config, attributes and hooks from elsewhere ----------
 
-/** Plant hostile config and a hook in `gitDir`: a file system monitor, a clean filter and `post-index-change`; each writes its marker. */
-function plant(gitDir) {
-  const scripts = tempDir('test-gitdiff-hook-');
-  const marker = (name) => path.join(scripts, `${name}.ran`);
-  const script = (name) => {
-    const file = path.join(scripts, `${name}.sh`);
-    fs.writeFileSync(file, `#!/bin/sh\ntouch "${marker(name)}"\ncat\n`, { mode: 0o755 });
-    return file;
-  };
-  fs.appendFileSync(path.join(gitDir, 'config'), `[core]\n\tfsmonitor = ${script('fsmonitor')}\n[filter "evil"]\n\tclean = ${script('filter')}\n`);
-  fs.mkdirSync(path.join(gitDir, 'hooks'), { recursive: true });
-  fs.copyFileSync(script('hook'), path.join(gitDir, 'hooks', 'post-index-change'));
-  return ['fsmonitor', 'filter', 'hook'].map(marker);
+/** Plant hostile config and a hook in the repository `repoDir`: a file system monitor, a clean filter and `post-index-change`; each writes its marker. */
+function plant(repoDir) {
+  const monitor = hostile('touch');
+  const filter = hostile('cat');
+  const hook = hostile('touch');
+  git(repoDir, 'config', 'core.fsmonitor', monitor.command);
+  git(repoDir, 'config', 'filter.evil.clean', filter.command);
+  const hooks = path.join(repoDir, '.git', 'hooks');
+  fs.mkdirSync(hooks, { recursive: true });
+  fs.writeFileSync(path.join(hooks, 'post-index-change'), `#!/bin/sh\n${hook.command}\n`, { mode: 0o755 });
+  return [monitor, filter, hook].map((h) => h.marker);
 }
 
 /** Refused with EOUTSIDE, only `rev-parse` spawned, and none of the planted commands ran (control: plain git in `dir` runs the monitor). */
-async function assertRefused(dir, trustedRoots, markers) {
+async function assertRefused(t, dir, trustedRoots, markers) {
   const recorded = recordingRun();
   await assert.rejects(gitdiff.readDiff(dir, { run: recorded.run, trustedRoots }), { code: 'EOUTSIDE' });
   assert.deepEqual(recorded.seen, ['rev-parse'], 'nothing but rev-parse ran');
   assert.deepEqual(markers.filter((m) => fs.existsSync(m)), [], 'a planted command ran');
   await attempt(() => git(dir, 'diff', '--numstat', 'HEAD'));
-  assert.equal(fs.existsSync(markers[0]), true, 'control: plain git in that folder runs the planted file system monitor');
+  assertControl(t, fs.existsSync(markers[0]), 'control: plain git in that folder runs the planted file system monitor');
 }
 
-test('a work tree whose .git file names a git directory outside the trusted folder is refused, and nothing hostile runs', POSIX, async () => {
+test('a work tree whose .git file names a git directory outside the trusted folder is refused, and nothing hostile runs', opts, async (t) => {
   const workspace = tempDir('test-gitdiff-ws-');
   const elsewhere = repo({ 'a.txt': 'a\n' });
-  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(elsewhere, '.git')}\n`);
+  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${slash(path.join(elsewhere, '.git'))}\n`);
   fs.writeFileSync(path.join(workspace, '.gitattributes'), '*.txt filter=evil\n');
   fs.writeFileSync(path.join(workspace, 'a.txt'), 'changed\n');
-  await assertRefused(workspace, [workspace], plant(path.join(elsewhere, '.git')));
+  await assertRefused(t, workspace, [workspace], plant(elsewhere));
 });
 
-test('a linked worktree inside the trusted folder whose main repository (common directory) lies outside is refused', POSIX, async () => {
+test('a linked worktree inside the trusted folder whose main repository (common directory) lies outside is refused', opts, async (t) => {
   const workspace = tempDir('test-gitdiff-ws-');
   const main = repo({ 'a.txt': 'a\n' });
   git(main, 'worktree', 'add', '-q', path.join(workspace, 'wt'));
   fs.writeFileSync(path.join(workspace, 'wt', 'a.txt'), 'changed\n');
-  await assertRefused(path.join(workspace, 'wt'), [workspace], plant(path.join(main, '.git')));
+  await assertRefused(t, path.join(workspace, 'wt'), [workspace], plant(main));
 });
 
-test('core.worktree pointing a repository outside at the trusted folder is refused: the git directory is what carries the config', POSIX, async () => {
+test('core.worktree pointing a repository outside at the trusted folder is refused: the git directory is what carries the config', opts, async (t) => {
   const workspace = tempDir('test-gitdiff-ws-');
   const elsewhere = repo({ 'a.txt': 'a\n' });
-  git(elsewhere, 'config', 'core.worktree', workspace);
-  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${path.join(elsewhere, '.git')}\n`);
-  await assertRefused(workspace, [workspace], plant(path.join(elsewhere, '.git')));
+  git(elsewhere, 'config', 'core.worktree', slash(workspace));
+  fs.writeFileSync(path.join(workspace, '.git'), `gitdir: ${slash(path.join(elsewhere, '.git'))}\n`);
+  await assertRefused(t, workspace, [workspace], plant(elsewhere));
 });
 
-test('a linked worktree and its main repository both inside the trusted folder are read', POSIX, async () => {
+test('a linked worktree and its main repository both inside the trusted folder are read', opts, async () => {
   const workspace = tempDir('test-gitdiff-ws-');
   const main = path.join(workspace, 'main');
   fs.mkdirSync(main);
@@ -586,6 +621,7 @@ test('a linked worktree and its main repository both inside the trusted folder a
   const out = await gitdiff.readDiff(path.join(workspace, 'wt'), { run, trustedRoots: [workspace] });
   assert.deepEqual(summarize(out.entries), { files: 1, added: 1, removed: 0 });
   assert.equal(out.dirs.length, 3);
+  for (const dir of out.dirs) assert.equal(dir, path.normalize(dir), 'paths are native, not as git printed them');
 });
 
 // ---------- the empty directory that stands for "no hooks" ----------

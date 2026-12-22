@@ -13,8 +13,14 @@ const WINDOW_UNTRUSTED = 'untrusted';
 /** The folder is not inside a folder open in this window, so no trust decision covers it. */
 const OUTSIDE = 'outside';
 
-/** Case folding as the file system does: Windows and macOS ignore case. */
-const pathModuleOf = (platform) => (platform === 'win32' || platform === 'darwin' ? ids.insensitive(path) : path);
+/**
+ * The path rules of `platform`: Windows paths (drive letters, `\` and `/`, no case), macOS (POSIX paths, no case) and the rest (POSIX,
+ * case matters). The module follows the platform asked for, not the machine running, so each rule is testable anywhere.
+ */
+const pathModuleOf = (platform) => {
+  if (platform === 'win32') return path.win32;
+  return platform === 'darwin' ? ids.insensitive(path.posix) : path.posix;
+};
 
 /**
  * `ok`, `untrusted` or `outside` for session folder `cwd`, given `workspaceTrusted` (VS Code's `workspace.isTrusted`) and the

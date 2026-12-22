@@ -1,11 +1,14 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
 const protocol = require('../../src/core/panel-protocol');
 const copy = require('../../src/core/panel-copy');
 
 const SID = '00000000-0000-4000-8000-000000000001';
-const state = (extra = {}) => ({ v: 1, sessionId: SID, title: 'Docs sweep', cwd: '/work/docs', bookmarksOpen: false, ...extra });
+// An absolute folder in the notation of the machine the test runs on (`/work/docs` is not absolute on Windows).
+const CWD = path.resolve('/work/docs');
+const state = (extra = {}) => ({ v: 1, sessionId: SID, title: 'Docs sweep', cwd: CWD, bookmarksOpen: false, ...extra });
 
 test('message: every host message carries the protocol version and its type, and an unknown type is refused', () => {
   assert.deepEqual(protocol.message('title', { title: 'x' }), { title: 'x', v: protocol.PROTOCOL_VERSION, type: 'title' });

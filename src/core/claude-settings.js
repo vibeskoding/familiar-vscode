@@ -1,6 +1,6 @@
 'use strict';
-// The CLI's own settings files, for the two menu switches that live in them (no `vscode` import): `switchModelsOnFlag` (the menu row "Switch models
-// when a message is flagged") and `ultracode`. Documented at https://code.claude.com/docs/en/model-config.md and settings-reference.md (read
+// The CLI's own settings files, for the menu switches and the cache lifetime that live in them (no `vscode` import): `switchModelsOnFlag` (the menu row
+// "Switch models when a message is flagged"), `ultracode` and `promptCacheTtl` (the footer clock's lifetime choice, "5m" or "1h", CLI 2.1.242 or later). Documented at https://code.claude.com/docs/en/model-config.md and settings-reference.md (read
 // 2026-12-22). The CLI watches its settings files and applies an edit to a running session, so writing the key is the whole action. Only the user
 // file is written, one key, with every other key kept; a file that is not plain JSON is never rewritten (comments would be lost).
 const fs = require('fs');
@@ -9,8 +9,13 @@ const path = require('path');
 const FILE = 'settings.json';
 const LOCAL_FILE = 'settings.local.json';
 const FILE_MODE = 0o600;
-/** The keys the panel reads and may write; nothing else is ever touched. */
-const KEYS = Object.freeze(['switchModelsOnFlag', 'ultracode']);
+const isBoolean = (value) => typeof value === 'boolean';
+/** The cache lifetimes the CLI accepts for `promptCacheTtl`; it ignores any other value. */
+const CACHE_TTLS = Object.freeze(['5m', '1h']);
+const isCacheTtl = (value) => CACHE_TTLS.includes(value);
+/** The keys the panel reads and may write, each with the test of the values it accepts; nothing else is ever touched. */
+const VALID = Object.freeze({ switchModelsOnFlag: isBoolean, ultracode: isBoolean, promptCacheTtl: isCacheTtl });
+const KEYS = Object.freeze(Object.keys(VALID));
 
 async function readJson(file) {
   try {
@@ -22,7 +27,7 @@ async function readJson(file) {
 }
 
 /**
- * The boolean value of each key in KEYS, or absent when no file sets it: the user file, then the project files of `cwd` (`.claude/settings.json`,
+ * The valid value of each key in KEYS (a boolean, or `5m` or `1h` for `promptCacheTtl`), or absent when no file sets it: the user file, then the project files of `cwd` (`.claude/settings.json`,
  * `.claude/settings.local.json`) over it, as the CLI orders them. Never throws. O(files).
  */
 async function read({ configDir, cwd }) {
@@ -31,7 +36,7 @@ async function read({ configDir, cwd }) {
   const out = {};
   for (const file of files) {
     const json = await readJson(file);
-    if (json) for (const key of KEYS) if (typeof json[key] === 'boolean') out[key] = json[key];
+    if (json) for (const key of KEYS) if (VALID[key](json[key])) out[key] = json[key];
   }
   return out;
 }
@@ -92,13 +97,13 @@ async function replace(file, text, mode) {
 
 /**
  * Set `key` to `value` in the user settings file. Resolves `{ ok: true, changed }` (`changed: false`: the file already held the value, nothing was
- * written), or `{ ok: false, reason }` with `key` (not one the panel may write), `parse` (the file exists and is not plain JSON: it is not repaired),
+ * written), or `{ ok: false, reason }` with `key` (not one the panel may write, or a value that key does not accept), `parse` (the file exists and is not plain JSON: it is not repaired),
  * `link` (a symbolic link to somewhere outside the config folder) or `write`. Every other key of the file stays, in its order, with its indent, line
  * ends and final newline; the first write copies the file to `settings.json.familiar-bak` (an existing backup is never replaced); the mode of the file is
  * kept (0600 for a file made here). Atomic; async fs only; nothing of the file is logged. O(file size).
  */
 async function write({ configDir, key, value }) {
-  if (!KEYS.includes(key) || typeof value !== 'boolean') return { ok: false, reason: 'key' };
+  if (!KEYS.includes(key) || !VALID[key](value)) return { ok: false, reason: 'key' };
   const file = await targetOf(path.join(configDir, FILE), configDir);
   if (!file) return { ok: false, reason: 'link' };
   let text;
@@ -134,4 +139,4 @@ async function write({ configDir, key, value }) {
   }
 }
 
-module.exports = { KEYS, read, write };
+module.exports = { KEYS, CACHE_TTLS, read, write };

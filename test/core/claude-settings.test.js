@@ -167,9 +167,35 @@ test('write: atomic (a temporary file in the same folder is flushed with fsync, 
   assert.deepEqual(fs.readdirSync(config).filter((n) => n.endsWith('.tmp')), [], 'no temporary file is left');
 });
 
-test('the module uses async fs only, logs nothing, and names no key but the two of the panel', () => {
+test('the module uses async fs only, logs nothing, and names no key but those of the panel', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'claude-settings.js'), 'utf8');
   assert.doesNotMatch(source, /\b(readFileSync|writeFileSync|renameSync|copyFileSync|statSync|lstatSync|openSync|existsSync|mkdirSync|rmSync|unlinkSync)\b/);
   assert.doesNotMatch(source, /console\.|process\.std/);
-  assert.deepEqual([...settings.KEYS], ['switchModelsOnFlag', 'ultracode']);
+  assert.deepEqual([...settings.KEYS], ['switchModelsOnFlag', 'ultracode', 'promptCacheTtl']);
+});
+
+test('promptCacheTtl: only "5m" and "1h" are written or read; other values and keys are refused; the other keys stay; an unchanged value writes nothing', async () => {
+  const { config, file } = fresh('ttl');
+  fs.writeFileSync(file, '{\n  "model": "opus",\n  "switchModelsOnFlag": false\n}\n');
+  for (const bad of ['10m', '1H', '', 5, true, null, undefined, '60m']) {
+    assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: bad }), { ok: false, reason: 'key' }, String(bad));
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "model": "opus",\n  "switchModelsOnFlag": false\n}\n', 'refusals leave the file alone');
+  assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: '1h' }), { ok: true, changed: true });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "model": "opus",\n  "switchModelsOnFlag": false,\n  "promptCacheTtl": "1h"\n}\n');
+  assert.ok(fs.existsSync(file + '.familiar-bak'), 'the first write backs the file up');
+  const before = fs.statSync(file).mtimeMs;
+  assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: '1h' }), { ok: true, changed: false });
+  assert.equal(fs.statSync(file).mtimeMs, before);
+  assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: '5m' }), { ok: true, changed: true });
+  assert.deepEqual(await settings.read({ configDir: config }), { switchModelsOnFlag: false, promptCacheTtl: '5m' });
+  fs.writeFileSync(file, '{"promptCacheTtl":"2h"}');
+  assert.deepEqual(await settings.read({ configDir: config }), {}, 'an unsupported value reads as unset');
+});
+
+test('promptCacheTtl: a file that is not plain JSON and a link outside the config folder are refused', async () => {
+  const { config, file } = fresh('ttl-bad');
+  fs.writeFileSync(file, '{ // comment\n "promptCacheTtl": "5m" }');
+  assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: '1h' }), { ok: false, reason: 'parse' });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ // comment\n "promptCacheTtl": "5m" }');
 });

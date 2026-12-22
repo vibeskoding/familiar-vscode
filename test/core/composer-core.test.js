@@ -81,8 +81,8 @@ test('the shared test builder of composer.session fills every field of the schem
 });
 
 test('outbound: session, menu, notice and delivery payloads validate; a bad payload is a programming error', () => {
-  const clock = { visible: true, state: 'warm', minutes: 5 };
-  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', ctxWords: 'Context: 5 of 10 tokens used, 50 percent', clock, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
+  const clock = { visible: true, state: 'warm', minutes: 5, ttl: '5m' };
+  const body = { live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'plan'], modePending: false, modeNext: 'default', modeNeedsConfirm: true, model: 'haiku-5-5', effort: 'high', tokens: { used: 5, limit: 10 }, ringAt: 50, agents: 0, tasks: 0, ctx: '5/10 50%', ctxWords: 'Context: 5 of 10 tokens used, 50 percent', clock, ttlSetting: '1h', ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353' };
   assert.equal(protocol.message('composer.session', body).live, true);
   assert.throws(() => protocol.message('composer.session', { ...body, mode: 7 }), /does not fit/);
   assert.throws(() => protocol.message('input.delivery', { clientId: 'c', state: 'lost' }), /does not fit/);
@@ -180,7 +180,7 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   const payload = sessionInfo.sessionPayload({ row, records: [{ type: 'permission-mode', permissionMode: 'plan' }, reply()], nowMs: T0 + 120000, cli: { ok: true, version: '2.1.353' }, extensionVersion: '2.0.0' });
   assert.deepEqual(payload, {
     live: true, working: false, readOnly: false, holder: null, mode: 'plan', modes: ['default', 'acceptEdits', 'plan', 'auto'], waiting: false, modePending: false, modeNext: 'auto', modeNeedsConfirm: true, model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ultracode: null, efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: 'high',
-    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58 }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
+    tokens: { used: 150050, limit: 200000 }, ringAt: 50, agents: 0, tasks: 0, ctx: '150k/200k 75%', ctxWords: 'Context: 150 thousand of 200 thousand tokens used, 75 percent', clock: { visible: true, state: 'warm', minutes: 58, ttl: '1h' }, ttlSetting: null, ttlSupported: true, ttlLocked: false, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353',
   });
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
 });
@@ -440,10 +440,28 @@ test('sessionPayload: a working turn shows the full lifetime, warm, from a two-h
   const row = (state) => ({ id: 'aa000001', kind: 'background', pid: 5, state, sessionId: SID });
   const old = reply();
   const working = sessionInfo.sessionPayload({ row: row('working'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
-  assert.deepEqual(working.clock, { visible: true, state: 'warm', minutes: 60 });
+  assert.deepEqual(working.clock, { visible: true, state: 'warm', minutes: 60, ttl: '1h' });
   const ended = reply({ timestamp: '2026-12-22T12:00:00.000Z' });
   const done = sessionInfo.sessionPayload({ row: row('done'), records: [old, ended], nowMs: T0 + 2 * 3600 * 1000 + 61000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
-  assert.deepEqual(done.clock, { visible: true, state: 'warm', minutes: 59 });
+  assert.deepEqual(done.clock, { visible: true, state: 'warm', minutes: 59, ttl: '1h' });
   const idleOld = sessionInfo.sessionPayload({ row: row('done'), records: [old], nowMs: T0 + 2 * 3600 * 1000, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
-  assert.deepEqual(idleOld.clock, { visible: true, state: 'cold', minutes: 0 });
+  assert.deepEqual(idleOld.clock, { visible: true, state: 'cold', minutes: 0, ttl: '1h' });
+});
+
+test('cache lifetime facts: the lifetime of the clock, support by CLI version, and the environment lock (FC-CMP-17, spike 2026-12-22)', () => {
+  const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'done', sessionId: SID };
+  const payload = (cli) => sessionInfo.sessionPayload({ row, records: [reply()], nowMs: T0 + 60000, cli, extensionVersion: '' });
+  assert.deepEqual([payload({ ok: true, version: '2.1.241' }).ttlSupported, payload({ ok: true, version: '2.1.242' }).ttlSupported, payload({ ok: false }).ttlSupported, payload(undefined).ttlSupported], [false, true, false, false]);
+  assert.equal(payload({ ok: true, version: '2.1.353' }).clock.ttl, '1h');
+  assert.equal(sessionInfo.sessionPayload({ row, records: [], nowMs: T0, cli: { ok: true, version: '2.1.353' }, extensionVersion: '' }).clock.ttl, null, 'no reply, no lifetime');
+  for (const [env, locked] of [[{}, false], [undefined, false], [{ FORCE_PROMPT_CACHING_5M: '1' }, true], [{ CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' }, true], [{ ENABLE_PROMPT_CACHING_1H: '1' }, false], [{ FORCE_PROMPT_CACHING_5M: '' }, false]]) {
+    assert.equal(sessionInfo.cacheTtlLocked(env), locked, JSON.stringify(env));
+  }
+});
+
+test('cacheTtl message: only "5m" and "1h" reach the host', () => {
+  const panelProtocol = require('../../src/core/panel-protocol');
+  for (const ttl of ['5m', '1h']) assert.deepEqual(panelProtocol.parseInbound({ v: 1, type: 'composer.cacheTtl', ttl }), { ok: true, msg: { v: 1, type: 'composer.cacheTtl', ttl } });
+  for (const ttl of ['10m', '1H', '', 5, null, undefined, '5m ', { x: 1 }]) assert.equal(panelProtocol.parseInbound({ v: 1, type: 'composer.cacheTtl', ttl }).ok, false, String(ttl));
+  assert.equal(panelProtocol.parseInbound({ v: 1, type: 'composer.cacheTtl' }).ok, false);
 });

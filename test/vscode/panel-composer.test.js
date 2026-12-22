@@ -184,14 +184,16 @@ test('send: a refusal (waiting) gives the text back to the box with no Not sent 
   }
 });
 
-test('send: /btw never reaches the session; it raises the side-question event and says it is coming', async () => {
+test('send: /btw never reaches the session; it raises the side-question event, which the popup handles (test/vscode/panel-sq.test.js)', async () => {
   const { t, panel, input } = await open();
   try {
+    t.panels.sideQuestions.runner = async () => JSON.stringify({ result: 'ok', is_error: false });
     panel.send({ v: 1, type: 'composer.send', text: '/btw why that file?', clientId: 'c1', attachments: [] });
     await waitFor(() => t.events.some((e) => e.type === 'composer.sideQuestion'), 'the event');
     assert.deepEqual(t.events.find((e) => e.type === 'composer.sideQuestion'), { type: 'composer.sideQuestion', sessionId: sid(1), text: 'why that file?' });
     assert.equal(input.calls.send.length, 0);
-    assert.deepEqual(notices(panel), ['Side questions are coming soon']);
+    assert.deepEqual(notices(panel), [], 'the popup handles it: no "coming soon" note');
+    await waitFor(() => panel.got('sq.state').some((m) => m.items.length === 1), 'the answer');
   } finally {
     t.cleanup();
   }

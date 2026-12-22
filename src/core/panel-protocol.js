@@ -9,6 +9,7 @@ const text = require('./text');
 const { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND } = require('./panel-bookmarks-protocol');
 const composer = require('./composer-protocol');
 const card = require('./card-protocol');
+const sq = require('./sq-protocol');
 
 /** Version of every message. A message of another version is refused, never half understood. */
 const PROTOCOL_VERSION = 1;
@@ -150,6 +151,7 @@ const INBOUND = Object.freeze({
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...card.INBOUND,
+  ...sq.INBOUND,
 });
 
 /** Host to webview. */
@@ -189,6 +191,7 @@ const OUTBOUND = Object.freeze({
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
   ...card.OUTBOUND,
+  ...sq.OUTBOUND,
 });
 
 /** A typed event the host raises for later epics to act on (no webview involved). */

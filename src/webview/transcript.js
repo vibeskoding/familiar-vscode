@@ -576,6 +576,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (act) act(target);
   });
 
+  // The icons of a user bubble exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icons follow it in the order.
+  const reachBubble = (event) => {
+    const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
+    if (bubble && !bubble.querySelector('.msg-acts') && !bubble.closest('.pending')) bubble.prepend(itemRenderer.userActs());
+  };
+  el.scroller.addEventListener('mouseover', reachBubble);
+  el.scroller.addEventListener('focusin', reachBubble);
+
   el.latest.addEventListener('click', () => {
     list.scrollToEnd();
     el.scroller.focus({ preventScroll: true });

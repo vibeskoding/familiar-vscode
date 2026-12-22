@@ -1336,6 +1336,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
   const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
+    await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
     assert.equal(await opacity(page, '.msg-acts', 0), '0');
     assert.equal(Math.round(bubble.left - (icon.left + icon.right) / 2), 16);

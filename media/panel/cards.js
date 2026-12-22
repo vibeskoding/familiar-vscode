@@ -403,7 +403,7 @@
 
   // ---------- the drafts: what the user chose or typed and did not send ----------
 
-  const stored = (shared.api.getState() || {}).cardDrafts;
+  const stored = shared.api?.getState()?.cardDrafts;
   /** By card id: `{ values, noteOpen }`, `values` in the document order of the card's inputs. */
   const drafts = new Map(list(stored).filter((d) => Array.isArray(d) && typeof d[0] === 'string' && isObject(d[1])));
 
@@ -415,7 +415,7 @@
       if (drafts.size <= MAX_DRAFTS) break;
       drafts.delete(id);
     }
-    shared.remember({ cardDrafts: [...drafts] });
+    shared.remember?.({ cardDrafts: [...drafts] });
   }
 
   function saveDraft(node) {
@@ -448,7 +448,7 @@
   /** Where the focus is inside `node` (undefined when it is elsewhere): its place among the focusable parts and the caret. */
   function focusIn(node) {
     const active = document.activeElement;
-    if (!node || !node.contains(active)) return undefined;
+    if (!node || !active || !node.contains(active)) return undefined;
     return { index: [...node.querySelectorAll(FOCUSABLE)].indexOf(active), start: active.selectionStart, end: active.selectionEnd };
   }
 

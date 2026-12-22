@@ -81,7 +81,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   }
 
   /**
-   * What a user message shows on hover or focus: Rewind and Copy at the right of its bubble, its time under it. Built when the pointer or focus
+   * What a user message shows on hover or focus: Rewind and Copy at the left of its bubble, its time under it. Built when the pointer or focus
    * first reaches the message (DOM budget; a screen reader gets the time from the bubble's description); both have their room at all times, so
    * nothing moves when they show.
    */

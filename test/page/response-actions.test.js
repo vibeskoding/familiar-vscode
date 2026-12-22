@@ -259,7 +259,8 @@ test('the pointer between a bubble and its row keeps the Rewind icon', { skip },
     await mouse(page, bubble.left + 10, bubble.top + 10);
     await page.waitFor("document.querySelector('.rewind') && getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the icon built and shown' });
     const icon = await rect(page, "document.querySelector('.rewind')");
-    const x = (bubble.right + icon.left) / 2;
+    const copy = await rect(page, `document.querySelector('.user-tools [data-act="copy"]')`);
+    const x = (copy.right + bubble.left) / 2;
     const y = icon.top + icon.height / 2;
     await mouse(page, x, y);
     await sleep(LINGER_PAST_MS);

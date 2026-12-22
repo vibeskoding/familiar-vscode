@@ -157,7 +157,7 @@ test('FC-CMP-07: the ring follows the threshold the host sends (default half) an
   }
 });
 
-test('working: the clock is hidden and Stop replaces Send as a filled square, tinted in bypass', { skip }, async () => {
+test('working: the clock is hidden and Stop replaces Send as a filled square, solid coral with a dark square (LC-261)', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION({ working: true, clock: { visible: false, state: 'hidden', minutes: null } }));
   await page.frames();
@@ -165,8 +165,8 @@ test('working: the clock is hidden and Stop replaces Send as a filled square, ti
   assert.equal(await visible(page, '#cmp-send'), false);
   assert.equal(await glyph(page, 'cmp-stop'), '#ci-stop-fill');
   assert.deepEqual(await rect(page, 'cmp-stop'), { w: 26, h: 26 });
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).color"), 'rgb(182, 73, 81)');
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(64, 40, 42)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).color"), 'rgb(18, 19, 20)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(247, 92, 102)');
   assert.equal(await q(page, "getComputedStyle(document.querySelector('#cmp-stop .icon')).width"), '12px');
   await shot(page, 900, 'cmpR-900-working.png');
   await page.close();

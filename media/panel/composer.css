@@ -493,6 +493,13 @@
   color: var(--familiar-cmp-bypass-arrow);
 }
 
+/* Stop is a solid fill with a dark square in every mode (LC-261); only the empty Send is tinted. */
+.cmp-box .cmp-stop,
+.cmp-box[data-mode="bypassPermissions"] .cmp-stop {
+  background: var(--familiar-cmp-stop-fill);
+  color: var(--familiar-cmp-stop-ink);
+}
+
 /* Popovers: one container, above the box, opened by a button or by typing / or @. Its open motion is in motion.css. */
 .cmp-pop {
   position: absolute;

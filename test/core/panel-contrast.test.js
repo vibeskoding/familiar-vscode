@@ -49,6 +49,7 @@ test('dark kind: borders and glyphs that carry meaning reach 3:1; the bypass tex
   }
   assert.ok(ratio(DARK['cmp-bypass-ink'], DARK['cmp-bypass-fill']) >= 4.5, 'bypass label on its fill');
   assert.ok(ratio(DARK['inline-code-text'], DARK['inline-code-bg']) >= 4.5, 'inline code text on its fill');
+  assert.ok(ratio(DARK['cmp-stop-ink'], DARK['cmp-stop-fill']) >= 3, 'the stop square on its solid fill');
 });
 
 test('known conflict kept for the owner: the send arrow in bypass mode is the measured reference colour, 2.6:1 on its fill (3:1 needed); #BD5961 would reach 3.06:1', () => {

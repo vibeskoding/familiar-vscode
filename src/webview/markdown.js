@@ -15,6 +15,14 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c
 const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
 const TABLE_ROWS = 50;
+/** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
+const NO_BREAK_MAX = 24;
+const BREAKABLE_INSIDE = /[\p{L}\p{N}][-/][\p{L}\p{N}]/u;
+/** Escaped text with each short hyphenated or slashed word in a `nb` span (white-space: nowrap). The characters are untouched, so a selection, search and Copy as Markdown see the source text. O(length). */
+function protectShortWords(text) {
+  return text.split(/(\s+)/).map((part) => (part.length <= NO_BREAK_MAX && BREAKABLE_INSIDE.test(part) ? `<span class="nb">${escapeHtml(part)}</span>` : escapeHtml(part))).join('');
+}
+
 /** Nesting (block quote marks, list markers) beyond which marked is not asked to parse: its parser recurses once per level, and a text of a few thousand levels overflows the stack. */
 const MAX_NESTING = 32;
 const NEST_RUN = new RegExp(`^[ \\t]*(?:(?:>[ \\t]*|(?:[-*+]|\\d{1,9}[.)])[ \\t]+)){${MAX_NESTING + 1},}`);
@@ -75,6 +83,10 @@ function createRenderer(t, { parse } = {}) {
         const leadIn = token.tokens.length === 1 && token.tokens[0].type === 'strong';
         return `<p${leadIn ? ' class="lead-in"' : ''}>${inner}</p>\n`;
       },
+      text(token) {
+        if (token.tokens) return this.parser.parseInline(token.tokens);
+        return token.escaped ? token.text : protectShortWords(token.text);
+      },
       codespan: ({ text }) => `<code class="inline">${escapeHtml(text)}</code>`,
       code: codeBlock,
       link(token) {
@@ -89,9 +101,10 @@ function createRenderer(t, { parse } = {}) {
         const rowHtml = (row, extra) => `<tr${extra ? ' class="extra"' : ''}>${row.map((c) => cell(c, 'td')).join('')}</tr>`;
         const body = token.rows.slice(0, TABLE_ROWS).map((row) => rowHtml(row, false)).join('');
         const rest = token.rows.slice(TABLE_ROWS).map((row) => rowHtml(row, true)).join('');
-        const more = rest ? `<button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button>` : '';
-        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>`
-          + `<div class="table-actions">${more}<button type="button" class="link-button table-copy" data-act="table-copy">${copyIcon}<span>${escapeHtml(t('tbl.copy'))}</span></button></div></div>\n`;
+        const more = rest ? `<div class="table-actions"><button type="button" class="link-button" data-act="table-more" data-rows="${token.rows.length}" data-more="${escapeHtml(rest)}" aria-expanded="false">${escapeHtml(t('tbl.showAll', { n: token.rows.length }))}</button></div>` : '';
+        // The copy button sits inside the box, top right, on the header row: it takes no room of its own and never reaches the next block.
+        const copy = `<button type="button" class="icon-button table-copy" data-act="table-copy" aria-label="${escapeHtml(t('tbl.copy'))}" title="${escapeHtml(t('tbl.copy'))}">${copyIcon}</button>`;
+        return `<div class="table" data-md="${escapeHtml(token.raw.trim())}"><div class="table-scroll"><table>${head}<tbody>${body}</tbody></table></div>${copy}${more}</div>\n`;
       },
     },
   });

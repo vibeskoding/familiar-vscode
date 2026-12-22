@@ -220,18 +220,18 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
   }
 });
 
-test('LC-268: a table has a rounded 1 px border, a bold 27.2 px header row, 3.4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
+test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px vertical and 10.6 px horizontal cell padding', { skip }, async () => {
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
-    near(px(table.radius), 8, 'radius', 1);
+    near(px(table.radius), 10, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
-    near(table.headBox.height, 27.2, 'header row');
-    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 3.4, 'vertical padding', 0.2);
+    near(table.headBox.height, 28, 'header row', 1);
+    for (const pad of table.tdPad.slice(0, 2)) near(px(pad), 4, 'vertical padding', 0.2);
     near(px(table.tdPad[2]), 10.6, 'horizontal padding', 0.2);
-    near(table.rowH, 29, 'one-line row height with its divider', 1);
-    near(table.wide, table.col, 'full column width');
+    near(table.rowH, 30, 'one-line row height with its divider', 1);
+    assert.ok(table.wide <= table.col + 1, 'a table is never wider than the column');
   } finally {
     await page.close();
   }

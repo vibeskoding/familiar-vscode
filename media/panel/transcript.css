@@ -618,7 +618,7 @@ figure.code,
 figure.diagram {
   margin-inline: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-table-radius);
+  border-radius: var(--familiar-tx-code-radius);
   background: var(--familiar-code-bg);
 }
 
@@ -749,7 +749,7 @@ figure.code:focus-within .code-copy,
 
 /* ----- tables (LC-039, FC-TRN-25) ----- */
 
-/* The scroll box is the only wrapper. The table lays out by content (auto layout): a column never gets less than its longest unbreakable word
+/* The scroll box is the only wrapper. The table is as wide as its content needs, never wider than the column (shrink-to-fit), and lays out by content (auto layout): a column never gets less than its longest unbreakable word
    (`overflow-wrap: normal`, so nothing breaks inside a word and a code chip counts whole), a short column keeps its natural width and the free
    width goes to the long-text columns in proportion to their max-content width. A table whose minimum is wider than the column scrolls
    inside this box; the transcript never scrolls sideways. */
@@ -760,7 +760,7 @@ figure.code:focus-within .code-copy,
 }
 
 .table table {
-  width: 100%;
+  width: auto;
   min-width: min-content;
   table-layout: auto;
   border-collapse: separate;
@@ -782,6 +782,7 @@ figure.code:focus-within .code-copy,
 
 .table code.inline {
   max-width: none;
+  padding-inline: var(--familiar-tx-cell-chip-pad-x);
   overflow-wrap: normal;
 }
 

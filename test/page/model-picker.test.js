@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const browser = require('./browser');
 const menu = require('../../src/core/composer-menu');
+const caps = require('../../src/core/cli-capabilities');
 const models = require('../../src/core/models');
 const { composerSession } = require('../support/composer-session');
 
@@ -37,6 +38,13 @@ const THEME = {
 };
 const sessionOf = (extra = {}) => ({ type: 'composer.session', ...composerSession({ model: 'Sonnet 5.6', modelKey: 'claude-sonnet-5-6', modelRaw: 'claude-sonnet-5-6', effort: 'high', ultracode: false, ...extra }) });
 
+/** The `composer.capabilities` message of a snapshot (or the seed catalogue for none), as the host builds it. */
+const capabilitiesOf = (snapshot) => {
+  const { current, ...picker } = caps.pickerOf(snapshot, null);
+  void current;
+  return { type: 'composer.capabilities', picker, toggles: caps.togglesOf(snapshot, null) };
+};
+
 /** A page with a live session on Sonnet 5.6 at High effort and the catalogue the host sends; `posted` collects what the page posts. */
 async function open(width = 900, height = 800, session = {}) {
   const page = await browser.openPage(chrome, server, { width, height });
@@ -46,7 +54,7 @@ async function open(width = 900, height = 800, session = {}) {
   await page.waitFor("document.getElementById('cmp-text')", { what: 'the composer' });
   await page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
   await page.post(sessionOf(session));
-  await page.post({ type: 'composer.models', models: models.catalogue() });
+  await page.post(capabilitiesOf(undefined));
   await page.post({ type: 'composer.menu', sections: menu.build({ handled: new Set(), facts: { model: 'Sonnet 5.6', effort: 'high', live: true, switches: { workflows: false } } }), version: 'v2.1.348' });
   return page;
 }
@@ -301,5 +309,92 @@ test('narrow widths: at 320 and 480 px the picker stays inside the panel, rows w
     } finally {
       await page.close();
     }
+  }
+});
+
+// ---------- the page follows the CLI's snapshot ----------
+
+const FIXTURES = path.join(__dirname, '..', 'fixtures', 'cli-capabilities');
+const loadFixture = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'));
+
+/** Post what the host posts for fixture `name`: the capabilities, the commands and the session of its current model. */
+async function useSnapshot(page, name) {
+  const f = loadFixture(name);
+  const snapshot = caps.normalize(f.response, { probes: f.probes, takenAt: 1 });
+  const picker = caps.pickerOf(snapshot, f.current);
+  await page.post(capabilitiesOf(snapshot));
+  await page.post({ type: 'composer.menu', sections: menu.build({ handled: new Set(), facts: { live: true, caps: caps.togglesOf(snapshot, f.current), efforts: caps.effortsFor(snapshot, f.current) } }), version: `v${snapshot.cliVersion}` });
+  await page.post({ type: 'composer.commands', names: snapshot.commands.map((c) => c.name), info: snapshot.commands.map((c) => ({ name: c.name, description: c.description, hint: c.hint })) });
+  await page.post(sessionOf({ model: models.chipName(f.current), modelKey: picker.current.key, modelRaw: f.current, efforts: caps.effortsFor(snapshot, f.current), effort: caps.effortsFor(snapshot, f.current)[0] || null, ultracode: false }));
+  return snapshot;
+}
+
+test('ACCEPTANCE in the page: the same page code shows a different picker for each recorded snapshot, with no code change', { skip }, async () => {
+  const page = await open();
+  try {
+    await useSnapshot(page, 'real-cli-2.1.348');
+    await openPicker(page);
+    const real = await rows(page);
+    assert.deepEqual(real.map((r) => r.title), ['Default (recommended)', 'Opus', 'Fable', 'Sonnet', 'Haiku']);
+    assert.equal(real[0].hint, 'Use the default model (currently Opus 5.5) · $4/$20 per Mtok', 'the Default row says what the CLI says');
+    assert.equal(real[3].hint, 'Most efficient for simpler tasks · $2/$10 per Mtok', 'the family row is the CLI\'s description without its version prefix');
+    assert.deepEqual(real.map((r) => r.checked), [false, false, false, true, false]);
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Sonnet')).click(), true");
+    assert.deepEqual((await rows(page)).map((r) => [r.title, r.tag, r.checked]), [['Sonnet 5.6', 'Latest', false], ['Sonnet 5.5', '', true]]);
+    await page.evaluate("document.querySelector('#cmp-pop .cmp-back').click(), true");
+    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot').length"), 5);
+    await shot(page, 'snapshot-real');
+
+    await useSnapshot(page, 'new-family-and-version');
+    assert.deepEqual((await rows(page)).map((r) => r.title), ['Default (recommended)', 'Opus', 'Fable', 'Sonnet', 'Haiku', 'Mythos'], 'a new family appears with the picker open');
+    assert.equal(await page.evaluate("document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot').length"), 3, 'the slider has the levels of this model: three');
+    assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (Medium)');
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Sonnet')).click(), true");
+    assert.deepEqual((await rows(page)).map((r) => r.title), ['Sonnet 5.7', 'Sonnet 5.6', 'Sonnet 5.5']);
+    await shot(page, 'snapshot-new-family');
+    await key(page, 'Escape');
+
+    await useSnapshot(page, 'model-without-effort');
+    await openPicker(page);
+    assert.equal(await page.evaluate("Boolean(document.getElementById('cmp-opt-effort'))"), false, 'a model without effort has no slider');
+    assert.equal(await page.evaluate("Boolean(document.getElementById('cmp-opt-ultracode'))"), true);
+    await key(page, 'Escape');
+
+    await useSnapshot(page, 'older-cli');
+    await openPicker(page);
+    const older = await rows(page);
+    assert.deepEqual(older.map((r) => r.title), ['claude-sonnet-5-5', 'Default (recommended)', 'Opus', 'Fable', 'Sonnet', 'Haiku'], 'rows the CLI did not describe by version are rows of their own, never hidden; the current model, which no row names, is checked under its raw id rather than guessed');
+    assert.equal(await page.evaluate("Boolean(document.getElementById('cmp-opt-ultracode')) || Boolean(document.getElementById('cmp-opt-effort'))"), false, 'an older CLI offers neither');
+    await shot(page, 'snapshot-older-cli');
+    await key(page, 'Escape');
+
+    await useSnapshot(page, 'model-taken-down');
+    await openPicker(page);
+    const gone = await rows(page);
+    assert.deepEqual([gone[0].title, gone[0].checked, gone[0].hint], ['claude-sonnet-5-6', true, 'Not offered by this CLI any more'], 'the current model that the CLI no longer offers is shown, checked, with its raw id');
+    assert.equal(gone.filter((r) => r.checked).length, 1);
+    await shot(page, 'snapshot-taken-down');
+  } finally {
+    await page.close();
+  }
+});
+
+test('models that do not parse are rows of their own and type the value the CLI reported; the / menu shows the CLI\'s descriptions', { skip }, async () => {
+  const page = await open();
+  try {
+    await useSnapshot(page, 'unparseable-ids');
+    await openPicker(page);
+    const list = await rows(page);
+    assert.deepEqual(list.slice(-2).map((r) => [r.title, r.hint]), [['Team model', 'Hosted by your gateway'], ['Opus plan', 'Opus in plan mode, else Sonnet']]);
+    assert.equal(list.filter((r) => r.checked).length, 1, 'the current model (a gateway model) is the one checked row');
+    assert.equal(list.find((r) => r.checked).title, 'Team model');
+    await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-model-row')].find((r) => r.textContent.startsWith('Opus plan')).click(), true");
+    assert.deepEqual(sent(page, 'composer.model').map((m) => m.model), ['opusplan']);
+    await page.evaluate("(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = '/comp'; t.setSelectionRange(5, 5); t.dispatchEvent(new Event('input', { bubbles: true })); })(), true");
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the slash list' });
+    const compact = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].filter((r) => r.querySelector('.cmp-row-label').textContent === '/compact').map((r) => r.querySelector('.cmp-row-hint').textContent)");
+    assert.deepEqual(compact, ['Free up context by summarizing the conversation so far']);
+  } finally {
+    await page.close();
   }
 });

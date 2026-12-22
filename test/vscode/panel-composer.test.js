@@ -1088,6 +1088,162 @@ test('Clear session asks first, then types /clear; export copies the whole sessi
   }
 });
 
+// ---------- what the CLI says it supports (the capability snapshot) ----------
+
+const capsFixture = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'cli-capabilities', `${name}.json`), 'utf8'));
+
+/** A capability service that answers a recorded snapshot; `holder.name` picks the fixture of the next run. */
+async function capsService(name, extra = {}) {
+  const { CapabilityService, normalize } = require('../../src/core/cli-capabilities');
+  const holder = { name, now: Date.now() };
+  const service = new CapabilityService({
+    claudePath: () => 'claude', discoveryDir: () => '/unused', memento: { get: () => undefined, update: async () => undefined },
+    run: async () => { const f = capsFixture(holder.name); return normalize(f.response, { probes: f.probes, takenAt: holder.now += 1 }); }, ...extra,
+  });
+  await service.refresh({ force: true });
+  return { service, holder };
+}
+
+const openWithCaps = async (name, model) => {
+  const input = makeInput();
+  const record = reply();
+  record.message.model = model;
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }, record];
+  const { service, holder } = await capsService(name);
+  const opened = await open({ input, setup: { capabilities: service } });
+  return { ...opened, service, holder };
+};
+const lastOf = (panel, type) => panel.got(type).at(-1);
+
+test('capabilities: the page gets the picker the CLI describes, with the checked model, the effort levels of that model and the toggles', async () => {
+  const { t, panel } = await openWithCaps('real-cli-2.1.348', 'claude-sonnet-5-5');
+  try {
+    await waitFor(() => panel.got('composer.capabilities').length > 0, 'the capabilities');
+    const { picker, toggles } = lastOf(panel, 'composer.capabilities');
+    assert.equal(picker.source, 'cli');
+    assert.deepEqual(picker.families.map((f) => [f.id, f.versions.map((v) => v.name)]), [['opus', ['Opus 5.6', 'Opus 5.5']], ['fable', ['Fable 5.2']], ['sonnet', ['Sonnet 5.6', 'Sonnet 5.5']], ['haiku', ['Haiku 5.5', 'Haiku 4.5']]]);
+    assert.equal(picker.default.description, 'Use the default model (currently Opus 5.5) · $4/$20 per Mtok');
+    assert.equal(toggles.ultracode, true);
+    const facts = lastOf(panel, 'composer.session');
+    assert.deepEqual([facts.model, facts.modelKey, facts.efforts], ['Sonnet 5.5', 'claude-sonnet-5-5', ['low', 'medium', 'high', 'xhigh', 'max']]);
+    assert.equal(picker.current, undefined, 'the session says which model is current, not the catalogue');
+    const commands = lastOf(panel, 'composer.commands');
+    assert.ok(commands.names.includes('compact') && commands.info.some((c) => c.name === 'model' && c.hint === '<model>'), 'the CLI\'s own commands reach the / menu with their descriptions');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('model clicks: only a value the snapshot reports is typed (a version the CLI confirmed, an alias it lists); a seed version it did not confirm and anything else is refused', async () => {
+  const { t, panel, input } = await openWithCaps('real-cli-2.1.348', 'claude-sonnet-5-5');
+  try {
+    for (const ok of ['claude-sonnet-5-6', 'sonnet', 'default', 'claude-haiku-4-5']) panel.send({ v: 1, type: 'composer.model', model: ok });
+    await waitFor(() => input.calls.send.length === 4, 'the four commands');
+    assert.deepEqual(input.calls.send.map((c) => c[1]), ['/model claude-sonnet-5-6', '/model sonnet', '/model default', '/model claude-haiku-4-5']);
+    for (const bad of ['claude-opus-5', 'claude-sonnet-9-9', 'sonnet5.6', 'sonnet --dangerously-skip-permissions', 'claude-opus-5-6\n/exit']) panel.send({ v: 1, type: 'composer.model', model: bad });
+    await waitFor(() => notices(panel).length === 5, 'a note for each');
+    assert.equal(input.calls.send.length, 4);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a model the CLI refuses: its own words are shown in a notice and nothing else changes; a success shows nothing', async () => {
+  const { t, panel, input, entry } = await openWithCaps('real-cli-2.1.348', 'claude-sonnet-5-5');
+  try {
+    panel.send({ v: 1, type: 'composer.model', model: 'claude-sonnet-5-6' });
+    await waitFor(() => input.calls.send.length === 1, 'the command');
+    input.state.records.push({ type: 'user', timestamp: new Date(Date.now() + 50).toISOString(), message: { role: 'user', content: '<local-command-stdout>API error: 503 The model claude-sonnet-5-6 is not available on any Claude account right now (its own usage limit or not on the plan); other models work · model not changed</local-command-stdout>' } });
+    await t.panels.composer.refresh(entry);
+    await waitFor(() => notices(panel).some((n) => /not available on any Claude account/.test(n)), 'the CLI\'s error');
+    assert.equal(lastOf(panel, 'composer.session').model, 'Sonnet 5.5', 'the model stays');
+    const count = notices(panel).length;
+    panel.send({ v: 1, type: 'composer.model', model: 'sonnet' });
+    await waitFor(() => input.calls.send.length === 2, 'the second command');
+    input.state.records.push({ type: 'user', timestamp: new Date(Date.now() + 100).toISOString(), message: { role: 'user', content: '<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>' } });
+    await t.panels.composer.refresh(entry);
+    await flush();
+    assert.equal(notices(panel).length, count, 'a success adds no notice');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('effort and Ultracode follow the snapshot: a level the CLI does not report for the current model is refused; Ultracode is refused where the CLI does not list it', async () => {
+  const noEffort = await openWithCaps('model-without-effort', 'claude-haiku-5-5');
+  try {
+    assert.deepEqual(lastOf(noEffort.panel, 'composer.session').efforts, [], 'no slider for this model');
+    noEffort.panel.send({ v: 1, type: 'composer.effort', effort: 'high' });
+    await waitFor(() => notices(noEffort.panel).length === 1, 'a note');
+    assert.equal(noEffort.input.calls.send.length, 0);
+  } finally {
+    noEffort.t.cleanup();
+  }
+  const grown = await openWithCaps('new-family-and-version', 'claude-mythos-5-2');
+  try {
+    assert.deepEqual(lastOf(grown.panel, 'composer.session').efforts, ['medium', 'high', 'max']);
+    for (const level of ['low', 'xhigh', 'medium']) grown.panel.send({ v: 1, type: 'composer.effort', effort: level });
+    await waitFor(() => grown.input.calls.send.length === 1, 'the level this model has');
+    assert.deepEqual(grown.input.calls.send.map((c) => c[1]), ['/effort medium']);
+    assert.equal(notices(grown.panel).length, 2, 'the two levels it lacks were refused');
+  } finally {
+    grown.t.cleanup();
+  }
+  const older = await openWithCaps('older-cli', 'claude-sonnet-5-5');
+  try {
+    older.panel.send({ v: 1, type: 'composer.ultracode', on: true });
+    await waitFor(() => notices(older.panel).length === 1, 'a note');
+    assert.equal(older.input.calls.send.length, 0);
+  } finally {
+    older.t.cleanup();
+  }
+});
+
+test('the commands menu follows the snapshot: rows for what the CLI does not offer are hidden (Ultracode, the flagged-message switch) or disabled with the reason (Fast mode)', async () => {
+  const real = await openWithCaps('real-cli-2.1.348', 'claude-sonnet-5-5');
+  const older = await openWithCaps('older-cli', 'claude-sonnet-5-5');
+  try {
+    const row = (panel, id) => lastOf(panel, 'composer.menu').sections.flatMap((s) => s.rows).find((r) => r.id === id);
+    assert.deepEqual(['workflows', 'fallback', 'effort'].map((id) => Boolean(row(real.panel, id))), [true, true, true]);
+    assert.deepEqual([row(real.panel, 'fast').state, row(real.panel, 'fast').hint], ['disabled', 'Not available for this model'], 'Sonnet has no fast mode');
+    assert.deepEqual(['workflows', 'fallback', 'effort'].map((id) => Boolean(row(older.panel, id))), [false, false, false], 'an older CLI offers neither switch and reports no effort levels, so no slider row either');
+    assert.equal(row(older.panel, 'fast').state, 'disabled');
+  } finally {
+    real.t.cleanup();
+    older.t.cleanup();
+  }
+});
+
+test('a changed snapshot (a model taken down, a new family) reaches the open page with no code change: capabilities, the footer facts and the menu are posted again', async () => {
+  const { t, panel, service, holder } = await openWithCaps('real-cli-2.1.348', 'claude-sonnet-5-6');
+  try {
+    assert.equal(lastOf(panel, 'composer.session').modelKey, 'claude-sonnet-5-6');
+    const before = panel.got('composer.capabilities').length;
+    holder.name = 'model-taken-down';
+    await service.refresh({ force: true });
+    await waitFor(() => panel.got('composer.capabilities').length > before, 'the new capabilities');
+    const sonnet = lastOf(panel, 'composer.capabilities').picker.families.find((f) => f.id === 'sonnet');
+    assert.deepEqual(sonnet.versions.map((v) => v.name), ['Sonnet 5.5']);
+    await waitFor(() => lastOf(panel, 'composer.session').modelKey === null, 'the current model is no longer offered');
+    assert.equal(lastOf(panel, 'composer.session').modelRaw, 'claude-sonnet-5-6', 'its raw id is still shown');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('no snapshot (the CLI cannot be asked): the seed catalogue answers, nothing breaks, nothing is logged to the user', async () => {
+  const { t, panel, input } = await open();
+  try {
+    await waitFor(() => panel.got('composer.capabilities').length > 0, 'the capabilities');
+    assert.equal(lastOf(panel, 'composer.capabilities').picker.source, 'seed');
+    panel.send({ v: 1, type: 'composer.model', model: 'claude-sonnet-5-6' });
+    await waitFor(() => input.calls.send.length === 1, 'the seed id is accepted');
+    assert.deepEqual(notices(panel), []);
+  } finally {
+    t.cleanup();
+  }
+});
+
 // ---------- editor context chips (FC-CMP-05) ----------
 
 /** A fake text editor on `file` with a selection from (`line0`, `col0`) to (`line1`, `col1`), 0-based as VS Code has it. */

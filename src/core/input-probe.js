@@ -160,4 +160,4 @@ function sessionInfo(records) {
   };
 }
 
-module.exports = { switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

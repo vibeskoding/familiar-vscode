@@ -61,7 +61,8 @@ test('argFor: a catalogue id or default gives the argument; an alias, free text 
 });
 
 test('an unknown current model keeps its raw id: the chip shows it, the picker data carries it with no family, never blank', () => {
-  assert.equal(models.chipName('claude-opus-6-0'), 'opus-6-0');
+  assert.equal(models.chipName('claude-opus-6-0'), 'Opus 6.0', 'an id that parses is named from itself: a new model needs no code');
+  assert.equal(models.chipName('weird/model-x'), 'weird/model-x');
   assert.equal(models.chipName('my-gateway/model-x'), 'my-gateway/model-x');
   assert.equal(models.chipName(''), null);
   assert.equal(models.chipName(undefined), null);

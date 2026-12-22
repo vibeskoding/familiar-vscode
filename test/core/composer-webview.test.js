@@ -568,7 +568,7 @@ test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason sta
   assert.equal(t.el('notice').hidden, true);
 });
 
-const CATALOGUE = () => ({ v: V, type: 'composer.models', models: require('../../src/core/models').catalogue() });
+const CATALOGUE = () => ({ v: V, type: 'composer.capabilities', picker: require('../../src/core/cli-capabilities').pickerOf(undefined, null), toggles: require('../../src/core/cli-capabilities').togglesOf(undefined, null) });
 const titles = (t) => t.el('pop').querySelectorAll('.cmp-model-row').map((r) => r.querySelector('.cmp-model-name').textContent);
 
 test('the model picker has two steps: the families, then the versions of one; a choice posts only a catalogue id or default; the effort slider posts an enumerated level', () => {

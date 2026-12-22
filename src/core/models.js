@@ -1,6 +1,8 @@
 'use strict';
-// The model catalogue of the composer's model picker (no `vscode` import): families, versions, the CLI argument that selects each one, the one-line
-// description, the prices and the context window. One data table; a CLI update that adds a version needs one line in ENTRIES and nothing else.
+// The SEED catalogue of the composer's model picker (no `vscode` import): families, versions, the CLI argument that selects each one, the one-line
+// description, the prices and the context window. The truth is the installed CLI, asked at run time (cli-capabilities.js: models, versions, effort levels, switches,
+// commands; owner order 2026-12-22): this table only fills in the price of a version the CLI did not describe, and is the whole picker when the CLI cannot be asked.
+// One data table; a version added here needs one line in ROWS and nothing else.
 //
 // Sources (read 2026-12-22):
 //  - https://platform.claude.com/docs/en/about-claude/models/overview (families, API ids, descriptions, context window, "Latest" and "Legacy")
@@ -176,7 +178,7 @@ function make(rows) {
       };
     };
     return {
-      default: { key: DEFAULT_ARG, name: fallback.name, description: FAMILY_DESCRIPTION[fallback.family], price: priceText(fallback) },
+      default: { key: DEFAULT_ARG, name: fallback.name, description: `Use the default model (currently ${fallback.name})`, price: priceText(fallback) },
       families: FAMILY_ORDER.map(family),
       current: { family: current ? current.family : null, key: current ? current.id : null, raw: typeof raw === 'string' ? raw.slice(0, MAX_ID_CHARS) : null },
     };

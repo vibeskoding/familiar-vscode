@@ -22,7 +22,12 @@
   const PICKER_KINDS = ['mode', 'model'];
   /** How long a level or switch the user just chose is drawn before the session's own state (confirmed by the CLI through the transcript) replaces it. */
   const PENDING_MS = 4000;
-  const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  /** The levels shown when the host names none (an older host, a test page): the five the CLI has had since the slider was designed. */
+  const DEFAULT_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  /** The slider is 76 wide with its end steps 9 in: five steps sit 14 apart (the spec); another count spreads over the same width. */
+  const SLIDER_WIDTH = 76;
+  const SLIDER_EDGE = 9;
+  const SLIDER_PITCH_FIVE = 14;
   /** Circumference of the ring (radius 7.5): the dash that draws it. */
   const RING_LENGTH = 47.12;
   const GLYPH = 16;
@@ -48,8 +53,11 @@
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
-  /** The model catalogue the host sent (`composer.models`): the Default row and the families with their versions; null until it arrives. */
+  /** What the CLI (or the seed catalogue) offers, sent by the host as `composer.capabilities`: the picker (Default row, families with versions, other models) and the toggles; null until it arrives. */
   let catalogue = null;
+  let toggles = null;
+  /** The CLI's description and argument hint of its slash commands, by name. */
+  let commandInfo = new Map();
   /** The model picker's step: '' is the list of families, else the id of the family whose versions it lists. */
   let modelStep = '';
   /** A level or switch chosen in the picker and not confirmed yet: `{ effort, ultracode }`. */
@@ -331,7 +339,7 @@
     renderHeaderContext();
     el.agents.setAttribute('aria-label', t('cmp.agents.aria', { n: session.agents }));
     el['model-name'].textContent = session.model || '';
-    el['model-effort'].textContent = session.effort ? (COPY[`cmp.effort.${session.effort}`] || logic.modelLabel(session.effort)) : '';
+    el['model-effort'].textContent = session.effort ? effortWord(session.effort) : '';
     el.model.hidden = !session.model && !session.effort;
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
@@ -548,17 +556,23 @@
     popOwner().setAttribute('aria-activedescendant', all[active].id);
   }
 
+  /** The effort levels of the current model, as the CLI reports them (an empty list: the model has no effort, no slider). */
+  const levels = () => (Array.isArray(session.efforts) ? session.efforts : DEFAULT_EFFORT_LEVELS);
+  const effortWord = (level) => COPY[`cmp.effort.${level}`] || level.charAt(0).toUpperCase() + level.slice(1);
+
   /** The effort track of the menu row (LC-097): five dots and a thumb on the current one; it only shows the level, the row opens the picker. */
   function slider(level, onPick) {
-    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, [h('span', { cls: 'cmp-slider-fill' }), ...EFFORT_LEVELS.map((_, i) => { const dot = h('span', { cls: 'cmp-slider-dot', attrs: { 'data-filled': String(i <= level) } }); dot.style.setProperty('--cmp-dot', String(i)); return dot; })]);
+    const track = h('span', { cls: 'cmp-slider', attrs: { 'aria-hidden': 'true' } }, [h('span', { cls: 'cmp-slider-fill' }), ...levels().map((_, i) => { const dot = h('span', { cls: 'cmp-slider-dot', attrs: { 'data-filled': String(i <= level) } }); dot.style.setProperty('--cmp-dot', String(i)); return dot; })]);
     track.style.setProperty('--cmp-level', String(level));
+    if (levels().length !== 5 && levels().length > 1) track.style.setProperty('--familiar-cmp-slider-pitch', `${(SLIDER_WIDTH - 2 * SLIDER_EDGE) / (levels().length - 1)}px`);
+    else track.style.setProperty('--familiar-cmp-slider-pitch', `${SLIDER_PITCH_FIVE}px`);
     track.append(h('span', { cls: 'cmp-slider-thumb' }));
     if (onPick) {
       // A click lands on the nearest of the five steps: the slider is the control, the row around it only carries the label.
       track.addEventListener('click', (event) => {
         event.stopPropagation();
         const box = track.getBoundingClientRect();
-        onPick(Math.max(0, Math.min(EFFORT_LEVELS.length - 1, Math.floor(((event.clientX - box.left) / box.width) * EFFORT_LEVELS.length))));
+        onPick(Math.max(0, Math.min(levels().length - 1, Math.floor(((event.clientX - box.left) / box.width) * levels().length))));
       });
     }
     return track;
@@ -566,10 +580,10 @@
 
   /** The level `index` of the slider, asked of the CLI as `/effort <level>`; the thumb moves at once and the session's own state takes over when it arrives. */
   function chooseEffort(index) {
-    if (index < 0 || index >= EFFORT_LEVELS.length) return;
-    chosen = { ...chosen, effort: EFFORT_LEVELS[index] };
+    if (index < 0 || index >= levels().length) return;
+    chosen = { ...chosen, effort: levels()[index] };
     holdPending();
-    post('composer.effort', { effort: EFFORT_LEVELS[index] });
+    post('composer.effort', { effort: levels()[index] });
     if (popKind === 'model') {
       active = options().findIndex((n) => n.id === 'cmp-opt-effort');
       openModelMenu(modelStep, true);
@@ -644,13 +658,17 @@
       out.push(h('li', { cls: 'cmp-section', text: section.label, attrs: { role: 'presentation' } }));
       for (const r of rows) {
         out.push(r.state === 'note' ? h('li', { cls: 'cmp-note-row', text: r.label, attrs: { role: 'presentation' } })
-          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.id === 'focus' ? focusView : r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? EFFORT_LEVELS.indexOf(shownEffort()) : undefined, onLevel: r.id === 'effort' ? chooseEffort : undefined, run: () => runRow(r) }));
+          : row({ id: r.id, iconName: r.icon, label: r.label, hint: r.hint, value: r.value, off: r.state === 'disabled', on: r.id === 'focus' ? focusView : r.switch ? switchState(r) : undefined, level: r.id === 'effort' ? levels().indexOf(shownEffort()) : undefined, onLevel: r.id === 'effort' ? chooseEffort : undefined, run: () => runRow(r) }));
       }
     }
     if (q) {
       const found = commands.filter((name) => logic.matches(q.replace(/^\//, ''), name)).slice(0, MAX_VISIBLE_COMMANDS);
       if (found.length) out.push(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), h('li', { cls: 'cmp-section', text: t('menu.slash'), attrs: { role: 'presentation' } }));
-      for (const name of found) out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, run: () => insertSlash(name) }));
+      for (const name of found) {
+        const info = commandInfo.get(name);
+        out.push(row({ id: `cmd-${name}`, iconName: 'terminal-cmd', label: `/${name}`, hint: info ? info.description : '', run: () => insertSlash(name) }));
+        if (info && info.hint) out[out.length - 1].title = `${info.description} (${info.hint})`;
+      }
     }
     if (!out.length) out.push(h('li', { cls: 'cmp-note-row', text: t('cmp.menu.empty'), attrs: { role: 'presentation' } }));
     return out;
@@ -752,7 +770,7 @@
   }
 
   /** `{description} · {price}`, the hint line of a model row. */
-  const modelHint = (description, price) => t('cmp.model.row', { description, price });
+  const modelHint = (description, price) => (description && price ? t('cmp.model.row', { description, price }) : description || price || '');
 
   /** The family whose versions hold the current model, or undefined (no catalogue yet, or a model the catalogue does not list). */
   const currentFamily = () => (catalogue ? catalogue.families.find((f) => f.versions.some((v) => v.key === session.modelKey)) : undefined);
@@ -781,17 +799,20 @@
   }
 
   function effortRow() {
+    const all = levels();
+    if (all.length < 2) return undefined;
     const level = shownEffort();
-    const at = EFFORT_LEVELS.indexOf(level);
-    const label = level ? t('cmp.effort.row', { level: t(`cmp.effort.${level}`) }) : t('cmp.effort');
-    const step = (by) => () => chooseEffort(Math.max(0, Math.min(EFFORT_LEVELS.length - 1, (at < 0 ? EFFORT_LEVELS.indexOf('medium') : at) + by)));
+    const at = all.indexOf(level);
+    const label = level ? t('cmp.effort.row', { level: effortWord(level) }) : t('cmp.effort');
+    const step = (by) => () => chooseEffort(Math.max(0, Math.min(all.length - 1, (at < 0 ? Math.floor(all.length / 2) : at) + by)));
     const node = controlRow({ id: 'effort', label, control: slider(Math.max(at, 0), chooseEffort), left: step(-1), right: step(1) });
-    node.setAttribute('aria-label', t('cmp.effort.slider') + (level ? `: ${t(`cmp.effort.${level}`)}` : ''));
+    node.setAttribute('aria-label', t('cmp.effort.slider') + (level ? `: ${effortWord(level)}` : ''));
     if (at < 0) node.querySelector('.cmp-slider').dataset.unknown = 'true';
     return node;
   }
 
   function ultracodeRow() {
+    if (toggles && toggles.ultracode === false) return undefined;
     const on = typeof chosen.ultracode === 'boolean' ? chosen.ultracode : typeof session.ultracode === 'boolean' ? session.ultracode : null;
     const toggle = () => {
       chosen = { ...chosen, ultracode: on !== true };
@@ -815,14 +836,19 @@
   /** Step 1: the Default row and the families (the current one checked); a model the catalogue does not list is the first row, checked, under its own id. */
   function familyRows(list) {
     list.append(h('li', { cls: 'cmp-section', text: t('cmp.model.list'), attrs: { role: 'presentation' } }));
-    if (session.modelRaw && !session.modelKey) list.append(modelRow({ id: 'model-current', title: session.modelRaw, hint: t('cmp.model.unknown'), checked: true, run: () => closePop(true) }));
+    // A model the CLI does not offer (this CLI, or the seed catalogue) is the first row, checked, under its own id: never blank, never another model's name.
+    if (session.modelRaw && !session.modelKey) list.append(modelRow({ id: 'model-current', title: session.modelRaw, hint: catalogue && catalogue.source === 'cli' ? t('cmp.model.gone') : t('cmp.model.unknown'), checked: true, run: () => closePop(true) }));
     if (catalogue) {
       const d = catalogue.default;
-      list.append(modelRow({ id: 'model-default', title: t('cmp.model.default'), hint: modelHint(t('cmp.model.default.desc', { name: d.name }), d.price), run: () => pickModel(d.key) }));
+      list.append(modelRow({ id: 'model-default', title: d.title || t('cmp.model.default'), hint: modelHint(d.description || t('cmp.model.default.desc', { name: d.name }), d.price), run: () => pickModel(d.key) }));
       const mine = currentFamily();
       for (const f of catalogue.families) list.append(modelRow({ id: `model-${f.id}`, title: f.name, hint: modelHint(f.description, f.price), checked: f === mine, now: f === mine && session.model ? t('cmp.model.now', { name: session.model }) : '', run: () => openModelMenu(f.id) }));
+      // A model that is no family's version (a plan alias, an id that does not parse) is a row of its own with the CLI's words: never hidden.
+      for (const o of catalogue.other || []) list.append(modelRow({ id: `model-${o.key}`, title: o.name, hint: o.description, checked: o.key === session.modelKey, run: () => pickModel(o.key) }));
     }
-    list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), effortRow(), ultracodeRow());
+    const effort = effortRow();
+    const ultra = ultracodeRow();
+    if (effort || ultra) list.append(h('li', { cls: 'cmp-sep', attrs: { role: 'presentation' } }), ...[effort, ultra].filter(Boolean));
   }
 
   /** Step 2: a back arrow and the family's name, then its versions (the newest tagged Latest), the current one checked. */
@@ -1343,9 +1369,10 @@
       git = { branch, pr };
       renderStatus();
     },
-    'composer.models': (msg) => {
-      if (!isObject(msg.models) || !Array.isArray(msg.models.families) || !isObject(msg.models.default)) return;
-      catalogue = msg.models;
+    'composer.capabilities': (msg) => {
+      if (!isObject(msg.picker) || !Array.isArray(msg.picker.families) || !isObject(msg.picker.default)) return;
+      catalogue = msg.picker;
+      toggles = isObject(msg.toggles) ? msg.toggles : null;
       if (popKind === 'model') openModelMenu(modelStep, true);
     },
     'composer.menu': (msg) => {
@@ -1354,6 +1381,7 @@
     },
     'composer.commands': (msg) => {
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
+      if (Array.isArray(msg.info)) commandInfo = new Map(msg.info.filter((c) => isObject(c) && typeof c.name === 'string').map((c) => [c.name, c]));
     },
     'composer.attachments': (msg) => {
       const known = new Map(chips.filter((c) => c.id).map((c) => [c.id, c]));

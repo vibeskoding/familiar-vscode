@@ -87,14 +87,31 @@ function build({ handled = new Set(), facts = {} }) {
   const sections = SECTION_IDS.map((section) => ({
     id: section,
     label: copy(`menu.sec.${section}`),
-    rows: ROWS[section].map((r) => rowOf(r, { handled, facts })),
+    rows: ROWS[section].map((r) => rowOf(r, { handled, facts })).filter(Boolean),
   }));
   const support = sections.find((s) => s.id === 'support');
   if (facts.drift) support.rows.unshift({ id: 'drift', icon: 'info', label: copy('menu.drift'), hint: '', value: '', state: 'enabled', local: 'drift' });
   return sections;
 }
 
+/**
+ * What the CLI's snapshot says about the toggles (`facts.caps`, from cli-capabilities.js `togglesOf`) and the effort levels of the current model (`facts.efforts`): a row for
+ * something the CLI or the account does not offer is hidden (Ultracode, the flagged-message switch, the effort slider of a model without effort) or disabled with its reason
+ * (Fast mode). Without a snapshot every row shows as before.
+ */
+function gate(def, facts) {
+  const caps = facts.caps;
+  if (def.id === 'workflows' && caps && !caps.ultracode) return { hide: true };
+  if (def.id === 'fallback' && caps && !caps.fallback) return { hide: true };
+  if (def.id === 'effort' && ((caps && !caps.effort) || (Array.isArray(facts.efforts) && facts.efforts.length === 0))) return { hide: true };
+  if (def.id === 'fast' && caps && !caps.fast.available) return { reason: copy(caps.fast.reason ? 'menu.fast.account' : 'menu.fast.model') };
+  return {};
+}
+
 function rowOf(def, { handled, facts }) {
+  const gated = gate(def, facts);
+  if (gated.hide) return undefined;
+  if (gated.reason) return { id: def.id, icon: def.icon, label: copy(def.label), hint: gated.reason, value: '', state: 'disabled', local: '', switch: true, on: null };
   const row = { id: def.id, icon: def.icon, label: copy(def.label), hint: def.hint ? copy(def.hint) : '', value: '', state: 'enabled', local: '' };
   const known = SWITCHES.has(def.id) && facts.switches && typeof facts.switches[def.id] === 'boolean';
   if (SWITCHES.has(def.id)) Object.assign(row, { switch: true, on: known ? facts.switches[def.id] : null });

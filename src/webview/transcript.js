@@ -647,6 +647,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
         }
       });
     },
+    // The picture of a waiting bubble that was drawn without one (after a reload, or for an item the host held); a bubble that is gone gets nothing.
+    'input.picture'(msg) {
+      if (typeof msg.mime !== 'string' || typeof msg.data !== 'string') return;
+      thumbnailOfBase64(msg.mime, msg.data).then((url) => {
+        const bubble = url && ui.delivery.get(msg.clientId);
+        if (!bubble) return;
+        pendingPics.set(msg.clientId, { ...pendingPics.get(msg.clientId), [msg.n]: url });
+        paintText(bubble, msg.clientId);
+      });
+    },
     'transcript.largePage'(msg) {
       if (msg.epoch !== epoch) return;
       const state = ui.large.get(msg.rec);

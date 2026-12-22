@@ -131,6 +131,7 @@ class PanelQueue {
         composer.state(entry).pending.set(item.id, { text: item.text, state: 'queued', files: item.files });
         composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'queued', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
         composer.input.adopt(sessionId, item.id, item.text, item.sentAt);
+        composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
       } else this.unconfirmed(entry, item.id);
     }
     this.changed(entry);
@@ -235,6 +236,7 @@ class PanelQueue {
     const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
     composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
     composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    composer.sendPendingPictures(entry, item.id, item.text, item.files).catch(NOOP);
     const sending = composer.input.send(sessionId, full, { clientId: item.id });
     composer.track();
     const result = await sending;

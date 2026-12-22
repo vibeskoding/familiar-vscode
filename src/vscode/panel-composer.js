@@ -49,6 +49,8 @@ const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
+/** The largest picture number `input.picture` carries: a hand-typed `[Image #N]` above it names no picture. */
+const MAX_TOKEN = 1e9;
 /** The most raw bytes whose base64 fits one message to the page (`composer.thumb`): the wire bound, not a rule; the page shrinks the picture off its main thread. */
 const THUMB_WIRE_BYTES = Math.floor((protocol.MAX_IMAGE_BASE64_CHARS * 3) / 4);
 /** The Memento key of `{ file name in the storage folder: session id }` for the files of sent messages. */
@@ -220,6 +222,7 @@ class PanelComposer {
     if (this.active && composer.pending.size && this.input.tracking) await this.input.poll().catch(NOOP);
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
     this.panels.post(entry, panelProtocol.message('input.pending', { items }));
+    for (const [clientId, p] of composer.pending) this.sendPendingPictures(entry, clientId, p.text, p.files).catch(NOOP);
     await this.refresh(entry);
     this.startTimer(entry);
   }
@@ -705,7 +708,8 @@ class PanelComposer {
     // "Send now" skips the queue, except while a new session is still starting: there is nothing to write to yet.
     if ((msg.now !== true || !sessionId) && await this.holdInOrder(entry, msg, text, named)) return;
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
-    const record = { text: msg.text, state: 'sending' };
+    const files = (msg.attachments || []).map((id) => composer.attachments.items.get(id)).filter(Boolean).map(({ kind, name, path: file, own }) => ({ kind, name, path: file, own: own === true }));
+    const record = { text: msg.text, state: 'sending', files };
     composer.pending.set(msg.clientId, record);
     if (continues) {
       // Nothing is written until the job is there; on any other outcome the page gets its text back.
@@ -719,7 +723,6 @@ class PanelComposer {
     }
     // Kept in saved state until the transcript shows it; a command leaves no prompt record to match, so it is not kept.
     if (!/^\s*[/!]/.test(text)) {
-      const files = (msg.attachments || []).map((id) => composer.attachments.items.get(id)).filter(Boolean).map(({ kind, name, path: file, own }) => ({ kind, name, path: file, own: own === true }));
       this.queue.sending(entry, { id: msg.clientId, text: msg.text, files, named });
     }
     const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
@@ -1139,14 +1142,24 @@ class PanelComposer {
     for (const entry of this.panels.entries.values()) if (entry.ready) this.postContext(entry);
   }
 
-  /** The picture of image chip `id` for the page to shrink to a thumbnail; only a file too big for one message (about 192 MiB), unreadable or not an image has no thumbnail and keeps the icon. */
+  /** The picture of image chip `id` for the page to shrink to a thumbnail; a picture that cannot be read keeps the icon. */
   async sendThumb(entry, id, file) {
-    const stat = await fs.promises.stat(file);
-    if (!stat.isFile() || stat.size > THUMB_WIRE_BYTES) return;
-    const bytes = await fs.promises.readFile(file);
-    const extension = attachments.imageExtension(bytes);
-    const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
-    if (mime && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, mime, data: bytes.toString('base64') }));
+    const picture = await readPicture(file);
+    if (picture && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, ...picture }));
+  }
+
+  /**
+   * The pictures of a waiting bubble: the image files of the message, paired with the `[Image #N]` tokens of its text in order of first appearance
+   * (the order the box sends them in). A file that is gone or is not a picture is skipped. One file at a time. O(files + text).
+   */
+  async sendPendingPictures(entry, clientId, text, files = []) {
+    const numbers = [...new Set(logic.tokenNumbers(text))];
+    const images = files.filter((f) => f.kind === 'image');
+    for (let i = 0; i < Math.min(numbers.length, images.length); i += 1) {
+      const picture = await readPicture(images[i].path).catch(() => undefined);
+      if (entry.disposed) return;
+      if (picture && numbers[i] <= MAX_TOKEN) this.panels.post(entry, panelProtocol.message('input.picture', { clientId, n: numbers[i], ...picture }));
+    }
   }
 
   /**
@@ -1295,6 +1308,19 @@ class PanelComposer {
 /** How long a pasted or dropped file stays on disk after it was written: the message that names it can be read again for as long as its session exists. */
 const ATTACHMENT_KEEP_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * `{ mime, data }` (base64) of the picture at `file`, or undefined for a file too big for one message (about 192 MiB) or not a picture. Rejects when
+ * it cannot be read.
+ */
+async function readPicture(file) {
+  const stat = await fs.promises.stat(file);
+  if (!stat.isFile() || stat.size > THUMB_WIRE_BYTES) return undefined;
+  const bytes = await fs.promises.readFile(file);
+  const extension = attachments.imageExtension(bytes);
+  const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
+  return mime ? { mime, data: bytes.toString('base64') } : undefined;
+}
 
 /**
  * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and that no live session refers to: `inUse(name)`

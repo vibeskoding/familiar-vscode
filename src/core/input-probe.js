@@ -32,6 +32,12 @@ function userText(record) {
   return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 }
 
+/** True for a user record whose content is a picture and nothing typed (an image-only message); a tool result that carries a picture is not one. */
+function pictureOnly(record) {
+  const content = record.message && record.message.content;
+  return Array.isArray(content) && !content.some((b) => b && b.type === 'tool_result') && content.some((b) => b && b.type === 'image');
+}
+
 /**
  * What kind of input a record is: `prompt` (typed by someone), `command` (a slash command's own record: a user record, or the `local_command`
  * system record the CLI writes for a command that runs locally, such as /context, observed 2026-12-22), `interrupt` (a stop), or undefined.
@@ -40,7 +46,7 @@ function inputKind(record) {
   if (record && record.type === 'system' && record.subtype === 'local_command') return String(record.content || '').startsWith('<command-name>') ? 'command' : undefined;
   if (!record || record.type !== 'user' || record.isSidechain || record.isMeta) return undefined;
   const text = userText(record);
-  if (!text) return undefined;
+  if (!text) return pictureOnly(record) && record.rowSource !== 'harness' ? 'prompt' : undefined;
   if (text.startsWith(INTERRUPT_PREFIX)) return 'interrupt';
   if (text.startsWith(SHELL_INPUT)) return 'command';
   if (COMMAND_PREFIXES.some((p) => text.startsWith(p))) return text.startsWith('<command-name>') ? 'command' : undefined;

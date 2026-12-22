@@ -587,7 +587,40 @@ async function readTail(file, bytes) {
   }
 }
 
+/** The line start search reads backwards in pieces of this size. */
+const LINE_SCAN_BYTES = 65536;
+/** Technical safeguard, not a product limit: a line longer than this (a transcript record with several huge pictures) is not read back whole, so one record cannot exhaust memory. */
+const MAX_LINE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * The last `bytes` of a regular file as text, widened to start at a line start: the line the window cuts is read whole. A record bigger than the window
+ * (a pasted picture is base64 inside one line, often over the window) would otherwise be cut and skipped, so the message it records would never be seen.
+ * O(bytes + the length of the cut line).
+ */
+async function readTailLines(file, bytes) {
+  const handle = await openRegular(file);
+  try {
+    const { size } = await handle.stat();
+    let start = Math.max(0, size - bytes);
+    const floor = Math.max(0, start - MAX_LINE_BYTES);
+    while (start > floor) {
+      const from = Math.max(floor, start - LINE_SCAN_BYTES);
+      const chunk = Buffer.alloc(start - from);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, from);
+      const at = chunk.subarray(0, bytesRead).lastIndexOf(0x0a);
+      if (at >= 0) {
+        start = from + at + 1;
+        break;
+      }
+      start = from;
+    }
+    return await readFromHandle(handle, start, size);
+  } finally {
+    await handle.close();
+  }
+}
+
 module.exports = {
   EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveProgramAsync, existsWithin, EXISTS_TIMEOUT_MS, resolveOnPath, resolveOnPathAsync, forgetPathAnswers, isDirectoryWithin, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
-  parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
+  parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readTailLines, readRange,
 };

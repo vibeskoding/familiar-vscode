@@ -123,7 +123,7 @@ class PanelInput {
     const file = sources.transcriptOf(sessionId, (row && row.cwd) || cwd, this.configDir);
     if (!file) return [];
     try {
-      return probes.parseTail(await host.readTail(file, TAIL_BYTES));
+      return probes.parseTail(await host.readTailLines(file, TAIL_BYTES));
     } catch {
       return [];
     }

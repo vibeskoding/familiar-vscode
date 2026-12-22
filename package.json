@@ -1090,6 +1090,12 @@
           ],
           "markdownDescription": "What a click on an answer button of the decision digest does. Shift+Click (or Shift+Enter) does the other one for that click. The text is always built by Familiar from what the button shows (`{id}: {label}` or `undo #{n}`), never by the assistant, and Undo always takes two steps. Read on every use."
         },
+        "familiar.streaming.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Show the reply being written in the Familiar panel, line by line, before it is in the session file. While a session works and its panel is visible, Familiar reads the session's screen through one more `claude attach` (about 89 MB of memory, at most two at once); it types nothing and keeps the size of your own terminals. Linux and macOS only, with a tested Claude Code version. Off: the reply appears when each block is finished."
+        },
         "familiar.officialPanel.enabled": {
           "type": "boolean",
           "default": false,
@@ -1366,5 +1372,8 @@
     "esbuild": "0.28.2",
     "highlight.js": "11.13.0",
     "marked": "18.4.2"
+  },
+  "dependencies": {
+    "@xterm/headless": "6.0.0"
   }
 }

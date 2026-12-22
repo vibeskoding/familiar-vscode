@@ -118,6 +118,14 @@ class PanelInput {
     return this.channel.retry(clientId);
   }
 
+  sendNow(sessionId) {
+    return this.channel.sendNow(sessionId);
+  }
+
+  takeBack(sessionId) {
+    return this.channel.takeBack(sessionId);
+  }
+
   pressMode(sessionId) {
     return this.channel.pressMode(sessionId);
   }

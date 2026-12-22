@@ -373,6 +373,7 @@
   filter: none;
 }
 
+/* Queue comes before Stop in the markup: Stop keeps the place of Send at the right end whatever else shows (FC-CGP-03). */
 .cmp-queue {
   width: auto;
   padding: 0 var(--familiar-cmp-footer-gap);

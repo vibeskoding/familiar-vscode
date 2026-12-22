@@ -64,6 +64,19 @@ class DeliveryTracker {
     }
   }
 
+  /** The messages of `sessionId` that are Queued (the agent has not started on them), oldest first: `[{ clientId, text, sentAt }]`. O(tracked log tracked). */
+  queuedOf(sessionId) {
+    return [...this.items.values()]
+      .filter((i) => i.sessionId === sessionId && i.state === STATES.QUEUED)
+      .sort((a, b) => a.sentAt - b.sentAt)
+      .map((i) => ({ clientId: i.clientId, text: i.text, sentAt: i.sentAt }));
+  }
+
+  /** The CLI took the message back out of its queue: forget it without a state change (the panel puts its text in the box). */
+  take(clientId) {
+    return this.items.delete(clientId);
+  }
+
   /** The messages that still wait to show in the transcript: `[{ clientId, sentAt }]`. */
   pending() {
     return [...this.items.values()].map((i) => ({ clientId: i.clientId, sentAt: i.sentAt, state: i.state }));

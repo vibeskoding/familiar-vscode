@@ -84,9 +84,11 @@ class PanelComposer {
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
     router
-      .on('composer.send', (e, m) => this.send(e, m))
+      .on('composer.send', (e, m) => this.trackSend(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
+      .on('composer.sendNow', (e) => this.sendNow(e))
+      .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
@@ -325,6 +327,49 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
+  }
+
+  /** `send`, with the run kept: the page posts a send and then send now in that order, and the second must reach the channel after the first. */
+  trackSend(entry, msg) {
+    const run = this.send(entry, msg);
+    this.state(entry).sending = run.catch(NOOP);
+    return run;
+  }
+
+  /** The queue's two keys share one route: wait for a send in flight, ask the channel, and say only what went wrong. Resolves the channel's result, or undefined. */
+  async queueKey(entry, method, failedNote) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active) return undefined;
+    await this.state(entry).sending;
+    const result = await this.input[method](sessionId);
+    if (result.status === 'refused') {
+      this.note(entry, REFUSED_NOTE[result.reason] || failedNote);
+      if (result.reason === 'waiting') this.offerTerminal(entry);
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    else if (result.status === 'failed') this.note(entry, failedNote);
+    this.track();
+    return result;
+  }
+
+  /** Send what is queued now (Ctrl+X Ctrl+S in the session). The entries turn Sent when the transcript shows them. */
+  async sendNow(entry) {
+    await this.queueKey(entry, 'sendNow', 'cmp.note.sendNow');
+  }
+
+  /** Take the queued messages back: their bubbles go, their text and attachments go back into the page's box. */
+  async takeBack(entry) {
+    const result = await this.queueKey(entry, 'takeBack', 'cmp.note.takeBack');
+    if (!result || result.status !== 'taken') return;
+    const composer = this.state(entry);
+    const items = [];
+    for (const { clientId, text } of result.items) {
+      const record = composer.pending.get(clientId);
+      composer.pending.delete(clientId);
+      for (const file of (record && record.files) || []) composer.attachments.add(file.path, { kind: file.kind, name: file.name, own: file.own });
+      items.push({ clientId, text: (record ? record.text : text).slice(0, protocol.MAX_SEND_CHARS) });
+    }
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.panels.post(entry, panelProtocol.message('composer.takenBack', { items }));
   }
 
   async retry(entry, msg) {

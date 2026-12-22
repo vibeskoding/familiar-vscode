@@ -190,19 +190,40 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
+  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  function placePending(bubble) {
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    if (last) last.after(bubble);
+    else tail.prepend(bubble);
+  }
+
+  /**
+   * The queued entries list (interactive-mode docs, "Queue messages while Claude works"): the Queued bubbles stay grey until Claude starts on them, and
+   * one bar after the last of them carries the two actions that work on the whole queue, Send now and Edit (take back). The CLI offers no
+   * single-entry remove, so the bar is one for the list, not a pair on each entry.
+   */
+  function renderQueueBar() {
+    tail.querySelector('.queue-bar')?.remove();
+    const queued = [...ui.delivery.values()].filter((bubble) => bubble.dataset.state === 'queued');
+    if (!queued.length) return;
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending'));
+    const action = (act, key) => h('button', { type: 'button', class: 'link-button', 'data-act': act, title: t(`${key}.tip`), 'aria-label': t(`${key}.tip`), text: t(key) });
+    last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
+  }
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text) {
     let bubble = ui.delivery.get(clientId);
     if (state === 'sent' || state === 'gone') {
-      if (bubble) bubble.remove();
-      ui.delivery.delete(clientId);
+      removeDelivery(clientId);
       return;
     }
     if (!bubble) {
       bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
       ui.delivery.set(clientId, bubble);
-      tail.prepend(bubble);
+      placePending(bubble);
     }
+    bubble.dataset.state = state;
     if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
@@ -212,14 +233,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else if (state === 'failed') {
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
     }
+    renderQueueBar();
     if (list.stick) list.scrollToEnd();
   }
 
-  /** Remove the pending bubble of `clientId` (a send that was refused and whose text went back into the box). */
+  /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
   function removeDelivery(clientId) {
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    renderQueueBar();
   }
 
   /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
@@ -448,6 +471,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       flash(target, 'trn.copied');
     },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
+    sendNow: () => window.dispatchEvent(new CustomEvent('familiar:sendNow')),
+    takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
   el.scroller.addEventListener('click', (event) => {

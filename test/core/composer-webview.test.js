@@ -913,3 +913,107 @@ test('@ mentions: a folder with a trailing slash is named by its last segment, a
   const rows = t.el('pop').querySelectorAll('[role="option"]');
   assert.deepEqual(rows.map((r) => [r.children[1].textContent, r.children[2].textContent]), [['core', 'src'], ['a', ''], ['/', '']]);
 });
+
+// ---------- the queue: send now (Ctrl+Enter) and take back (Up from the first line) ----------
+
+const queueOne = (t, text = 'later') => {
+  t.type(text);
+  t.key('Enter');
+  return t.posted('composer.send').at(-1).clientId;
+};
+
+test('Ctrl+Enter while working with entries queued posts send now; with typed text the text is queued first', () => {
+  const t = load();
+  live(t, { working: true });
+  queueOne(t);
+  t.clear();
+  assert.equal(t.key('Enter', { ctrlKey: true }).defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.sendNow'), [{ type: 'composer.sendNow' }]);
+  assert.equal(t.posted('composer.send').length, 0, 'an empty box queues nothing');
+  t.clear();
+  t.type('and this');
+  t.key('Enter', { metaKey: true });
+  assert.deepEqual(t.page.posted.map((m) => m.type), ['composer.send', 'composer.sendNow'], 'the draft goes first, the key after it');
+});
+
+test('Ctrl+Enter with nothing queued, idle, or in Shell state does not post send now', () => {
+  const none = load();
+  live(none, { working: true });
+  none.key('Enter', { ctrlKey: true });
+  assert.equal(none.posted('composer.sendNow').length, 0);
+  const idle = load();
+  live(idle);
+  idle.type('hello');
+  idle.key('Enter', { ctrlKey: true });
+  assert.equal(idle.posted('composer.send').length, 1, 'idle: a plain send');
+  assert.equal(idle.posted('composer.sendNow').length, 0);
+  const shell = load();
+  live(shell, { working: true });
+  queueOne(shell);
+  shell.clear();
+  shell.type('!ls');
+  shell.key('Enter', { ctrlKey: true });
+  assert.equal(shell.posted('composer.send').length, 1, 'a shell command is only queued');
+  assert.equal(shell.posted('composer.sendNow').length, 0);
+});
+
+test('Up with the caret at the start takes the queue back; elsewhere, with a popover, selecting, composing or an empty queue it does not', () => {
+  const t = load();
+  live(t, { working: true });
+  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'nothing queued');
+  queueOne(t);
+  t.type('draft', 3);
+  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'caret inside the text: the box moves the caret');
+  t.type('draft', 0);
+  assert.equal(t.key('ArrowUp', { isComposing: true }).defaultPrevented, false);
+  assert.equal(t.key('ArrowUp', { shiftKey: true }).defaultPrevented, false);
+  assert.equal(t.posted('composer.takeBack').length, 0);
+  assert.equal(t.key('ArrowUp').defaultPrevented, true);
+  assert.deepEqual(t.posted('composer.takeBack'), [{ type: 'composer.takeBack' }]);
+  t.type('', 0);
+  t.key('ArrowUp');
+  assert.equal(t.posted('composer.takeBack').length, 2, 'an empty box takes it back too');
+});
+
+test('an entry that turned Sent is no longer taken back', () => {
+  const t = load();
+  live(t, { working: true });
+  const clientId = queueOne(t);
+  t.host({ v: V, type: 'input.delivery', clientId, state: 'sent' });
+  t.type('', 0);
+  assert.equal(t.key('ArrowUp').defaultPrevented, false);
+});
+
+test('taken back: bubbles go, the text goes ahead of the typed text one entry per line, the caret after it; a leading ! gets one space', () => {
+  const t = load();
+  const removed = [];
+  t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
+  live(t, { working: true });
+  const a = queueOne(t, 'first');
+  const b = queueOne(t, 'second');
+  t.type('typed');
+  t.host({ v: V, type: 'composer.takenBack', items: [{ clientId: a, text: 'first' }, { clientId: b, text: 'second' }, { clientId: 5, text: 'x' }] });
+  assert.deepEqual(removed, [a, b]);
+  assert.equal(t.el('text').value, 'first\nsecond\ntyped');
+  assert.equal(t.el('text').selectionStart, 'first\nsecond'.length);
+  t.type('', 0);
+  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'the queue is empty now');
+  const shell = load();
+  shell.window.familiarTranscript.removeDelivery = () => {};
+  live(shell, { working: true });
+  const c = queueOne(shell, '!ls');
+  shell.host({ v: V, type: 'composer.takenBack', items: [{ clientId: c, text: '!ls' }] });
+  assert.equal(shell.el('text').value, ' !ls', 'never enters Shell state by itself');
+});
+
+test('the queue bar events post the same messages; send now from the bar does not queue the typed text', () => {
+  const t = load();
+  live(t, { working: true });
+  queueOne(t);
+  t.clear();
+  t.type('draft');
+  t.windowListeners.filter(([type]) => type === 'familiar:sendNow').forEach(([, fn]) => fn());
+  assert.deepEqual(t.page.posted.map((m) => m.type), ['composer.sendNow']);
+  t.windowListeners.filter(([type]) => type === 'familiar:takeBack').forEach(([, fn]) => fn());
+  assert.equal(t.posted('composer.takeBack').length, 1);
+});

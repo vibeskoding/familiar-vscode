@@ -485,6 +485,30 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
+test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("window.__keys = []; for (const k of ['sendNow', 'takeBack']) window.addEventListener('familiar:' + k, () => window.__keys.push(k)), true");
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'first'), window.familiarTranscript.setDelivery('c2', 'queued', 'second'), true");
+    assert.deepEqual(await text(page, '.pending .bubble-text'), ['first', 'second']);
+    assert.equal(await count(page, '.queue-bar'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.queue-bar').previousElementSibling.dataset.client"), 'c2', 'the bar follows the last queued bubble');
+    assert.deepEqual(await text(page, '.queue-bar button'), ['Send now', 'Edit']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pending .bubble-text')).color === getComputedStyle(document.querySelector('.delivery')).color"), true, 'queued text is muted');
+    await click(page, '.queue-bar [data-act="sendNow"]');
+    await click(page, '.queue-bar [data-act="takeBack"]');
+    assert.deepEqual(await page.evaluate('window.__keys'), ['sendNow', 'takeBack']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.equal(await count(page, '.queue-bar'), 1);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c2'), true");
+    assert.equal(await count(page, '.queue-bar'), 0);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
 test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);

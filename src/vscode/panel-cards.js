@@ -429,6 +429,8 @@ class PanelCards {
   // ---------- what the spool reports ----------
 
   push(rec, item) {
+    // Every change of a card goes through here, so the tab's badge follows the open cards at once.
+    if (this.panels.mark) this.panels.mark(rec.entry, 'cards', rec.store.pending().length > 0);
     this.panels.post(rec.entry, panelProtocol.message('card.upsert', { card: card.present(item) }));
   }
 

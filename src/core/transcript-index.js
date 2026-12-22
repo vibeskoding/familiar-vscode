@@ -9,7 +9,7 @@
 //
 // The records form a tree by `parentUuid` (a rewind starts a new branch). The ACTIVE CHAIN is the path from the root to the
 // newest record; entries (what the list draws) are built from that chain only. A record the reader cannot place is never lost:
-// an unknown record type becomes an "unsupported item" entry, and a malformed line is skipped.
+// only the types of CONVERSATION_TYPES are drawn (an allow-list: every other type is skipped, never an "unsupported item"); a user or assistant record whose content cannot be read becomes an "unsupported item" entry; a malformed line is skipped.
 //
 // Complexity: n records, B bytes. `update` O(new bytes) time and O(CHUNK + RENDER_CAP) space; an append that continues the chain
 // is O(1) for the chain and O(length of the current turn) for the entries; a branch (rewind) rebuilds the chain in O(n).
@@ -17,6 +17,7 @@
 const { openRegular } = require('./util');
 const { notificationsOf, launchOf } = require('./task-notes');
 const { shellRecord } = require('./shell-record');
+const notice = require('./notice');
 
 /** A line longer than this is not parsed or drawn (FC-TRN-24: 1 MiB). */
 const RENDER_CAP = 1048576;
@@ -29,17 +30,19 @@ const LF = 0x0a;
 const FINGERPRINT_BYTES = 256;
 
 /** Record kinds (numbers: the index holds one per record). SKIP records are linked but never drawn. */
-const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11 });
+const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11, NOTICE: 12 });
 /**
  * Records indexed at most. None by default: every record of a transcript stays reachable (the index costs about a hundred bytes a record,
  * so a 180 MB session is about 10 MB). A test passes a smaller number to see the stop; `truncated` then says the index is not whole.
  */
 const MAX_RECORDS = Infinity;
-/** Record types the CLI writes for its own bookkeeping: never drawn, never "unsupported". */
-const BOOKKEEPING = new Set([
-  'summary', 'file-history-snapshot', 'ai-title', 'custom-title', 'last-prompt', 'queue-operation', 'progress', 'pr-link', 'agent-name',
-  'permission-mode', 'mode', 'tag', 'agent-color', 'agent-setting', 'attachment', 'worktree-state', 'content-replacement',
-]);
+/**
+ * The record types the panel draws: what the user and the model said (`user`, `assistant`) and the compaction boundary (`system`). This is an
+ * allow-list. Every other type is the CLI writing about itself (titles, snapshots, queue operations, api requests, cost state, hooks, modes,
+ * links, tool lists, and any type a later CLI adds) and is skipped, never drawn and never an "unsupported" row. The allow-list holds only
+ * three words, so a new bookkeeping type needs no change here.
+ */
+const CONVERSATION_TYPES = new Set(['user', 'assistant', 'system']);
 
 const TYPE_RE = /"type":"([^"\\]{1,80})"/;
 const SUBTYPE_RE = /"subtype":"([^"\\]{1,80})"/;
@@ -48,6 +51,8 @@ const PARENT_RE = /"parentUuid":"([0-9A-Za-z-]{1,64})"/;
 const TIME_RE = /"timestamp":"([0-9TZ:.+-]{10,40})"/;
 const FIRST_BLOCK_RE = /"content":\[\{"type":"([a-z_]{1,40})"/;
 const TOOL_RESULT = '"type":"tool_result"';
+/** The outer tag of a user record's text (a string content, or the first text block, after any blanks): system-injected content starts with one. */
+const OUTER_TAG_RE = /"content":(?:\[\{"type":"text","text":)?"(?:\\[nrt]|\s)*<([a-z][a-z_-]{0,40})>/;
 const SHELL_CONTENT = '"content":"<bash-';
 const PROMPT_RE = /"promptId":"([0-9A-Za-z_-]{1,64})"/;
 const TOOL_NAME_RE = /"type":"(?:tool_use|server_tool_use|mcp_tool_use)","id":"[^"]*","name":"([A-Za-z0-9_.:-]{1,64})"/;
@@ -95,7 +100,7 @@ function classify(head, view, big) {
     if (flags.includes(FLAG_META)) out.kind = K.SKIP;
     else if (flags.includes(FLAG_SUMMARY)) out.kind = K.SUMMARY;
     else if (text.includes(SHELL_CONTENT)) Object.assign(out, shellKind(text, doc, view));
-    else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : K.USER;
+    else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : injectedKind(text, doc, view);
   } else if (name === 'assistant') {
     out.kind = flags.includes(FLAG_ERROR) ? K.ERROR : assistantKind(text, doc, view);
     if (out.kind === K.TOOLUSE) {
@@ -105,11 +110,30 @@ function classify(head, view, big) {
   } else if (name === 'system') {
     const sub = SUBTYPE_RE.exec(text);
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
-  } else if (!BOOKKEEPING.has(name)) {
-    out.kind = K.UNSUPPORTED;
   }
-  if (out.uuid === undefined && view && (name === 'user' || name === 'assistant' || name === 'system' || out.kind === K.UNSUPPORTED)) fillIdentity(out, doc, view);
+  if (out.uuid === undefined && view && CONVERSATION_TYPES.has(name)) fillIdentity(out, doc, view);
   return out;
+}
+
+/**
+ * What a user record with no tool result is: a notice or nothing for system-injected content (notice.js), else a prompt. A record that
+ * starts with a hidden block (a system reminder) is still a prompt when text the user can read follows it; the page cuts the block out.
+ */
+function injectedKind(text, doc, view) {
+  const tag = OUTER_TAG_RE.exec(text);
+  if (!tag) return K.USER;
+  if (notice.isHidden(tag[1])) return view && hasReadableText(doc, view) ? K.USER : K.SKIP;
+  return notice.variantOf(tag[1]) ? K.NOTICE : K.USER;
+}
+
+/** Whether the whole record `view` holds text or an image outside its hidden blocks. A line that does not parse holds none. */
+function hasReadableText(doc, view) {
+  try {
+    const parsed = doc || JSON.parse(view.toString('utf8'));
+    return notice.hasVisibleContent(parsed && parsed.message && parsed.message.content);
+  } catch {
+    return false;
+  }
 }
 
 /** The record's own `uuid`, `parentUuid` and `timestamp` when the head did not show them (a CLI that writes `message` first): from the parsed line. */
@@ -167,7 +191,7 @@ function assistantKind(text, doc, view) {
 }
 
 /** Entry kinds: what one row of the list is. */
-const E = Object.freeze({ SHELL: 'shell', USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', LARGE: 'large', ERROR: 'error' });
+const E = Object.freeze({ SHELL: 'shell', USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', NOTICE: 'notice', LARGE: 'large', ERROR: 'error' });
 
 class TranscriptIndex {
   /** `maxRecords`: the record budget (a test seam; MAX_RECORDS otherwise). */
@@ -418,6 +442,8 @@ class TranscriptIndex {
         const n = after(b);
         if (k === K.SHELLIN && n < chain.length && kind[chain[n]] === K.SHELLOUT && this.samePrompt(chain[i], chain[n])) b = n;
         type = E.SHELL;
+      } else if (k === K.NOTICE) {
+        type = E.NOTICE;
       } else if (k === K.UNSUPPORTED) {
         type = E.UNSUPPORTED;
       }
@@ -460,6 +486,7 @@ class TranscriptIndex {
     if (k === K.ERROR) return E.ERROR;
     if (isToolKind(k)) return E.TOOLS;
     if (k === K.SHELLIN || k === K.SHELLOUT) return E.SHELL;
+    if (k === K.NOTICE) return E.NOTICE;
     return E.UNSUPPORTED;
   }
 
@@ -545,4 +572,4 @@ function firstDifference(before, after, from) {
   return before.length;
 }
 
-module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, BOOKKEEPING, MAX_RECORDS };
+module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, CONVERSATION_TYPES, MAX_RECORDS };

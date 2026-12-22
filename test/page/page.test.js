@@ -288,7 +288,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.user('a');
   t.compact({ trigger: 'auto', pre: 168000, post: 21000 });
   t.summary('The **summary** text');
-  t.raw({ type: 'future-thing', n: 1 });
+  t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
   t.text('x'.repeat(1048576 + 10));
   t.text('after the large item');
   const { page, stand, done } = await open(t);
@@ -298,7 +298,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
     await click(page, '[data-act="compact"]');
     await page.frames();
     assert.match((await text(page, '.compact .summary'))[0], /The summary text/);
-    assert.deepEqual(await text(page, '.tx-item.note.unsupported .note-text'), ['Unsupported item: future-thing']);
+    assert.deepEqual(await text(page, '.tx-item.note.unsupported .note-text'), ['Unsupported item: assistant']);
     assert.match((await text(page, '.tx-item.note.large .note-text'))[0], /^Large item \(1\.0 MiB\)$/);
     assert.deepEqual(await text(page, '.tx-item.reply .md'), ['after the large item'], 'the rest draws');
     await click(page, '.tx-item.large [data-act="open"]');
@@ -587,7 +587,7 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
   t.result(c.id, 'x');
   t.compact({ trigger: 'auto', pre: 5000, post: 900 });
   t.summary('s');
-  t.raw({ type: 'future-thing' });
+  t.raw({ type: 'future-thing', message: { role: 'assistant', content: [] } });
   t.text('Reply with `code` and a [link](https://example.test/)');
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());

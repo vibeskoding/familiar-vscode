@@ -155,6 +155,15 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
    * the last one and the session works.
    */
   const running = (item, r) => r.state === 'pending' && (r.bg ? ui.live : ui.workingLast(item.i));
+  /** A hidden-tag block that came with a tool result (text a file or a page put in front of the model): a collapsed muted line, the text one click away. */
+  function systemNote(item, index, k, note) {
+    const key = `s${item.i}:${index}:${k}`;
+    const open = ui.openGroups.has(key);
+    const label = t(open ? 'tool.note.hide' : 'tool.note.show');
+    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text: t('tool.note') }),
+      h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'sysnote', 'data-key': key, 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')));
+    return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
+  }
 
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
   const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);
@@ -187,6 +196,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
     }
+    if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
   }
 
@@ -260,6 +270,27 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return wrap;
   }
 
+  /** The status word of a task notice: our own word for the ones the CLI writes, else the word itself (as text). */
+  const NOTICE_STATUS = Object.freeze({ completed: 'completed', failed: 'failed', stopped: 'stopped', killed: 'stopped' });
+  const noticeStatus = (status) => (Object.prototype.hasOwnProperty.call(NOTICE_STATUS, status) ? t(`trn.notice.status.${NOTICE_STATUS[status]}`) : status);
+
+  /** A system-injected user record (a background task that ended, a slash command, a local command's output): one compact line, detail folded (LC-195). */
+  function notice(item) {
+    const key = `n${item.i}`;
+    const open = ui.openGroups.has(key);
+    const text = item.variant === 'command' ? t('trn.notice.command', { name: item.name || '?' })
+      : item.variant === 'task' ? item.summary || t('trn.notice.task')
+        : item.summary || t('trn.notice.output.empty');
+    const state = item.status === 'failed' ? 'failed' : item.status === 'stopped' || item.status === 'killed' ? 'stopped' : 'done';
+    const label = t(open ? 'trn.notice.hide' : 'trn.notice.show');
+    const line = h('div', { class: 'notice-line' }, icon('info'), h('span', { class: 'note-text', text }),
+      item.status ? h('span', { class: 'notice-status', 'data-state': state, text: `\u00b7 ${noticeStatus(item.status)}` }) : undefined,
+      item.detail ? h('button', { type: 'button', class: 'notice-toggle', 'data-act': 'notice', 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+    const wrap = h('div', { class: 'tx-item notice', 'data-variant': item.variant }, line);
+    if (open && item.detail) wrap.append(h('pre', { class: 'block notice-detail code-text', text: item.detail }));
+    return wrap;
+  }
+
   function note(cls, glyph, text, action) {
     return h('div', { class: `tx-item note ${cls}` }, icon(glyph), h('span', { class: 'note-text', text }), action);
   }
@@ -271,6 +302,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     else if (item.k === 'tools') el = group(item);
     else if (item.k === 'compact') el = compact(item);
     else if (item.k === 'shell') el = shell(item);
+    else if (item.k === 'notice') el = notice(item);
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));

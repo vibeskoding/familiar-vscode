@@ -7,13 +7,13 @@ const fs = require('fs');
 const path = require('path');
 const { SIGNED_VERSIONS } = require('../../src/core/dialog-signatures');
 const { shapesObserved } = require('../../src/core/waiting-hint');
+const { localClosure } = require('./local-closure');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const RECORD_FILE = 'tools/release/dialog-contract.json';
 const KINDS = Object.freeze(['bash', 'read', 'fetch', 'write', 'plan', 'question', 'subagent', 'multiline']);
-/** A change to any of these files makes an earlier run worthless. */
-const COVERED = Object.freeze(['src/core/dialog-signatures.js', 'src/core/dialog-reader.js', 'src/core/screen-snapshot.js', 'src/core/screen-reply.js',
-  'src/core/attach-screen.js', 'src/core/stream-launch.js', 'src/core/session-size.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']);
+/** A change to any of these files makes an earlier run worthless: the screen reader, the matcher, the test and all they load. */
+const COVERED = Object.freeze(localClosure(['src/core/dialog-reader.js', 'src/core/attach-plan.js', 'tools/release/dialog-contract.js']));
 
 const readFile = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 

@@ -108,7 +108,7 @@ test('ready: the host answers with init (state, diff, add-folder state); message
     const init = panel.got('init')[0];
     assert.equal(init.v, protocol.PROTOCOL_VERSION);
     assert.deepEqual(init.state, { v: 2, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
-    assert.deepEqual(init.controls, { addDir: 'noLive', newChat: 'enabled' });
+    assert.deepEqual([init.controls.addDir, init.controls.newChat], ['noLive', 'enabled']);
     const before = t.calls.readEdits.length;
     for (const bad of [undefined, null, 'ready', 7, { type: 'history.open' }, { v: 2, type: 'chat.new' }, { v: 1, type: 'nope' }, { v: 1, type: 'bookmarks.toggle', open: 'yes' }]) {
       panel.send(bad);
@@ -189,8 +189,8 @@ test('add folder: the dialog asks with our copy and starts at the session folder
     t.fake.state.openDialog = (o) => { options = o; return undefined; };
     (await t.open(1)).send({ v: 1, type: 'addDir.pick' });
     await waitFor(() => options, 'the dialog');
-    assert.equal(options.title, 'Choose a folder to add to this session');
-    assert.equal(options.openLabel, 'Add folder');
+    assert.equal(options.title, 'Choose a directory to add to this session');
+    assert.equal(options.openLabel, 'Add Directory');
     assert.deepEqual([options.canSelectFolders, options.canSelectFiles, options.canSelectMany], [true, false, false]);
     assert.equal(options.defaultUri.fsPath, DOCS);
     assert.deepEqual(t.calls.addDir, [], 'cancelled: nothing sent');
@@ -226,14 +226,14 @@ test('stubs: while the backends of Add folder and New chat are stubs both stay d
   try {
     t.fake.state.openDialog = () => { throw new Error('the folder picker must not open'); };
     const panel = await t.open(1);
-    assert.deepEqual(panel.got('init')[0].controls, { addDir: 'soon', newChat: 'soon' });
+    assert.deepEqual([panel.got('init')[0].controls.addDir, panel.got('init')[0].controls.newChat], ['soon', 'soon']);
     panel.send({ v: 1, type: 'addDir.pick' });
     panel.send({ v: 1, type: 'chat.new' });
     await flush();
     assert.equal(t.all.length, 1, 'no new tab');
     assert.deepEqual(t.events, []);
     assert.deepEqual(t.fake.state.messages.filter((m) => m.level === 'error'), [], 'the picker was never asked for');
-    assert.match(panel.webview.html, /Adding a folder is coming soon/);
+    assert.match(panel.webview.html, /data-off-soon="Adding a directory is coming soon"/);
     assert.equal(t.panels.size, 1);
   } finally {
     t.cleanup();

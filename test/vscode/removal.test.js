@@ -312,7 +312,7 @@ test('Open opens the Familiar panel, and Attach and Move on the Projects row of 
       t.cleanup();
     }
   }
-  // Move to Folder… on that row: a working job is skipped (a move would fork it), so no /cd runs and nothing is stopped.
+  // Change Directory… on that row: a working job is skipped (a move would fork it), so no /cd runs and nothing is stopped.
   const t = window({ restoreWindowMs: 5000, quickPick: (items) => items.find((i) => i.folder === FOLDER) });
   try {
     const other = t.dir('other-project');

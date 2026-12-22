@@ -90,7 +90,15 @@ function pick(schema, raw) {
 /** States of the Add folder and New chat buttons: `soon` while the backend of the button is a stub (a later epic), `noLive` without a live chat. */
 const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
-const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
+const CONTROLS = Object.freeze({
+  addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES },
+  // The session menu (optional: a host that says nothing leaves an item usable).
+  session: { optional: { enum: ['enabled', 'none'] } }, dismiss: { optional: { enum: ['enabled', 'notBackground'] } },
+  terminal: { optional: { enum: ['enabled', 'off', 'none'] } }, move: { optional: { enum: ['enabled', 'none'] } },
+});
+/** The items of the session menu that the host carries out (Add and Manage Directory have messages of their own). */
+const MENU_ITEMS = Object.freeze(['terminal', 'rename', 'dismiss', 'changeDir', 'copyTitle', 'copyId', 'copyDir', 'delete']);
+const DIR_ROW = Object.freeze({ path: { string: 32767 }, source: { enum: ['session', 'settings'] } });
 
 /** The popover of History: what the host sends per row. The list is drawn in pages of HISTORY_PAGE_ROWS, the newest first, and "Show more" asks for the next page; nothing is left out (FC-CGP-06). */
 const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
@@ -138,6 +146,11 @@ const INBOUND = Object.freeze({
   'history.choose': { n: { int: [0, HISTORY_MAX_N] } },
   'history.close': {},
   'addDir.pick': {},
+  // The session menu: the page names an item, never an id or a path.
+  'menu.open': {},
+  'menu.run': { item: { enum: MENU_ITEMS } },
+  'dirs.open': {},
+  'dirs.close': {},
   'chat.new': {},
   // ---- E3 ----
   'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
@@ -189,6 +202,10 @@ const OUTBOUND = Object.freeze({
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.
   state: { state: 'object' },
   controls: CONTROLS,
+  'menu.copied': {},
+  // Manage Directory: the sidebar asks the page to open it; `dirs` is its content.
+  'dirs.show': {},
+  dirs: { primary: { nullable: { string: 32767 } }, rows: { array: { shape: DIR_ROW }, max: 10000 } },
   // ---- E3 ----
   'transcript.init': {
     epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, n: { int: [0, MAX_INDEX] }, est: { array: { int: [1, 100000] }, max: MAX_INDEX },
@@ -323,6 +340,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, MENU_ITEMS, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

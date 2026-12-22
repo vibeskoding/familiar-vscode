@@ -20,12 +20,12 @@ Run `claude agents` in a terminal. If it fails or shows nothing, the CLI has no 
 The panel only resumes sessions of the folder open in its window, and cannot open a running session.
 
 - Run **Familiar: Retry in Chat Panel** from the session's context menu (it shows once the panel has refused the session).
-- Or use **Attach to Terminal**.
+- Or use **Open in Terminal**.
 - For a session of another folder, click it and choose **Move to This Project** in the notification to continue it in this window's chat panel (or **Open Its Project** for its own window), or set `familiar.otherFolderOpen` to `folderWindow` to open that folder's window.
 
 ## "already runs" when I open a chat in the chat panel or a terminal
 
-Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Attach to Terminal**.
+Open in Familiar's own panel never says this: a session held by a terminal or another program opens read-only. The notice comes from **Retry in Chat Panel** and **Open in Terminal**.
 
 `"<name>" already runs (pid N) in a terminal or in a window Familiar cannot identify, so it is not opened a second time`: the chat has a live process that is not in this window's chat panel and not in a window Familiar recognises. A second process on the same conversation would fork it, so Familiar starts nothing.
 
@@ -39,7 +39,7 @@ Open in Familiar's own panel never says this: a session held by a terminal or an
 - "is open in a chat panel": close the chat tab of that session in this or the other window, then move it.
 - "is running in a terminal": close the terminal session, then move it.
 - A running background session asks before it is stopped; declining leaves it as it was. A session that is working or still has background tasks running is not stopped by a click, Move or Stop All: it stays alive (attached in a terminal) and is skipped and counted.
-- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Attach to Terminal** and approve.
+- "is waiting for you to approve the folder": Claude Code asks to trust the new folder. Use **Open in Terminal** and approve.
 - "/cd failed": Claude Code refused (for example the target already has that session). Its message is shown; nothing was changed.
 - "did not move within 20 s": Claude Code did not list the session in the new folder in time. Check `claude agents` in a terminal.
 
@@ -73,7 +73,7 @@ Familiar reads only regular transcript files, and does not follow a link for the
 
 ## Restricted Mode
 
-In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Attach to Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
+In an untrusted workspace, listing, search and opening in the chat panel work. Familiar still runs the `claude` CLI, with your home folder as working folder, for the listing, the version check at startup (`claude --version`), Stop, Kill, Dismiss and Delete. Disabled: New Session, New Session in Folder, Open in Terminal, Send to Background, Rename, Restart, Show Recent Output, Open Agent View, `familiar.keepOnClose` and requests from other windows. `familiar.claudePath` is not applied from workspace settings. Trust the workspace (Manage Workspace Trust) to enable everything.
 
 ## Search uses too much memory
 

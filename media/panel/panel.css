@@ -184,9 +184,8 @@ textarea {
   color: var(--familiar-removed);
 }
 
-/* The add-folder button is our addition (Q-21): it sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap,
-   so it stays on the 30 pitch when the pill is hidden. */
-[id="add-dir"],
+/* The task list button sits left of the pill, so every reference control keeps its place. Its right margin is the actions' gap, so it stays on the 30 pitch
+   when the pill is hidden. */
 [id="todo"] {
   flex: none;
   margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
@@ -991,4 +990,168 @@ textarea {
   .ctx {
     display: none;
   }
+}
+
+/* Session menu (the three dots, last of the header actions): the History popover's look, anchored to the right edge under the title row. */
+.session-menu {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: var(--familiar-history-margin);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--familiar-history-margin));
+  padding: var(--familiar-history-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.session-menu[hidden],
+.dirs-layer[hidden] {
+  display: none;
+}
+
+.smn-item {
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: 0;
+  border-radius: var(--familiar-history-radius);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.smn-item:hover,
+.smn-item:focus-visible {
+  background: var(--familiar-hover);
+}
+
+.smn-item:focus-visible,
+.dirs-btn:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.smn-item[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+  background: transparent;
+}
+
+/* The theme's error colour, drawn toward the text colour so it also reads on light themes (errorForeground alone is below 4.5:1 there). */
+.smn-danger {
+  color: color-mix(in srgb, var(--familiar-error) 75%, var(--familiar-fg));
+}
+
+.smn-sep {
+  margin: var(--familiar-history-pad) 0;
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-pill-border);
+}
+
+.smn-toast {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: var(--familiar-history-margin);
+  margin: var(--familiar-history-pad) 0 0;
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+}
+
+.smn-toast:empty {
+  display: none;
+}
+
+.dirs-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--familiar-dock-layer) + var(--familiar-hdr-layer));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--familiar-history-margin);
+  background: color-mix(in srgb, var(--familiar-bg) 70%, transparent);
+}
+
+.dirs-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-gap);
+  box-sizing: border-box;
+  width: min(100%, var(--familiar-history-max-height));
+  max-height: 100%;
+  padding: var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+}
+
+.dirs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dirs-title {
+  margin: 0;
+  font-size: inherit;
+}
+
+.dirs-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.dirs-row {
+  padding: var(--familiar-history-pad) 0;
+  overflow-wrap: anywhere;
+}
+
+.dirs-note,
+.dirs-hint {
+  margin: 0;
+  color: var(--familiar-muted);
+}
+
+.dirs-note {
+  display: block;
+}
+
+.dirs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-history-gap);
+}
+
+.dirs-btn {
+  padding: var(--familiar-history-pad) var(--familiar-history-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.dirs-btn[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.dirs-dialog:focus {
+  outline: none;
 }

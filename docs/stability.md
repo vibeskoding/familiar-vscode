@@ -18,7 +18,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 | Area | Command ids |
 |---|---|
 | Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
-| Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder` |
+| Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder`, `familiar.addDirectory`, `familiar.manageDirectory` |
 | Sessions: lifecycle | `familiar.stop`, `familiar.kill`, `familiar.respawn`, `familiar.remove`, `familiar.archive`, `familiar.unarchive` |
 | Sessions: trash | `familiar.deletePermanently`, `familiar.restoreDeleted` |
 | Sessions: copy | `familiar.copyId`, `familiar.copyTitle`, `familiar.copyPath` |

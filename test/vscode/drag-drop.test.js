@@ -1,5 +1,5 @@
 'use strict';
-// Drag and drop of session rows onto folders, and Move to Folder…, through the fake editor.
+// Drag and drop of session rows onto folders, and Change Directory…, through the fake editor.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -338,9 +338,9 @@ test('a session moved into a folder of this window shows under it in Projects an
   }
 });
 
-// ---------- Move to Folder… ----------
+// ---------- Change Directory… ----------
 
-test('Move to Folder… offers this window\'s folders, the other folders of the sessions and Browse…, never the session\'s own folder', async () => {
+test('Change Directory… offers this window\'s folders, the other folders of the sessions and Browse…, never the session\'s own folder', async () => {
   let items;
   const t = window({ quickPick: (list) => { items = list; return undefined; } });
   try {
@@ -356,7 +356,7 @@ test('Move to Folder… offers this window\'s folders, the other folders of the 
   }
 });
 
-test('Move to Folder… never opens the session: not for another folder, not for a folder of this window', async () => {
+test('Change Directory… never opens the session: not for another folder, not for a folder of this window', async () => {
   const t = window({ quickPick: (list) => list.find((i) => i.folder === t.target) });
   try {
     const { a, b } = projects(t);
@@ -379,7 +379,7 @@ test('Move to Folder… never opens the session: not for another folder, not for
   }
 });
 
-test('Move to Folder… > Browse… takes the folder from the folder dialog; cancelling the dialog changes nothing', async () => {
+test('Change Directory… > Browse… takes the folder from the folder dialog; cancelling the dialog changes nothing', async () => {
   let asked;
   const t = window({ quickPick: (list) => list.find((i) => i.browse), openDialog: (options) => { asked = options; return t.picked; } });
   try {
@@ -398,7 +398,7 @@ test('Move to Folder… > Browse… takes the folder from the folder dialog; can
   }
 });
 
-test('Move to Folder… refuses a session open in a chat panel', async () => {
+test('Change Directory… refuses a session open in a chat panel', async () => {
   const t = window();
   try {
     const { a } = projects(t);

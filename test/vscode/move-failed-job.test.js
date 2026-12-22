@@ -209,7 +209,7 @@ for (const cd of ['stalls', 'throws']) {
         x.moving.deps.agents.list = async () => (await list()).map((r) => (r.id === STARTED ? { ...r, ...patch } : r));
         const result = await x.moving.moveOne(x.item(), x.target);
         assert.equal(result.status, 'failed');
-        assert.match(result.reason, /Familiar left it as it is: attach to it \(Attach to Terminal\)/);
+        assert.match(result.reason, /Familiar left it as it is: attach to it \(Open in Terminal\)/);
         assert.match(result.reason, words);
         assert.deepEqual(x.calls.stop, [], 'not stopped');
         assert.deepEqual(x.calls.rm, [], 'not removed');

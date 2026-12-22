@@ -196,12 +196,22 @@
       },
       {
         "command": "familiar.moveToFolder",
-        "title": "Move to Folder…",
+        "title": "Change Directory…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.addDirectory",
+        "title": "Add Directory…",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.manageDirectory",
+        "title": "Manage Directory…",
         "category": "Familiar"
       },
       {
         "command": "familiar.attach",
-        "title": "Attach to Terminal",
+        "title": "Open in Terminal",
         "category": "Familiar",
         "icon": "$(terminal)"
       },
@@ -213,7 +223,7 @@
       },
       {
         "command": "familiar.rename",
-        "title": "Rename…",
+        "title": "Rename Session…",
         "category": "Familiar"
       },
       {
@@ -278,17 +288,17 @@
       },
       {
         "command": "familiar.respawn",
-        "title": "Restart on Current Version",
+        "title": "Restart",
         "category": "Familiar"
       },
       {
         "command": "familiar.remove",
-        "title": "Dismiss",
+        "title": "Dismiss Background",
         "category": "Familiar"
       },
       {
         "command": "familiar.deletePermanently",
-        "title": "Delete…",
+        "title": "Delete Session…",
         "category": "Familiar",
         "icon": "$(trash)"
       },
@@ -627,13 +637,8 @@
       "view/item/context": [
         {
           "command": "familiar.open",
-          "when": "viewItem =~ /^(active|projects|background|search)\\./",
+          "when": "viewItem =~ /^(active|projects|background|search)\\./ || viewItem =~ /^archived(\\.running)?$/",
           "group": "1_open@1"
-        },
-        {
-          "command": "familiar.openPanel",
-          "when": "viewItem =~ /^(active|projects|background|search)\\.(panelHere|panelOther|bg\\.|saved|hit)/ || viewItem =~ /^archived(\\.running)?$/",
-          "group": "1_open@7"
         },
         {
           "command": "familiar.openInChatPanel",
@@ -654,6 +659,16 @@
           "command": "familiar.attach",
           "when": "(viewItem =~ /\\.(bg|saved)/ && isWorkspaceTrusted) && config.familiar.attachInTerminal.enabled",
           "group": "1_open@2"
+        },
+        {
+          "command": "familiar.addDirectory",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/ && isWorkspaceTrusted",
+          "group": "1_open@7"
+        },
+        {
+          "command": "familiar.manageDirectory",
+          "when": "viewItem =~ /^(projects|background|search)\\.bg\\.running|^archived\\.running$/ && isWorkspaceTrusted",
+          "group": "1_open@8"
         },
         {
           "command": "familiar.sendToBackground",
@@ -974,6 +989,18 @@
         {
           "command": "familiar.openInChatPanel",
           "when": "config.familiar.officialPanel.enabled"
+        },
+        {
+          "command": "familiar.openPanel",
+          "when": "false"
+        },
+        {
+          "command": "familiar.addDirectory",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "familiar.manageDirectory",
+          "when": "isWorkspaceTrusted"
         }
       ],
       "familiar.background.thisProject": [
@@ -1024,8 +1051,8 @@
         },
         "familiar.attachInTerminal.enabled": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "Offer **Attach to Terminal**: it opens a session in a terminal tab of this window, attached to its background session. Off by default: Open uses the Familiar panel. While it is off the command, its menu entries and every other way to start it are hidden or refused."
+          "default": true,
+          "markdownDescription": "Offer **Open in Terminal**: it opens a session in a terminal tab of this window, attached to its background session. On by default. While it is off the command, its menu entries and every other way to start it are hidden or refused."
         },
         "familiar.composer.attachOpenFile": {
           "type": "boolean",

@@ -17,9 +17,9 @@ const UNRESOLVABLE_KEY = 'familiar.unresolvable';
 const OPEN_IN_PANEL = 'Open in Chat Panel';
 const STOP_AND_OPEN = 'Stop and open in panel';
 const MOVE_HERE = 'Move to This Project';
-const MOVE_TO_FOLDER = 'Move to Folder…';
+const MOVE_TO_FOLDER = 'Change Directory…';
 const OPEN_ITS_PROJECT = 'Open Its Project';
-const ATTACH_TO_TERMINAL = 'Attach to Terminal';
+const ATTACH_TO_TERMINAL = 'Open in Terminal';
 // Shown when the Claude Code panel already runs the session: attaching a second process to it would fork the conversation.
 const HELD_BY_OFFICIAL_PANEL = 'Open in the Claude Code panel, or close it there first';
 // The panel took the URL but nothing showed that it opened the session: the caller keeps the row and says so.
@@ -46,7 +46,7 @@ function backgroundArgs(s, name, prompt) {
  * `deps`: life, agents (AgentsSource), data, globalState, terminals, runClaude(args, cwd), runJob(verb, id, cwd),
  * openInFamiliarPanel(session), inFolderWindow(folder, action), moveHere(session, options), moveToFolder(session), acquireLock(sessionId),
  * stopJob(row), tick(), askTimeoutMs, and optionally claim(session).
- * Open goes to the Familiar panel. Attach to Terminal and everything that hands a session to the chat panel of the Claude Code
+ * Open goes to the Familiar panel. Open in Terminal and everything that hands a session to the chat panel of the Claude Code
  * extension (or takes it back from there) run only while their setting is on (switches.js), checked on every use.
  */
 class Handoff {
@@ -236,7 +236,7 @@ class Handoff {
   }
 
   /**
-   * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Move to Folder…).
+   * The notification that offers to move `s` (Move to This Project, when this window has a folder, and Change Directory…).
    * It is not awaited: it hides after a few seconds (VS Code's own timeout) and its buttons still work from the bell.
    * `options` go to the move (e.g. `goneExplained`). A move offered here only moves; it never opens the session.
    */
@@ -289,7 +289,7 @@ class Handoff {
    * The one question for a session of a folder that is not open in this window (the chat panel resumes only this window's
    * sessions), with three ways forward, the preferred one first (VS Code shows the first button as primary): Open Its Project
    * (its folder's window opens and shows the session), Move to This Project (when this window has a folder: /cd, then the chat
-   * panel) and Attach to Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
+   * panel) and Open in Terminal. No decision, whether the notification is closed or the 60 s (`deps.askTimeoutMs`) pass,
    * changes nothing. Not awaited by the click handler: it hides after a few seconds and its buttons still work from the bell.
    * Resolves once the question is settled and the chosen action ended, never rejecting.
    */
@@ -477,7 +477,7 @@ class Handoff {
       } else if (opened) {
         // The panel has the conversation: drop its Background row, unless `claude rm` would also delete a worktree of its own.
         if (await sources.jobSharesFolder(host.configDir(), s.id)) await runJob('rm', s.id, cwdFor(s)).catch(() => undefined);
-        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss when you no longer need it.`);
+        else notify.info(`"${model.labelOf(s)}" is in the chat panel. Its background job has a worktree of its own (or a state Familiar cannot read), so it stays in Background and no worktree was deleted; use Dismiss Background when you no longer need it.`);
       } else {
         status(`the chat panel could not open "${model.labelOf(s)}"; it stays in Background, attached in a terminal`);
         await this.openInTerminal({ ...s, pid: undefined });
@@ -567,7 +567,7 @@ class Handoff {
 
   /**
    * A session of a folder that is not open here, opened by Retry in Chat Panel as `familiar.otherFolderOpen` says: `ask` (the default,
-   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Attach to Terminal
+   * and any unknown value) starts nothing and asks in one notification (Open Its Project, Move to This Project, and Open in Terminal
    * while that is on); `currentWindow` opens it in a terminal of this window and offers the move too (it asks instead while Attach to
    * Terminal is off); `folderWindow` opens it in its folder's window; `move` moves it here at once and opens it in the chat panel.
    */

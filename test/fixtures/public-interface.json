@@ -1,5 +1,6 @@
 {
   "commands": [
+    "familiar.addDirectory",
     "familiar.archive",
     "familiar.attach",
     "familiar.bookmarks",
@@ -29,6 +30,7 @@
     "familiar.groupByFolder.background",
     "familiar.kill",
     "familiar.logs",
+    "familiar.manageDirectory",
     "familiar.moveHere",
     "familiar.moveToFolder",
     "familiar.moveToGroup",

@@ -12,7 +12,7 @@ const { DEAD_PID } = require('./folders-fixture');
 
 const LINES = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'vscode-1.151.1', 'process-lines.json'), 'utf8'));
 const NOTICE = /^"Chat" already runs \(pid \d+\) in a terminal or in a window Familiar cannot identify, so it is not opened a second time: two processes on one conversation would fork it\. Focus the window or terminal that runs it, or stop it there first and then open it again\.$/;
-const ATTACH = 'Attach to Terminal';
+const ATTACH = 'Open in Terminal';
 
 /** A Handoff whose listing and data are `rows`, with every outward action recorded in `calls`. */
 function setup(rows, { elsewhere = false, deps = {} } = {}) {

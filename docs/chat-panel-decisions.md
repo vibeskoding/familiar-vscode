@@ -208,7 +208,7 @@ A file is read only inside the session folder and its added folders (after `real
 
 ## D-15. Open goes to the Familiar panel, in this window, for any folder (2026-12-22)
 
-**Decision.** Open, a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open` open the session in a Familiar panel tab of the current window, whatever its folder: this project, a folder below it (a nested project) or a folder outside every open folder. No other window opens, no "Move to This Project" question and no Attach question is asked. **Move to Folder…** and **Move to This Project** stay separate commands that only move.
+**Decision.** Open, a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open` open the session in a Familiar panel tab of the current window, whatever its folder: this project, a folder below it (a nested project) or a folder outside every open folder. No other window opens, no "Move to This Project" question and no Attach question is asked. **Change Directory…** and **Move to This Project** stay separate commands that only move.
 
 **Why.** Owner, 2026-12-22: "familiar tidak akan pakai lagi claude panel. jadi open itu harus ke panel saya, attach on terminal, dan open with claude ext di nonaktifkan dari config, defaultnya nonaktif", and: "nested session pada project yg sama harus bisa di buka di vscode saat ini, begitu juga project diluar project".
 
@@ -220,7 +220,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
-| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
+| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Open in Terminal |
 | `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)
@@ -229,7 +229,7 @@ A file is read only inside the session folder and its added folders (after `real
 
 | Setting | Default | Gates |
 |---|---|---|
-| `familiar.attachInTerminal.enabled` | `false` | Attach to Terminal: the command, its menu entries, the Attach button of the other-folder question, and every internal fallback that would open a terminal (the question, the refused-panel fallback, the busy-session notice) |
+| `familiar.attachInTerminal.enabled` | `true` (default since 2026-12-22; was `false`) | Open in Terminal: the command, its menu entries, the Attach button of the other-folder question, and every internal fallback that would open a terminal (the question, the refused-panel fallback, the busy-session notice) |
 | `familiar.officialPanel.enabled` | `false` | Retry in Chat Panel, Send to Background, the stop-and-continue flow and its pre-filled continue prompt, the actions on a Claude Code chat tab opening or closing (`keepOnClose`, `continueOnClose`, `autoHandoff`), the recovery after a reload, and the other-folder question (`otherFolderOpen`) |
 
 While a switch is off its commands are hidden from the Command Palette and from every menu (`when` on `config.familiar.<switch>.enabled`), and the code refuses what still runs it (a keybinding, a task, a `command:` link) with one note naming the setting, before anything is asked. Each use reads the setting again, and only the boolean `true` counts as on. The command ids do not change.

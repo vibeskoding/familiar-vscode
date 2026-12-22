@@ -12,6 +12,7 @@ const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
+const { mountSessionMenu } = require('./session-menu');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
@@ -829,6 +830,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
     },
   });
+  // The session menu of the header and the Manage Directory dialog.
+  mountSessionMenu({ root: document.getElementById('panel'), post, protocol: panel.protocol });
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
   const digest = mountDigest({ panel, t });
   if (digest) {

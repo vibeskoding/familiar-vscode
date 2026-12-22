@@ -1,7 +1,7 @@
 'use strict';
 // Familiar: every Claude Code session in one accordion (Projects with Chat Panel on top, Background, Archived).
 // A click, Open and every notification button open the session in the Familiar panel (a tab of this window), whatever its folder.
-// Two features are off by default, each behind its own setting (switches.js): Attach to Terminal, and the hand-off to the chat
+// Two features each have their own setting (switches.js): Open in Terminal (on by default), and the hand-off to the chat
 // panel of the Claude Code extension (Retry in Chat Panel, Send to Background; closing a chat tab keeps its session running in
 // the background, opening one hands it back). A session of another folder can be moved into this project (this window's folder).
 // It calls only documented CLIs (`claude agents --json --all`, `attach`, `stop`, `rm`, `respawn`, `logs`, `--bg`,
@@ -196,6 +196,7 @@ function activate(context) {
   };
   const panels = new ChatPanels({
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
+    jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
@@ -691,7 +692,7 @@ function activate(context) {
         await runJob('stop', id, s.cwd).catch(() => undefined);
         // `claude rm` would also delete a worktree of the job's own: such a job stays (stopped) in Background.
         if (await sources.jobSharesFolder(host.configDir(), id)) await runJob('rm', id, s.cwd).catch(() => undefined);
-        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss when you no longer need it.`);
+        else notify.info(`Renamed to "${name}". Its temporary background job has a worktree of its own (or a state Familiar cannot read), so it stays stopped in Background; use Dismiss Background when you no longer need it.`);
       }
       status(`renamed to "${name}"`);
     } catch (e) {
@@ -808,6 +809,15 @@ function activate(context) {
     'familiar.openPanel': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId);
       if (s) await panels.open(s);
+    },
+    'familiar.addDirectory': async (arg) => {
+      if (!requireTrust('Add Directory')) return;
+      const s = await pick(arg, (x) => x.sessionId && bg(x) && model.hasPid(x));
+      if (s) await panels.addDirectory(s);
+    },
+    'familiar.manageDirectory': async (arg) => {
+      const s = await pick(arg, (x) => x.sessionId && bg(x) && model.hasPid(x));
+      if (s) await panels.manageDirectory(s);
     },
     'familiar.bookmarks': () => panels.showBookmarks(),
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),

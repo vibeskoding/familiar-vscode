@@ -43,6 +43,7 @@ const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
 const { DiagramViewer } = require('./panel-diagram');
 const { ImageViewer } = require('./panel-image');
+const { PanelMenu } = require('./panel-menu');
 
 const VIEW_TYPE = 'familiar.panel';
 /** At most this many panel tabs at once. */
@@ -91,9 +92,9 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `jobs` (`{ run, claim, refresh }` for the session menu, see PanelMenu), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities, jobs }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -124,6 +125,7 @@ class ChatPanels {
       },
       onGrow: (entry) => {
         entry.poller.trigger().catch(NOOP);
+        this.menu.refreshDirs(entry).catch(NOOP);
         this.digest.onGrow(entry);
         this.composer.onGrow(entry);
       },
@@ -158,6 +160,7 @@ class ChatPanels {
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
+    this.menu = new PanelMenu({ panels: this, jobs, life, configDir }).register(this.router);
     // ---- E3 ----
     this.transcripts.attach(this.router);
     // The Expand button of a diagram: one separate tab beside the chat, reused for every diagram.
@@ -258,7 +261,10 @@ class ChatPanels {
   update(entry, patch) {
     const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
     entry.state = { ...entry.state, ...patch };
-    if (moved) this.transcripts.sendPaths(entry);
+    if (moved) {
+      this.transcripts.sendPaths(entry);
+      this.menu.refreshDirs(entry).catch(NOOP);
+    }
   }
 
   // ---------- opening ----------
@@ -454,6 +460,10 @@ class ChatPanels {
     this.composer.onReady(entry).catch(NOOP);
     this.digest.onReady(entry);
     this.cards.onReady(entry).catch(NOOP);
+    if (entry.showDirs) {
+      entry.showDirs = false;
+      this.post(entry, panelProtocol.message('dirs.show', {}));
+    }
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */
@@ -462,6 +472,7 @@ class ChatPanels {
     this.agentsPanes.onVisible(entry, visible);
     if (!visible) {
       entry.ready = false;
+      entry.dirs = undefined;
       this.sessions.closeHistory(entry);
       entry.poller.pause();
       this.transcripts.onVisible(entry, false);
@@ -525,7 +536,7 @@ class ChatPanels {
 
   // ---------- add folder ----------
 
-  /** Add folder: the folder picker, then a typed event and the input channel. Only while the button is enabled (the host checks, not the page). */
+  /** Add Directory: the folder picker, then a typed event and the input channel. Only while the button is enabled (the host checks, not the page). */
   async pickFolder(entry) {
     const { sessionId, cwd } = entry.state;
     if (entry.picking || !sessionId || this.controlsOf(entry).addDir !== 'enabled') return;
@@ -543,6 +554,22 @@ class ChatPanels {
     } finally {
       entry.picking = false;
     }
+  }
+
+  // ---------- directory commands of the sidebar ----------
+
+  /** Open the tab of `session` and ask for a folder to add to it (the sidebar's Add Directory…). */
+  async addDirectory(session) {
+    const entry = await this.open(session);
+    if (entry) await this.pickFolder(entry);
+  }
+
+  /** Open the tab of `session` and show its directory list (the sidebar's Manage Directory…): the page asks for it once it is ready. */
+  async manageDirectory(session) {
+    const entry = await this.open(session);
+    if (!entry) return;
+    if (entry.ready) this.post(entry, panelProtocol.message('dirs.show', {}));
+    else entry.showDirs = true;
   }
 
   // ---------- keeping the panels current ----------
@@ -564,11 +591,12 @@ class ChatPanels {
     return this.rowsOf(new Set([sessionId])).get(sessionId) || [];
   }
 
-  /** The states of the two buttons whose backend is a later epic: `soon` while it is a stub, `noLive` for Add folder without a live chat. */
+  /** The states of the header buttons and menu items: `soon` while a backend is a stub, `noLive` for Add Directory without a live chat, and the menu's own (PanelMenu.controls). */
   controlsOf(entry) {
     return {
       addDir: !this.input.available ? 'soon' : entry.live ? 'enabled' : 'noLive',
       newChat: this.starter.available ? 'enabled' : 'soon',
+      ...this.menu.controls(entry),
     };
   }
 

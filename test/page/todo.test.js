@@ -107,21 +107,20 @@ test('the button shows only while the session has a list, and the dock above the
   }
 });
 
-test('header order: the button sits after the title and before the add-folder button, a 28 box with a 16 glyph, on the 30 pitch', { skip }, async () => {
+test('header order: the button sits after the title and before the pill, a 28 box with a 16 glyph, on the 30 pitch', { skip }, async () => {
   const { page, done } = await open(session([LIST]));
   try {
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
       const inner = document.querySelector('.header-inner');
       const ids = [...inner.children].filter((e) => !e.hidden).map((e) => e.id || e.className);
       const box = (id) => document.getElementById(id).getBoundingClientRect();
-      return { ids, todo: box('todo'), add: box('add-dir'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
+      return { ids, todo: box('todo'), pill: box('pill'), glyph: document.querySelector('#todo .icon').getBoundingClientRect().width };
     })())`));
-    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('add-dir'), `order ${m.ids}`);
-    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 4)'), ['title', 'hdr-ctx', 'todo', 'add-dir'], 'title, context text, task list, add folder');
+    assert.ok(m.ids.indexOf('todo') > m.ids.indexOf('title') && m.ids.indexOf('todo') < m.ids.indexOf('actions'), `order ${m.ids}`);
+    assert.deepEqual(await page.evaluate('[...document.querySelector(".header-inner").children].map((e) => e.id || e.className).slice(0, 4)'), ['title', 'hdr-ctx', 'todo', 'pill'], 'title, context text, task list, pill');
     assert.equal(m.todo.width, 28);
     assert.equal(m.todo.height, 28);
     assert.equal(m.glyph, 16);
-    assert.ok(Math.abs((m.add.left + 14) - (m.todo.left + 14) - 30) <= 0.5, 'centres 30 apart');
   } finally {
     await done();
   }

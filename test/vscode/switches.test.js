@@ -28,11 +28,11 @@ const ROWS = ['projects.saved', 'projects.saved.elsewhere.retry', 'projects.bg.r
 
 // ---------- the settings ----------
 
-test('both settings are booleans that default to false, with the window scope of the other settings', () => {
+test('Open in Terminal is on by default and the Claude Code panel hand-off is off, both with the window scope of the other settings', () => {
   const props = MANIFEST.contributes.configuration.properties;
   for (const key of [ATTACH_SETTING, PANEL_SETTING]) {
     assert.equal(props[key].type, 'boolean', key);
-    assert.equal(props[key].default, false, key);
+    assert.equal(props[key].default, key === ATTACH_SETTING, key);
     assert.equal(props[key].scope, undefined, `${key} keeps the default (window) scope`);
     assert.ok(props[key].markdownDescription.length > 40, key);
   }
@@ -81,11 +81,10 @@ test('each switch alone opens only its own commands, and with both on the old me
   for (const command of Object.keys(GATED)) assert.equal(shows(command, ON), true, command);
 });
 
-test('Open, Open in Familiar Panel and Rename stay on every row while both switches are off; the command ids all remain', () => {
+test('Open and Rename stay on every row while both switches are off; the command ids all remain', () => {
   const offers = (command, value) => MANIFEST.contributes.menus['view/item/context'].some((e) => e.command === command && holds(e.when, value, OFF, 'familiar.background'));
   for (const value of ['projects.saved', 'background.bg.running.groupable', 'background.panelHere', 'search.saved']) {
     assert.equal(offers('familiar.open', value), true, `Open on ${value}`);
-    assert.equal(offers('familiar.openPanel', value), true, `Open in Familiar Panel on ${value}`);
   }
   const ids = new Set(MANIFEST.contributes.commands.map((c) => c.command));
   for (const command of Object.keys(GATED)) assert.equal(ids.has(command), true, `${command} is still contributed`);
@@ -93,10 +92,10 @@ test('Open, Open in Familiar Panel and Rename stay on every row while both switc
 
 // ---------- no code path reaches a gated feature while it is off ----------
 
-/** A window with the real defaults (both switches off): rows, a transcript each, and the list of everything that started. */
+/** A window with both switches off (the panel hand-off by default, Open in Terminal set to false by the user): rows, a transcript each, and the list of everything that started. */
 function offWindow(options = {}) {
   // The first-run question about terminal cards is asked when the first Familiar tab opens (test/vscode/terminal-cards.test.js); these tests are about the open flows.
-  const t = window({ manifestDefaults: true, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
+  const t = window({ manifestDefaults: true, settings: { 'familiar.attachInTerminal.enabled': false }, ...options, globalState: { 'familiar.terminalCards.informed': true, ...options.globalState } });
   // The listing and the start-up version probe are not starts.
   const started = () => t.stub.calls.filter((a) => a.join(' ') !== 'agents --json --all' && a[0] !== '--version');
   return Object.assign(t, { started });
@@ -120,7 +119,7 @@ for (const command of ['familiar.attach', 'familiar.sendToBackground', 'familiar
       assert.equal(t.run.fake.state.panels.length, 0);
       const notes = t.messages('info');
       assert.equal(notes.length, 2, 'one note per request');
-      assert.match(notes[0].message, command === 'familiar.attach' ? /Attach to Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
+      assert.match(notes[0].message, command === 'familiar.attach' ? /Open in Terminal is off\. Turn on the setting familiar\.attachInTerminal\.enabled/ : /hand-off to the Claude Code panel is off\. Turn on the setting familiar\.officialPanel\.enabled/);
     } finally {
       t.cleanup();
     }

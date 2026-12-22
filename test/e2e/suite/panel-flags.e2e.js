@@ -98,7 +98,7 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
     await setting(ATTACH.setting, 'true');
     await vscode.commands.executeCommand(ATTACH.command);
     const notes = await waitFor('the refusal for the string "true"', async () => {
-      const found = await session.ownNotices('Attach to Terminal is off');
+      const found = await session.ownNotices('Open in Terminal is off');
       return found.length ? found : undefined;
     });
     assert.equal(notes.length, 1, 'the string "true" does not switch it on');
@@ -122,7 +122,7 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
 
   it('a command that still runs while its switch is off is refused with one note that names the setting, and nothing starts', async () => {
     const cases = [
-      ['familiar.attach', refusal('Attach to Terminal', ATTACH.setting)],
+      ['familiar.attach', refusal('Open in Terminal', ATTACH.setting)],
       ['familiar.sendToBackground', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
       ['familiar.openInChatPanel', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
     ];

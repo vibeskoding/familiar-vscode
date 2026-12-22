@@ -50,7 +50,7 @@ class Element {
 /** The page the markup of panel-html.js would make, with the script loaded; `host(message)` plays a message from the extension. */
 function load({ stored, version = V } = {}) {
   const page = { posted: [], saved: [], focused: undefined, events: [] };
-  const labels = { bookmark: { label: 'Bookmarks', labelOn: 'Hide bookmarks' }, addDir: { label: 'Add', labelOff: 'No live chat', labelSoon: 'Add soon' }, newChat: { label: 'New', labelSoon: 'New soon' } };
+  const labels = { bookmark: { label: 'Bookmarks', labelOn: 'Hide bookmarks' }, newChat: { label: 'New', labelSoon: 'New soon' } };
   const elements = {
     panel: new Element(page, 'panel', { pane: 'closed' }),
     title: new Element(page, 'title'),
@@ -59,7 +59,6 @@ function load({ stored, version = V } = {}) {
     'pill-removed': new Element(page, 'pill-removed'),
     bookmark: new Element(page, 'bookmark', { label: labels.bookmark.label, labelOn: labels.bookmark.labelOn }, { 'aria-pressed': 'false' }),
     history: new Element(page, 'history'),
-    'add-dir': new Element(page, 'add-dir', { label: labels.addDir.label, labelOff: labels.addDir.labelOff, labelSoon: labels.addDir.labelSoon }, { 'aria-disabled': 'true' }),
     'new-chat': new Element(page, 'new-chat', { label: labels.newChat.label, labelSoon: labels.newChat.labelSoon }, { 'aria-disabled': 'true' }),
     header: new Element(page, 'header'),
     dock: new Element(page, 'dock'),
@@ -222,34 +221,21 @@ test('Escape inside the pane closes it and returns focus to the bookmark button;
   assert.equal(t.page.focused, t.el.bookmark);
 });
 
-test('Add folder and New chat do nothing while disabled, and post once the host enables them', () => {
+test('New chat does nothing while disabled, says why, and posts once the host enables it', () => {
   const t = load();
   t.clear();
-  t.el['add-dir'].emit('click');
   t.el['new-chat'].emit('click');
   assert.deepEqual(t.page.posted, [], 'disabled from the start');
-  t.host({ v: V, type: 'controls', addDir: 'enabled', newChat: 'enabled' });
-  t.el['add-dir'].emit('click');
-  t.el['new-chat'].emit('click');
-  assert.deepEqual(t.types(), ['addDir.pick', 'chat.new']);
-  assert.equal(t.el['add-dir'].getAttribute('aria-disabled'), 'false');
-  assert.equal(t.el['add-dir'].title, 'Add');
-});
-
-test('the disabled buttons say why: no live chat, or coming soon (the backend is a later epic)', () => {
-  const t = load();
-  t.host({ v: V, type: 'controls', addDir: 'noLive', newChat: 'soon' });
-  assert.deepEqual([t.el['add-dir'].getAttribute('aria-disabled'), t.el['add-dir'].title, t.el['add-dir'].getAttribute('aria-label')], ['true', 'No live chat', 'No live chat']);
+  t.host({ v: V, type: 'controls', addDir: 'soon', newChat: 'soon' });
   assert.deepEqual([t.el['new-chat'].getAttribute('aria-disabled'), t.el['new-chat'].title], ['true', 'New soon']);
-  t.host({ v: V, type: 'controls', addDir: 'soon', newChat: 'soon' });
-  assert.equal(t.el['add-dir'].title, 'Add soon');
-  t.host({ v: V, type: 'controls', addDir: 'unknown value', newChat: 5 });
-  assert.equal(t.el['add-dir'].getAttribute('aria-disabled'), 'true', 'an unknown state disables');
-  assert.equal(t.el['new-chat'].getAttribute('aria-disabled'), 'true');
-  t.host({ v: V, type: 'controls', addDir: 'soon', newChat: 'soon' });
+  t.host({ v: V, type: 'controls', addDir: 'enabled', newChat: 'enabled' });
+  t.el['new-chat'].emit('click');
+  assert.deepEqual(t.types(), ['chat.new']);
+  t.host({ v: V, type: 'controls', addDir: 'enabled', newChat: 5 });
+  assert.equal(t.el['new-chat'].getAttribute('aria-disabled'), 'true', 'an unknown state disables');
   t.clear();
   t.host({ v: V, type: 'init', state: INIT().state, diff: null, controls: 'not an object' });
-  t.el['add-dir'].emit('click');
+  t.el['new-chat'].emit('click');
   assert.deepEqual(t.page.posted, [], 'a bad controls object leaves the buttons as they were: still disabled');
 });
 

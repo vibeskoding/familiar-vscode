@@ -66,9 +66,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: title, add folder, pill, bookmark, history, new chat (Q-21: our add-folder button is outermost, the reference controls keep their places)', () => {
+test('the header has the buttons in the contract order: title, pill, bookmark, history, new chat, session menu (owner, 2026-12-22: no add-folder button, the menu holds Add Directory)', () => {
   const page = html();
-  const order = ['title', 'add-dir', 'pill', 'approvals', 'bookmark', 'history', 'new-chat'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['title', 'pill', 'approvals', 'bookmark', 'history', 'new-chat', 'session-menu-button'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');
@@ -77,7 +77,7 @@ test('the header has the buttons in the contract order: title, add folder, pill,
 test('every icon button has an accessible name and a tooltip, its glyph is decorative, and the pane has a name', () => {
   const page = html();
   const buttons = [...page.matchAll(/<button\b[^>]*class="icon-button"[^>]*>/g)].map((m) => m[0]);
-  assert.equal(buttons.length, 7, 'task list, add folder, approvals, bookmark, history, new chat and the pane close button');
+  assert.equal(buttons.length, 8, 'task list, approvals, bookmark, history, new chat, session menu, pane close and dialog close');
   for (const b of buttons) {
     assert.match(b, /type="button"/);
     assert.match(b, /aria-label="[^"]+"/);
@@ -88,12 +88,11 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
   assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.ok(!page.includes('agents-pane'), 'the Agents popup is built on its first open: no markup, no element in the page at rest');
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);
-  assert.match(page, /id="add-dir"[^>]*aria-disabled="true"/, 'add folder starts disabled until the host says a chat is live');
 });
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Close bookmarks']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Session actions', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -149,11 +148,10 @@ test('a widening that opens a directive to the network is refused: wildcard, htt
   assert.throws(() => html({ csp: { 'img-src': ['*'] } }), /cannot be widened/);
 });
 
-test('both header buttons whose backend is a later epic start disabled, with the coming-soon tooltip, and carry every state label', () => {
+test('the New session button starts disabled, with the coming-soon tooltip, and carries every state label', () => {
   const page = html();
   assert.match(page, /id="new-chat" aria-label="New session is coming soon" title="New session is coming soon" aria-disabled="true"/);
-  assert.match(page, /id="add-dir" aria-label="Adding a folder is coming soon"/);
-  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New session is coming soon"', 'data-label-off="No live session to add a folder to"']) assert.ok(page.includes(text), text);
+  for (const text of ['data-label-soon="New session is coming soon"', 'data-off-nolive="No live session to add a directory to"']) assert.ok(page.includes(text), text);
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
@@ -163,8 +161,8 @@ test('every icon exists with a path, draws in currentColor, and is not a spark, 
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 32, 'five header icons and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
-  for (const name of ['bookmark', 'history', 'add', 'new-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
+  assert.equal(Object.keys(icons.ICONS).length, 32, 'the header icons (the ellipsis of the session menu included) and nineteen of the transcript, with the solid bookmark, rewind, our own message-log, our own checklist glyph of the task list button, the diagram expand and copy-sheets glyphs, our own quote glyph and our own two shields of the approvals button');
+  for (const name of ['bookmark', 'history', 'add', 'ellipsis', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning', 'discard', 'bookmark-solid', 'message-log', 'expand', 'copy-sheets', 'quote']) assert.ok(icons.ICONS[name], name);
   assert.match(icons.svg('add'), /viewBox="0 0 16 16"/);
 });
 

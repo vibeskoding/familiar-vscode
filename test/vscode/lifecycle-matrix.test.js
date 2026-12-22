@@ -589,7 +589,7 @@ test('LC-B12 after Claude Code moves a session to its panel, Background and Chat
 
 // ---------- C. A session of another folder ----------
 
-const MOVE_BUTTONS = ['Move to This Project', 'Move to Folder…'];
+const MOVE_BUTTONS = ['Move to This Project', 'Change Directory…'];
 const otherFolderNotice = (w) => w.messages('info').filter((m) => /which is not open in this window/.test(m.message));
 
 test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of another folder is continued in Background and attached in a terminal of this window, and a notice says why', async () => {
@@ -622,7 +622,7 @@ test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a c
       await w.command('familiar.openInChatPanel', { session: savedRow(other) });
       await waitFor(() => otherFolderNotice(w).length === 1, `the notice for ${String(value)}`);
       assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window: open its project, move it here, or attach it to a terminal?`);
-      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Attach to Terminal']);
+      assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Open in Terminal']);
       assert.deepEqual(w.starts(), [], `${String(value)}: no claude --resume --bg`);
       assert.deepEqual(w.state.terminals, [], `${String(value)}: no terminal`);
       assert.deepEqual(w.state.opened, [], `${String(value)}: the chat panel is not asked`);

@@ -8,6 +8,7 @@ const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
 const { setup, sid, DOCS, OTHER, NOW, MIN } = require('./panel-fixture');
+const { Transcript } = require('../core/transcript-fixture');
 
 test.after(cleanup);
 
@@ -542,6 +543,71 @@ test('follow: when the job gets a new session id (/clear) the tab moves to it: s
     t.panels.sync();
     assert.equal(t.events.length, again, 'a redraw that changes nothing follows nothing');
     assert.equal(panel.got('init').length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+/** Write the transcript of session `n` where the host looks for it, from `texts` (one user turn each). */
+function writeTranscript(t, n, ...texts) {
+  const tr = new Transcript();
+  for (const text of texts) tr.user(text);
+  const file = path.join(t.configDir, 'projects', '-work-docs', `${sid(n)}.jsonl`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, tr.text_());
+  return file;
+}
+
+const lastInit = (panel) => panel.got('transcript.init').filter((m) => m.status !== 'loading').pop();
+const textsOf = (msg) => JSON.stringify(msg.items);
+
+test('follow: /clear into a NEW transcript file: the same tab stops reading the old file and shows the new conversation, live', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    writeTranscript(t, 1, 'Old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    assert.match(textsOf(lastInit(panel)), /Old question/);
+    const fresh = writeTranscript(t, 2, 'After the clear');
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => /After the clear/.test(textsOf(lastInit(panel))) && !/Old question/.test(textsOf(lastInit(panel))), 'the new conversation');
+    const tr = new Transcript();
+    tr.user('After the clear');
+    tr.user('Typed later');
+    fs.writeFileSync(fresh, tr.text_());
+    await waitFor(() => panel.got('transcript.append').some((m) => /Typed later/.test(JSON.stringify(m.items))) || /Typed later/.test(textsOf(lastInit(panel))), 'a record written after the follow');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('follow: /clear before the new transcript exists: the tab shows nothing of the old conversation, then the new file appears and is shown', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    writeTranscript(t, 1, 'Old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    t.data.sessions = [job(1, { sessionId: sid(2) })];
+    t.panels.sync();
+    await waitFor(() => lastInit(panel) && !/Old question/.test(textsOf(lastInit(panel))), 'the old conversation to go');
+    writeTranscript(t, 2, 'First after the clear');
+    await waitFor(() => /First after the clear/.test(textsOf(lastInit(panel))), 'the new file to be found');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('follow: /clear that truncates and rewrites the SAME transcript file: the tab shows the rewritten conversation', async () => {
+  const t = setup({ rows: { sessions: [job(1)] } });
+  try {
+    const file = writeTranscript(t, 1, 'Old question with a long text to make the file larger than its rewrite', 'Second old question');
+    const panel = await t.open(1);
+    await waitFor(() => lastInit(panel), 'the first conversation');
+    const tr = new Transcript();
+    tr.user('Short');
+    fs.writeFileSync(file, tr.text_());
+    await waitFor(() => /Short/.test(textsOf(lastInit(panel))) && !/Old question/.test(textsOf(lastInit(panel))), 'the rewritten conversation');
   } finally {
     t.cleanup();
   }

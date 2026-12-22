@@ -117,6 +117,30 @@ test('when the file moves, the lookup by session id finds it and the list restar
   assert.ok(made.every((w) => w.closed), 'every watcher is closed after dispose');
 });
 
+test('retarget (/clear): the old file is dropped at once, the folder is watched until the new file is created, then it is read and every watcher closes on dispose', async () => {
+  const { watch, made } = fakeWatch();
+  let next;
+  const { tail, session, file, dir, seen } = setup({ watch, resolve: async () => (next && fs.existsSync(next) ? next : undefined) });
+  await tail.start();
+  assert.equal(session.size, 1);
+  await tail.retarget();
+  assert.equal(session.file, undefined, 'nothing of the old file stays');
+  assert.equal(session.size, 0);
+  assert.equal(made.filter((w) => !w.closed).length, 1, 'only the folder watcher is open');
+  assert.equal(made[made.length - 1].file, dir);
+  next = path.join(dir, '99999999-9999-4999-8999-999999999999.jsonl');
+  const fresh = new Transcript();
+  fresh.user('after the clear');
+  fs.writeFileSync(next, fresh.text_());
+  made[made.length - 1].listener();
+  await until(() => session.file === next && session.size === 1);
+  assert.ok(seen.length >= 2);
+  assert.equal(made.filter((w) => !w.closed).length, 1, 'the folder watcher closed, the file watcher is open');
+  assert.notEqual(file, next);
+  tail.dispose();
+  assert.ok(made.every((w) => w.closed));
+});
+
 test('a file that is gone and cannot be found is reported once and the poll slows down', async () => {
   const { tail, file, events } = setup({});
   await tail.start();

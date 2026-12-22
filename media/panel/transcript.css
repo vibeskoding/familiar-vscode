@@ -1617,30 +1617,6 @@ figure.code:focus-within .code-copy,
   background: var(--familiar-activity);
 }
 
-.stop-hint {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--familiar-tx-working-elapsed-gap);
-  margin-inline-start: auto;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-tx-small-size);
-  line-height: var(--familiar-tx-kbd-height);
-  white-space: nowrap;
-}
-
-.stop-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: var(--familiar-tx-kbd-width);
-  padding-inline: 0;
-  height: var(--familiar-tx-kbd-height);
-  font-size: var(--familiar-tx-small-size);
-  line-height: 1;
-}
-
 kbd {
   padding: 0 var(--familiar-tx-chip-pad-x);
   border: var(--familiar-divider-width) solid var(--familiar-kbd-border);

@@ -383,6 +383,26 @@ test('mode: an unknown mode presses nothing, and neither does a target that is n
   }
 });
 
+for (const [what, after, presses] of [['still the same mode: the step is pressed', 'default', 1], ['another mode by then: nothing is pressed', 'plan', 0]]) {
+  test(`mode: the footer is read again while the question stands, ${what}`, async () => {
+    const input = makeInput();
+    input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+    const { t, panel, entry } = await open({ input });
+    try {
+      t.panels.composer.confirmMode = async () => {
+        input.state.records = [{ type: 'permission-mode', permissionMode: after }];
+        await t.panels.composer.refresh(entry);
+        return true;
+      };
+      mode(t, panel, 'acceptEdits', { answer: null });
+      await waitFor(() => input.calls.press.length === 1 || notices(panel).length === 1, 'the step or its refusal');
+      assert.equal(input.calls.press.length, presses);
+    } finally {
+      t.cleanup();
+    }
+  });
+}
+
 test('mode: three clicks that arrive together ask once and press once', async () => {
   const input = makeInput();
   input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];

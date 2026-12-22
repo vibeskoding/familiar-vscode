@@ -1005,7 +1005,9 @@ class PanelComposer {
 
   async pressOnce(entry, sessionId, facts, next) {
     if (!(await this.confirmMode(next, this.modeEffect(facts.mode, next)))) return undefined;
-    if (this.disposed || entry.disposed || this.state(entry).facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
+    // The facts are read again by every refresh while the question stands: what matters is that the session is still in the mode it was asked from.
+    const now = this.state(entry).facts;
+    if (this.disposed || entry.disposed || !now || !now.live || now.mode !== facts.mode) return this.note(entry, 'cmp.note.mode.unknown');
     await this.setPress(sessionId, this.clock());
     // The page shows "A mode change is in progress" and holds the picker from here, while the press is written.
     this.refresh(entry).catch(NOOP);

@@ -198,7 +198,9 @@ async function runReloadCheck(vscodeExecutablePath, root) {
 async function runDialogSuite(vscodeExecutablePath, root) {
   const dir = path.join(root, 'dialog');
   fs.mkdirSync(dir, { recursive: true });
-  const fixture = buildFixture(dir);
+  // As in the suite window: an attach is made only at the size of the job's terminal, so the running jobs need one.
+  const jobs = process.platform === 'win32' ? undefined : spawnTerminalProcess(path.dirname(dir));
+  const fixture = buildFixture(dir, jobs ? { livePid: jobs.pid } : undefined);
   const port = await freePort();
   const logsPath = path.join(fixture.userData, 'logs');
   const logFile = path.join(dir, 'dialog-report.txt');
@@ -248,6 +250,7 @@ async function runDialogSuite(vscodeExecutablePath, root) {
     if (/did not finish/.test(e.message)) await abortWindow(dir, port, e.message);
     return false;
   } finally {
+    if (jobs) jobs.kill();
     await stop();
     await guard.release({ keep: true });
   }

@@ -10,7 +10,7 @@ const { describe, it, before, beforeEach, afterEach, after } = require('node:tes
 const vscode = require('vscode');
 const session = require('../lib/session');
 const { PanelPage } = require('../lib/panel');
-const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, attachActivity } = require('../lib/panel-fixture');
+const { LOGIN, BILLING, seed, basicConversation, makeIdle, frames, attachedBytes, inputActivity } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor, waitPast } = require('../lib/wait');
 
@@ -47,14 +47,15 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
       basicConversation(t);
       t.permissionMode('default');
     };
-    /** Opens the picker, clicks its one enabled row (the next step) and resolves that row's label. */
+    // The current mode's row is checked and can be picked (it only closes the menu); the next step is the other enabled row.
+    /** Opens the picker, clicks the next step and resolves that row's label. */
     const pickNext = async () => {
       await page.click('#cmp-mode');
       const next = await page.wait('the next mode row', (d) => {
-        const row = [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false');
+        const row = [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false' && r.getAttribute('aria-checked') !== 'true');
         return row ? row.innerText.split('\n')[0].trim() : null;
       });
-      await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false').click());
+      await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false' && r.getAttribute('aria-checked') !== 'true').click());
       return next;
     };
     const dialog = () => session.cdp().evaluate(() => {
@@ -103,7 +104,7 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
       assert.equal(await decline(asked), true);
       await waitFor('the question to go', async () => !(await question()));
       await waitPast(SETTLE_AND_CONFIRM_MS, 'a press that would be written takes up to 1 s to open its terminal');
-      assert.deepEqual(attachActivity(), [], 'declining wrote nothing');
+      assert.deepEqual(inputActivity(), [], 'declining wrote nothing (the screen is read through an attach, which writes nothing)');
 
       await pickNext();
       const again = await waitFor('the host to ask again', question);
@@ -128,10 +129,14 @@ describe('Chat panel: mode picker dialog (E4)', needs('e2', 'e3', 'e4'), () => {
       const asked = await waitFor('the host to ask', question);
       assert.equal(await answer(asked, asked.buttons.find((b) => !/cancel/i.test(b))), true);
       await waitFor('the Shift+Tab frame', () => frames().some((f) => f.frame === 'cycleMode'), { timeoutMs: SEND_BOUND_MS });
+      // Where screens can be read at all (Linux, macOS) every row stays enabled; this fake session's screen says no mode, so the press could not be
+      // confirmed and the host holds the lock: choosing again presses nothing and says why.
       await page.click('#cmp-mode');
-      assert.equal(await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].some((r) => r.getAttribute('aria-disabled') === 'false')), false, 'no row can start a second change');
+      await page.inner((d) => [...d.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.getAttribute('aria-disabled') === 'false' && r.getAttribute('aria-checked') !== 'true')?.click());
+      await waitPast(SETTLE_AND_CONFIRM_MS, 'a second press would take up to 1 s to open its terminal');
       assert.equal(frames().filter((f) => f.frame === 'cycleMode').length, 1, 'still one press');
-      await page.wait('the lock reason', (d) => /mode change is in progress/i.test(d.body.innerText));
+      assert.equal(await question(), null, 'and nothing is asked');
+      await page.wait('what the user is told', (d) => /mode change sent|mode is not known yet/i.test(d.body.innerText));
     });
   });
 });

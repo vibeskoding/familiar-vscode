@@ -275,7 +275,7 @@ class TranscriptIndex {
   /**
    * Read what the writer appended since the last call. Resolves `{ changed, reset, from }`: `reset` when the file shrank or its
    * head changed (rewritten: the index was dropped and rebuilt, the epoch rose), `from` the first entry index whose content differs
-   * from before (every index from `from` on must be sent again). Throws only for an unreadable file. O(new bytes).
+   * from before (every index from `from` on must be sent again), `textFrom` (only when later than `from`) the same without a task's state change. Throws only for an unreadable file. O(new bytes).
    */
   async update(file) {
     const handle = await openRegular(file);
@@ -299,7 +299,10 @@ class TranscriptIndex {
       this.entries = previous.slice(0, from);
       this.buildFrom(from ? this.entries[from - 1].b + 1 : 0, from === 0);
       this.markLast(from);
-      return { changed: true, reset, from: reset ? 0 : Math.min(firstDifference(previous, this.entries, from), this.firstTaskEntry()) };
+      // A task's new state redraws the entry that launched it, but changes no text there: a reader of the text starts at `textFrom`.
+      const textFrom = reset ? 0 : firstDifference(previous, this.entries, from);
+      const redrawFrom = Math.min(textFrom, this.firstTaskEntry());
+      return { changed: true, reset, from: redrawFrom, ...(textFrom > redrawFrom ? { textFrom } : {}) };
     } finally {
       await handle.close().catch(() => undefined);
     }

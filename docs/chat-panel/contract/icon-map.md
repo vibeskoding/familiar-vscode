@@ -68,13 +68,13 @@ Every control maps to a codicon from the VS Code icon set (MIT, gallery at https
 | Open-file chip | `file` | with a `close` cross |
 | Agents chip | `hubot` | with a count |
 | Context ring | none | drawn ring, 16 px |
-| Clock | `watch` | alternative `clock` |
+| Clock | `clock` | **0.5: primary is `clock` (a round face with two hands, as the reference); `watch` is only a fallback, it draws a wristwatch** |
 | Mode: Ask first | `shield` | |
 | Mode: Edit freely | `edit` | |
 | Mode: Plan only | `checklist` | |
 | Mode: Auto | `rocket` | `zap` avoided because of the version note above |
 | Mode: Bypass | `unlock` | `shield-off` is missing |
-| Send | `send` | alternative `arrow-up` |
+| Send | `arrow-up` | **0.5: primary is `arrow-up` (an arrow pointing up, 14 px, in the 26 px box); `send` is a paper plane and is not used** |
 | Stop | `debug-stop` | solid square; alternative `stop-circle` |
 | Queue | `add` | with the word |
 | Mention (@) | `mention` | |
@@ -144,7 +144,7 @@ Q (mobile DEC-84) applies here too: every row carries a leading icon, 16 px, col
 
 | Control | Codicon | Note |
 |---|---|---|
-| Add-folder button (our addition) | `root-folder` | Fallback `folder`. Name existence **[UNVERIFIED]**: it was not in the checked list. Never a spark shape |
+| Add-folder button (our addition) | `new-folder` | **0.5: `new-folder` (a folder with a plus); `root-folder` drew a shape that reads as a camera.** Name existence **[UNVERIFIED]** by me, fallback `folder`. Never a spark shape |
 | Bookmarks pane header | `bookmark` | Pane title icon, 16 px |
 | Bookmarks pane close | `close` | |
 | Show in chat | `go-to-file` | In the pane's button |

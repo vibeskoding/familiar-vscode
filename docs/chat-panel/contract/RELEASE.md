@@ -2,7 +2,52 @@
 
 Reference: Claude Code extension for Visual Studio Code 2.1.353 (command-menu footer, OBS-PNL-010); screenshots S16 to S20 carry no version. Seen 2026-12-19 to 2026-12-22. Route R4, strict tier. Behaviour-only, written without reference source, DOM, CSS or strings files and without our implementation code. Written by the clean-room-parity-analyst role.
 
-## Status: **released 0.4** (2026-12-22)
+## Status: **drafted 0.5, waiting for the gate** (2026-12-22)
+
+Contract 0.5 is the visual parity pass: capture S21 (reference, full window) read against two captures of our own panel, and the owner directive OD-11 (colour, font, position, size, interaction, animation and icons matched first). Behaviour-only, written without reference source, DOM, style sheet or DevTools output and without our implementation code. Written by the clean-room-parity-analyst role (`panel-spec-diff`) with Read, Write and Edit only: I cannot compute hashes, so **the checksum of every file I edited reads "recompute"**. The orchestrator recomputes them with `sha256sum`, writes them here and into `SHA256SUMS`, runs `sha256sum -c`, and only then hands 0.5 to the build side. The 0.4 checksums of those five files are void. **No colour is sampled and no motion is measured in 0.5.**
+
+| File | Content at 0.5 | Rows | SHA-256 |
+|---|---|---|---|
+| surface-inventory.md | Unchanged from 0.4 (no new inventory row; P2-368 notes "none, no inventory row yet") | 207 | a81f6a752ff5b584f5b822150dceca90297d183ef893a3fd30e2c74972452f84 (unchanged) |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | recompute |
+| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | recompute |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | recompute |
+| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | recompute |
+| icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | recompute |
+| copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
+| RELEASE.md | This record (not in its own checksum) | n/a | not applicable |
+
+### What changed in 0.5
+
+| Area | Change |
+|---|---|
+| Bookmark limit | FC-BMK-13 (feature-contracts), example BMK-A2 and P2-321 (parity-rows) carry no count limit and no number of bookmarks. They already read so when I opened them (edited before this pass by another hand, per the 0.5 note inside FC-BMK-13); I confirmed by search that "500" survives only in the compaction figure rule (999,500), the diagram time limit (500 ms) and the history mention in BMK-A2, and that no other bookmark cap appears. Files marked recompute |
+| Records | Our CLI's bookkeeping records draw nothing; runs of undrawable records collapse; machine-markup messages become one system line (FC-TRN-40, 41) |
+| Frame and composer | One column (LC-241), bottom spacer (LC-240), composer rhythm (LC-244), waiting strip (LC-245, FC-SND-10), table gap, pinned bar, scrollbar |
+| Header | Closed group of five controls, pitch 30, inset 7; the Files edited button withdrawn (FC-HDR-15) |
+| Action row and time | LC-048 corrected to 26; the hour has no leading zero (FC-TRN-42) |
+| Attributes (OD-11) | Text roles (LC-250), colour rule (LC-251, FC-ATT-01), motion rule (LC-252, FC-ANM-01), icon shapes (LC-253); icon-map corrections |
+| Counts | Layout 179 to 191, parity 203 to 219, catalogue 411 to 416 keys (413 live), rules 8 new |
+| Component pass (2026-12-22, panel-spec-diff2) | Section 17 of layout-contract (LC-260 to 262; total 194), feature-contracts (FC-CGP-01 to 05, examples CGP-A to D, Q-21, Q-22) and parity-rows (P2-383 to 390; total 227). Checksums of those three files: **recompute**. The component inventory itself (`reviews/component-gaps.md`) stays on the specification side. The stop glyph colour of LC-082 is corrected by LC-261 |
+
+### For the gatekeeper (0.5)
+
+1. Recompute the checksums of the five edited files and RELEASE-listed `recompute` entries, run `sha256sum -c`, update the table, log 0.5 in PROVENANCE.md (S21, D-006, D-007 are registered there).
+2. Run the automated specification check. New text holds tables and Given/When/Then lines only; the plain words that look like data names are the six record kinds in FC-TRN-40 (our CLI's own record types, from our sessions, not reference identifiers).
+3. Run the sampling request SR-01 to 26 and the recording request REC-01 to 14 of `reviews/visual-gaps.md` (spec side, restricted). Until they return, LC-251 and LC-252 stay "not sampled" and "unmeasured".
+4. Open items Q-17 to Q-20 (feature-contracts 16.3), each with a recommendation. DV-C1 needs the product manager.
+5. The 19 gaps went to the owning agents by message in our words; no image and no reference string crossed.
+
+### For counsel (a human lawyer; none is engaged) (0.5)
+
+- The owner now wants colour, font, size, animation and icons to match, which goes beyond layout and position: sampled colours and measured timings of the reference's own interface raise get-up and design-right questions, separate from code copying. The owner accepted the residual risk on 2026-12-22 (plan O-1) without review.
+- The brand orange and the brand spark are excluded under the project trademark rule and flagged "TRADEMARK - owner decision" wherever the reference uses them.
+- SR and REC read only the owner's own installation by pixel reading of screenshots and screen recording; no source, style sheet or DevTools output is read.
+- No new interface word is proposed in 0.5.
+
+Clean-room statement 0.5: inputs are capture S21 (OBS-PNL-021) and our own captures D-006, D-007 read by eye at +/- 1.5 px, the owner's words of OD-11 as relayed, and our contract 0.4; strict tier, rung 4; no read exception; every reference value is one look; no colour sampled, no motion timed, no reference text quoted.
+
+## History: released 0.4 (2026-12-22)
 
 Contract 0.4 folds in the owner decisions and the orchestrator's auto-mode decisions made after 0.3.1 (all 2026-12-22; decision mode auto, the owner may undo the auto ones). Behaviour-only, written without reference source or our implementation code; no reference material was read or needed for 0.4, and nothing in it was observed by me. Written by the clean-room-parity-analyst role (`panel-copy`), edited with Read, Write and Edit only: I cannot compute hashes, so **the checksum of every file I edited reads "recompute"**. The orchestrator recomputes them with `sha256sum`, writes them here and into `SHA256SUMS`, runs `sha256sum -c`, and only then hands 0.4 to the build side. The checksums of 0.3 and 0.3.1 for those five files are void.
 

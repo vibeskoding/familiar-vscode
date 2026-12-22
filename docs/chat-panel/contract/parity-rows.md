@@ -6,6 +6,8 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 
 **Version 0.4 (2026-12-22, checksum: recompute)** adds 21 rows of class ours: P2-340 to P2-349 (shell mode), P2-350 to P2-353 (Open routing and the two flags) and P2-360 to P2-366 (input-channel safety, pill dash, display limits); P2-080 (clock) and P2-330, P2-331 are edited in place; deviations DV-A5 to A8 and DV-P8 are added; section 8 records the decisions of 0.4. The numbers P2-354 to P2-359 and P2-367 and above are left free on purpose. Owner decisions of 0.4: OD-8 (shell mode), OD-9 (Open routing and flags), OD-10 (add-folder unchanged).
 
+**Version 0.5 (2026-12-22, checksum: recompute)** adds 16 rows (P2-367 to P2-382) from capture S21 (OBS-PNL-021) read against two captures of our own panel (D-006, D-007) and from the owner directive OD-11 (colour, font, position, size, interaction, animation and icons are matched first); P2-129 is edited in place; DV-C1 is proposed; DV-P1 carries a note; section 9 records the decisions of 0.5. P2-321 (bookmark record) already reads "no count limit" and is unchanged. No colour is sampled and no motion is measured: the attribute rows P2-379 and P2-382 stay Planned with values pending.
+
 ## 1. Rows
 
 | ID | Class | Area | Capability (own words) | Ref | Evidence | Conf | Our status | Dev |
@@ -138,7 +140,7 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 | P2-126 | F2 | Composer | Send button enabled state: solid fill in the mode accent with a white arrow | CMP-13 | O017 | Obs1 | Planned | |
 | P2-127 | F1 | Transcript | Quote insertion: selected lines go into the composer text with a quote prefix on each line | TRN-19 | O017 | Obs1 (inferred) | Planned | |
 | P2-128 | F2 | Header | Header spans the whole panel while the Bookmarks pane is open; aligned to the column otherwise | HDR-10 | O017, O013, O018 | Obs3 | Planned | |
-| P2-129 | F2 | Tool rows | Agent row meta: tokens (k with one decimal), tools (singular or plural), elapsed, joined by a middle dot and right-aligned to the column edge; the title truncates, the meta never does. Owner: must match | TOL-21, 22 | O018, O005 | Obs2 | Planned | |
+| P2-129 | F2 | Tool rows | Agent row meta: tokens (k with one decimal), tools (singular or plural), elapsed, joined by a middle dot and right-aligned to the column edge; the title truncates, the meta never does. Owner: must match. **0.5: a figure absent for a row is omitted with its dot (P2-380)** | TOL-21, 22 | O018, O005 | Obs2 | Planned | |
 | P2-130 | F2 | Tool rows | Agent row geometry: running mark 12, 16 right of the header ring, title 14 after the mark, row pitch 26, rows listed under the group header. Owner: must match | TOL-20 | O018, O001 | Obs2 | Planned | DV-P1 |
 | P2-131 | F1 | Tool rows | Expansion: a running group shows its rows; a finished group is collapsed and opens on a click. Owner: must match | TOL-01, 20 | O018, O003, O004 | Obs2 | Planned | |
 | P2-132 | F2 | Tool rows | Group vertical rhythm: block gap above, header to first row, last row to working line. Owner: must match | TOL-20, WRK-01 | O018, O001 | Obs2 | Planned | |
@@ -181,7 +183,7 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 | P2-318 | ours | Menus (0.3) | Export session with two choices, Copy as text and Save as Markdown file (M-25) | SI-MNU-16 | M-25, FC-MNU-09 | Ours | Planned | DV-A4 |
 | P2-319 | ours | Bookmarks (0.3) | Scope toggle in the Bookmarks pane: This session and All sessions; all-sessions rows with two lines, newest first | SI-BMK-10, 11 | M-26, FC-BMK-12 | Ours | Planned | DV-A3 |
 | P2-320 | ours | Bookmarks (0.3) | Global entry points: sessions view action with count tooltip, command palette command, the picker, and the "Saved to Bookmarks" message | SI-BMK-13 | M-26, FC-BMK-17, 18 | Ours | Planned | DV-A3, DV-M4 |
-| P2-321 | ours | Bookmarks (0.3) | Bookmark record of three fields kept per machine, limit 500, gone-reply and gone-session rows | SI-BMK-11 | M-26, FC-BMK-13, 15 | Ours | Planned | DV-A3 |
+| P2-321 | ours | Bookmarks (0.3) | Bookmark record of three fields kept per machine, **no count limit (0.5)**, gone-reply and gone-session rows | SI-BMK-11 | M-26, FC-BMK-13, 15 | Ours | Planned | DV-A3 |
 | P2-322 | ours | Bookmarks (0.3) | Removal with Undo for 8 seconds, focus after removal, empty states with "Show all sessions" | SI-BMK-12, 14 | M-26, FC-BMK-14, 16 | Ours | Planned | DV-A3 |
 | P2-323 | ours | Composer (0.3) | Context popover with the percentage, the token figures, a bar and Compact now with its disabled reason (M-27) | SI-CMP-24 | M-27, FC-CMP-14 | Ours | Planned | DV-A4 |
 | P2-324 | ours | Composer (0.3) | Message size limit of 102,400 bytes: counter from 90 %, refusal above the limit (M-28) | SI-CMP-25 | M-28, FC-CMP-15, Q-4 | Ours | Planned | DV-A4 |
@@ -213,6 +215,35 @@ Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified 
 | P2-364 | ours | Transcript (0.4) | Diagrams drawn only when visible, at most 3 automatically per reply; the rest offer Show preview; Mermaid limits unchanged | SI-TRN-36 | dec of 0.4, FC-TRN-37, FC-TRN-26 | Orchestrator decision | Planned | DV-A8 |
 | P2-365 | ours | Transcript (0.4) | Syntax colouring only for code blocks of at most 4,000 characters | none (behaviour) | dec of 0.4, FC-TRN-38 | Orchestrator decision | Planned | DV-A8 |
 | P2-366 | ours | Transcript (0.4) | A link's title shows its normalised URL | SI-TRN-37 | dec of 0.4, FC-TRN-39, Q-16 | Orchestrator decision | Planned | DV-A8 |
+| P2-367 | ours | Transcript (0.5) | Our CLI's own bookkeeping records draw nothing; a run of undrawable records collapses into one "N items not shown" line; a failure record is never hidden (gap G-01) | none (behaviour) | FC-TRN-40, FC-TRN-24, Q-17, D-006, D-007 | Obs by eye + our design | Planned | |
+| P2-368 | ours | Transcript (0.5) | A user-role record that is only machine tag blocks draws as one compact system line with a chevron to the raw text, no bubble, no time (G-02) | none (new, no inventory row yet) | FC-TRN-41, LC-195, D-007 | Our design; no reference capture | Planned | |
+| P2-369 | F2 | Transcript (0.5) | Clear space under the last item above the composer: at least 45, 53 under a reply action row (G-05) | TRN-01 | LC-240, O021, D-006 | Obs1 (Der) | Planned | |
+| P2-370 | F2 | Transcript (0.5) | One column for header, transcript and composer: same left and right edges, cap 775, centred (G-04) | TRN-01, CMP-01, HDR-01 | LC-241, LC-002, 003, 070, O021, D-006 | Obs1 (Der) | Planned | |
+| P2-371 | F2 | Transcript (0.5) | Gap after a table: next paragraph's first line centre 22.6 below the table bottom (G-09) | TRN-11 | LC-242, O021, D-007 | Obs1 (Der) | Planned | |
+| P2-372 | F2 | Transcript (0.5) | Reply action row corrected: centre 26 below the last line, glyph centres 6.5 to 8 and 25 apart, two-sheet copy glyph, hour without leading zero (G-08) | TRN-18 | LC-048, FC-TRN-42, O021, D-006 | Obs1 (Der) | Planned | |
+| P2-373 | ours | Transcript (0.5) | Pinned prompt bar is opaque with a divider and at least 6 clear before the text below (G-13) | TRN-21 | LC-243, Q-20, D-007 | Our design, from one capture of ours | Planned | |
+| P2-374 | F2 | Composer (0.5) | Composer box rhythm for one line: height 75 to 77, bottom inset 17, text centre 22, text to footer 35, border 1 px (G-03) | CMP-01 | LC-244, O021, D-006 | Obs2 (Der) | Planned | |
+| P2-375 | F1 | Composer (0.5) | Model button shows a readable name and capitalised effort, not the raw identifier (G-11) | CMP-06 | FC-CMP-18, O021, D-006 | Obs1 | Planned | |
+| P2-376 | F2 | Composer (0.5) | Send is an arrow up, clock is a round face, bypass send is a tinted fill with a softer 1 px border and a lighter mode label (G-10, G-17); the longer reference mode label is DV-C1 (G-19) | CMP-12, 13, 14 | LC-083, 084, 217, 253, icon-map 0.5, O021, D-006 | Obs1 by eye; colours pending SR-11 to 15 | Planned | DV-C1 |
+| P2-377 | ours | Composer (0.5) | Waiting strip: one muted inline line above the composer, never danger-coloured; no duplicate host notification while the panel is visible (G-12) | SI-CMP-29 | FC-SND-10, FC-SND-09, LC-245, D-007 | Our design | Planned | |
+| P2-378 | F2 | Header (0.5) | Closed header group (pill or dash, bookmark, history, add-folder, new session), pitch 30, last glyph centre 7 inside the column edge; the Files edited button is withdrawn (G-06, G-07, G-15) | HDR-01 to 06 | FC-HDR-15, LC-246, O021, D-006, D-007 | Obs1 (Der) | Planned | |
+| P2-379 | F2 | Attributes (0.5) | Colour, font and icon parity rule of owner directive OD-11: variable when within 3 of the sampled reference, else a fixed per-theme token; family classes and sizes per LC-250; icon shapes per LC-253; the brand orange and spark are stand-ins (TRADEMARK - owner decision). **Values pending sampling (SR-01 to 26)** | none (all surfaces) | FC-ATT-01, LC-250, 251, 253, OD-11 | Owner directive; not sampled | Planned | DV-P1 |
+| P2-380 | F2 | Tool rows (0.5) | Agent row meta leaves out an absent figure with its dot; elapsed in seconds below a minute, minutes with seconds above (G-14) | TOL-21, 22 | LC-142, P2-129, O021 | Obs1 | Planned | |
+| P2-381 | F1 | Frame (0.5) | Scrollbar thin, thumb 5 wide, no arrow buttons (G-18) | none | LC-247, LC-006, O021, D-006 | Obs1 (Der) | Planned | |
+| P2-382 | F1 | Motion (0.5) | Motion rule: every animation has stated timing in one token file, unmeasured ones labelled and claiming no parity, hover fades at most 150 ms, reduced motion removes movement. **Timing pending recordings (REC-01 to 14)** | none (all surfaces) | FC-ANM-01, LC-252, OD-11 | Owner directive; unmeasured | Planned | |
+| P2-383 | F2 | Transcript (0.5 component pass) | A sent message's bubble stops at a fixed width of about 660, not a share of the column; the text wraps inside it | TRN-02 | LC-260, LC-034, O021, O017 | Obs2 (Der) | Planned | |
+| P2-384 | F2 | Composer (0.5 component pass) | Stop button: solid coral fill (same hue as the bypass border), dark square glyph, same 26 box as send; corrects the white glyph of LC-082 | CMP-12, 13 | LC-261, LC-082, O019, O020 | Obs2 by eye; colour pending sample | Planned | |
+| P2-385 | F2 | Menus (0.5 component pass) | A scrolling list fades the rows within about 20 of a cut edge (command menu top and bottom) | MNU-01 | LC-262, O008 to O010 | Obs3 | Planned | |
+| P2-386 | F2 | Tool rows (0.5 component pass) | A closed group that still has running agents keeps those agent rows visible under its header; other rows stay hidden until the group is opened | TOL-01, TOL-21 | FC-CGP-01, O005, O021 | Obs2 | Planned | |
+| P2-387 | F2 | Transcript (0.5 component pass) | Reply action row, whenever it is shown (last reply, or hover on earlier ones per FC-TRN-12), owns its space and never overlaps the working line or the time and stop hint; the at-rest-on-earlier-replies reading of S17 is unverified (pointer not excluded) | TRN-18 | FC-CGP-02, FC-TRN-12, LC-048, O017, O021 | Obs1 (at-rest rule unverified) | Planned | |
+| P2-388 | F2 | Composer (0.5 component pass) | Send and stop states: empty and idle shows send in its tinted idle look; text typed shows send solid; reply running and box empty shows stop; reply running with text typed is not observed (our design: send to the queue) | CMP-12, 13 | FC-CGP-03, LC-083, LC-261, O017, O019 | Obs2 + our design | Planned | |
+| P2-389 | F1 | All surfaces (0.5 component pass) | Owner directive "ours on top": a reference control keeps its measured place, size and colour by default; an extra of ours is added without moving any reference control, and is switched off by a setting where the owner asks | all | FC-CGP-04, OD-11, Q-21 | Owner directive | Planned | |
+| P2-390 | F2 | Frame (0.5 component pass) | Layering and fit: menus and popovers draw above the pinned prompt bar; with the Bookmarks pane open the transcript column, the bar and the composer fit the chat area and never run under the pane | TRN-21, BMK-01, SES-01 | FC-CGP-05, LC-120, LC-243, R:pane-bookmarks-1190, R:popover-history-600 | Obs1 + owner directive | Planned | |
+| P2-391 | F2 | Transcript (S22 to S26) | The sticky prompt is the user's own bubble held at the top while its reply scrolls under it: right-aligned, hugging, 56.4 high for two lines, 11.7 below the header divider, two lines with an ellipsis and a chevron only in the stuck state (whole in the flow), reply text fading under it; replaces the separate pinned bar (P2-037, P2-373, Q-20) | TRN-21 | LC-263 to LC-266, LC-045, O023 to O025 | Obs3; fade ramp by eye | Planned | |
+| P2-392 | F2 | Transcript (S22) | Tables: column widths follow the content, cell and row geometry, no header fill, rounded 1 px outer border, chips without border | TRN-11 | LC-267 to LC-271, LC-039 (replaced in part), O022 | Obs1 by eye; colours pending SR-27 to 30 | Planned | |
+| P2-393 | F2 | Transcript (S24) | A mention in a sent message draws as an inline chip; a pasted-content wrapper and leading blank lines never show in the bubble | TRN-02 | LC-272, LC-273, O024, D-009 | Obs1 + our design | Planned | |
+| P2-394 | F2 | Header (S22, D-009) | Title size 14 (settles Q-18), column cap 767 (not 775), header block 34.4 high | HDR-01 | LC-274 to LC-276, LC-241, LC-246, O022, D-009 | Obs2 (Der) | Planned | |
+| P2-395 | F2 | Mermaid (S26) | Diagram box with Show source, expand and copy actions, diagram at its own size and centred, theme variables for the dark theme; expand opens a separate panel (owner), details unknown | TRN-26 | LC-279 to LC-284, FC-TRN-26, O026 | Obs1; colours pending SR-41 to 49 | Planned | |
 
 ## 2. Summary (baseline, 2026-12-22, reference 2.1.353)
 
@@ -254,6 +285,19 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | Verified | 0 of 203 (nothing is built) |
 | Floor | F0 verified 0 of 1; F1 and F2 at least Implemented 0 of 150 (unchanged); F2 walks PASS 0 of 78 rows (unchanged); class ours: acceptance tests passed 0 of 52; floor reached: **no** |
 
+### 2.3 Summary at 0.5 (2026-12-22; supersedes 2.2 where they differ)
+
+| Measure | Value |
+|---|---|
+| Rows | **219** = 203 of 0.4 + 16 (P2-367 to 382) |
+| By class | F0 1, F1 74, F2 88, ours 56 |
+| By status | Planned 216 (P2-307 and P2-349 as placeholders), Proposed 1 (P2-326), Descoped 1 (P2-065), Deferred 1 (P2-101), **Unknown 0** |
+| Rows of 0.5 by evidence | 10 observed by eye on S21 and our captures (P2-369 to 372, 374 to 376, 378, 380, 381), 4 our design (367, 368, 373, 377), 2 owner directive with values pending (379, 382) |
+| Rows edited in place | P2-129 (absent figure omitted) |
+| Verified | 0 of 219 (nothing is audited against a build) |
+| Floor | F0 verified 0 of 1; F1 and F2 at least Implemented 0 of 162; F2 walks PASS 0 of 88 rows; class ours: acceptance tests passed 0 of 56; floor reached: **no** |
+| Visual gap list | 19 gaps in `reviews/visual-gaps.md`: rank 1 six, rank 2 eight, rank 3 five; 4 reported fixed by the owning agents (G-07, G-10 partly, G-15 partly, G-17), not re-audited by me |
+
 ## 3. Deviation register
 
 | Id | Rows | Reference behaviour | Our behaviour | Kind | Reason | State | Decider | Date |
@@ -262,7 +306,7 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | DV-2 | all | Reference brand colour and logo | No brand colour, no logo | difference | Trademark | approved (plan section 7) | owner | 2026-12-22 |
 | DV-3 | 095, 096 | Menus drawn inside the panel | Interactive CLI menus open in the terminal for that step | difference | Only the CLI draws them | approved (plan section 7) | owner | 2026-12-22 |
 | DV-4 | any | Private protocol with the CLI | Closest documented behaviour, recorded when found | difference | Clean room | approved (plan section 7) | owner | 2026-12-22 |
-| DV-P1 | 041, 043, 054, 077, 078, 084, 086 | Activity marks and stop fill in a warm orange | Activity role uses `--vscode-progressBar-background`; danger stays red; positions and sizes unchanged | difference | Trademark rule: no terracotta or orange brand colour | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P1 | 041, 043, 054, 077, 078, 084, 086 | Activity marks and stop fill in a warm orange | Activity role uses `--vscode-progressBar-background`; danger stays red; positions and sizes unchanged | difference | Trademark rule: no terracotta or orange brand colour. **0.5 (OD-11): the owner asked for every other attribute to match first; this stand-in and the missing spark stay until the owner overrides the project trademark rule. TRADEMARK - owner decision** | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P2 | 055 | Rotating working verbs | Our own cat-themed list (brief section 24 S6) | difference | Clean room, own copy | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P3 | 065, 097 | Sign-in, switch account, sign out inside the panel | Not offered; one muted line says sign-in is managed by the CLI on the computer | difference | Project rule: never offer a Claude login | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P4 | 006 | Unknown counting rule | Interim: lines added and removed by the session's edit and write calls in the loaded transcript | difference | Reference rule unknown at the time; superseded by DV-P6 | superseded | owner (OD-1) | 2026-12-22 |
@@ -270,7 +314,7 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | DV-P6 | 006, 117 | The pill counts lines added and removed over the files the session edited; S16 lists files in ignored folders and under a second repository root, with status letters A and M; it updates live | The pill counts the git diff of the session's working directory against the repository's last commit; a folder that is not a repository shows no pill; hover shows a summary, click opens the changes view | difference | Product: owner decision OD-1 ("simple") | approved | owner | 2026-12-22 |
 | DV-A1 | 201 to 205 | The header group has no folder control | Add-folder button between history and new chat; the pill, bookmark and history buttons sit 30 px further left than in the reference; Move to Folder stays in Familiar's sidebar and session menu and uses the move-directory command when the session is live in the panel | additive | Product: owner request OD-5 | approved | owner | 2026-12-22 |
 | DV-A2 | 093, 330, 345 | The Session section of the command menu has four rows | Eight rows: the four plus Compact conversation, Agents, Workflow runs and Side question; 34 rows in the menu (**0.4: 35**, with the Shell command row in the Context section, DV-A5) | additive | Product: parity with the mobile app (G-02) and our own session control | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
-| DV-A3 | 319 to 322 | The Bookmarks pane lists this session's bookmarks only; removal is silent | Adds the All sessions scope, global entry points, a picker, a record kept per machine, a limit of 500, gone-reply rules and Undo for removals | additive | Product: one bookmark model on both products (mobile SC-86) | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-A3 | 319 to 322 | The Bookmarks pane lists this session's bookmarks only; removal is silent | Adds the All sessions scope, global entry points, a picker, a record kept per machine, no count limit (0.5), gone-reply rules and Undo for removals | additive | Product: one bookmark model on both products (mobile SC-86) | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-A4 | 301 to 318, 323 to 329 | No counterpart observed | Our own designs adopted from the mobile app: message menu, delivery state, client tag, compaction figures, odd-item rows, table extras, side question, workflow and agents panes, card lifecycle, verbatim input, Needs you bar, terminal card, trust text, export, context popover, size limit, model row, other-client row (proposed), live switch, version drift, deleted session | additive | Product: parity with the mobile app (parity diff section 2) | approved (P2-326 proposed) | orchestrator (auto mode; owner may undo) | 2026-12-22 |
 | DV-P7 | 138, 141, 146 | Code text in diff snippets is larger than body text (about 14 px against 13 px, derived), in command blocks slightly smaller (about 12 px) | On every code surface the x-height of code text is 0.85 to 0.90 of the body x-height and the line pitch at most 0.80 of the body pitch; held by ratio, proved by a webview measurement | difference | Owner directive OD-7 | approved | owner | 2026-12-22 |
 | DV-A5 | 340 to 349 | Not observed: no counterpart seen for a shell state of the box | Leading exclamation mark enters a visible Shell state (glyph, monospace); same send frame; never into a waiting session; no programmatic leading mark; multi-line paste warning; "Runs when the turn ends"; a Shell command menu row (35 rows); transcript row `$ command` with two folded parts and no exit status; no sandbox statement | additive | Product: owner decision OD-8 (the sandbox state is unreadable, so nothing is claimed) | approved | owner | 2026-12-22 |
@@ -282,6 +326,9 @@ Priorities of the gaps (all rows are open, so priority is for the contract phase
 | DV-M2 | 029, 106 | Code colours follow the VS Code theme | Mobile has its own code theme picker | platform difference | Editor theme is the platform convention | approved | same | 2026-12-22 |
 | DV-M3 | 045, 139, 140 | File icons follow the user's file icon theme, plus codicons | Mobile uses its own icon set | platform difference | Same | approved | same | 2026-12-22 |
 | DV-M4 | 320 | Saving a bookmark shows "Saved to Bookmarks" in the status bar for 3 seconds, without a View action | Mobile shows a snackbar with View | platform difference | A pop-up notification per save is noisy in an editor; the header and pane already show the bookmark | proposed by the analyst (not in the agreed list); the orchestrator decides | pending | 2026-12-22 |
+| DV-C1 | 376 | The mode label in bypass is longer than ours, so the reference's right footer group is about 56 px wider and its clock sits 212 to 215 px from the box edge | Our one-word label (copy is ours); the right group is narrower | difference | Clean room: our own copy; the owner's list of matched attributes (OD-11) does not name copy | proposed by the analyst (Q-19); the build side was told to keep our word | pending (product manager or owner) | 2026-12-22 |
+| DV-C2 | LC-269, LC-286 | Inline code chip: fill #28292A, text #C9C9C9, no border, 16 high (S22 to S25) | Our chip is deliberately more highlighted: fill #3A3D42, 1 px border #52575E, text #F2F2F2 | difference | Owner request 2026-12-22 ("this block must be more highlighted", recorded as decisions 44 and 49 in the orchestrator's session; D-W3-inline-code in the implementation decisions file, not read by the spec side) | approved | the owner | 2026-12-22 |
+| DV-A9 | FC-AGT-01, LC-191 | What the agents chip opens is not captured (E-12) | A centred modal dialog (not the right-hand pane of 0.3) | additive | Owner request 2026-12-22, per FC-AGT-01 (this row was referenced there but missing from this table until the component pass) | approved | the owner | 2026-12-22 |
 
 Additive items (no reference row, no parity claim): one live session on several clients, background sessions, panel closes without stopping the session (plan section 1).
 
@@ -294,6 +341,7 @@ Additive items (no reference row, no parity claim): one live session on several 
 | 2026-12-22 | delta (contract 0.2: owner answers, S16 to S18, docs W-008 to W-010, add-folder addition) | 2.1.353 and later (S16 to S18 carry no version) | none | 25 rows added, 9 rows resolved, 3 evidence cells upgraded from brief to observed (P2-034, 035, 036) | 9 Unknown to Planned; DV-P4 superseded by DV-P6; DV-A1 added | clean-room-parity-analyst |
 | 2026-12-22 | delta (contract 0.3: mobile parity diff, copy resolution, side question, global bookmarks, owner screenshots S19 and S20, owner directive OD-7) | 2.1.353 and later (S19 and S20 carry no version) | none | 13 rows added from S19, S20 and OD-7; 31 rows of class ours added; 7 rows edited in place (P2-004, 077, 080, 086, 093, 108, 115); C-04 resolved | no status change except P2-326 Proposed; DV-A2, A3, A4, P7, M1 to M4 added | clean-room-parity-analyst |
 | 2026-12-22 | delta (contract 0.4: shell mode, Open routing and flags, add-folder unchanged, decisions #23, #24, #25 and #13, pill dash, display limits, noun check) | 2.1.353 and later (no new observation) | none | 21 rows added (class ours); 3 rows edited in place (P2-080, 330, 331); the clock is no longer pending | no status change; DV-A5 to A8 and DV-P8 added; DV-A2 count 34 to 35 | clean-room-parity-analyst |
+| 2026-12-22 | delta (contract 0.5: capture S21 against two captures of our panel, owner directive OD-11) | 2.1.353 and later (S21 carries no version) | older installed build (13:04 and 13:10), not the current branches | 16 rows added (P2-367 to 382); P2-129 edited in place; 19 visual gaps listed | no status change; DV-C1 proposed; DV-P1 note; the bookmark record P2-321 confirmed as "no count limit" | clean-room-parity-analyst |
 
 ## 5. Decisions recorded 2026-12-22 (orchestrator, decision mode auto; the owner may undo)
 
@@ -373,6 +421,16 @@ Owner words are summarised in English; the source is the orchestrator's brief of
 | 9 | orchestrator (auto) | Links show the normalised URL as their title | P2-366; FC-TRN-39; DV-A8 |
 
 Open questions of 0.4 are Q-7 to Q-16 in feature-contracts section 15.7; Q-8, Q-12, Q-13 and Q-14 touch rows P2-343, 360, 361 and 362.
+
+## 9. Decisions recorded for 0.5 (2026-12-22)
+
+| No | Decider | Decision | Effect |
+|---|---|---|---|
+| OD-11 | owner | Owner's words, quoted verbatim (our own project's words): "warna, font, posisi, ukuran, interaksi, animasi, icon, samakan dl aja" (in English: make colour, font, position, size, interaction, animation and icons the same first). Relayed by the orchestrator. Exceptions that stand until the owner overrides the project trademark rule: the brand spark or asterisk mark and the brand terracotta colour, replaced by neutral stand-ins and flagged "TRADEMARK - owner decision" | P2-379, 382; FC-ATT-01, FC-ANM-01; LC-250 to 253; DV-P1 note |
+| 1 | analyst proposal; orchestrator confirms | The "Files edited" header button requested by panel-e6 (hdr.files) is withdrawn: the reference header has no such button, the changes view opens from the pill (OD-1), and the owner's default is 1:1. The build side has already removed it | FC-HDR-15; P2-378; copy keys hdr.files, diff.files.title and diff.files.none are withdrawn |
+| 2 | analyst | A sampling request (SR-01 to 26) and a recording request (REC-01 to 14) are issued to the orchestrator; no colour or timing value exists in 0.5 | LC-251, LC-252 |
+
+Open questions of 0.5 are Q-17 to Q-20 in feature-contracts section 16.3.
 
 Re-audit triggers: a new reference version (the owner's VS Code updates), the open observations OP-01 to OP-12, and before any release that claims parity.
 

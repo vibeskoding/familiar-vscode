@@ -550,6 +550,21 @@ Requested by panel-e6 (diff tabs), answered 2026-12-22. Texts are ours; "session
 
 Further requests are answered with the key and the text and added here in the next version.
 
+**0.5 withdrawal:** hdr.files, diff.files.title and diff.files.none are withdrawn (the Files edited button is removed; FC-HDR-15). The build side removed hdr.files already.
+
+### 10.7 Keys added in 0.5
+
+| Key | Copy | Where |
+|---|---|---|
+| trn.sys.task | Background task update | system line for a task-notification record (FC-TRN-41) |
+| trn.sys.cmd | Command run | system line for a slash-command echo record |
+| trn.sys.out | Command output | system line for a local-command output record |
+| trn.hidden.n | {n} items not shown | collapsed run of undrawable records (FC-TRN-40) |
+| hdr.diff.unsafe | This folder's git settings can run commands, so its changes are not counted | pill tooltip, third dash reason (FC-HDR-14, 0.5; pending go) |
+| trn.hidden.n.one | 1 item not shown | the same with one item (not used when a single row is drawn as FC-TRN-24; kept for a run that shrinks) |
+
+Count (0.5): 11 sections; **416 keys** = 411 of 0.4 plus 5 in section 10.7, 3 of the 411 withdrawn (net 413 live).
+
 Count (0.4): 10 sections; **411 keys** = 373 of 0.3 plus 38 in section 10 (10.1: 10, 10.2: 5, 10.3: 7, 10.4: 9, 10.6: 7). Keys with a changed Where column in sections 1 to 9: 4 (the two clock keys and the two Mermaid keys). Placeholders left: 0.
 
 Clean-room statement: copy is original; the reference's strings were cited by location only and none is reused; mode identifiers and the command words "rewind" and "btw" are public identifiers proposed for the approved interface list. Mobile wording quoted in `copy-resolution-0.3.md` is our own project's.

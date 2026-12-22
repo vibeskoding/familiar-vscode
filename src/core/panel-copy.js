@@ -174,6 +174,7 @@ const COPY = Object.freeze({
   'tool.row.queued': 'Queued',
   'tool.msg.to': 'To {recipient}',
   'tool.hook': 'Hook output',
+  'tool.exit': 'Exit code {n}',
   'tool.thought': 'Thought for {time}',
   'tool.thinking': 'Thinking',
   'tool.range': '(lines {from}-{to})',

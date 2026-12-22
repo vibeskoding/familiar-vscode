@@ -55,22 +55,21 @@ const COPY = Object.freeze({
   'card.client.window': 'another window', // ours
   // The approvals button of the header and its popover (ours). The state is said in words in the name, so colour is never the only signal.
   'card.appr.watching': 'Approvals: watching this session',
-  'card.appr.off': 'Approvals: not watching this session. Click to see how',
+  'card.appr.off': 'Approvals: not watched. Click for what to do',
   'card.appr.pending': 'Approvals: a request is waiting',
   'card.appr.aria': 'Approvals for this session',
-  'card.appr.s.watching': 'Familiar is watching this session. Its requests appear above the message box.',
-  'card.appr.s.pending': 'A request is waiting for your answer. It is above the message box.',
-  'card.appr.s.off': 'Familiar is not watching this session, so its requests will not appear here.',
-  'card.appr.r.hook': 'The approval hook of Familiar is active for it.',
-  'card.appr.r.terminalsOff': 'Sessions started in terminals are not watched, because the setting for them is off.',
-  'card.appr.r.terminalsUnsupported': 'Sessions started in terminals cannot be watched on this computer: it needs Claude Code CLI 2.1.280 or later, and Windows is not supported yet.',
-  'card.appr.r.elsewhere': 'It was started where Familiar cannot reach: a terminal outside this editor, the Claude Code panel, or before Familiar was active. Sessions that Familiar starts are watched.',
+  'card.appr.s.watching': 'Watched: the permission requests of this session show here as cards.',
+  'card.appr.s.pending': 'A request is waiting for your answer above the message box.',
+  'card.appr.r.terminalsOff': 'Not watched: watching terminal sessions is off. Turn it on, or answer where the session runs.',
+  'card.appr.r.terminalsUnsupported': 'Not watched: that needs Claude Code CLI 2.1.280 or later on macOS or Linux. Answer where the session runs.',
+  'card.appr.r.elsewhere': 'Not watched: a request may show here with few buttons. If it does not, answer where the session runs.',
+  'card.appr.r.elsewhereNoKeys': 'Not watched: answer the permission requests of this session where it runs.',
   'card.appr.keys': 'A prompt that is already open cannot be answered here while answering by keys is off.',
   'card.appr.turnOn': 'Turn on for terminals',
   'card.appr.settings': 'Open settings',
   'card.notice.nokey': 'Approvals are unavailable on this machine: the system key storage did not answer', // ours
-  'card.appr.r.nokey': 'This window has no signing key (the system key storage did not answer), so no request can be answered here.',
-  'card.appr.r.nospool': 'This window is not listening for approval requests right now, so none can be answered here.',
+  'card.appr.r.nokey': 'Not watched: this window has no signing key, so answer where the session runs.',
+  'card.appr.r.nospool': 'Not watched: this window is not listening for requests yet, so answer where the session runs.',
   'card.notice.bypass': 'No approvals needed in this mode', // ours
   'card.region.aria': 'Requests waiting for you', // ours
   'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
@@ -84,6 +83,7 @@ const COPY = Object.freeze({
   'card.why.several': 'No button: more than one call of this session has no result yet, so Familiar cannot tell which one the CLI is asking about', // ours
   'card.why.unreadable': 'No button: the session is waiting, but Familiar cannot read which request is open', // ours
   'card.why.dialog': 'No button: this is a dialog that a card cannot answer (sandbox, trust or another prompt)', // ours
+  'card.why.screen': 'No button: Familiar cannot match this request with the dialog on the session\'s screen, so it sends no key', // ours
   'card.why.off': 'No button: answering from cards is off (setting familiar.cards.keyAnswers)', // ours
   'card.state.stale': 'This request is no longer open', // ours
   'card.state.gone': 'Answered elsewhere', // ours
@@ -100,7 +100,7 @@ const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
   'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
-  'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.s.off', 'card.appr.r.hook', 'card.appr.r.terminalsOff',
+  'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.r.elsewhereNoKeys', 'card.appr.r.terminalsOff',
   'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
   'card.src.waiting', 'card.src.unverified', 'card.terminal.waiting', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
 ]);

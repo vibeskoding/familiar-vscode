@@ -7,6 +7,7 @@ const { shapeName, outline } = require('./shapes');
 const { labelLines, textWidth, wrap } = require('./labels');
 const { route, alongPath, pathData, arrow } = require('./edges');
 const { escapeXml, colour, tag, round, DARK_FILTER } = require('./paint');
+const { tooLarge } = require('./xml');
 
 const PAPER = '#ffffff';
 const INK = '#000000';
@@ -16,6 +17,13 @@ const PADDING = 4;
 const MARGIN = 10;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml)(?:;base64)?,/i;
 const FONT = 'Helvetica, Arial, sans-serif';
+/**
+ * A compressed page of a few KB can hold millions of label lines or cells. `chars` is what drawing may add to the cells' own labels and
+ * pictures, `ms` how long it may take; past either the source is shown.
+ */
+const BUDGET = Object.freeze({ chars: 24e6, ms: 5000 });
+/** The least markup one label line costs: its own `<tspan>`. */
+const LINE_CHARS = 40;
 
 /** The area the drawing covers, grown by what is drawn. */
 function createBounds() {
@@ -39,6 +47,7 @@ const strokeAttributes = (style, stroke) => {
 /** `<text>` of `lines`; `x`, `y` is the anchor of the block, `align` and `valign` say which side of it. */
 function textBlock(lines, x, y, style, { align = 'center', valign = 'middle', background } = {}, bounds) {
   if (!lines.length) return '';
+  if (lines.length * LINE_CHARS > BUDGET.chars) throw tooLarge();
   const size = number(style.fontSize, FONT_SIZE) || FONT_SIZE;
   const height = lines.length * size * LINE_HEIGHT;
   const width = lines.reduce((w, l) => Math.max(w, textWidth(l, size)), 0);
@@ -175,6 +184,9 @@ function drawPage(model, { dark = false } = {}) {
   const defs = [];
   const routes = new Map();
   const parts = [];
+  const deadline = Date.now() + BUDGET.ms;
+  let added = 0;
+  let counted = 0;
   for (const { cell, origin } of cells) {
     const parent = cell.parent;
     if (cell.edge) {
@@ -188,6 +200,9 @@ function drawPage(model, { dark = false } = {}) {
     } else if (cell.box) {
       parts.push(drawVertex(cell, defs, bounds));
     }
+    for (; counted < parts.length; counted += 1) added += parts[counted].length;
+    added -= cell.value.length + (cell.style.image || '').length;
+    if (added > BUDGET.chars || Date.now() > deadline) throw tooLarge();
   }
   const { minX, minY, maxX, maxY } = bounds.b.minX === Infinity ? { minX: 0, minY: 0, maxX: 0, maxY: 0 } : bounds.b;
   const x = Math.floor(minX - MARGIN);
@@ -202,4 +217,4 @@ function drawPage(model, { dark = false } = {}) {
   return { svg, width, height };
 }
 
-module.exports = { drawPage };
+module.exports = { drawPage, BUDGET };

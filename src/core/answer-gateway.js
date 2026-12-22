@@ -2,9 +2,9 @@
 // The answer gateway (no `vscode` import; decision D-9a, plan E5b section 3.4): the only code that asks the input channel to write an answer
 // key into a session that waits. A card click arrives as a card the host built itself (`{ id, kind, callId, fingerprint }`) and a choice; the
 // gateway plans one key from the closed table, runs the pre-flight against the live session (twice, the second time right before the byte),
-// lets the channel write it once, and confirms from the transcript or the row. It never receives text of the page or of the session as bytes.
+// and in that second one requires the screen to show that call's own dialog (B5, dialog-signatures.js), lets the channel write it once, and confirms from the transcript or the row. It never receives text of the page or of the session as bytes.
 // Every refusal writes 0 bytes. Complexity: O(records in the transcript tail) per pre-flight; the ledger holds at most MAX_LEDGER cards.
-const { KINDS, planAnswer, digitFor } = require('./answer-keys');
+const { KINDS, ALLOW_LABEL, planAnswer, digitFor } = require('./answer-keys');
 const { openCalls, hasResult, sameCall } = require('./pending-call');
 const hint = require('./waiting-hint');
 
@@ -19,11 +19,11 @@ const NEEDS_SIGNATURE = Object.freeze(['approve', 'answer']);
 class AnswerGateway {
   /**
    * `channel` is the InputChannel; `enabled()` is the setting `familiar.cards.keyAnswers`; `needs(sessionId)` resolves the job file's `needs`
-   * line or undefined; `cliVersion()` the installed CLI's version (the job file's lines were observed on one range; an unknown version identifies nothing); `signature(sessionId, call)` resolves the matched dialog signature or undefined (route D; none exists until B5, so
-   * label-verified digits are never written without it); `open` is an OpenCalls reader over the session's transcript and its sub-agents'
+   * line or undefined; `cliVersion()` the installed CLI's version (the job file's lines were observed on one range; an unknown version identifies nothing); `signature(sessionId, call)` reads the screen and resolves the matched dialog signature or undefined
+   * (dialog-reader.js): NO key is written without it; `readable()` says whether the screen can be read at all here; `open` is an OpenCalls reader over the session's transcript and its sub-agents'
    * (without it only the session's own transcript is read). Every dependency may reject: a failed read refuses the answer.
    */
-  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, cliVersion = () => undefined, open }) {
+  constructor({ channel, enabled = () => true, needs = async () => undefined, signature = async () => undefined, readable = () => true, cliVersion = () => undefined, open }) {
     this.channel = channel;
     this.open = open || {
       list: async (sessionId) => ({ calls: openCalls(await channel.records(sessionId)), complete: true }),
@@ -32,6 +32,7 @@ class AnswerGateway {
     this.enabled = enabled;
     this.needs = needs;
     this.signature = signature;
+    this.readable = readable;
     this.cliVersion = cliVersion;
     this.ledger = new Map();
   }
@@ -40,7 +41,7 @@ class AnswerGateway {
    * The pre-flight (plan 3.4, steps 2 to 5): resolves `{ ok: true, jobId }` or `{ ok: false, reason }`. `pre` is the precondition of a planned
    * answer. Reasons: `unreadable`, `noLive`, `notWaiting` (the row says nothing waits: a stray key would become a draft), `kind` (it waits for
    * something else), `call` (no single unresolved call, or not the one the card shows), `identity` (the key grants and the job file does not confirm which request is open),
-   * `signature`. On success `identified` says whether the open request was confirmed (the card offers Allow only then).
+   * `signature`, `screen` (right before a write: the screen does not show that call's dialog, or cannot be read). On success `identified` says whether the open request was confirmed (the card offers Allow only then).
    */
   async preflight(sessionId, pre, { maxAgeMs, fresh }) {
     let row;
@@ -65,17 +66,21 @@ class AnswerGateway {
     } catch {
       needsLine = undefined;
     }
+    // The screen is read last, and only for the pre-flight that is followed by the write (`fresh`): every key needs it, Esc included.
     let signature;
-    if (pre.signed) {
+    if (pre.signed || fresh) {
       try {
         signature = await this.signature(sessionId, call);
       } catch {
-        return { ok: false, reason: 'unreadable' };
+        signature = undefined;
       }
+      if (fresh && (!signature || signature.tool !== call.name)) return { ok: false, reason: 'screen' };
     }
     const identified = hint.needsConfirms(needsLine, call, this.cliVersion()) || hint.signatureConfirms(signature, call);
     if (pre.identified && !identified) return { ok: false, reason: 'identity' };
     if (pre.signed && digitFor(signature, pre.label) !== pre.digit) return { ok: false, reason: 'signature' };
+    // Allow writes "1": option 1 of the dialog on the screen must be the plain "Yes".
+    if (fresh && !pre.signed && pre.identified && digitFor(signature, ALLOW_LABEL) !== 1) return { ok: false, reason: 'screen' };
     return { ok: true, jobId: row.jobId, identified };
   }
 

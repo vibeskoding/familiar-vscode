@@ -98,4 +98,8 @@ function buildReport(info, now = Date.now()) {
   ].join('\n');
 }
 
-module.exports = { CLAUDE_PATH_SETTING, buildReport, settingValues, countByState };
+/** A version or a short product label, checked against its closed shape, else `unknown`. */
+const versionText = (value) => shaped(value, VERSION_TEXT);
+const labelText = (value) => shaped(value, LABEL_TEXT);
+
+module.exports = { CLAUDE_PATH_SETTING, buildReport, settingValues, countByState, versionText, labelText, settingText, releaseText, cliLines };

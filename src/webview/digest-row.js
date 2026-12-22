@@ -8,7 +8,6 @@
 // Time: O(options drawn) per rebuild; space: O(rows drawn).
 const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
-const { safeUrl } = require('../core/panel-links');
 const { foldLoose } = require('../core/chat-fold');
 const view = require('../core/digest-view');
 const { fitText, toggleButton } = require('./inline-clamp');
@@ -362,14 +361,6 @@ function createRowKit(env) {
     const toggle = (set, id) => (set.has(id) ? set.delete(id) : set.add(id));
 
     function onClick(event) {
-      // A link in an item's text is inert (`data-url`, checked); the host opens it, as for a link in the transcript.
-      const link = event.target.closest('a[data-url]');
-      if (link && root.contains(link)) {
-        event.preventDefault();
-        const url = safeUrl(link.dataset.url);
-        if (url) post('transcript.link', { url });
-        return;
-      }
       const target = event.target.closest('[data-act]');
       if (!target || !root.contains(target)) return;
       const act = target.dataset.act;

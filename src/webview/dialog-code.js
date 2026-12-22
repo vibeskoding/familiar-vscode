@@ -1,6 +1,7 @@
 'use strict';
 // Code, copy buttons and addresses of Markdown drawn outside the transcript list (the Agents and Decisions popups, the side panes): the list
-// delegates its clicks on its own scroller, so these need one listener and one observer on the document. O(nodes added) per change.
+// delegates its clicks on its own scroller, so these need one listener and one observer on the document. It is the only one that opens an
+// address outside the list: a popup or pane with its own link handler would open it twice. O(nodes added) per change.
 
 /** `actions` are the list's click handlers by `data-act`; only the copy ones are used here. `openLink(anchor)` opens a checked address. */
 function watchDialogCode({ scroller, colour, actions, openLink }) {

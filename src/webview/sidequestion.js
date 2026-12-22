@@ -9,7 +9,6 @@ const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { use } = require('../core/composer-icons');
-const { safeUrl } = require('../core/panel-links');
 
 /** Earlier exchanges shown dimmed above the current one, and how many more each press of the older-questions button adds (FC-SQ-03, FC-CGP-06). */
 const EARLIER_SHOWN = 5;
@@ -294,13 +293,6 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   };
 
   frame.addEventListener('click', (event) => {
-    const link = event.target.closest('a[data-url]');
-    if (link) {
-      event.preventDefault();
-      const url = safeUrl(link.dataset.url);
-      if (url) post('transcript.link', { url });
-      return;
-    }
     const target = event.target.closest('[data-act]');
     if (!target || !frame.contains(target)) return;
     const act = actions[target.dataset.act];

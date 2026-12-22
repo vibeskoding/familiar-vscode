@@ -1,6 +1,6 @@
 'use strict';
-// The two switches of epic E8 (owner, 2026-12-22; docs/chat-panel-decisions.md D-5), both off by default:
-//   familiar.attachInTerminal.enabled  gates Attach to Terminal;
+// The two switches of epic E8 (owner, 2026-12-22; docs/chat-panel-decisions.md D-5): Open in Terminal on by default, the hand-off off:
+//   familiar.attachInTerminal.enabled  gates Open in Terminal;
 //   familiar.officialPanel.enabled     gates Retry in Chat Panel, Send to Background and the hand-off to the Claude Code panel.
 // While a switch is off its commands are absent from the Command Palette and from the row menu (a `when` on `config.familiar.<switch>`), and
 // a command that still runs (a keybinding, a task, a `command:` link) is refused with ONE note that names the setting, before anything is
@@ -78,7 +78,7 @@ const nothingHappened = () => ({
 });
 const NOTHING = { cliOtherThanListing: [], terminals: [], tabs: [], windowRequests: [], panelRequests: [] };
 
-describe('The two switches: Attach to Terminal and the Claude Code panel hand-off (E8)', needs('e8'), () => {
+describe('The two switches: Open in Terminal and the Claude Code panel hand-off (E8)', needs('e8'), () => {
   before(() => session.open());
   beforeEach(() => session.reset());
   afterEach(async (t) => {
@@ -87,13 +87,13 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
   });
   after(() => session.close());
 
-  it('both are off by default (package.json) and a setting that is not the boolean true counts as off', async () => {
+  it('Open in Terminal is on and the hand-off off by default (package.json), and a setting that is not the boolean true counts as off', async () => {
     const props = session.MANIFEST.contributes.configuration.properties;
     for (const key of ['familiar.attachInTerminal.enabled', 'familiar.officialPanel.enabled']) {
       assert.equal(props[key].type, 'boolean', key);
-      assert.equal(props[key].default, false, `${key} defaults to false (owner decision 2026-12-22)`);
+      assert.equal(props[key].default, key === 'familiar.attachInTerminal.enabled', `${key} default (owner decisions 2026-12-22)`);
     }
-    assert.equal(session.familiar().get(ATTACH.setting), false);
+    assert.equal(session.familiar().get(ATTACH.setting), true);
     assert.equal(session.familiar().get(OFFICIAL.setting), false);
     await setting(ATTACH.setting, 'true');
     await vscode.commands.executeCommand(ATTACH.command);
@@ -104,7 +104,7 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
     assert.equal(notes.length, 1, 'the string "true" does not switch it on');
   });
 
-  it('the Command Palette lists Attach to Terminal, Send to Background and Retry in Chat Panel only while their switch is on', async () => {
+  it('the Command Palette lists Open in Terminal, Send to Background and Retry in Chat Panel only while their switch is on', async () => {
     const entries = [[ATTACH, ['familiar.attach']], [OFFICIAL, OFFICIAL.commands]];
     for (const [flag, commands] of entries) {
       await setting(flag.setting, true);
@@ -112,7 +112,7 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
         const on = await paletteFor(`Familiar: ${titleOf(command)}`);
         assert.ok(on.some((r) => r.includes(`Familiar: ${titleOf(command)}`)), `${command} is listed with its switch on: ${JSON.stringify(on)}`);
       }
-      await setting(flag.setting, undefined);
+      await setting(flag.setting, false);
       for (const command of commands) {
         const off = await paletteFor(`Familiar: ${titleOf(command)}`);
         assert.ok(!off.some((r) => r.includes(titleOf(command))), `${command} is not listed with its switch off: ${JSON.stringify(off)}`);
@@ -126,6 +126,7 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
       ['familiar.sendToBackground', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
       ['familiar.openInChatPanel', refusal('The hand-off to the Claude Code panel', OFFICIAL.setting)],
     ];
+    await setting(ATTACH.setting, false);
     for (const [command, note] of cases) {
       await vscode.commands.executeCommand('notifications.clearAll');
       await vscode.commands.executeCommand(command);
@@ -137,11 +138,13 @@ describe('The two switches: Attach to Terminal and the Claude Code panel hand-of
     assert.deepEqual(nothingHappened(), NOTHING);
   });
 
-  it('the row menu of a Background job offers Attach to Terminal only while its switch is on', async () => {
+  it('the row menu of a Background job offers Open in Terminal only while its switch is on', async () => {
     // macOS and native title bars draw the menu outside the page: it cannot be read (the `when` clauses are in the manifest test).
     if (nativeMenus()) return undefined;
     await waitFor('the login row', async () => (await session.backgroundTexts()).some((x) => x.includes(LOGIN_ROW)));
-    assert.ok(!(await rowMenu()).includes(titleOf(ATTACH.command)), 'absent by default');
+    assert.ok((await rowMenu()).includes(titleOf(ATTACH.command)), 'offered by default');
+    await setting(ATTACH.setting, false);
+    await waitFor('the entry to leave', async () => !(await rowMenu()).includes(titleOf(ATTACH.command)), { timeoutMs: 30000 });
     await setting(ATTACH.setting, true);
     await waitFor('the menu to follow the setting', async () => (await rowMenu()).includes(titleOf(ATTACH.command)), { timeoutMs: 30000 });
     await setting(ATTACH.setting, false);

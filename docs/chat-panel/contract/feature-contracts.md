@@ -577,3 +577,13 @@ Clean-room statement for section 15: inputs are the owner's and orchestrator's d
 Clean-room statement for section 14: inputs are our own two products' documents, the owner's screenshots S19 and S20 for 14.12, and the owner's words of 2026-12-22. The CLI behaviours named here come from its public documentation as the mobile session cites it; none was observed by me.
 
 Clean-room statement: inputs are the owner's screenshots O001 to O018, the owner's answers OD-1 to OD-6 (his own project's words), docs W-001 to W-010 read 2026-12-22, our brief B-201 and the mobile decision records; strict tier; no read exception. Rules marked "our design" have no reference evidence and are re-checked in the E9 side-by-side walk. Observed rules rest on one to five captures; none was reproduced from a fresh state by me.
+
+### 17.9 Composer menus must work (owner, 2026-12-22; S39 to S42)
+
+| ID | Rule |
+|---|---|
+| FC-MNU-20 | Every row of the commands menu and of the model menu does what its label says; no row reads "Coming soon" and none is inert. A reference row that Familiar cannot perform in this panel (for example Account and usage, Switch account, Sign out, Turn off new look) is either implemented through the host (opens the host's own command or page) or absent with a recorded deviation, never shown as dead. Open item Q-28 |
+| FC-MNU-21 | The model picker has two steps (LC-362): family, then version; the current model is checked; the footer button shows family, version and effort. The model list, descriptions and prices come from the host's model catalogue where it has one, else from the table of LC-361 |
+| FC-CMP-17 | **Amendment (orchestrator, 2026-12-22, record D-clock on fix/cache-clock 9450310):** while a turn works the clock shows the full lifetime of the last record's TTL (60 or 5 minutes), state warm, never cooling or cold; between turns and when the turn ends it counts down from the last real reply; unknown TTL defaults to 5 minutes; still hidden where there is nothing to show (no counting reply, no cache tokens, compaction, error replies only); a failed or stopped turn leaves its error reply out |
+| Q-28 | Which of the 14 Customize, Settings, Account and Support rows can be implemented in this panel: options A all through host commands, B the rows Familiar can serve (MCP, Plugins, Slash commands, Hooks, Instructions, Memory, Output styles, Permissions, Sandbox, Open Claude in Terminal, Extension settings, Focus view, Status, View help docs, Report a problem) and omit the Account rows, C omit the whole Customize, Settings, Account and Support sections. Recommendation: B, because the account rows belong to the vendor's login which Familiar never touches (plan rule), and every other row has a host command or a file to open |
+

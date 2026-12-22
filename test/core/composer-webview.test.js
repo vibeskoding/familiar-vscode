@@ -1470,3 +1470,71 @@ test('the queue bar events post the same messages; send now from the bar does no
   t.windowListeners.filter(([type]) => type === 'familiar:takeBack').forEach(([, fn]) => fn());
   assert.equal(t.posted('composer.takeBack').length, 1);
 });
+
+// Latency (owner rule 2026-12-22): the working line and the Stop button show in the frame of the press, before the CLI or the host has said anything.
+function hoping() {
+  const t = load();
+  const hopes = [];
+  t.window.familiarTranscript.setHope = (on) => hopes.push(on);
+  live(t);
+  return { t, hopes, stop: () => !t.el('stop').hidden };
+}
+
+test('promised work: a message sent to an idle session shows Stop and the working promise at once, and the next message queues behind it', () => {
+  const { t, hopes, stop } = hoping();
+  assert.equal(stop(), false);
+  t.type('first');
+  t.key('Enter');
+  assert.deepEqual([stop(), hopes], [true, [true]]);
+  assert.equal(t.el('text').placeholder, 'Type to queue another message…');
+  t.type('second');
+  t.key('Enter');
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending', 'queued']);
+  assert.deepEqual(hopes, [true], 'one promise, not one per message');
+});
+
+test('promised work: a slash command and a shell line promise nothing', () => {
+  const { t, hopes, stop } = hoping();
+  t.type('/model sonnet');
+  t.key('Enter');
+  t.type('!ls');
+  t.key('Enter');
+  assert.deepEqual([stop(), hopes], [false, []]);
+});
+
+test('promised work: a host answer of idle does not take it back, an answer of working hands the state to the host', () => {
+  const { t, hopes, stop } = hoping();
+  t.type('go');
+  t.key('Enter');
+  t.host(SESSION({ working: false }));
+  assert.equal(stop(), true, 'a listing a moment older than the CLI is not believed');
+  t.host(SESSION({ working: true }));
+  assert.deepEqual([stop(), hopes], [true, [true, false]]);
+  t.host(SESSION({ working: false }));
+  assert.equal(stop(), false, 'the host owns the state once it has said working');
+});
+
+test('promised work: it ends when the message fails, is refused, or is seen with no word of work within the bound', () => {
+  const failed = hoping();
+  failed.t.type('go');
+  failed.t.key('Enter');
+  const { clientId } = failed.t.posted('composer.send')[0];
+  failed.t.host({ v: V, type: 'input.delivery', clientId, state: 'failed' });
+  assert.deepEqual([failed.stop(), failed.hopes], [false, [true, false]]);
+
+  const refused = hoping();
+  refused.t.type('go');
+  refused.t.key('Enter');
+  refused.t.host({ v: V, type: 'input.refused', clientId: refused.t.posted('composer.send')[0].clientId, reason: 'waiting' });
+  assert.deepEqual([refused.stop(), refused.hopes], [false, [true, false]]);
+
+  const seen = hoping();
+  seen.t.type('go');
+  seen.t.key('Enter');
+  const before = seen.t.timers.length;
+  seen.t.host({ v: V, type: 'input.delivery', clientId: seen.t.posted('composer.send')[0].clientId, state: 'sent' });
+  assert.equal(seen.stop(), true, 'still promised right after Sent');
+  assert.equal(seen.t.timers.length, before + 1, 'Sent starts the bound');
+  seen.t.timers[seen.t.timers.length - 1]();
+  assert.deepEqual([seen.stop(), seen.hopes], [false, [true, false]]);
+});

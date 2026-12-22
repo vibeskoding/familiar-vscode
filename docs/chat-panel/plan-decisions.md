@@ -1,0 +1,151 @@
+# Plan: decision digest (one-click answers and a session-wide digest)
+
+Date 2026-12-22. Author: product designer (technical brief). Status: **proposed; waits for the owner answers Q-D1 to Q-D6 in [`design/decision-digest.md`](design/decision-digest.md) section 14.** The spec is the source of truth for behaviour, copy and states; this file holds the build order, modules, tests and risks.
+
+Code was not readable from this worktree (panel code lives on feature branches). Module names that are not in [`plan-e5b.md`](plan-e5b.md) section 3.3 are **[UNVERIFIED] proposals**; the first implementer maps them to the real files and records the mapping in `docs/chat-panel-decisions.md`.
+
+## 1. Goal and acceptance
+
+Goal: a user who is behind answers open questions and reviews decisions from the assistant's replies with one click, in the panel and (same schema) on mobile.
+
+Done when: AC-1 to AC-17 of the spec pass; every send lands as the user's own bubble; no string sent that the user could not read first; the end-to-end leg of section 6 is green; an independent reviewer signs the security rows of section 7.
+
+Rules that bind (owner, 2026-12-22): no injected prompts, real time, non-blocking, no artificial limits, clean reference style, answerable like the terminal.
+
+## 2. Design summary (decisions the briefs implement)
+
+| Id | Decision | Why |
+|---|---|---|
+| DD-1 | Recommended click behaviour: **send at once, text fixed and visible**; Shift = put in composer; setting `familiar.digest.answerMode` (`send` default, `draft`) | Spec 2.1. Pending Q-D1 |
+| DD-2 | The assistant never authors the sent text. The host builds `{id}: {label}` or `undo #{n}` from parsed fields; the page sends `{itemKey, optionIndex}` only | Closes the injection path (R-D1) |
+| DD-3 | Convention: fenced block `familiar-digest`, JSON, `v:1`; heuristic only for the numbered "Decided for you" list, never for questions | No prose guessing |
+| DD-4 | Digest is derived from the transcript (pure function), so it is the same after reload, on another window and on the phone; only Seen is local | Real time and no new shared state |
+| DD-5 | Aggregate dialog reuses the Agents modal shell; inline card reuses card chrome; one row component | Reuse over new |
+| DD-6 | While the dialog is open, new items go behind a "N new" bar; no layout shift under the pointer | Misclick risk |
+| DD-7 | Answers are detected by the message start `{id}:` or `undo #{n}`, through a map lookup | O(1) per user message |
+| DD-8 | Undo is two steps; Seen is local and sends nothing | Spec 2.1, 2.3 |
+
+## 3. Architecture
+
+```mermaid
+flowchart TD
+  T[Transcript tail and index] --> P[digest-parse: tokens to blocks to items]
+  P --> X[digest-index: revisions, supersede, answers, ages]
+  X --> V[Panel view model]
+  V --> C[Inline card]
+  V --> D[Chip and dialog]
+  C --> S[digest-send in the host]
+  D --> S
+  S --> I[Existing send path: queue, waiting rule, bubble]
+  I --> T
+  Seen[(Seen flags, local)] --> X
+```
+
+| Module | New or changed | Role | Complexity |
+|---|---|---|---|
+| `src/core/digest-schema.js` **[UNVERIFIED]** | new | `validateBlock(json)` returns `{items, invalid[], versionOk}`; pattern checks, character-class check (spec 9.2), returns items with the cleaned model; pure, no `vscode` import | O(n) in block size, O(1) extra space per item |
+| `src/core/digest-parse.js` | new | From one assistant message's markdown tokens: fenced blocks with the exact info string, plus the heuristic of spec 6.5; prefilter `indexOf('familiar-digest')` and `indexOf('Decided for you')` before tokenising | O(message length) once per message |
+| `src/core/digest-index.js` | new | `Map<key, Revision>`; `addAssistant(msg)`, `addUser(msg)`; supersede; answer detection by `^\s*([A-Za-z0-9][A-Za-z0-9._:-]*)\s*:` and `^undo\s+#?(\d+)(?!\d)`; `snapshot(now)` returns sections newest first with ages and counts | add O(items in message); user message O(prefix length); snapshot O(items) with items sorted once by time via insertion order (messages arrive in time order, so no sort) |
+| `src/core/digest-text.js` | new | `answerText(item, optionIndex)`, `undoText(n)`, `quoteForComposer(item)`, `stripUnsafe(s)`; the only code that builds sent text | O(length) |
+| `src/vscode/panel-digest.js` | new | Host side: feeds the index from the transcript stream, handles `digest.answer {itemKey, optionIndex, mode}`, `digest.undo.arm`, `digest.undo.send`, `digest.seen`, `digest.other`; single flight per key; calls the existing send path; stores Seen in `globalState` under `familiar.digest.seen` keyed by session id | O(1) per action |
+| Webview card renderer **[UNVERIFIED]** (`card-html.js` family) | changed | Inline card, row component | |
+| Webview footer and modal **[UNVERIFIED]** | changed | Chip, Commands menu row, dialog on the Agents shell, live region | |
+| `src/core/*-copy.js` | changed | `digest.*` keys of spec section 10 | |
+
+Complexity of the whole feature: parse and index total O(total assistant text) once per session open; per new message O(its length); memory O(items) (no message text retained beyond item fields); snapshot per render O(visible items) with paging. Nothing quadratic: the user-message check is one regex over its start and one map lookup.
+
+Real time: the index is fed by the same stream that draws messages; the chip count updates in the same frame as the message (budget: card and chip within 50 ms p95 of the transcript event, measured in D6). Non-blocking: parsing runs in the host between messages (yield with `setImmediate` per message when scanning a long session); sending is asynchronous with a 3 s confirm bound like AR-5 of plan-e5b.
+
+Rollback: setting `familiar.digest.enabled` (default true after D6 passes); when false the block renders as an ordinary code block and the chip is absent. Code rollback: `git revert` of each brief's merge commit; no data migration (Seen is a key in `globalState`, deleted by the revert).
+
+## 4. Send path rules (D3)
+
+| Rule | Detail |
+|---|---|
+| Same pipeline | Uses the composer's send function with an explicit text argument; does not read or write the draft; attaches no selection chips or files (FC-SND-04 applies to composer sends only) |
+| Waiting | Refused while the session waits for a permission answer (rule #23, FC-SND-09); the row shows `digest.disabled.waiting`; Shift+Click still inserts into the composer |
+| Working | Queues (FC-SND-03); row state Queued until the user message appears in the transcript |
+| Single flight | One in-flight send per item key; a second click is ignored; failure returns Failed with Retry of the same text |
+| Re-validation | The host re-reads the item by key at click time; a superseded or answered item refuses (0 bytes) and the page refreshes |
+| Draft insert (Other…, Shift) | Appends at the caret after a blank line when a draft exists; never replaces; control and bidi characters stripped from inserted text |
+
+## 5. Tests
+
+Unit and integration tests are written with each brief and run once at the end of the unit (D6). Every test uses a fake tree under `.cache/` with `configDir`; none touches `~/.claude`.
+
+| Area | Cases (true and false positives and negatives) |
+|---|---|
+| Schema | valid minimal; `v` 2; `v` missing or string; `items` not an array; unknown kind skipped; question without id; id `O-4`, `Q.1`, `a:b`, empty, `-x`, Unicode id (invalid); text empty; options empty (Reply only); option label empty, with newline, with U+202E, U+200B, U+0007, tag char (not clickable); two recommended (first marked); `multi` true (invalid); `n` 0, -1, 1.5, 2^53 (invalid), 2^53-1 (valid); duplicate key in one block (last wins); extra fields ignored; `undoable` false hides Undo; 10,000 options parse and page; 5 MB block parses without a cap; deeply nested JSON caught, not a crash |
+| Parse | fence with exact info string; near misses (`familiar-digest2`, `Familiar-Digest`, indented fence, tilde fence is valid markdown fence: accepted); a block inside another fence (text, not a block); block in a user message or tool result (ignored); heuristic: heading variants (`## Decided for you`, `**Decided for you**`, `Decided for you:`), items `1.`, `#2`, `3)`; stops at blank line; not a question; not scanned inside a code fence; fenced block in the same message wins; "Decided for you" inside a sentence (no match) |
+| Index | supersede; same id twice; asked again after answer reopens; answer by `O-4: yes` (option), `O-4:custom`, `O-4 :x`, `o-4: yes` (no match, case sensitive), `O-44: yes` (no match), `undo #3`, `Undo 3`, `undo #33` (does not answer #3), `undo #3,#5` (answers #3 only; #5 stays open, documented); answer before revision (ignored); reload rebuild; rewind rebuilds; ages and time zones (absolute time shown with offset; relative from UTC epoch; DST day); 1 million user messages with 100 open items stays linear |
+| Text | `answerText` equals `{id}: {label}` byte for byte; Unicode label (RTL without controls, combining marks, emoji) preserved; label with a trailing space preserved; `undoText` is digits only; quote for composer strips controls and keeps newlines as `> ` lines |
+| Host | single flight (two clicks 20 ms apart: 1 send); superseded click: 0 sends; waiting session: 0 sends; working: queued then Answered; failed send then Retry sends the same text once; Shift mode inserts and never sends; existing draft preserved; page cannot send text (the message schema rejects extra fields); Seen persists per session id and key and revision |
+| View | all states of spec section 7 rendered; 320 px no horizontal scroll; roving focus; focus return; "N new" bar with no shift (assert element positions unchanged); live region fires once per rise; reduced motion has no transition; high contrast outlines; hostile text (HTML, 300 KB, ANSI) rendered as text, nothing executes |
+| Copy | lint: no `digest.*` string names only the terminal; all keys of spec 10 exist; `digest.undo.text` is not passed through localisation |
+| End to end | fake CLI session: assistant message with a block, click answers, bubble appears, state Answered; answer typed in the fake terminal flips to Answered in the session; queue while working; real-CLI leg in D6 with a haiku session whose assistant is asked to emit the block (checks the instruction text of spec 6.6 gets a valid block in 3 of 3 runs) |
+| Latency | chip within 50 ms p95 of the transcript event; click to bubble measured, no gate |
+
+Peak CPU and RAM are reported for the end-to-end leg; heavy jobs at `nice -n 10`, at most 8 at once.
+
+## 6. Acceptance by brief
+
+Each brief runs only static checks and the build (working agreement); D6 runs the covering tests once.
+
+## 7. Security risks and mitigations
+
+| Id | Risk | Severity | Mitigation | Brief |
+|---|---|---|---|---|
+| R-D1 | Assistant-authored text sent as the user's message (injected prompt) | High | The assistant supplies only labels the user reads; the host builds the string (DD-2); the page sends indices; the exact string is shown before and in the accessible description | D3, D4 |
+| R-D2 | Hidden characters in a label (bidi, zero width, controls) make the sent text differ from the visible text | High | Rejected at validation (spec 9.2); option not clickable; tested with each class | D1 |
+| R-D3 | HTML or markdown injection into the page | High | `textContent` only, no markdown, no links, no attributes from data | D4, D5 |
+| R-D4 | Prompt-injected assistant output (from fetched content) posts a deceptive question | Medium | Same exposure as prose; the click only sends a visible message; no tool or command runs from the click; items from sub-agents and tool results are ignored | D1 |
+| R-D5 | A later block hides or rewrites an earlier item | Medium | Latest wins but the old one stays in Earlier as Superseded; answers live in the transcript | D2 |
+| R-D6 | Two windows both answer; the assistant receives two answers | Low | Row flips to Answered on the transcript event; the second send is possible within that window and is accepted; the doc tells the assistant to treat the last as final (spec 6.6) | D3 |
+| R-D7 | Stray send into a waiting session or a stale item | Medium | Re-validation at click time; waiting rule #23 enforced by the existing send path; 0 bytes tests | D3 |
+| R-D8 | Huge block or many items freezes the host or the page | Medium | No cap by design: parse once per message with a yield; paged rendering; test with 5 MB and 10,000 options; residual: one very large block blocks the host for its parse time (O(n)); accepted and measured in D6 | D1, D5 |
+| R-D9 | Misclick from rows moving under the pointer | Medium | "N new" bar; in-place collapse; no reorder while open | D5 |
+| R-D10 | Seen state grows without bound in `globalState` | Low | Stored per session as a set of keys; removed when the session is deleted; no cap | D5 |
+| R-D11 | Heuristic mis-detects a numbered list as decisions | Low | Exact heading, consecutive numbered lines, decisions only, tagged "Read from text", Undo two-step | D1 |
+| R-D12 | Schema drift between desktop and mobile | Medium | Shared vectors; a v2 is a new tag | D1, mobile |
+
+Threat model note: trust boundary is the assistant's text (untrusted) to the host (parses, builds strings) to the page (renders) and back as indices. Any change that lets the page or the assistant choose the sent string needs a new review.
+
+## 8. Briefs (ordered; each at most about 400 changed lines including tests)
+
+Sizes are ideal days, ranges, to recalibrate after D1 (the parent plan's anchor is not measured yet). Owner decisions Q-D1 to Q-D6 are recorded first as D0.
+
+| Brief | Title | Depends on | Files | Acceptance | Size (d) |
+|---|---|---|---|---|---|
+| **D0** | Record the owner answers Q-D1 to Q-D6 and the mapping of proposed module names to real files in `chat-panel-decisions.md` | none | `docs/chat-panel-decisions.md` | Dated answer per question | 0.25 |
+| **D1** | Schema, validator, parser and heuristic with the shared vectors | D0 | `src/core/digest-schema.js`, `digest-parse.js`, `test/core/digest-schema.test.js`, `digest-parse.test.js`, `test/fixtures/digest/*.json` | Section 5 Schema and Parse rows written; vectors file has one case per row with expected items and sent text | 1.5 |
+| **D2** | Index: revisions, supersede, answer detection, ages, snapshot | D1 | `src/core/digest-index.js`, `test/core/digest-index.test.js` | Index rows of section 5; linear-time test | 1 |
+| **D3** | Text builders and host handler: answer, undo arm and send, seen, other, single flight, waiting and queue rules | D2 | `src/core/digest-text.js`, `src/vscode/panel-digest.js`, tests | Host and Text rows; 0 bytes on every refusal | 1.25 |
+| **D4** | Inline card: row component, option buttons, states, Sends line, long text clamp, option paging | D3 | webview card renderer, copy keys used, tests | States of spec 7 for the card; AC-1 to AC-5, AC-10 to AC-13, AC-17 | 1.5 |
+| **D5** | Chip, Commands menu row, dialog on the Agents shell, aggregation, "N new" bar, live region, Seen persistence | D3, D4 | webview footer and modal, `panel-digest.js`, tests | AC-6 to AC-9, AC-14 to AC-16 | 1.75 |
+| **D6** | Unit-end: copy lint, a11y pass, end-to-end and real-CLI leg, latency, docs, `CHANGELOG.md`, setting `familiar.digest.*`, the assistant instruction text delivered to the owner as a proposal | D1 to D5 | tests, `docs/`, `package.json` contributes, `CHANGELOG.md` | All of section 5 green; spec AC-1 to AC-17 verified by an independent reviewer; owner demo | 1.5 |
+| **Total** | | | | | **about 8.75** |
+
+Order: D0, D1, D2, D3 in sequence (core first, no UI); D4 and D5 can run in parallel after D3 only if D5 owns the shared row component (otherwise D4 then D5); D6 last. The assistant's emit instruction (spec 6.6) can be adopted by the owner as soon as D1 merges, so blocks exist in real sessions while D4 and D5 are built. Ships inside the 2.0.0-rc pre-releases with the rest of the panel (plan.md section 6).
+
+## 9. Mobile coordination
+
+| Item | Action |
+|---|---|
+| Message to the mobile session | Spec section 11 (copy it unchanged) |
+| Shared artefacts | `test/fixtures/digest/*.json` (D1), copy keys (spec 10), this schema |
+| Mobile questions | Badge placement, long press for "Put in the composer", missing fields |
+| Gate | Mobile starts after the owner accepts the spec; both products pass the same vectors |
+
+## 10. Open items
+
+| Item | Options | Recommendation |
+|---|---|---|
+| Q-D1 to Q-D6 | Spec section 14 | As stated there |
+| Two windows both answer (R-D6) | accept; lock through a marker in the transcript | Accept: a lock needs shared state and a new write |
+| Multiple ids in one undo message (`undo #3, #5`) | answer only the first; parse a list | Answer the first only in v1 |
+| Assistant ignores the convention | none; hook that reminds it; skill | The instruction text of spec 6.6 in the working agreement; measure the 3 of 3 real-CLI check in D6 |
+| Panel module names unverified | map in D0 | Map in D0 |
+
+## 11. Commit
+
+Files: `docs/chat-panel/design/decision-digest.md`, `docs/chat-panel/plan-decisions.md`, on branch `docs/chat-panel-plan`, author `ifundeasy <ifundeasy@gmail.com>`, no trailer.

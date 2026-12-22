@@ -1,0 +1,5 @@
+STOP check: id=7859ef66 name=famspike-stop-1 known=true
+STOP 7859ef66 (famspike-stop-1)
+$ claude stop 7859ef66
+stopped 7859ef66
+[exit 0]

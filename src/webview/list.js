@@ -88,10 +88,10 @@ class VirtualList {
       this.cache.set(index, { item, rev: this.revision });
       this.asked.delete(index);
     });
-    while (this.cache.size > CACHE_MAX) {
-      const oldest = this.cache.keys().next().value;
-      if (this.drawn.has(oldest)) break;
-      this.cache.delete(oldest);
+    // The oldest first; a drawn item stays. O(items held).
+    for (const index of this.cache.keys()) {
+      if (this.cache.size <= CACHE_MAX) break;
+      if (!this.drawn.has(index)) this.cache.delete(index);
     }
     if (redraw) this.schedule();
   }

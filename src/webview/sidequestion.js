@@ -68,6 +68,10 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
   const contextText = h('p', { class: 'sq-context-text' });
   const contextBox = h('div', { class: 'sq-context', hidden: true }, contextText);
   const field = h('input', { type: 'text', class: 'sq-input', autocomplete: 'off', spellcheck: 'false' });
+  // The unsent question survives a rebuilt page (a hidden tab drops it).
+  const unsent = (panel.api?.getState() || {}).sqDraft;
+  if (typeof unsent === 'string') field.value = unsent;
+  const keepField = () => panel.remember?.({ sqDraft: field.value });
   const ask = h('button', { type: 'button', class: 'sq-ask', 'data-act': 'ask' });
   const fieldRow = h('div', { class: 'sq-field' }, field, ask);
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
@@ -209,7 +213,10 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     const asked = ui.pending;
     Object.assign(ui, next);
     if (!ui.items.length) ui.earlierShown = EARLIER_SHOWN;
-    if (asked && !ui.pending && ui.items.some((x) => x.id === asked.id && x.err === null) && field.value.trim() === asked.q) field.value = '';
+    if (asked && !ui.pending && ui.items.some((x) => x.id === asked.id && x.err === null) && field.value.trim() === asked.q) {
+      field.value = '';
+      keepField();
+    }
     if (ui.expanded !== null && !ui.items.some((x) => x.id === ui.expanded)) ui.expanded = null;
     render();
     show(wasOpen);
@@ -265,7 +272,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     undo: () => post('sq.undo'),
     copy: (target) => { post('sq.copy', { id: Number(target.dataset.id) }); flashCopied(Number(target.dataset.id)); },
     retry: (target) => { if (target.getAttribute('aria-disabled') !== 'true') post('sq.retry', { id: Number(target.dataset.id) }); },
-    example: (target) => { field.value = target.textContent; askState(); field.focus(); },
+    example: (target) => { field.value = target.textContent; keepField(); askState(); field.focus(); },
     older: () => { ui.earlierShown += EARLIER_SHOWN; render(); },
     earlier: (target) => { const id = Number(target.dataset.id); ui.expanded = ui.expanded === id ? null : id; render(); },
     'code-copy': (target) => post('transcript.clip', { text: target.closest('figure').querySelector('code').textContent }),
@@ -298,7 +305,7 @@ function mountSideQuestion({ panel, t: lookup, renderMarkdown, decorate = () => 
     if (act) act(target);
   });
 
-  field.addEventListener('input', askState);
+  field.addEventListener('input', () => { keepField(); askState(); });
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();

@@ -927,6 +927,8 @@
   function openCtxMenu() {
     if (!session.tokens) return;
     const percent = logic.percentUsed(session.tokens.used, session.tokens.limit);
+    // A session update draws an open popover again: the focus is taken only on the first open, or back when it was inside.
+    const takeFocus = popKind !== 'ctx' || el.pop.contains(document.activeElement);
     openPop('ctx', true);
     const block = logic.compactBlocked({ live: session.live, readOnly: session.readOnly });
     const fill = h('div', { cls: 'cmp-bar-fill' });
@@ -945,7 +947,7 @@
     const parts = [h('div', { cls: 'cmp-ctx-head' }, [figures, button]), h('div', { cls: 'cmp-bar', attrs: { 'data-tone': logic.ringTone(percent) } }, [fill])];
     if (block) parts.push(h('p', { cls: 'cmp-pop-reason', text: t('cmp.ctx.off') }));
     el.pop.replaceChildren(...parts);
-    button.focus();
+    if (takeFocus) button.focus();
   }
 
   /** The cache lifetime popover: the lifetime now, one control with the two the CLI accepts and what each costs, and the scope; read-only when the choice is not offered. */

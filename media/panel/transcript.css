@@ -1164,11 +1164,12 @@ figure.code:focus-within .code-copy,
   font-size: var(--familiar-tx-small-size);
 }
 
-.add {
+/* The figures `+2 −1`, spans: a diff row carries `add` and `del` too, and its text keeps the colour of code. */
+span.add {
   color: var(--familiar-added);
 }
 
-.del {
+span.del {
   color: var(--familiar-removed);
 }
 
@@ -1557,6 +1558,10 @@ figure.code:focus-within .code-copy,
   background: var(--familiar-diff-del);
 }
 
+.diff-row.add .mk {
+  color: var(--familiar-added);
+}
+
 .diff-row.del .mk {
   color: var(--familiar-diff-del-mark);
 }
@@ -1584,8 +1589,6 @@ figure.code:focus-within .code-copy,
 .diff-row code {
   min-width: 0;
   flex: 1 1 auto;
-  /* The host's own stylesheet gives `code` 1px of vertical padding, which made a row 18 px: a row is exactly one code line (FC-CODE-01). */
-  padding-block: 0;
   padding-inline: 0 var(--familiar-tx-block-pad-x);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

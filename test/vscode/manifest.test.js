@@ -31,7 +31,7 @@ const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filte
 test('the manifest has 54 commands and 16 settings', () => {
   assert.equal(commandIds.length, 54);
   assert.equal(new Set(commandIds).size, 54, 'command ids are unique');
-  assert.equal(settingKeys.length, 15);
+  assert.equal(settingKeys.length, 16);
 });
 
 test('contributed commands equal the commands the extension registers', async () => {

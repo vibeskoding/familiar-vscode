@@ -1,0 +1,169 @@
+'use strict';
+// Live tail of one transcript (no `vscode` import): `fs.watch` on the file for speed, a poll every POLL_MS because a watcher can
+// miss an event (network and some container file systems, rename races), and a lookup by session id when the file disappears (`/cd`
+// moves it to another project folder). One refresh runs at a time; a trigger during a run asks for one more. Every watcher and
+// timer is closed by `dispose`, and `pause` stops them while the panel is hidden. Cost per poll with no change: one open, one fstat and
+// a 256 byte head read (O(1)); with growth O(new bytes), see `TranscriptIndex.update`.
+const fs = require('fs');
+const path = require('path');
+
+const POLL_MS = 500;
+const DEBOUNCE_MS = 8;
+/** While the file cannot be found the poll slows down to this. */
+const MISSING_POLL_MS = 5000;
+
+class Tail {
+  /**
+   * `session` (a TranscriptSession), `resolve()` (resolves the file's new path or undefined), `onUpdate(result)` after a change
+   * (`result` as `TranscriptIndex.update`), `onMissing()` once when the file cannot be found, `onError(err)` for a read that failed.
+   * Test seams: `watch`, `pollMs`, `debounceMs`.
+   */
+  constructor({ session, resolve, onUpdate, onMissing, onError, watch = fs.watch, pollMs = POLL_MS, debounceMs = DEBOUNCE_MS }) {
+    this.session = session;
+    this.resolve = resolve;
+    this.onUpdate = onUpdate;
+    this.onMissing = onMissing || (() => undefined);
+    this.onError = onError || (() => undefined);
+    this.watchFile = watch;
+    this.pollMs = pollMs;
+    this.debounceMs = debounceMs;
+    this.watcher = undefined;
+    this.timer = undefined;
+    this.debounce = undefined;
+    this.running = false;
+    this.again = false;
+    this.active = false;
+    this.disposed = false;
+    this.missing = false;
+  }
+
+  /** Read once now, then keep watching until `pause` or `dispose`. Resolves when the first read ended. */
+  async start() {
+    if (this.disposed) return;
+    this.active = true;
+    this.arm();
+    await this.run();
+  }
+
+  /** Stop the watcher and the poll (a hidden panel reads nothing); `start` resumes. */
+  pause() {
+    this.active = false;
+    this.disarm();
+  }
+
+  /** Ask for a refresh soon (a save elsewhere, the panel shown again). */
+  poke() {
+    if (this.disposed || !this.active || this.debounce) return;
+    this.debounce = setTimeout(() => {
+      this.debounce = undefined;
+      this.run().catch(() => undefined);
+    }, this.debounceMs);
+  }
+
+  /** Close the watcher and every timer for good. */
+  dispose() {
+    this.disposed = true;
+    this.active = false;
+    this.disarm();
+  }
+
+  arm() {
+    this.watchOnce();
+    this.schedule();
+  }
+
+  disarm() {
+    if (this.watcher) {
+      try {
+        this.watcher.close();
+      } catch {
+        // Already closed.
+      }
+      this.watcher = undefined;
+    }
+    if (this.timer) clearTimeout(this.timer);
+    if (this.debounce) clearTimeout(this.debounce);
+    this.timer = undefined;
+    this.debounce = undefined;
+  }
+
+  /** (Re)open the file watcher; a failure leaves the poll as the only trigger. */
+  watchOnce() {
+    if (this.watcher || !this.session.file) return;
+    try {
+      this.watcher = this.watchFile(this.session.file, { persistent: false }, () => this.poke());
+      this.watcher.on('error', () => {
+        this.watcher = undefined;
+      });
+    } catch {
+      this.watcher = undefined;
+    }
+  }
+
+  schedule() {
+    if (this.timer || !this.active) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.run().catch(() => undefined).finally(() => this.schedule());
+    }, this.missing ? MISSING_POLL_MS : this.pollMs);
+    if (this.timer.unref) this.timer.unref();
+  }
+
+  /** One refresh, never two at once. */
+  async run() {
+    if (this.disposed) return;
+    if (this.running) {
+      this.again = true;
+      return;
+    }
+    this.running = true;
+    try {
+      do {
+        this.again = false;
+        await this.once();
+      } while (this.again && !this.disposed && this.active);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  async once() {
+    try {
+      const result = await this.session.refresh();
+      this.missing = false;
+      if (!this.disposed && result.changed) this.onUpdate(result);
+    } catch (err) {
+      if (this.disposed) return;
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'ENOTREG')) await this.relocate();
+      else this.onError(err);
+    }
+  }
+
+  /** The file is gone: look it up by session id; a new place restarts the watcher and the index, none slows the poll. */
+  async relocate() {
+    const found = await this.resolve().catch(() => undefined);
+    if (this.disposed) return;
+    if (found && path.resolve(found) !== path.resolve(this.session.file)) {
+      this.disarmWatcher();
+      this.session.setFile(found);
+      this.missing = false;
+      if (this.active) this.watchOnce();
+      this.again = true;
+      return;
+    }
+    if (!this.missing) this.onMissing();
+    this.missing = true;
+  }
+
+  disarmWatcher() {
+    if (!this.watcher) return;
+    try {
+      this.watcher.close();
+    } catch {
+      // Already closed.
+    }
+    this.watcher = undefined;
+  }
+}
+
+module.exports = { Tail, POLL_MS, DEBOUNCE_MS, MISSING_POLL_MS };

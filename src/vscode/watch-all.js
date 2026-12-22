@@ -3,9 +3,11 @@
 // live state. The file work is src/core/watch-all.js. Nothing is written to the CLI's settings without a click in the question of this file; the
 // setting only mirrors that choice, so the button, the command and the Settings page stay one switch.
 const fs = require('fs');
+const path = require('path');
 const vscode = require('vscode');
 const watch = require('../core/watch-all');
 const programSafety = require('../core/program-safety');
+const hookSettings = require('../core/hook-settings');
 const notify = require('./notify');
 
 const SETTING = 'cards.watchAll';
@@ -28,8 +30,8 @@ const REFUSAL = Object.freeze({
 const UNSAFE = Object.freeze({
   appimage: 'This editor runs from an AppImage mount, whose path anyone could create later',
   temp: 'This editor runs from a temporary folder, where anyone could put another program',
-  owner: 'This editor\'s program, or a folder above it, belongs to another user',
-  writable: 'This editor\'s program, or a folder above it, can be changed by other users',
+  owner: 'The editor\'s program or a hook script of Familiar, or a folder above it, belongs to another user',
+  writable: 'The editor\'s program or a hook script of Familiar, or a folder above it, can be changed by other users',
 });
 const REMOVE = 'Remove the Hook';
 /** States in which the settings hold a Familiar hook. */
@@ -94,6 +96,16 @@ class WatchAll {
     return watch.buildHooks({ spoolDir: this.cards.sharedDir, hookDir: this.cards.binDir, publicKey: this.cards.signer.publicKey, platform: this.platform, execPath: await programSafety.resolved(this.execPath) });
   }
 
+  /** The first risk of what the hook would run: the editor's program, then Familiar's two scripts. */
+  async riskOfRun() {
+    const files = [await programSafety.resolved(this.execPath), ...[hookSettings.NODE_HOOK, hookSettings.SH_HOOK].map((name) => path.join(this.cards.binDir, name))];
+    for (const file of files) {
+      const found = await this.risk(file);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
   /** Read how the settings stand and tell the panel. A hook that disappeared while we watched (removed by hand) turns the setting off with it. */
   async refresh() {
     const before = this.state;
@@ -128,7 +140,7 @@ class WatchAll {
         await this.ui.info(this.platform === 'win32' ? WINDOWS_NOTE : NOT_READY);
         return this.abandon('unavailable');
       }
-      const risk = await this.risk(await programSafety.resolved(this.execPath));
+      const risk = await this.riskOfRun();
       if (risk) {
         await this.ui.error(`${UNSAFE[risk]}, so Familiar does not add a hook that runs it. Nothing was changed.`);
         return this.abandon('unavailable');
@@ -184,7 +196,7 @@ class WatchAll {
       return choice === REMOVE ? this.turnOff() : 'unchanged';
     }
     const wanted = this.setting.get();
-    // Turned off while we were not running; only what this editor installed is removed by that (another editor's hook is its own).
+    // Turned off while we were not running: act only when this editor installed a hook (the removal takes every Familiar hook in the file).
     if (!wanted) return INSTALLED.includes(this.state) && await watch.installedHere(this.storageDir) ? this.turnOff() : 'unchanged';
     if (!this.ui.focused() || !this.cards.signer) return 'unchanged';
     if (this.state === 'off') return this.turnOn();

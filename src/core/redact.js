@@ -36,6 +36,25 @@ const CLASSES = Object.freeze([
   // Up to the LAST @ of the run: a password may hold @, / or #.
   fixed('url-credentials', [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{1,20}:\/\/)[^\s"'<>]{0,512}@/gi, `$1${HIDDEN}@`]),
   fixed('webhook', [/\b(hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/webhooks\/|api\.telegram\.org\/bot)[^\s"'<>]+/gi, `$1${HIDDEN}`]),
+  // Forms of one product each: PHP `define`, XML secret elements, server configs, and tools whose password flag stands alone.
+  fixed('secret-families',
+    [/(\bdefine[ \t]{0,8}\([ \t]{0,8}(["'])[A-Za-z0-9_.-]{0,60}?(?:PASSWORD|PASSWD|PWD|PASS|SECRET|TOKEN|KEY|SALT)[A-Za-z0-9_.-]{0,60}\2[ \t]{0,8},[ \t]{0,8})[^\r\n]+/gi, `$1${HIDDEN}`],
+    [/(<(?:[A-Za-z0-9_.-]{0,40}:)?[A-Za-z0-9_.-]{0,40}(?:password|passwd|pwd|passcode|secret|token|api[_.-]?key)[A-Za-z0-9_.-]{0,40}(?:[ \t\r\n][^<>]{0,200})?>(?:<!\[CDATA\[)?)[^<\r\n]+/gi, `$1${HIDDEN}`],
+    [/(\b(?:requirepass|masterauth)[ \t=]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
+    // Redis: `AUTH [user] password` as a whole command, so a sentence that starts with AUTH stays.
+    [/((?:^|>)[ \t]{0,8}AUTH[ \t]{1,8})\S+(?:[ \t]{1,8}\S+)?[ \t]{0,8}$/gm, `$1${HIDDEN}`],
+    [/(\bredis-cli\b[^\r\n]{0,200}?[ \t]AUTH[ \t]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
+    [/((?<![A-Za-z0-9])psk["']?[ \t]{0,8}[:=][ \t]{0,8})[^\r\n]+/gi, `$1${HIDDEN}`],
+    [/((?<![A-Za-z0-9])pre[_-]?shared[_-]?key["']?[ \t:=]{1,8})[^\r\n]+/gi, `$1${HIDDEN}`],
+    [/(\bmosquitto_[a-z]{2,8}\b[^\r\n]{0,300}?[ \t](?:-P|--pw)[ \t=]{0,8})[^\s]+/g, `$1${HIDDEN}`],
+    [/(\bmosquitto_passwd[ \t]{1,8}-b[ \t][^\r\n]{0,200}[ \t])[^\s]+/g, `$1${HIDDEN}`],
+    [/(\b(?:sqlcmd|bcp|osql)\b[^\r\n]{0,300}?[ \t]-P[ \t]{0,8})[^\s]+/g, `$1${HIDDEN}`],
+    [/(\bmongo(?:sh|dump|restore|export|import)?\b[^\r\n]{0,300}?[ \t]-p[ \t=]{0,8})(?![-\s])[^\s]+/g, `$1${HIDDEN}`],
+    [/((?:^|[ \t])-(?:src|dest)?(?:store|key)pass(?:word)?[ \t=]{1,8})[^\s]+/gm, `$1${HIDDEN}`],
+    [/(\bkeytool\b[^\r\n]{0,300}?[ \t]-new[ \t]{1,8})[^\s]+/g, `$1${HIDDEN}`],
+    [/(\bvault[ \t]{1,8}login[ \t]{1,8}(?:-[^\s]{1,60}[ \t]{1,8}){0,8})(?![-\s])[^\s]+/g, `$1${HIDDEN}`],
+    // The share, the password and the user are all private.
+    [/(\bnet[ \t]{1,8}use[ \t]{1,8})(?=[^\r\n]{0,200}(?:\\\\|\/user:))[^\r\n]+/gi, `$1${HIDDEN}`]),
   // More ways a command, a connection string or SQL carries a password.
   fixed('secret-commands',
     [/((?<![A-Za-z0-9._-])[A-Za-z0-9._-]{1,64}:)[^\s@]{1,128}@(?=(?:tcp|unix)\()/g, `$1${HIDDEN}@`],

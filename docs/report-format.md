@@ -66,6 +66,7 @@ line are the same problem. A change of the rule raises `v`.
 | 3 | `bearer` | The value after `Bearer` or `Basic` (8 characters or more) | `[redacted]` |
 | 4 | `url-credentials` | Everything between `scheme://` and the last `@` of the run | `[redacted]@` |
 | 5 | `webhook` | The path of Slack, Discord and Telegram bot addresses | `[redacted]` |
+| 2c | `secret-families` | PHP `define()` of a secret name, XML secret elements (`<wsse:Password>`, `<client-secret>`, CDATA), `requirepass`, `masterauth`, Redis `AUTH`, `psk`, `PreSharedKey`, `mosquitto_* -P`, `sqlcmd -P`, `mongo* -p`, `-storepass` `-keypass`, `vault login`, `net use` with a share | `[redacted]` |
 | 3a | `secret-commands` | `user:pass@tcp(`, `user/pass@DB`, SQL `IDENTIFIED BY` and `set password to`, `curl -uuser:`, `az login -p`, `htpasswd -b`, `ldapsearch -w`, `-U user%`, `--passphrase`, `echo ... \| sudo -S`, a value after `name=` on the next line, `aws_secret_access_key value` | `[redacted]` |
 | 4a | `secret-forms` | netrc, `redis-cli -a`, `zip -P`, `--pass`, `-p<value>`, `TOKEN value`, `value=` beside a key-like name, `?code=` `?key=`, a YAML list under `secrets:`, the value on the next line, Indonesian "passwordnya" / "kata sandi saya", `.pgpass`, URL-encoded JSON | `[redacted]` |
 | 5a | `secret-shapes` | PuTTY and SSH2 key bodies, `<password>`-like elements, indented block or next-line values, "password is ...", table cells, `sshpass`/`docker login -p`, `auth` `sessionid` `signingKey` `accountKey` `sig` `otp` `pin` `sandi` values, `user:password@host` | `[redacted]` |

@@ -68,6 +68,9 @@ const COPY = Object.freeze({
   'card.appr.keys': 'A prompt that is already open cannot be answered here while answering by keys is off.',
   'card.appr.turnOn': 'Turn on for terminals',
   'card.appr.settings': 'Open settings',
+  'card.notice.nokey': 'Approvals are unavailable on this machine: the system key storage did not answer', // ours
+  'card.appr.r.nokey': 'This window has no signing key (the system key storage did not answer), so no request can be answered here.',
+  'card.appr.r.nospool': 'This window is not listening for approval requests right now, so none can be answered here.',
   'card.notice.bypass': 'No approvals needed in this mode', // ours
   'card.region.aria': 'Requests waiting for you', // ours
   'card.src.waiting': 'Read from the session. Answering sends the key for you', // ours
@@ -90,9 +93,9 @@ const COPY = Object.freeze({
 const WEBVIEW_KEYS = Object.freeze([
   'card.input.label', 'card.esc', 'card.keys', 'card.details', 'card.escape', 'card.escape.aria', 'card.state.sending', 'card.state.failed', 'card.state.show', 'card.error.retry',
   'act.openTerminal', 'need.bar', 'need.bar.n', 'need.review', 'card.note.placeholder', 'card.note.send', 'card.q.submit', 'card.q.skip', 'card.q.other',
-  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.bypass', 'card.large.title', 'card.large.open',
+  'card.plan.open', 'card.edit.open', 'card.partial', 'card.field.label', 'card.plan.approve', 'card.plan.revise', 'card.region.aria', 'card.notice.bypass', 'card.notice.nokey', 'card.large.title', 'card.large.open',
   'card.appr.watching', 'card.appr.off', 'card.appr.pending', 'card.appr.aria', 'card.appr.s.watching', 'card.appr.s.pending', 'card.appr.s.off', 'card.appr.r.hook', 'card.appr.r.terminalsOff',
-  'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
+  'card.appr.r.terminalsUnsupported', 'card.appr.r.elsewhere', 'card.appr.r.nokey', 'card.appr.r.nospool', 'card.appr.keys', 'card.appr.turnOn', 'card.appr.settings',
   'card.src.waiting', 'card.src.unverified', 'card.terminal.waiting', 'card.opt.once', 'card.opt.deny.stop', 'card.state.checking', 'card.state.unconfirmed',
 ]);
 

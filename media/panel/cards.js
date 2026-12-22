@@ -19,7 +19,7 @@
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
   const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
-  const NOTICES = { bypass: 'card.notice.bypass' };
+  const NOTICES = { bypass: 'card.notice.bypass', nokey: 'card.notice.nokey' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const entries = new Map();
   /** Ids of the cards the user folded to their header; kept here so a redraw (Sending…, Not sent) does not unfold them. */

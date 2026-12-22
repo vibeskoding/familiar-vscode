@@ -3,8 +3,11 @@
 // see the session's requests at all, and if not, why. One source for the button, its popover and (through `needsYou`) the tab badge, so no
 // rule is written twice. Pure functions of facts the host already holds; nothing here reads a file or a setting.
 
-/** The ways a session is, or is not, covered. `hook` and `bypass` are watched; the others are not. */
-const ROUTES = Object.freeze(['hook', 'bypass', 'terminalsOff', 'terminalsUnsupported', 'elsewhere']);
+/**
+ * The ways a session is, or is not, covered. `hook` and `bypass` are watched; the others are not. The display fails closed: `hook` needs the hook armed for
+ * the session AND this window able to answer (`nokey`: no signing key, `nospool`: the shared spool is not running; with either, every hook falls open).
+ */
+const ROUTES = Object.freeze(['hook', 'bypass', 'nokey', 'nospool', 'terminalsOff', 'terminalsUnsupported', 'elsewhere']);
 const STATES = Object.freeze(['watching', 'off', 'pending']);
 const WATCHED = Object.freeze(['hook', 'bypass']);
 
@@ -17,9 +20,10 @@ function terminalsOf(enabled, envState) {
   return enabled === true ? 'on' : 'off';
 }
 
-/** Why the session is covered or not. `terminals` is `on`, `off` or `unsupported`. O(1). */
-function routeOf({ bypass, covered, terminals }) {
+/** Why the session is covered or not. `unavailable` is undefined, `nokey` or `nospool` (this window cannot answer); `terminals` is `on`, `off` or `unsupported`. O(1). */
+function routeOf({ bypass, covered, terminals, unavailable }) {
   if (bypass) return 'bypass';
+  if (unavailable === 'nokey' || unavailable === 'nospool') return unavailable;
   if (covered) return 'hook';
   if (terminals === 'off') return 'terminalsOff';
   if (terminals === 'unsupported') return 'terminalsUnsupported';
@@ -36,8 +40,8 @@ function stateOf({ pending, route }) {
 }
 
 /** The payload of the `card.approvals` message. `keys` is the setting of the key route (an already open prompt can be answered here). */
-function describe({ pending, bypass, covered, terminals, keys }) {
-  const route = routeOf({ bypass, covered, terminals });
+function describe({ pending, bypass, covered, terminals, keys, unavailable }) {
+  const route = routeOf({ bypass, covered, terminals, unavailable });
   return { state: stateOf({ pending, route }), route, keys: keys === true };
 }
 

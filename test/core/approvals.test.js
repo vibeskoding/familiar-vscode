@@ -83,3 +83,17 @@ test('the words say what is true: the unsupported line names the real minimum CL
   assert.equal(cardCopy.COPY['card.appr.pending'], 'Approvals: a request is waiting');
   for (const key of Object.keys(cardCopy.COPY).filter((k) => k.startsWith('card.appr.'))) assert.doesNotMatch(cardCopy.COPY[key], /in the terminal|terminal only|answer it there/i, key);
 });
+
+test('fail closed: a window that cannot answer (no key, no spool) is never watching, whatever covers the session; a waiting request still shows', () => {
+  for (const unavailable of ['nokey', 'nospool']) {
+    assert.deepEqual(approvals.describe(facts({ unavailable })), { state: 'off', route: unavailable, keys: true });
+    assert.equal(approvals.describe(facts({ unavailable, pending: 1 })).state, 'pending');
+  }
+  assert.equal(approvals.describe(facts({ unavailable: 'nokey', bypass: true })).route, 'bypass', 'a mode that asks for nothing has nothing to lose');
+  assert.equal(approvals.describe(facts({ unavailable: undefined })).state, 'watching');
+  assert.equal(approvals.describe(facts({ unavailable: 'bogus' })).state, 'watching', 'only the two known reasons count');
+  for (const route of ['nokey', 'nospool']) {
+    const view = logic.approvalsView({ state: 'off', route, keys: true });
+    assert.deepEqual([view.watched, view.lines, view.actions], [false, ['card.appr.s.off', `card.appr.r.${route}`], []], 'words, no button: no setting would change it');
+  }
+});

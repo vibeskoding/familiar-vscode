@@ -271,7 +271,8 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     dom.empty.hidden = !only && ui.rows.some((r) => r.kind !== 'main');
     dom.more.hidden = ui.rows.length <= drawn.length;
     dom.subtitle.hidden = only || agentCount === 0;
-    dom.subtitle.textContent = agentCount ? plural(agentCount, 'agt.count.one', 'agt.count') : '';
+    const runningAgents = ui.rows.filter((r) => r.kind === 'agent' && isRunning(r)).length;
+    dom.subtitle.textContent = !agentCount ? '' : runningAgents ? t(agentCount === 1 ? 'agt.count.one.running' : 'agt.count.running', { n: agentCount, m: runningAgents }) : plural(agentCount, 'agt.count.one', 'agt.count');
     const current = entries.get(focused) || entries.get(ui.returnRef) || entries.values().next().value;
     for (const entry of entries.values()) entry.button.tabIndex = entry === current ? 0 : -1;
     if (focused && entries.has(focused) && document.activeElement !== entries.get(focused).button) entries.get(focused).button.focus();

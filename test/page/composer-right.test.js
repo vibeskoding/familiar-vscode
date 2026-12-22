@@ -157,11 +157,12 @@ test('FC-CMP-07: the ring follows the threshold the host sends (default half) an
   }
 });
 
-test('working: the clock is hidden and Stop replaces Send as a filled square, solid coral with a dark square (LC-261)', { skip }, async () => {
+test('working: the clock stays and Stop replaces Send as a filled square, solid coral with a dark square (LC-261)', { skip }, async () => {
   const page = await open(900);
-  await page.post(SESSION({ working: true, clock: { visible: false, state: 'hidden', minutes: null } }));
+  await page.post(SESSION({ working: true, clock: { visible: true, state: 'warm', minutes: 4 } }));
   await page.frames();
-  assert.equal(await visible(page, '#cmp-clock'), false);
+  assert.equal(await visible(page, '#cmp-clock'), true);
+  assert.equal(await q(page, "document.getElementById('cmp-clock-text').textContent"), '4m');
   assert.equal(await visible(page, '#cmp-send'), false);
   assert.equal(await glyph(page, 'cmp-stop'), '#ci-stop-fill');
   assert.deepEqual(await rect(page, 'cmp-stop'), { w: 26, h: 26 });

@@ -509,3 +509,11 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 | Shell output | the task's `<id>.output` file (read-only, last 64 KiB, grows on request) | exists while the CLI keeps the file |
 | Permission mode of an agent | not found in any sub-agent record | **missing**: would need the CLI to write it; shown nowhere |
 | Stop for one task | none | **missing**, see Stop |
+
+## D-clock. The cache clock stays visible while a reply runs (2026-12-22, owner rule: match the reference by default; reverses decision 13 of contract 0.4)
+
+**Decision.** The footer shows the prompt-cache clock (round face glyph 16, minutes at 12 px in the muted colour, 13 before the mode glyph; LC-080, LC-253) while the agent works, as the reference does (captures S19, S20, S28 to S38). Orchestrator ruling on Q-22, option B.
+
+**Why.** Decision 13 hid it during a turn because the request in flight restarts the cache; that was a design call of ours, not the owner's, and the standing rule is to match the reference first.
+
+**How.** The panel no longer passes the working state to `cacheClock`, so a working session is read like an idle one: the latest real reply sets the lifetime and the minutes. `cacheClock` itself keeps its `sessionState: 'working'` branch, because the shared conformance corpus (also used by the mobile app) tests it. The per-record lifetime, the warm, cooling and cold states and the accessible names are unchanged. During a long turn the figure counts from the last written reply, so it can reach cooling or cold before the new reply is recorded; that is the reference's behaviour too **[UNVERIFIED]**. The clock text is still the first item to overflow into the menu at narrow widths (FC-CMP-11).

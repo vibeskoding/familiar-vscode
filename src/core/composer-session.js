@@ -74,7 +74,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
-  const clock = cacheClock.cacheClock(records, new Date(nowMs).toISOString(), { sessionState: state });
+  const clock = cacheClock.cacheClock(records, new Date(nowMs).toISOString());
   const version = cli && cli.ok ? cli.version : null;
   // After a Shift+Tab the transcript does not show the new mode until the next prompt: until then the mode is unknown, never guessed.
   const pending = modePressAt !== undefined && probes.modeSince(records, modePressAt) === undefined;

@@ -18,6 +18,7 @@ function composerHtml(t) {
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>
+    <div class="cmp-sr" id="cmp-shell-live" role="status" aria-live="polite"></div>
     <div class="cmp-shell" id="cmp-shell" hidden>${use('terminal')}<span class="cmp-shell-label">${esc(t('cmp.shell'))}</span><span class="cmp-shell-note" id="cmp-shell-note"></span></div>
     <div class="cmp-alist" id="cmp-alist" hidden>
       <button type="button" class="cmp-alist-head" id="cmp-alist-head" aria-label="${esc(t('cmp.alist.collapse'))}" aria-expanded="true" aria-controls="cmp-alist-rows">${use('chevron-down')}<span class="cmp-alist-title">${esc(t('cmp.alist.toggle'))}</span><span class="cmp-alist-count" id="cmp-alist-count"></span></button>

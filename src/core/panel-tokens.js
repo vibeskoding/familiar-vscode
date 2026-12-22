@@ -13,6 +13,8 @@ const SIZES = Object.freeze({
   'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
   'divider-width': '1px',
   'focus-width': '1px',
+  // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
+  'target-min': '24px',
   // Dimmed by 40 % (LC-023, ours): opacity 0.6.
   'disabled-opacity': '0.6',
   // Transcript column (LC-002, LC-004): capped near 775, the area minus about 25 on each side below the cap.
@@ -321,18 +323,18 @@ const FIXED = Object.freeze({
     'hl-variable': '#9CDCFE',
     'hl-property': '#9CDCFE',
     'hl-meta': '#4EC9B0',
-    'hl-comment': '#6A9955',
+    'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
   }),
   // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
     'hl-keyword': '#0000FF',
     'hl-string': '#A31515',
-    'hl-number': '#098658',
+    'hl-number': '#087B51',
     'hl-function': '#795E26',
-    'hl-type': '#267F99',
+    'hl-type': '#23758D',
     'hl-variable': '#001080',
     'hl-property': '#001080',
-    'hl-meta': '#267F99',
+    'hl-meta': '#23758D',
     'hl-comment': '#008000',
   }),
 });

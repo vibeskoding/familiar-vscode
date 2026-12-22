@@ -107,7 +107,11 @@
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
   // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
-  el.bookmark.addEventListener('click', () => togglePane(el.pane.hidden));
+  // A keyboard user (a click with no pointer: detail 0) lands in the pane, which is after the whole transcript in the tab order; Escape comes back here.
+  el.bookmark.addEventListener('click', (event) => {
+    togglePane(el.pane.hidden);
+    if (!el.pane.hidden && event.detail === 0) el.pane.focus();
+  });
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');
   });

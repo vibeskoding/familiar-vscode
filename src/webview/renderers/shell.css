@@ -53,16 +53,16 @@ figure.rnd {
   display: none;
 }
 
-/* The drawing keeps its own size and is centred; a wider one shrinks to the box (never stretched). */
+/* The drawing keeps its own size and starts at the left, with the text; a wider one shrinks to the box (never stretched). */
 .rnd-box {
-  text-align: center;
+  text-align: start;
 }
 
 .rnd-box img {
   display: block;
-  max-width: 100%;
+  max-width: calc(100% - 2 * var(--familiar-dg-side-pad));
   height: auto;
-  margin-inline: auto;
+  margin-inline: var(--familiar-dg-side-pad);
 }
 
 figure.rnd[data-view="source"] .rnd-box,

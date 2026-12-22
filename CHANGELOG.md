@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: tables, diagrams, data tables and display math start at the left edge with the text instead of being centred, and a table's copy button stands beside it without adding height.
 - Chat panel `/` menu: a command whose screen only the terminal shows (Rewind, MCP, Plugins, Hooks, Memory, Permissions, Sandbox, Usage, Status) now opens the terminal and says why. It used to report "could not be sent" and leave the screen open where nobody saw it. Behind a running turn the command is said to be queued, and the terminal opens when the turn ends.
 - Chat panel `/` menu: it no longer stays empty when opened before its rows arrived, "Mention file from this project" shows its file list again, "Slash commands" lists every command (no cap) without touching the draft, and a typed `/filter` no longer stays in the box after a row runs.
 - Typed `/model`, `/effort`, `/focus`, `/export` and `/tasks` open the panel's own control instead of a terminal screen.
@@ -51,8 +52,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A PDF or other file attached to a sent message shows as a chip with its name, not as an `@path` line: a click opens it, and a file that is gone says so.
 - Old pasted and dropped files are deleted only when no session's transcript can show them; the clean-up at start no longer depends on the session list having loaded.
 - Chat panel: short words such as `src/app` or `Q-D1` no longer carry wide gaps around them.
-- Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all are centred, with centred headers and columns aligned by their content.
-- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It is centred in the message with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button has its own strip above the table and no longer covers a header.
+- Chat panel: CSV and TSV tables of up to 200 rows wrap to the box instead of scrolling sideways; all have centred headers and columns aligned by their content.
+- Chat panel: a table wraps its long code, paths and addresses instead of scrolling sideways, and only scrolls when its columns cannot fit at all. It starts at the left with centred headers; numbers and amounts are right aligned, short values such as status, ids and dates are centred, and text stays left, unless the Markdown sets an alignment. The copy button no longer covers a header.
 - Chat panel: Quote focuses the message box with the cursor on the line right below the quote, with no blank line between them.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned), with the text after them outside; copying still gives the `>`.
 - Chat panel: lines that start with `>` in your own messages are drawn as quote blocks (sent, waiting and pinned: accent bar, soft tint, three lines then "Show more"), with the text after them outside; copying still gives the `>`.

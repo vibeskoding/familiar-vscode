@@ -1,8 +1,11 @@
 'use strict';
 // The approval cards of the Familiar chat panel (epic E5; contract CRD, FC-CRD-01, 07, 09): a session the panel started runs the approval
-// hook, which leaves a request file in the session's spool folder and waits for a decision file. The test plays the hook: it writes the
-// request the hook would write (the raw stdin of a PermissionRequest hook) into the spool folder the extension made, and reads the decision
-// file the extension writes back. Nothing real runs: no `claude`, no hook program.
+// hook, which leaves a request file in the shared spool folder and waits for a decision file. The test plays the hook: it writes the
+// request the hook would write (the raw stdin of a PermissionRequest hook) into the spool folder the session's settings name, and reads the
+// decision file the extension writes back. Since feat/e5b-keys (4a45dbc) the folder is ONE shared folder (`<storage>/hook/spool/shared`) and a
+// decision file is `signature, line break, decision JSON`, signed by the host over the request id, the SHA-256 of the request bytes and the
+// decision: the test checks that signature with the public key the hook is given (src/core/spool-auth.js), so a decision that is not
+// signed for these exact bytes fails here. Nothing real runs: no `claude`, no hook program.
 // Skipped with its reason until epic E5 is in the build (lib/features.js). The spool layout is the one of that epic's `hook-protocol.js`
 // (lease, req/<id>.json, dec/<id>); the card texts are its `card-copy.js` (contract copy catalogue 0.3). Both are the place to fix when the
 // epic names something differently.
@@ -16,22 +19,25 @@ const { PanelPage, panelTabs, cwdOf } = require('../lib/panel');
 const { LOGIN } = require('../lib/panel-fixture');
 const { needs } = require('../lib/features');
 const { waitFor } = require('../lib/wait');
+const spoolAuth = require('../../../src/core/spool-auth');
 
 const PICK_FOLDER = 'Choose the folder for the new session';
 const HOOK_PID = 4242;
 const NS_PER_MS = 1000000n;
 
 /**
- * The spool folder of the session the panel just started: the job was started with `--settings <storage>/hook/settings/<key>.json`, whose
- * environment names `<storage>/hook/spool/<key>` (hook-settings.js). A run holds one folder per session started, so the call of THIS test says which.
+ * The spool folder and the public key of the session the panel just started: the job was started with `--settings <file>`, whose
+ * PermissionRequest hook is `/usr/bin/env ELECTRON_RUN_AS_NODE=1 <editor> <hook file> PermissionRequest <spool folder> <public key> <wait>`
+ * (hook-settings.js buildHooks). Resolves `{ dir, publicKey }` once the folder has its `req` and `dec` folders.
  */
-function spoolOfLastStart() {
+function hookOfLastStart() {
   const start = session.actionCallsSinceReset().filter((c) => c.args[0] === '--bg').pop();
   const at = start ? start.args.indexOf('--settings') : -1;
-  if (at < 0) return undefined;
-  const settings = start.args[at + 1];
-  const dir = path.join(path.dirname(path.dirname(settings)), 'spool', path.basename(settings, '.json'));
-  return ['req', 'dec'].every((n) => fs.existsSync(path.join(dir, n))) ? dir : undefined;
+  if (at < 0 || !fs.existsSync(start.args[at + 1])) return undefined;
+  const { args } = JSON.parse(fs.readFileSync(start.args[at + 1], 'utf8')).hooks.PermissionRequest[0].hooks[0];
+  const from = args.indexOf('PermissionRequest') + 1;
+  const [dir, publicKey] = [args[from], args[from + 1]];
+  return ['req', 'dec'].every((n) => fs.existsSync(path.join(dir, n))) ? { dir, publicKey } : undefined;
 }
 
 const newestSession = () => JSON.parse(fs.readFileSync(session.fixture.stateFile, 'utf8')).sessions.filter((r) => r.state === 'blocked').pop();
@@ -41,6 +47,7 @@ const cardText = (page) => page.inner((d) => d.getElementById('crd').innerText);
 describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'), () => {
   let page;
   let spool;
+  let publicKey;
   let file;
   let requestId;
   before(() => session.open());
@@ -58,7 +65,7 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
     await vscode.window.tabGroups.close(panelTabs().find((t) => t.label === LOGIN.name).tab);
     await waitFor('only the new tab to remain', () => panelTabs().length === 1);
     page = await PanelPage.connect('');
-    spool = await waitFor('the approval spool folder of the new session', spoolOfLastStart);
+    ({ dir: spool, publicKey } = await waitFor('the approval spool folder of the new session', hookOfLastStart));
     requestId = `${BigInt(Date.now()) * NS_PER_MS}-${HOOK_PID}`;
   });
   afterEach(async (t) => {
@@ -88,9 +95,14 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
     fs.unlinkSync(path.join(spool, 'dec', requestId));
     fs.unlinkSync(path.join(spool, 'req', `${requestId}.json`));
   };
+  /** The decision JSON the host wrote for the current request, after its signature was checked (a missing or wrong signature throws). */
   const decision = () => {
     const decFile = path.join(spool, 'dec', requestId);
-    return fs.existsSync(decFile) ? fs.readFileSync(decFile, 'utf8') : undefined;
+    if (!fs.existsSync(decFile)) return undefined;
+    const { signature, text } = spoolAuth.decodeDecisionFile(fs.readFileSync(decFile, 'utf8')) || {};
+    const digest = spoolAuth.digestOf(fs.readFileSync(path.join(spool, 'req', `${requestId}.json`)));
+    assert.equal(spoolAuth.verify(publicKey, requestId, digest, text, signature), true, 'the decision is signed for this request id and these request bytes');
+    return text;
   };
   /** Presses the choice with `data-key` `key` (once, session, no, tell): each choice is a numbered button (card-html.js). */
   const optionButton = (key) => page.inner((d, w, wanted) => {

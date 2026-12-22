@@ -14,12 +14,14 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 
 2026-12-22: fourth pass: the contract edits of fa13869 (Q-27, OD-17, LC-345, OD-7 and LC-230 notes) were committed without new checksums; all seven listed files were re-hashed with `sha256sum` in the commit "Contract 0.5: code font decision Q-27, OD-17, S24 review record" (the commit after 807fb91), written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
 
+2026-12-22: fifth pass: all seven listed files re-hashed with `sha256sum` in the commit "Contract 0.5: dock height ceiling (LC-311, FC-LAY-06, OD-18)" (the commit after c123c07; a commit cannot name its own id), written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
+
 | File | Content at 0.5 | Rows | SHA-256 |
 |---|---|---|---|
 | surface-inventory.md | Unchanged at the first 0.5 pass (no new inventory row; P2-368 notes "none, no inventory row yet"); edited in the second component pass | 207 | 122218d8177ef6005c9cfc20e029e66157638f38c157be7c2cdb5d5eed6f5e98 |
-| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | 45d91a3b584ae192810545cefac832b6a00ed33ff5df50eeb831aa6e7a612a1c |
-| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 55319e34eaccbcc88c6c8c44b53e8c7125b26dee3b4e9cd0e01d1c3551b08e99 |
-| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 7c29d29c11205a6c24a027d6b718dbe3e988aedc1ecfa2b160c5696a7164273a |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | 46e804e5ac8eda32013774bd2c26061dd44a3352c49a3d80252312bfab312c41 |
+| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 85fc220b5c2adb3c29a5ce648c3a97d78e7cf5049d2c88d0f711716aa3fa68f5 |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 3ddb4b87caea2f32ec256ca78f7b758416371164f5640d2ddbf78549bdf3032c |
 | copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 3fb3e0278573f28178fd90a469bc186ae3e57ba4f5826178c070304c14d15c53 |
 | icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | a74671232719238868911e88c0978c9d4ca071d58c655e717351ce9697af3b98 |
 | copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
@@ -40,6 +42,7 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 | Second component pass | LC-260 to LC-291, FC-CGP-01 to 06, P2-383 to 396, DV-C2, DV-C3, DV-A9, Q-21 to Q-24; limits withdrawn (FC-CMP-15, FC-SQ-03, 04, FC-AGT-01, FC-TRN-24, 37, 26) |
 | Third pass | Sections 18 (floating bars, OD-15, DV-L1), 19 (Agents modal, S28 to S38), 20 (typography), decisions OD-12 to OD-16, DV-C3, DV-L1, Q-23 to Q-27, gate record for the S24 exposure |
 | Fourth pass | Q-27 resolved, OD-17 (fixed font stacks supersede the OD-7 calibration), S24 review result |
+| Fifth pass | Dock height ceiling LC-311, FC-LAY-06, OD-18 |
 
 ### Gate record: S24 exposure (2026-12-22)
 

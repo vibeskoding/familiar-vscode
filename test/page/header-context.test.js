@@ -1,6 +1,6 @@
 'use strict';
 // The context window as text in the header, before the pill, and the background-tasks chip before the agents chip in the footer (owner,
-// 2026-12-22), in a real browser at 320, 360, 400 and 600 px. The header text: figures and tones, accessible name in words, hidden when unknown, dropped
+// 2026-12-22), in a real browser at 320, 360, 400 and 600 px. The header text: figures, accessible name in words, hidden when unknown, dropped
 // below 480 px with nothing overflowing and the buttons on their places. The tasks chip: hidden at zero, singular and plural, before the agents chip,
 // clickable with the word `tasks`, counts only and then the menu when the footer is narrow. Skipped, with the reason, when no Chrome or Chromium is found.
 const test = require('node:test');
@@ -47,7 +47,7 @@ async function open(width, session = {}, { diff = DIFF, title = 'Fix parser cras
 const rect = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) return null; const r = n.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, cx: r.left + r.width / 2, hidden: n.hidden || getComputedStyle(n).display === 'none' }; })()`);
 const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual} is not within ${tolerance} of ${expected}`);
 
-test('header context at 600 px: the text, 12 px with tabular figures and the warning tone at 86 %, after the folder, before the pill, named in words', { skip }, async () => {
+test('header context at 600 px: the text, 12 px with tabular figures, muted at 86 %, after the folder, before the pill, named in words', { skip }, async () => {
   const { page } = await open(600, USAGE);
   try {
     const ctx = await rect(page, '#hdr-ctx');
@@ -57,9 +57,9 @@ test('header context at 600 px: the text, 12 px with tabular figures and the war
     assert.ok(title.right <= ctx.left + 0.5 && ctx.right <= pill.left + 0.5, 'order: folder, context, pill');
     near(pill.left - ctx.right, 8, 0.6, 'context to the pill (its 6 and the pill\'s 2)');
     const s = await page.evaluate(`(() => { const n = document.getElementById('hdr-ctx'); const c = getComputedStyle(n); return { text: n.textContent, size: c.fontSize, colour: c.color, digits: c.fontVariantNumeric, tone: n.dataset.tone, label: n.getAttribute('aria-label'), tip: n.title, role: n.getAttribute('role') }; })()`);
-    assert.deepEqual([s.text, s.size, s.digits, s.role, s.tone], ['861k/1M 86%', '12px', 'tabular-nums', null, 'warning']);
-    assert.notEqual(s.colour, 'rgb(152, 152, 153)', '86 % is past 80: the warning tone');
-    assert.equal(s.label, 'Context: 861 thousand of 1 million tokens used, 86 percent');
+    assert.deepEqual([s.text, s.size, s.digits, s.role], ['861k/1M 86%', '12px', 'tabular-nums', null]);
+    assert.equal(s.colour, 'rgb(152, 152, 153)', '86 % stays muted: the warning is in words');
+    assert.equal(s.label, 'Context: 861 thousand of 1 million tokens used, 86 percent. The context is filling up');
     assert.equal(s.tip, s.label);
     // A button: it opens the context popover (with Compact now) at any usage, below the ring's threshold too.
     assert.equal(await page.evaluate("document.getElementById('hdr-ctx').tagName"), 'BUTTON');
@@ -72,27 +72,18 @@ test('header context at 600 px: the text, 12 px with tabular figures and the war
   }
 });
 
-test('header context: the warning tone from 80 %, the danger tone from 95 %, and 79 or 94 stay muted; unknown figures hide it', { skip }, async () => {
+test('header context: muted at every level, the warning from 80 % and 95 % is words in its name; unknown figures hide it', { skip }, async () => {
   const { page } = await open(600, USAGE);
   try {
-    const colourAt = async (used) => {
+    const at = async (used) => {
       await page.post({ type: 'composer.session', ...composerSession({ tokens: { used, limit: 100 }, ctx: `${used}/100 ${used}%`, ctxWords: 'w' }) });
       await page.frames();
-      return page.evaluate("(() => { const n = document.getElementById('hdr-ctx'); return [n.dataset.tone, getComputedStyle(n).color, n.hidden]; })()");
+      return page.evaluate("(() => { const n = document.getElementById('hdr-ctx'); return [getComputedStyle(n).color, n.title]; })()");
     };
     const muted = 'rgb(152, 152, 153)';
-    const at40 = await colourAt(40);
-    assert.deepEqual([at40[0], at40[1]], ['neutral', muted]);
-    const at79 = await colourAt(79);
-    assert.deepEqual([at79[0], at79[1]], ['neutral', muted]);
-    const at80 = await colourAt(80);
-    assert.equal(at80[0], 'warning');
-    assert.notEqual(at80[1], muted);
-    const at94 = await colourAt(94);
-    assert.equal(at94[0], 'warning');
-    const at95 = await colourAt(95);
-    assert.equal(at95[0], 'danger');
-    assert.notEqual(at95[1], at80[1]);
+    for (const [used, words] of [[40, 'w'], [79, 'w'], [80, 'w. The context is filling up'], [94, 'w. The context is filling up'], [95, 'w. The context is almost full']]) {
+      assert.deepEqual(await at(used), [muted, words], `${used} %`);
+    }
     await page.post({ type: 'composer.session', ...composerSession({ tokens: null, ctx: null, ctxWords: null }) });
     await page.frames();
     assert.equal((await rect(page, '#hdr-ctx')).hidden, true, 'unknown figures: nothing shown');

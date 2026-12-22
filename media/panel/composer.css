@@ -455,34 +455,21 @@
   padding: 0;
 }
 
-/* Context pie: a purple ring around a translucent wedge, clockwise from 12 o'clock, that is the share of the context in use. The wedge is a circle of
-   half the inner radius whose stroke is as wide as that radius (r 3.5, width 7, under the ring's inner edge), measured in percent (pathLength 100). */
-.cmp-ring-svg {
-  transform: rotate(-90deg);
-}
-
+/* Context pie: the outer arc and a translucent wedge, both clockwise from 12 o'clock to the share of the context in use, over a very faint track.
+   Purple at every level. The paths come from composer-logic.js piePaths. */
 .cmp-ring-track,
-.cmp-ring-fill {
+.cmp-ring-arc {
   stroke: var(--familiar-cmp-pie);
-}
-
-.cmp-ring-track {
   stroke-width: 2;
 }
 
+.cmp-ring-track {
+  stroke-opacity: 0.2;
+}
+
 .cmp-ring-fill {
-  stroke-width: 7;
-  stroke-opacity: 0.4;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-}
-
-.cmp-ring[data-tone="warning"] :is(.cmp-ring-track, .cmp-ring-fill) {
-  stroke: var(--familiar-cmp-warning);
-}
-
-.cmp-ring[data-tone="danger"] :is(.cmp-ring-track, .cmp-ring-fill) {
-  stroke: var(--familiar-cmp-error);
+  fill: var(--familiar-cmp-pie);
+  fill-opacity: 0.4;
 }
 
 /* Send, queue and stop: 26 square, radius 6 (LC-081 to LC-083). */
@@ -1010,15 +997,7 @@
 
 .cmp-bar-fill {
   height: 100%;
-  background: var(--familiar-muted);
-}
-
-.cmp-bar[data-tone="warning"] .cmp-bar-fill {
-  background: var(--familiar-cmp-warning);
-}
-
-.cmp-bar[data-tone="danger"] .cmp-bar-fill {
-  background: var(--familiar-cmp-error);
+  background: var(--familiar-cmp-pie);
 }
 
 .cmp-pop-button {

@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Chat panel: the reply being written appears line by line while the session works, and is replaced by the finished message when it lands. Familiar reads the session's screen with one more `claude attach` while the panel is visible; it types nothing and leaves the size of your terminals alone. Linux and macOS; setting `familiar.streaming.enabled` (on by default).
 
 ### Changed
-- Chat panel: the context ring is now a pie, a purple ring with a translucent wedge for the share of the context in use (orange from 80 %, red from 95 %, as before).
+- Chat panel: the context ring is now a pie, a purple arc and a translucent wedge for the share of the context in use, over a faint ring. It stays purple at every level, as do the popover bar and the header figure; from 80 % and 95 % the tooltip and the popover say in words that the context is filling up.
 - The context ring shows at every level of use: `familiar.contextRing.threshold` now defaults to `0` (was `50`). A value you set yourself is kept.
 
 ### Security

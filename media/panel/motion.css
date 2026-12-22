@@ -312,12 +312,8 @@
 }
 
 @keyframes mo-ring-turn {
-  from {
-    transform: rotate(-90deg);
-  }
-
   to {
-    transform: rotate(270deg);
+    transform: rotate(360deg);
   }
 }
 

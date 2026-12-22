@@ -52,10 +52,7 @@ test('border: danger in bypass and accent in auto only while the box has focus, 
 });
 
 test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unknown figures give no percent', () => {
-  assert.equal(logic.ringTone(79), 'neutral');
-  assert.equal(logic.ringTone(80), 'warning');
-  assert.equal(logic.ringTone(94), 'warning');
-  assert.equal(logic.ringTone(95), 'danger');
+  assert.deepEqual([79, 80, 94, 95, 100].map(logic.contextNote), ['', 'cmp.ctx.filling', 'cmp.ctx.filling', 'cmp.ctx.almostFull', 'cmp.ctx.almostFull']);
   assert.equal(logic.percentUsed(50, 200), 25);
   assert.equal(logic.percentUsed(199999, 200000), 99);
   assert.equal(logic.percentUsed(300000, 200000), 100);
@@ -64,8 +61,6 @@ test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unkno
   assert.equal(logic.ringVisible(1), true);
   assert.equal(logic.ringVisible(29, 30), false);
   assert.equal(logic.ringVisible(30, 30), true);
-  // The drawn wedge: exact at 0 and 100, never so close to either that it reads as them.
-  assert.deepEqual([0, 1, 3, 4, 5, 50, 95, 96, 97, 99, 100].map(logic.pieShare), [0, 4, 4, 4, 5, 50, 95, 96, 96, 96, 100]);
   assert.equal(logic.ringVisible(undefined), false);
   assert.equal(logic.ringVisible(30, 25), true);
 });
@@ -193,4 +188,19 @@ test('picture tokens are atomic for the delete keys: a key that reaches into a t
   assert.deepEqual(logic.growOverTokens(text, 14, 19), { start: 14, end: 19, touched: false }, 'a selection that only meets the edge of a token');
   assert.deepEqual(logic.growOverTokens(text, 10, 22), { start: 4, end: 30, touched: true }, 'from inside one token to inside another');
   assert.deepEqual(logic.tokenSpans('[Image #1] [Image #22]').map((s) => [s.start, s.end, s.n]), [[0, 10, 1], [11, 22, 22]]);
+});
+
+test('the context pie ends at the exact share: nothing at 0, a gap at 97 and 99, a closed circle only at 100', () => {
+  assert.deepEqual(logic.piePaths(0), { arc: '', wedge: '' });
+  assert.equal(logic.piePaths(25).arc, 'M8.5 1A7.5 7.5 0 0 1 16 8.5');
+  assert.equal(logic.piePaths(25).wedge, 'M8.5 8.5L8.5 1.5A7 7 0 0 1 15.5 8.5Z');
+  assert.equal(logic.piePaths(50).arc, 'M8.5 1A7.5 7.5 0 0 1 8.5 16');
+  assert.equal(logic.piePaths(100).arc, 'M8.5 1A7.5 7.5 0 0 1 8.5 16A7.5 7.5 0 0 1 8.5 1');
+  assert.equal(logic.piePaths(100).wedge, 'M8.5 1.5A7 7 0 0 1 8.5 15.5A7 7 0 0 1 8.5 1.5Z');
+  for (const percent of [1, 87, 97, 99]) {
+    const end = logic.piePaths(percent).arc.split(' ').slice(-2).map(Number);
+    const turned = ((Math.atan2(end[0] - 8.5, 8.5 - end[1]) / (2 * Math.PI)) * 100 + 100) % 100;
+    assert.ok(Math.abs(turned - percent) < 0.05, `${percent} % ends at ${turned}`);
+    assert.equal(logic.piePaths(percent).arc.includes(` 0 ${percent > 50 ? 1 : 0} 1 `), true, `${percent} % large-arc flag`);
+  }
 });

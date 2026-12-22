@@ -42,6 +42,7 @@ function composerHtml(t) {
     ${button({ id: 'cmp-branch', icon: 'git-branch', label: t('cmp.git.aria'), cls: 'cmp-stat cmp-branch', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-branch-text"></span>' })}
     ${button({ id: 'cmp-pr', icon: 'git-pull-request', label: t('cmp.pr.aria'), cls: 'cmp-stat cmp-pr', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-pr-text"></span>' })}
     ${button({ id: 'cmp-tasks', icon: '', label: t('cmp.tasks.aria'), cls: 'cmp-stat cmp-tasks', extra: ' hidden', text: '<span class="cmp-stat-text" id="cmp-tasks-text"></span>' })}
+    ${button({ id: 'cmp-digest', icon: '', label: t('digest.menu'), cls: 'cmp-stat cmp-digest', extra: ' hidden aria-haspopup="dialog"', text: `<span class="dgs-dot" aria-hidden="true"></span>${use('checklist')}<span class="cmp-stat-text"></span><span class="dgs-count" aria-hidden="true"></span>` })}
     <span class="cmp-spacer"></span>
     <span class="cmp-ctxtext" id="cmp-ctxtext" hidden></span>
   </div>

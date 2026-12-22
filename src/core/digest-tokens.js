@@ -17,15 +17,12 @@ const SIZES = Object.freeze({
   'dgs-id-size': '12px',
   'dgs-row-pad-y': '8px',
   'dgs-row-gap': '4px',
-  'dgs-section-height': '26px',
   'dgs-new-height': '28px',
   'dgs-line-clamp': '6',
-  'dgs-fade-ms': '120ms',
-  'dgs-collapse-ms': '80ms',
 });
 
 const COLOURS = Object.freeze({
-  'dgs-dot': 'var(--vscode-editorWarning-foreground)',
+  'dgs-dot-colour': 'var(--vscode-editorWarning-foreground)',
   'dgs-primary-bg': 'var(--vscode-button-background)',
   'dgs-primary-fg': 'var(--vscode-button-foreground)',
   'dgs-primary-hover': 'var(--vscode-button-hoverBackground)',

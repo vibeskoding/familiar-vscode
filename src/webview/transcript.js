@@ -10,6 +10,7 @@ const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
 const { mountAgents } = require('./agents');
+const { mountDigest } = require('./digest');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
@@ -717,4 +718,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({ panel, t });
+  // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
+  mountDigest({ panel, t });
 }());

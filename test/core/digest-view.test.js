@@ -42,6 +42,35 @@ test('absolute time carries the UTC offset', () => {
   assert.match(view.absoluteTime(Date.UTC(2026, 11, 22, 12, 0, 0), 'en'), /GMT|UTC/);
 });
 
+test('hidden characters become chips: bidi, zero width, controls, tag characters; tab, newline, emoji and RTL letters stay text', () => {
+  assert.deepEqual(view.splitHidden('plain'), [{ text: 'plain' }]);
+  assert.deepEqual(view.splitHidden(''), []);
+  assert.deepEqual(view.splitHidden('a\u202Eb'), [{ text: 'a' }, { hex: '202E' }, { text: 'b' }]);
+  assert.deepEqual(view.splitHidden('\u200Bx\u0007'), [{ hex: '200B' }, { text: 'x' }, { hex: '0007' }]);
+  assert.deepEqual(view.splitHidden('t\u{E0041}'), [{ text: 't' }, { hex: 'E0041' }]);
+  assert.deepEqual(view.splitHidden('a\tb\nc'), [{ text: 'a\tb\nc' }]);
+  assert.deepEqual(view.splitHidden('שלום 👍'), [{ text: 'שלום 👍' }]);
+  assert.deepEqual(view.splitHidden('\u061C\u2066\u2069\uFEFF\u007F\u0085').map((p) => p.hex), ['061C', '2066', '2069', 'FEFF', '007F', '0085']);
+  assert.deepEqual(view.splitHidden(undefined), []);
+});
+
+test('long text: more than 6 lines or more than 300 characters; boundaries', () => {
+  assert.equal(view.isLong(''), false);
+  assert.equal(view.isLong('a\n'.repeat(5) + 'a'), false, '6 lines');
+  assert.equal(view.isLong('a\n'.repeat(6) + 'a'), true, '7 lines');
+  assert.equal(view.isLong('a'.repeat(300)), false);
+  assert.equal(view.isLong('a'.repeat(301)), true);
+  assert.equal(view.isLong(undefined), false);
+});
+
+test('draft option: the recommended safe one, else the first safe one, else none', () => {
+  const o = (label, rec, safe = true) => ({ label, rec, safe });
+  assert.equal(view.draftOption({ options: [o('a', false), o('b', true)] }), 1);
+  assert.equal(view.draftOption({ options: [o('a', false, false), o('b', false), o('c', true, false)] }), 1);
+  assert.equal(view.draftOption({ options: [o('a', true, false)] }), undefined);
+  assert.equal(view.draftOption({}), undefined);
+});
+
 test('sections keep the host order and leave out an unknown section', () => {
   const rows = [row('q:a'), row('d:1', { kind: 'decision', section: 'decided' }), row('q:b', { section: 'earlier' }), row('q:c', { section: 'nope' }), row('q:d')];
   const out = view.bySection(rows);

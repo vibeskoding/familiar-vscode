@@ -48,6 +48,47 @@ function absoluteTime(at, locale) {
   return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'longOffset' }).format(at);
 }
 
+// C0 and C1 controls except tab and line feed, DEL, bidi controls (200E, 200F, 061C, 202A to 202E, 2066 to 2069), zero-width characters (200B to
+// 200D, 2060, FEFF) and the Unicode tag characters (spec 9.2).
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+
+/**
+ * `text` as parts for `textContent` and chips: `{ text }` for plain runs and `{ hex }` (for example `202E`) for each hidden character, so the
+ * page can show a chip where the character is and never render it. O(length).
+ */
+function splitHidden(text) {
+  const parts = [];
+  let last = 0;
+  const source = String(text === undefined || text === null ? '' : text);
+  for (const match of source.matchAll(HIDDEN)) {
+    if (match.index > last) parts.push({ text: source.slice(last, match.index) });
+    parts.push({ hex: match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0') });
+    last = match.index + match[0].length;
+  }
+  if (last < source.length) parts.push({ text: source.slice(last) });
+  return parts;
+}
+
+/** Lines a text may take before "Show more" (spec 5.1), and the length that is long even on one wrapped line at the narrowest width. */
+const CLAMP_LINES = 6;
+const CLAMP_CHARS = 300;
+
+/** True when `text` may need "Show more": more than 6 lines, or long enough to wrap past 6 at 320 px. No layout is read. O(length). */
+function isLong(text) {
+  const source = String(text === undefined || text === null ? '' : text);
+  if (source.length > CLAMP_CHARS) return true;
+  let lines = 1;
+  for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1)) lines += 1;
+  return lines > CLAMP_LINES;
+}
+
+/** The option to put in the composer when the buttons are off: the recommended safe one, else the first safe one, else undefined. O(options). */
+function draftOption(row) {
+  const options = row.options || [];
+  const rec = options.findIndex((o) => o.rec && o.safe);
+  return rec !== -1 ? rec : options.findIndex((o) => o.safe) === -1 ? undefined : options.findIndex((o) => o.safe);
+}
+
 /** `rows` split by section, each in the host's order (newest first); a row of an unknown section is left out. O(n). */
 function bySection(rows) {
   const out = { waiting: [], decided: [], earlier: [] };
@@ -151,5 +192,5 @@ const differs = (mine, row) => COMPARED.some((field) => !same(mine[field], row[f
 
 module.exports = {
   SECTIONS, SECTION_PAGE, OPTION_PAGE, SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS, NOW_BELOW_MS,
-  chipState, shouldAnnounce, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
+  chipState, shouldAnnounce, splitHidden, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
 };

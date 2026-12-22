@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { waitingPlan } = require('../../src/core/waiting-plan');
+const { MAX_LINE_BYTES } = require('../../src/core/util');
 const { tempDir, cleanup } = require('./helpers');
 
 test.after(cleanup);
@@ -24,4 +25,22 @@ test('the newest slug of the records names the plan file; anything that is not a
     fs.symlinkSync(path.join(configDir, 'secret.md'), path.join(configDir, 'plans', 'linked.md'));
     assert.equal(await waitingPlan([{ slug: 'linked' }], configDir), undefined);
   }
+});
+
+test('a plan file that grows after it was opened is never read past the bound', async () => {
+  let read = 0;
+  const handle = {
+    stat: async () => ({ isFile: () => true, size: 1024 }),
+    // More comes than the size said: 2 MiB.
+    read: async (buffer, offset, length) => {
+      const n = Math.min(length, 2 * MAX_LINE_BYTES - read);
+      buffer.fill('a', offset, offset + n);
+      read += n;
+      return { bytesRead: n };
+    },
+    readFile: async () => 'a'.repeat(2 * MAX_LINE_BYTES),
+    close: async () => undefined,
+  };
+  assert.equal(await waitingPlan([{ slug: 'grows' }], '/cfg', { promises: { open: async () => handle } }), undefined);
+  assert.ok(read <= MAX_LINE_BYTES + 1, `${read} bytes read`);
 });

@@ -9,18 +9,32 @@ const { openRegular, MAX_LINE_BYTES } = require('./util');
 
 /** A slug is words joined by hyphens: nothing that can leave the plans folder. */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CHUNK_BYTES = 65536;
 
-/** The text of the plan file of the session whose transcript tail is `records`, or undefined (no slug, no file, empty, not a regular file). */
-async function waitingPlan(records, configDir) {
+/** The whole text of `handle`, or undefined past `max` bytes: never more than `max` + 1 are read, however the file grows meanwhile. O(bytes). */
+async function textWithin(handle, max) {
+  const chunks = [];
+  let total = 0;
+  while (total <= max) {
+    const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, max + 1 - total));
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, total);
+    if (!bytesRead) return Buffer.concat(chunks).toString('utf8');
+    chunks.push(chunk.subarray(0, bytesRead));
+    total += bytesRead;
+  }
+  return undefined;
+}
+
+/** The text of the plan file of the session whose transcript tail is `records`, or undefined (no slug, no file, empty, not a regular file). `fsApi` as in `openRegular`. */
+async function waitingPlan(records, configDir, fsApi) {
   const found = (Array.isArray(records) ? records : []).findLast((r) => r && typeof r.slug === 'string' && SLUG.test(r.slug));
   if (!found) return undefined;
   let handle;
   try {
-    handle = await openRegular(path.join(configDir, 'plans', `${found.slug}.md`));
+    handle = await openRegular(path.join(configDir, 'plans', `${found.slug}.md`), fsApi);
     // A memory bound, the same as for one transcript line.
-    if ((await handle.stat()).size > MAX_LINE_BYTES) return undefined;
-    const text = await handle.readFile('utf8');
-    return text.trim() ? text : undefined;
+    const text = await textWithin(handle, MAX_LINE_BYTES);
+    return text && text.trim() ? text : undefined;
   } catch {
     return undefined;
   } finally {

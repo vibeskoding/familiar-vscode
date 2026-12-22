@@ -27,6 +27,25 @@
   color: var(--familiar-cmp-error);
 }
 
+/* The waiting strip (LC-245, FC-SND-10): one muted line, a 12 glyph 6 before the text, never the danger colour. */
+.cmp-notice[data-tone="wait"] {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  color: var(--familiar-muted);
+}
+
+.cmp-notice[data-tone="wait"] .icon {
+  flex: none;
+  width: var(--familiar-cmp-small-size);
+  height: var(--familiar-cmp-small-size);
+}
+
+.cmp-notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The box: input fill and border, radius 8; the border follows the mode while the box has focus (FC-CMP-10, LC-217). */
 .cmp-box {
   position: relative;

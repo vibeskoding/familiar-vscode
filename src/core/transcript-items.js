@@ -289,7 +289,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   const first = docs[0] || {};
   if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
-  if (entry.kind === E.USER) return { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.USER) return interruptItem(base, first) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
@@ -349,6 +349,15 @@ function capped(key, text) {
 function userText(doc) {
   const { text, images } = contentText(isObject(doc.message) ? doc.message.content : undefined);
   return { ...capped('text', text), images };
+}
+
+/** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */
+const INTERRUPT_MARKER_RE = /^\[Request interrupted by user(?: for tool use)?\]$/;
+
+/** The muted "Interrupted" item for a stop marker (FC-CRD-08 family), or undefined for any other prompt. */
+function interruptItem(base, first) {
+  const { text, images } = userText(first.doc);
+  return INTERRUPT_MARKER_RE.test(str(text).trim()) && !images ? { ...base, k: 'interrupted', ts: first.time } : undefined;
 }
 
 function assistantText(doc) {

@@ -219,11 +219,16 @@
 
   // ---------- notices ----------
 
-  function notice(text, tone) {
+  /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
+  function notice(text, tone, action) {
     clearTimeout(noticeTimer);
     el.notice.hidden = !text;
-    el.notice.textContent = text;
     el.notice.dataset.tone = tone || 'info';
+    if (tone === 'wait' && text) {
+      const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
+      open.addEventListener('click', () => post('composer.terminal'));
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else el.notice.textContent = text;
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
 
@@ -675,7 +680,7 @@
     'composer.mentions': (msg) => {
       if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
     },
-    'composer.notice': (msg) => notice(String(msg.text || ''), msg.tone),
+    'composer.notice': (msg) => notice(String(msg.text || ''), msg.tone, msg.action),
     'composer.focus': () => el.text.focus(),
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);

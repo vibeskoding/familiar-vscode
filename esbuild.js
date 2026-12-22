@@ -1,7 +1,7 @@
 'use strict';
 // Bundles src/vscode/extension.js and src/core into dist/extension.js (CommonJS, Node), `vscode` external, and the chat panel's page
 // into dist/webview/: transcript.js (the page script with marked and highlight.js core), lang/<name>.js (one highlight.js language
-// each, loaded on demand), mermaid.js (the prebuilt @mermaid-js/tiny, copied; loaded on the first diagram only) and LICENSES.txt.
+// each, loaded on demand), diagram-viewer.js (the page script of the separate diagram panel), mermaid.js (the prebuilt @mermaid-js/tiny, copied; loaded on the first diagram only) and LICENSES.txt.
 // Usage: node esbuild.js [--production] [--watch]
 const fs = require('fs');
 const path = require('path');
@@ -53,6 +53,9 @@ async function main() {
     },
     {
       entryPoints: ['src/webview/transcript.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'transcript.js'), ...common,
+    },
+    {
+      entryPoints: ['src/webview/diagram-viewer.js'], bundle: true, format: 'iife', platform: 'browser', target: WEBVIEW_TARGET, outfile: path.join(WEBVIEW_OUT, 'diagram-viewer.js'), ...common,
     },
     ...LANGUAGES.map(languageEntry),
   ];

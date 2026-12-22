@@ -390,7 +390,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return wrap;
   }
 
-  /** One part (stdout or stderr) of a shell command's output: folded like a tool output, dropped when empty. */
+  /** One part (stdout or stderr) of a shell command's output: closed by default under a chevron (FC-SHL-11), dropped when empty. */
   function shellPart(item, rowIndex, text, labelKey) {
     const key = `${item.i}:${rowIndex}`;
     const full = ui.full.has(key);
@@ -399,11 +399,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const lineTotal = body.replace(/\n$/, '').split('\n').length;
     const long = lineTotal > OUTPUT_LINES;
     const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
-    return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` },
-      h('div', { class: 'shell-label muted', text: t(labelKey) }),
+    const open = ui.openGroups.has(`s${key}`);
+    const label = t(labelKey);
+    const head = h('button', { type: 'button', class: 'shell-label muted', 'data-act': 'shell-part', 'data-row': String(rowIndex), 'aria-expanded': String(open), 'aria-label': label, title: label }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', { text: label }));
+    return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` }, head, ...(open ? [
       h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
       long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
-      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined);
+      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined,
+    ] : []));
   }
 
   /** A command the user ran with `!` (not a model tool call): the command after a `$` in a code box, then its output and errors. */

@@ -34,6 +34,8 @@ module.exports = {
   'composer-tokens': require('./composer-tokens'),
   continuation: require('./continuation'),
   diagnostics: require('./diagnostics'),
+  'diagram-tokens': require('./diagram-tokens'),
+  'diagram-viewer': require('./diagram-viewer'),
   diffrebuild: require('./diffrebuild'),
   diffsnip: require('./diffsnip'),
   diffstat: require('./diffstat'),

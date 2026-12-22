@@ -147,6 +147,8 @@ const INBOUND = Object.freeze({
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // A diagram to open in the separate panel: its drawing as the page's `data:` URL and its source; the host checks the URL again (diagram-viewer.js) and derives the tab title itself.
+  'diagram.open': { url: { string: MAX_CLIP_CHARS }, source: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
   // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----

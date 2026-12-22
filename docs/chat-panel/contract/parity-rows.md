@@ -1,0 +1,317 @@
+# Parity rows: reference chat panel (contract E0, document 4 of 7)
+
+Behaviour-only document, written without reference source code or our implementation code. Reference: Claude Code extension for Visual Studio Code 2.1.353 (OBS-PNL-010), seen 2026-12-19 to 2026-12-21 (screenshots) and 2026-12-22 (docs). Our product: Familiar for Visual Studio Code 2.0 chat panel, **not built yet**, so every row starts at Planned (version 0.2: no row is Unknown). Version 0.2 of 2026-12-22 adds S16 to S18, docs W-008 to W-010 and the owner decisions OD-1 to OD-6. Last audited: 2026-12-22 (delta audit of 0.2 on the full baseline).
+
+Fidelity classes (parity-matrix): F0 same outputs for the same inputs, verified by contract tests; F1 same job, same rules, our presentation may differ, verified by acceptance tests; F2 same task with the same look, position and size (owner floor: layout, position and size 1:1), verified by a side-by-side walk at 300, 400, 600 and 900 px plus acceptance tests. Gap priority is a separate axis (P1 to P4). **Version 0.3 (2026-12-22, checksum: recompute)** adds the class **ours**: no reference counterpart was observed, the behaviour is our own design adopted from the mobile app or from the owner, verified by acceptance tests, and kept outside the F0 to F2 floor; it adds rows P2-134 to P2-146 (S19, S20 and owner directive OD-7) and P2-301 to P2-331 (class ours). Column "Ref" cites inventory rows; "Evidence" cites observations; "Conf" is Obs1 (observed once), Doc (documented only), Brief, Unk (unknown).
+
+## 1. Rows
+
+| ID | Class | Area | Capability (own words) | Ref | Evidence | Conf | Our status | Dev |
+|---|---|---|---|---|---|---|---|---|
+| P2-001 | F2 | Header | Header row geometry: height, divider, alignment to the column | HDR-01 | O013 | Obs1 | Planned | |
+| P2-002 | F2 | Header | Session title in the header | HDR-02 | O013 | Obs1 | Planned | |
+| P2-003 | F2 | Header | Diff pill geometry and added/removed colours | HDR-03 | O013, O015 | Obs1 | Planned | |
+| P2-004 | F0 | Header | Figure format: exact below 1,000, k with one decimal in the thousands, each figure on its own (925 beside 5.5k, 26k); observed values only | HDR-03 | O013, O015, O017, O018, O019, O020 | Obs5 | Planned | |
+| P2-005 | F1 | Header | Pill hidden without edits; removed figure omitted when zero | HDR-03 | W-004, W-006 | Doc | Planned | |
+| P2-006 | F1 | Header | The pill counts the git diff of the session's working directory (owner decision OD-1), updates live, shows a summary tooltip on hover and opens the changes view on click. The reference counts the files the session edited (C-03) | HDR-03, HDR-09, CHG-01 to 05 | O013, O015, O016, O017, OD-1 | Obs1 + owner decision | Planned | DV-P6 |
+| P2-007 | F2 | Header | Bookmark button geometry and states | HDR-04 | O013, O015 | Obs1 | Planned | DV-P5 |
+| P2-008 | F1 | Header | The bookmark button toggles the Bookmarks pane at the right of the panel (list, selected entry with a show-in-chat action, toggle icon, full response text) | HDR-04, HDR-09, HDR-11, BMK-01 to 08 | O017, OD-2, W-002 | Obs1 + owner decision | Planned | |
+| P2-009 | F2 | Header | History button geometry | HDR-05 | O013, O015 | Obs1 | Planned | |
+| P2-010 | F2 | Header | History popover layout | HDR-07 | W-004 | Doc | Planned | |
+| P2-011 | F1 | Header | History popover: search, resume a session | HDR-07 | W-004, W-002 | Doc | Planned | |
+| P2-012 | F2 | Header | New chat button geometry | HDR-06 | O013, O015 | Obs1 | Planned | |
+| P2-013 | F1 | Header | New chat opens a new tab; the current tab stays open (one tab per session) | HDR-06 | OD-3, O016, O017 | Owner decision | Planned | |
+| P2-014 | F2 | Header | Side bar variant header: view title actions plus title row | HDR-08 | W-004, W-006, W-007 | Doc | Planned | |
+| P2-015 | F1 | Placement | Panel opens as an editor tab or in the side bar, chosen by a setting | PLC-01, 02 | O013, W-003 | Obs1 | Planned | |
+| P2-016 | F2 | Placement | Editor tab chrome: icon, session title, close | PLC-01, 08 | O013 | Obs1 | Planned | DV-1 |
+| P2-017 | F1 | Placement | Launch from the editor title icon and the status bar entry | PLC-03, 04, 05 | O013, W-001 | Obs1 | Planned | DV-1 |
+| P2-018 | F1 | Placement | Tab dot: waiting versus finished while hidden | PLC-06 | W-002 | Doc | Planned | |
+| P2-019 | F2 | Transcript | Centred reading column, 768 to 779 wide (about 775), filling the area minus about 25 each side when the area is narrower | TRN-01 | O013, O006, O017, O018 | Obs3 | Planned | |
+| P2-020 | F2 | Transcript | User bubble geometry (hugging, right-aligned) | TRN-02 | O013, O005 | Obs1 | Planned | |
+| P2-021 | F2 | Transcript | Attachment chips in a user bubble | TRN-03 | O005 | Obs1 | Planned | |
+| P2-022 | F2 | Transcript | Message time under the bubble | TRN-04 | O005 | Obs1 | Planned | |
+| P2-023 | F1 | Transcript | Rewind affordance and choices | TRN-05, MNU-14 | O005, W-002 | Obs1 | Planned | |
+| P2-024 | F1 | Transcript | Fork from a message | TRN-06 | B-201, W-002 | Brief | Planned | |
+| P2-025 | F2 | Transcript | Context chip on a user message | TRN-07 | W-006, W-007 | Doc | Planned | |
+| P2-026 | F2 | Transcript | Assistant paragraphs, spacing, no avatar | TRN-08 | O004, O013 | Obs1 | Planned | |
+| P2-027 | F2 | Transcript | Inline code, bold, bullets | TRN-09, 10 | O013 | Obs1 | Planned | |
+| P2-028 | F2 | Transcript | Tables | TRN-11 | O013 | Obs1 | Planned | |
+| P2-029 | F2 | Transcript | Code block in a message: our design (box, copy icon, language label, monospace, scroll sideways); docs confirm code blocks exist and follow the editor chat font settings | TRN-12 | W-003, W-006 | Doc; our design, re-check in E9 | Planned | |
+| P2-030 | F2 | Transcript | Links with dimmed folder path | TRN-14 | O003, W-006 | Obs1 | Planned | |
+| P2-031 | F2 | Transcript | Wavy section divider with label | TRN-15 | O013 | Obs1 | Planned | |
+| P2-032 | F1 | Transcript | Idle notice about slower, costlier next message | TRN-16 | O013, W-002 | Obs1 | Planned | |
+| P2-033 | F1 | Transcript | Diagram rendering | TRN-17 | W-002 | Doc | Planned | |
+| P2-034 | F1 | Transcript | Response actions: copy, bookmark, time | TRN-18 | O017, W-002 | Obs1 | Planned | |
+| P2-035 | F1 | Transcript | Quote selection into the composer | TRN-19 | O017, B-201 | Obs1 (inferred) | Planned | |
+| P2-036 | F1 | Transcript | Scroll-to-bottom button | TRN-20 | O017 | Obs1 | Planned | |
+| P2-037 | F1 | Transcript | Pinned prompt during a long reply | TRN-21 | W-003 | Doc | Planned | |
+| P2-038 | F1 | Transcript | Message times on hover | TRN-22 | W-003 | Doc | Planned | |
+| P2-039 | F1 | Transcript | Find in conversation | TRN-23 | W-002 | Doc | Planned | |
+| P2-040 | F2 | Tool rows | Group header with summary sentence | TOL-01 | O003, O005 | Obs1 | Planned | |
+| P2-041 | F2 | Tool rows | Running group header (ring, count) | TOL-02 | O001 | Obs1 | Planned | DV-P1 |
+| P2-042 | F2 | Tool rows | Keyboard focus outline on a group header | TOL-03 | O003 | Obs1 | Planned | |
+| P2-043 | F2 | Tool rows | Timeline rule and status dots | TOL-04 | O001, O003 | Obs1 | Planned | DV-P1 |
+| P2-044 | F2 | Tool rows | Tool row layout and right meta | TOL-05 | O001, O003 | Obs1 | Planned | |
+| P2-045 | F2 | Tool rows | File target link with folder | TOL-06 | O001, W-006 | Obs1 | Planned | |
+| P2-046 | F1 | Tool rows | Write row with added count, code preview, open in editor | TOL-07, 09 | W-006 | Doc | Planned | |
+| P2-047 | F2 | Tool rows | Expanded input block | TOL-08 | O001 | Obs1 | Planned | |
+| P2-048 | F2 | Tool rows | Agent row with tokens, tools, time | TOL-10 | O001, O005, O018 | Obs2 | Planned | |
+| P2-049 | F1 | Tool rows | Background indicator and transcript access | TOL-11 | O001 | Obs1 | Planned | |
+| P2-050 | F1 | Tool rows | Run in background action | TOL-14 | W-002 | Doc | Planned | |
+| P2-051 | F1 | Tool rows | To-do list stays visible in focus view | TOL-15 | W-003 | Doc | Planned | |
+| P2-052 | F1 | Tool rows | Focus view switch, setting and shortcut | TOL-16 | O009, W-003 | Obs1 | Planned | |
+| P2-053 | F1 | Tool rows | Thinking rows | TOL-17 | W-003 | Doc | Planned | |
+| P2-054 | F2 | Working | Working line geometry | WRK-01 | O001, O005 | Obs1 | Planned | DV-P1 |
+| P2-055 | F1 | Working | Working line content: verb, elapsed, phase, tokens | WRK-01, 02 | O001, B-201 | Obs1 | Planned | DV-P2 |
+| P2-056 | F2 | Working | Stop hint with keycap | WRK-03 | O005 | Obs1 | Planned | |
+| P2-057 | F1 | Working | Queue while working | WRK-04 | O006, W-002 | Obs1 | Planned | |
+| P2-058 | F2 | Cards | Edit permission card layout | CRD-01 | W-007 | Doc | Planned | |
+| P2-059 | F1 | Cards | Permission choices, numbers, Esc declines, save-scope arrows | CRD-01, 03 | W-007, W-003 | Doc | Planned | |
+| P2-060 | F1 | Cards | Question card | CRD-04 | W-002 | Doc | Planned | |
+| P2-061 | F1 | Cards | Plan review in the editor plus approval in the panel | CRD-05 | W-002 | Doc | Planned | |
+| P2-062 | F1 | Cards | Consent prompts (terminal text, credits, flagged request) | CRD-06, 07 | W-002, W-003 | Doc | Planned | |
+| P2-063 | F1 | Cards | Proposed-edit diff with accept or reject per change | CRD-08 | W-002, W-007 | Doc | Planned | |
+| P2-064 | F1 | Cards | Review session changes in one read-only diff | CRD-08 | W-003 | Doc | Planned | |
+| P2-065 | F1 | Cards | Sign-in screen with account choices | CRD-10 | W-001 | Doc | Descoped (DV-P3 approved by the orchestrator in auto mode; owner sign-off by not undoing) | DV-P3 |
+| P2-066 | F2 | Cards | Error row in the conversation: our design, one row with an error icon, a plain message and one recovery action, for the situations the docs list | CRD-11 | W-008 | Doc; our design, re-check in E9 | Planned | |
+| P2-067 | F2 | Composer | Box geometry, border, padding | CMP-01 | O013, O006 | Obs2 | Planned | |
+| P2-068 | F1 | Composer | Enter, Shift+Enter, optional Ctrl+Enter to send | CMP-02 | W-002, W-003 | Doc | Planned | |
+| P2-069 | F1 | Composer | Suggested prompt ghost text, Tab | CMP-03 | W-003 | Doc | Planned | |
+| P2-070 | F2 | Composer | Add button geometry | CMP-04 | O013, O006 | Obs2 | Planned | |
+| P2-071 | F1 | Composer | Attach a file, paste an image | CMP-04, 19 | W-002 | Doc | Planned | |
+| P2-072 | F2 | Composer | Commands button geometry | CMP-05 | O013, O006 | Obs2 | Planned | |
+| P2-073 | F2 | Composer | Model and effort button geometry | CMP-06 | O013, O006 | Obs2 | Planned | |
+| P2-074 | F1 | Composer | Model and effort picker behaviour | MNU-11 | W-002 | Doc | Planned | |
+| P2-075 | F2 | Composer | Selection and open-file chips with cross | CMP-07, 08 | W-005, W-006 | Doc | Planned | |
+| P2-076 | F1 | Composer | Attach selection and open file by default, with settings | CMP-07, 08 | W-002, W-003 | Doc | Planned | |
+| P2-077 | F2 | Composer | Agents chip (singular label "1 agent", 0.3; the chip opens the agents pane, P2-312) | CMP-09 | O006, O011, O012, O019, O020 | Obs3 | Planned | DV-P1 |
+| P2-078 | F2 | Composer | Context ring geometry | CMP-10 | O011 | Obs1 | Planned | DV-P1 |
+| P2-079 | F1 | Composer | Context ring appears past a threshold; compact action | CMP-10 | W-002, W-003 | Doc | Planned | |
+| P2-080 | F2 | Composer | Clock with minutes remaining; **0.3: definition pending SPK-cache (shared spike with the mobile app); until it reports the clock shows no invented number** | CMP-11 | O006, O013 | Obs1 | Planned | |
+| P2-081 | F2 | Composer | Mode button geometry | CMP-12 | O006, O013 | Obs2 | Planned | |
+| P2-082 | F1 | Composer | Mode picker and starting mode setting | MNU-12 | W-002, W-003 | Doc | Planned | |
+| P2-083 | F2 | Composer | Send button geometry, disabled look | CMP-13 | O013 | Obs1 | Planned | |
+| P2-084 | F2 | Composer | Stop button geometry | CMP-14 | O006 | Obs1 | Planned | DV-P1 |
+| P2-085 | F1 | Composer | Send, stop, queue state machine | CMP-13, 14, 15 | O006, W-002 | Obs1 | Planned | |
+| P2-086 | F2 | Composer | Border colour by mode; **0.3: in bypass the border is danger-coloured only while the box has focus (S19 without focus neutral, S20 with focus danger; C-04 resolved, see P2-144)** | CMP-16 | O006, W-005, O019, O020 | Obs3 | Planned | DV-P1 |
+| P2-087 | F2 | Composer | Footer at narrow widths: priority overflow into a menu button (our design from DEC-79 and DEC-91) | CMP-18 | DEC-79, DEC-91 | Our design, re-check in E9 | Planned | |
+| P2-088 | F2 | Menus | Command menu container and filter | MNU-01 | O007 | Obs1 | Planned | |
+| P2-089 | F2 | Menus | Section headers and action rows | MNU-02, 03 | O007 to O010 | Obs1 | Planned | |
+| P2-090 | F2 | Menus | Switch, slider and value rows | MNU-04, 05, 06 | O007, O008 | Obs1 | Planned | |
+| P2-091 | F1 | Menus | Filtering and keyboard navigation | MNU-01, 10 | O008, W-003 | Obs1 | Planned | |
+| P2-092 | F1 | Menus | Context section (2 rows) | MNU-02 | O007 | Obs1 | Planned | |
+| P2-093 | F1 | Menus | Session section: 4 rows in the reference; 8 in Familiar since 0.3 (four additions, P2-330, DV-A2) | MNU-02 | O007 | Obs1 | Planned | |
+| P2-094 | F1 | Menus | Model section (5 rows) | MNU-02 | O007, O008 | Obs1 | Planned | |
+| P2-095 | F1 | Menus | Customize section (10 rows) | MNU-02, 07 | O008, O009 | Obs1 | Planned | |
+| P2-096 | F1 | Menus | Settings section (3 rows) | MNU-02 | O009, O010 | Obs1 | Planned | |
+| P2-097 | F1 | Menus | Account section (3 rows) | MNU-02 | O009, O010 | Obs1 | Planned | DV-P3 |
+| P2-098 | F1 | Menus | Support section (3 rows) and version line | MNU-02, 08 | O010 | Obs1 | Planned | |
+| P2-099 | F1 | Menus | At-mention menu | MNU-13 | W-002 | Doc | Planned | |
+| P2-100 | F1 | Menus | Mode menu list | MNU-12 | W-002, W-003 | Doc | Planned | |
+| P2-101 | F2 | Sessions view | Reference Sessions view layout (adjacent surface) | SES-01, 02, 03, 06, 07 | O013 | Obs1 | Deferred (owner decides) | |
+| P2-102 | F1 | Sessions view | Rows, filters, groups, archive, rename, delete | SES-03, 04, 05, 08, 09 | O013, W-002, W-003 | Obs1 | Planned | |
+| P2-103 | F1 | Sessions view | Session stats block | SES-06 | O013 | Obs1 | Planned | |
+| P2-104 | F1 | Keys | Shortcuts: focus input, new tab, previous or next prompt, focus view, new conversation, reopen closed | none | W-003 | Doc | Planned | |
+| P2-105 | F1 | Settings | Settings that shape the panel: placement, look, attach selection and file, scroll and pin, timestamps, suggestions, context threshold, escape, send key, auto-archive, continue after reload | none | W-003 | Doc | Planned | |
+| P2-106 | F1 | Settings | Panel text follows the editor's chat font settings | none | W-003 | Doc | Planned | |
+| P2-107 | F1 | Accessibility | Screen reader announcements, heading per turn, focus-last-message command | none | W-003 | Doc | Planned | |
+| P2-108 | F2 | States | Empty state of a new chat: our design (two muted lines in the column since 0.3, a heading and a line, C-26; composer focused, tour link; the reference's onboarding checklist icon and suggested prompts are documented) | EMP-01 | W-003, W-008 | Our design, re-check in E9 | Planned | |
+| P2-109 | F1 | States | Loading state of a resumed chat: messages area blank for about a second, then a muted status line in the empty space; messages appear when the session is ready or after 20 seconds at most | EMP-02 | W-008 | Doc | Planned | |
+| P2-110 | F2 | States | Offline or error state: our design (error row or top banner with a recovery action) for the documented situations: failed load, connection ended, chat not reopened, session open elsewhere | EMP-03 | W-008 | Doc; our design, re-check in E9 | Planned | |
+| P2-111 | F1 | States | Read-only when another process holds the session | none | W-002 | Doc | Planned | |
+| P2-112 | F1 | States | Reload restore and continue-after-reload | none | W-002 | Doc | Planned | |
+| P2-113 | F1 | States | Parallel conversations | none | W-002 | Doc | Planned | |
+| P2-114 | F2 | Bookmarks | Bookmarks pane layout: right side of the panel under the header, pane header, list, divider, show-in-chat button, toggle icon, detail text | BMK-01 to 07 | O017 | Obs1 | Planned | |
+| P2-115 | F1 | Bookmarks | Bookmarks pane behaviour (This session scope; the All sessions scope, entry points and Undo are P2-319 to P2-322): this session's bookmarks, oldest first, first entry selected, choosing an entry shows its full text, show-in-chat, toggle icon removes the bookmark, close, bookmarks persist across reloads | BMK-03 to 08 | O017, W-002, W-008 | Obs1 + Doc | Planned | |
+| P2-116 | F2 | Header | Bookmark button toggled-on look: solid glyph in a filled square while the pane is open | HDR-11 | O017 | Obs1 | Planned | DV-P5 |
+| P2-117 | F1 | Header | Changes view opened from the pill: a tab titled with the session and the file count, per-file collapsible sections with status letters, a file list at the right, previous and next change | CHG-01 to 04 | O016, OD-1 | Obs1 | Planned | DV-P6 |
+| P2-118 | F2 | Header | Pill tooltip with a summary: files changed, lines added, lines removed, folder | CHG-05 | OD-1 | Our design, re-check in E9 | Planned | |
+| P2-119 | F2 | Transcript | Response action row: copy and bookmark at the left under the response, time at the right | TRN-18 | O017 | Obs1 | Planned | |
+| P2-120 | F2 | Transcript | Scroll-to-bottom button centred above the composer | TRN-20 | O017 | Obs1 | Planned | |
+| P2-121 | F2 | Transcript | Long user message clamps to two lines with an ellipsis and an expand chevron | TRN-24 | O017 | Obs1 | Planned | |
+| P2-122 | F2 | Tool rows | Group header suffix states: blocked (warning colour, filled mark) and stopped (muted, hollow ring) | TOL-18, 19 | O017 | Obs1 | Planned | |
+| P2-123 | F2 | Transcript | Blockquote: thin bar at the left, indented muted text | TRN-25 | O017 | Obs1 | Planned | |
+| P2-124 | F2 | Transcript | Table: header row, rounded border, row dividers, wrapping cells | TRN-11 | O017, O018 | Obs2 | Planned | |
+| P2-125 | F2 | Composer | Attachment chip above the text and multi-line growth of the box | CMP-20, 21 | O017 | Obs1 | Planned | |
+| P2-126 | F2 | Composer | Send button enabled state: solid fill in the mode accent with a white arrow | CMP-13 | O017 | Obs1 | Planned | |
+| P2-127 | F1 | Transcript | Quote insertion: selected lines go into the composer text with a quote prefix on each line | TRN-19 | O017 | Obs1 (inferred) | Planned | |
+| P2-128 | F2 | Header | Header spans the whole panel while the Bookmarks pane is open; aligned to the column otherwise | HDR-10 | O017, O013, O018 | Obs3 | Planned | |
+| P2-129 | F2 | Tool rows | Agent row meta: tokens (k with one decimal), tools (singular or plural), elapsed, joined by a middle dot and right-aligned to the column edge; the title truncates, the meta never does. Owner: must match | TOL-21, 22 | O018, O005 | Obs2 | Planned | |
+| P2-130 | F2 | Tool rows | Agent row geometry: running mark 12, 16 right of the header ring, title 14 after the mark, row pitch 26, rows listed under the group header. Owner: must match | TOL-20 | O018, O001 | Obs2 | Planned | DV-P1 |
+| P2-131 | F1 | Tool rows | Expansion: a running group shows its rows; a finished group is collapsed and opens on a click. Owner: must match | TOL-01, 20 | O018, O003, O004 | Obs2 | Planned | |
+| P2-132 | F2 | Tool rows | Group vertical rhythm: block gap above, header to first row, last row to working line. Owner: must match | TOL-20, WRK-01 | O018, O001 | Obs2 | Planned | |
+| P2-133 | F2 | Transcript | Paragraph rhythm: 9 between paragraphs, 14 before a bold lead-in line, 4 between list items | TRN-08, 10 | O013, O017, O018 | Obs3 | Planned | |
+| P2-134 | F2 | Tool rows | Finished group header: sentence of joined parts in a fixed order with reads and edits counted as distinct files, line figures after it, blocked and stopped counts, warning-coloured leading mark while a call is blocked, focus outline on the column edges, header centre to first row centre 31. Owner: must match | SI-TOL-23 | O019 | Obs1 | Planned | |
+| P2-135 | F2 | Tool rows | Nested row anatomy: status dot (centre 22.6), muted kind label (starts 36.3), description (7.5 later), right meta and chevron (right when closed, down when open), pitch 31; read and thinking rows have no meta. Owner: must match | SI-TOL-24 | O019, O020 | Obs2 | Planned | |
+| P2-136 | F2 | Tool rows | Blocked call: warning dot and a pill badge 58 x 15.5 in place of the meta. Owner: must match | SI-TOL-25 | O019 | Obs1 | Planned | |
+| P2-137 | F2 | Tool rows | Message body block of a send-message row: border, radius 6, padding 11 x 6, a muted "To" line, the text at pitch 21. Owner: must match | SI-TOL-26 | O019 | Obs1 | Planned | |
+| P2-138 | F2 | Tool rows | Command block: prompt glyph, bold program names, continuation glyph on wrapped lines, and under it a lighter hook output band with a bold label, pitch 19 and a muted event line. Owner: must match, except the code text size and pitch (OD-7) | SI-TOL-27 | O019 | Obs1 | Planned | DV-P7 |
+| P2-139 | F2 | Tool rows | File row: file link, lines read in brackets, the full path on the row line when it fits before the meta and otherwise on its own line (row pitch 51.2). Owner: must match | SI-TOL-28 | O019, O020 | Obs2 | Planned | |
+| P2-140 | F2 | Tool rows | Edit row: file link, path, line figures, chevron-down while open, hover action to show the edit in the editor. Owner: must match | SI-TOL-29 | O020 | Obs1 | Planned | |
+| P2-141 | F2 | Tool rows | Diff snippet: line number column, marker column, green and red row tints, word-level highlight, one unchanged line each side, changed lines wrap with a 2-character indent, unchanged lines cut with an ellipsis. Owner: must match, except the code text size and pitch (OD-7) | SI-TOL-30 | O020 | Obs1 | Planned | DV-P7 |
+| P2-142 | F2 | Tool rows | Thinking row: neutral dot and the muted text "Thought for {time}". Owner: must match | SI-TOL-31 | O019 | Obs1 | Planned | |
+| P2-143 | F1 | Transcript | New-content dot on the scroll-to-bottom button | SI-TRN-26 | O019, O020 | Obs2 | Planned | DV-P1 |
+| P2-144 | F2 | Composer | Composer border in bypass by focus: danger-coloured with focus, neutral without (resolves C-04); auto the same with the accent colour (our extension) | SI-CMP-22 | O019, O020 | Obs2 (cause inferred) | Planned | DV-P1 |
+| P2-145 | F1 | Composer | Agents chip label is singular for one agent ("1 agent") | SI-CMP-23 | O019, O020 | Obs2 | Planned | |
+| P2-146 | F1 | Code surfaces | Code text looks smaller than body text on every code surface: x-height 0.85 to 0.90 of the body x-height, line pitch at most 0.80 of the body pitch; proved by a webview measurement, not by font-size numbers (owner directive OD-7) | SI-TOL-30 and the surfaces of LC-232 | OD-7, O019, O020 | Owner decision | Planned | DV-P7 |
+| P2-201 | F2 | Header (addition) | Add-folder button in the header group between history and new chat, 30 apart | ADD-01 | OD-5 | Owner decision | Planned | DV-A1 |
+| P2-202 | F1 | Header (addition) | Click opens the folder picker at the session's folder; the chosen absolute path is sent as the add-directory command through the panel's input channel | ADD-03 | OD-5, W-009 | Owner decision | Planned | DV-A1 |
+| P2-203 | F1 | Header (addition) | Tooltip names the button and lists the folders already added (up to 5, read-only, only when the transcript shows them) | ADD-02 | OD-5 | Owner decision | Planned | DV-A1 |
+| P2-204 | F1 | Header (addition) | States: disabled without a live session; wait line while a trust prompt is open; the CLI's message on refusal; a short note on success | ADD-04 | OD-5, W-009 | Owner decision | Planned | DV-A1 |
+| P2-205 | F1 | Sessions (addition) | Familiar's existing Move to Folder uses the move-directory command when the session is live in the panel and keeps today's behaviour otherwise; the panel has no move control | none | OD-5, W-009 | Owner decision | Planned | DV-A1 |
+| P2-301 | ours | Transcript (0.3) | Message menu: Rewind to here (three choices), Fork from here, Edit and resend, Copy; rewind and edit and resend disabled while the agent works (M-01) | SI-TRN-27 | M-01, FC-TRN-20, Q-1 | Ours | Planned | DV-A4 |
+| P2-302 | ours | Transcript (0.3) | Delivery state of a typed message: Sending, Queued, Sent, Not sent with Retry (M-03) | SI-TRN-28 | M-03, FC-TRN-21 | Ours | Planned | DV-A4 |
+| P2-303 | ours | Transcript (0.3) | Client tag "from {client}" on a message typed in another client (M-04); only when the client is known | SI-TRN-29 | M-04, FC-TRN-22, Q-2 | Ours; needs SPK-client | Planned | DV-A4 |
+| P2-304 | ours | Transcript (0.3) | Compaction divider with before and after token figures, "auto" mark and an expandable summary (M-06) | SI-TRN-30 | M-06, FC-TRN-23 | Ours | Planned | DV-A4 |
+| P2-305 | ours | Transcript (0.3) | Unsupported item row and large item row (over 1 MiB) with Open (M-07) | SI-TRN-31 | M-07, FC-TRN-24 | Ours | Planned | DV-A4 |
+| P2-306 | ours | Transcript (0.3) | Table: Copy as Markdown, and "Show all N rows" beyond 50 body rows (M-08) | SI-TRN-32 | M-08, FC-TRN-25 | Ours | Planned | DV-A4 |
+| P2-307 | ours | Transcript (0.3) | Diagram switch Preview and Source (M-09), per FC-TRN-26 (0.3.1) | SI-TRN-33 | M-09, FC-TRN-26 | Shared design | Planned | DV-A4 |
+| P2-308 | ours | Side question (0.3) | Behaviour of the side question: never in the conversation, works during a turn, 20 exchanges kept, 5 earlier shown dimmed, limits 1 to 2,000 characters, memory-only storage, Clear with Undo (M-12) | SI-SQ-01 to 05 | M-12, FC-SQ-01, 03, 04, 06, 07 | Ours | Planned | DV-A4 |
+| P2-309 | ours | Side question (0.3) | Surface and states of the side question popup: frame, title row, body, field row; empty, asking, answer, error, offline | SI-SQ-01 to 04 | M-12, FC-SQ-05, LC-160 to 168 | Ours | Planned | DV-A4 |
+| P2-310 | ours | Side question (0.3) | Entry points (the /btw text, Command menu rows), keyboard, accessibility and shared wording | SI-SQ-01, SI-MNU-15 | M-12, FC-SQ-02, 08 | Ours | Planned | DV-A4 |
+| P2-311 | ours | Agents (0.3) | Workflow group sentence in the transcript and the Workflow runs pane with phase stepper, Stop workflow and Copy result (M-13) | SI-AGT-03, 04 | M-13, FC-AGT-04, Q-3 | Ours; depends on the shared corpus | Planned | DV-A4 |
+| P2-312 | ours | Agents (0.3) | Agents pane: tree, background tasks, agent detail with prompt, tool calls, Open transcript and Stop agent (M-14) | SI-AGT-01, 02 | M-14, FC-AGT-01 to 03, Q-3 | Ours; Stop agent depends on SPK-P4 | Planned | DV-A4 |
+| P2-313 | ours | Cards (0.3) | Approval card lifecycle: Pending, Sending, Answered here, Answered on another client, Expired, Not sent; collapsed one-line form (M-15) | SI-CRD-12 | M-15, FC-CRD-09 | Ours | Planned | DV-A4 |
+| P2-314 | ours | Cards (0.3) | Verbatim input with control and bidirectional characters made visible, a "written by the agent" label and a risk hint line that never implies safety (M-16) | SI-CRD-13 | M-16, FC-CRD-10 | Ours | Planned | DV-A4 |
+| P2-315 | ours | Cards (0.3) | Needs you bar above the composer for a pending card out of view, with Review (M-19) | SI-CRD-14 | M-19, FC-CRD-11 | Ours | Planned | DV-A4 |
+| P2-316 | ours | Cards (0.3) | Needs-terminal card with Open terminal (M-20) | SI-CRD-15 | M-20, FC-CRD-12 | Ours | Planned | DV-A4 |
+| P2-317 | ours | Cards (0.3) | Trust explanation and "Folder trusted" note around the trust wait (M-21) | SI-CRD-16 | M-21, FC-CRD-13 | Ours | Planned | DV-A4 |
+| P2-318 | ours | Menus (0.3) | Export session with two choices, Copy as text and Save as Markdown file (M-25) | SI-MNU-16 | M-25, FC-MNU-09 | Ours | Planned | DV-A4 |
+| P2-319 | ours | Bookmarks (0.3) | Scope toggle in the Bookmarks pane: This session and All sessions; all-sessions rows with two lines, newest first | SI-BMK-10, 11 | M-26, FC-BMK-12 | Ours | Planned | DV-A3 |
+| P2-320 | ours | Bookmarks (0.3) | Global entry points: sessions view action with count tooltip, command palette command, the picker, and the "Saved to Bookmarks" message | SI-BMK-13 | M-26, FC-BMK-17, 18 | Ours | Planned | DV-A3, DV-M4 |
+| P2-321 | ours | Bookmarks (0.3) | Bookmark record of three fields kept per machine, limit 500, gone-reply and gone-session rows | SI-BMK-11 | M-26, FC-BMK-13, 15 | Ours | Planned | DV-A3 |
+| P2-322 | ours | Bookmarks (0.3) | Removal with Undo for 8 seconds, focus after removal, empty states with "Show all sessions" | SI-BMK-12, 14 | M-26, FC-BMK-14, 16 | Ours | Planned | DV-A3 |
+| P2-323 | ours | Composer (0.3) | Context popover with the percentage, the token figures, a bar and Compact now with its disabled reason (M-27) | SI-CMP-24 | M-27, FC-CMP-14 | Ours | Planned | DV-A4 |
+| P2-324 | ours | Composer (0.3) | Message size limit of 102,400 bytes: counter from 90 %, refusal above the limit (M-28) | SI-CMP-25 | M-28, FC-CMP-15, Q-4 | Ours | Planned | DV-A4 |
+| P2-325 | ours | Transcript (0.3) | System row "Model set to {model}" after a model change (M-29) | SI-TRN-34 | M-29, FC-TRN-27 | Ours | Planned | DV-A4 |
+| P2-326 | ours | Sessions (0.3) | Muted row "Also open on {client}" when another client holds the session (M-33). **Proposed** (a Consider item of the mobile diff) | SI-SES-12 | M-33, FC-SES-09, Q-2 | Ours; needs SPK-client | Proposed | DV-A4 |
+| P2-327 | ours | Sessions (0.3) | Live switch from the read-only line to the composer when the holder lets go (M-34) | SI-SES-10 | M-34, FC-SES-07 | Ours | Planned | DV-A4 |
+| P2-328 | ours | Menus (0.3) | Version drift: no header icon; a dot on the commands button (or the More options button) and a Support row with the explanation and Open terminal (M-35) | SI-MNU-17 | M-35, FC-MNU-10 | Ours | Planned | DV-A4 |
+| P2-329 | ours | Sessions (0.3) | Deleted-session state with Go to sessions (M-37) | SI-SES-11 | M-37, FC-SES-08 | Ours | Planned | DV-A4 |
+| P2-330 | ours | Menus (0.3) | Session section gains Compact conversation, Agents, Workflow runs and Side question (34 rows in all) | SI-MNU-15 | M-27, M-14, M-13, M-12, FC-MNU-08 | Ours | Planned | DV-A2 |
+| P2-331 | ours | Copy (0.3) | One shared wording for each of the 30 copy conflicts and "session" as the noun everywhere (copy-resolution-0.3.md) | none (copy catalogue) | C-01 to C-30 | Ours | Planned | |
+
+## 2. Summary (baseline, 2026-12-22, reference 2.1.353)
+
+| Measure | Value |
+|---|---|
+| Rows | **138** (113 from 0.1, 15 added from S16 and S17: P2-114 to 128, 5 from S18: P2-129 to 133, 5 for the add-folder addition: P2-201 to 205) |
+| By class | F0 1, F1 69, F2 68 |
+| By status | Planned 136, **Unknown 0**, Descoped 1 (P2-065, owner sign-off outstanding), Deferred 1 (P2-101) |
+| Rows by evidence | 85 observed (Obs1 to Obs3), 40 documented only, 1 brief only (P2-024), 6 owner decision (P2-013, 201 to 205), 6 our design to re-check in E9 (P2-029, 066, 087, 108, 110, 118); 0 reproduced from a fresh state |
+| Rows resolved by 0.2 | The nine Unknown rows of 0.1: P2-006, 008, 013 by owner decision and S16, S17; P2-029, 066, 087, 108, 110 by our design from the docs (class F2, re-check in E9); P2-109 by the docs |
+| Verified | 0 of 138 (nothing is built) |
+
+Definition of done for the 2.0 parity floor: F0 Verified 0 of 1; F1 and F2 at least Implemented 0 of 137; F2 walks PASS 0 of 68 rows (4 widths each); open rows without a record 0 (no row is Unknown); proposed deviations 0 (DV-P1 to DV-P6 and DV-A1 approved, DV-P4 superseded); floor reached: **no** (nothing is built). No cell is blank. The tool-call presentation is a must-match set by owner decision OD-6: P2-040 to 049, 054 to 056, 122, 129 to 132; tolerance 2 px on every LC value of those rows.
+
+Priorities of the gaps (all rows are open, so priority is for the contract phase): P1 none open (the owner's named header gap is specified: P2-006, 008, 013); P2 layout at widths 300, 400 and 600 has no observation, so every F2 row is measured there in E9; P3 the six our-design rows to re-check in E9 (P2-029, 066, 087, 108, 110, 118); P4 none. P1 decision (orchestrator, auto mode, 2026-12-22; the owner may undo): OP-01 to OP-12 are deferred to the E9 side-by-side walk; the header pill now follows the owner decision OD-1 (DV-P6, which replaced the interim DV-P4) and the remaining widths are measured in E9. The release does not wait for them.
+
+### 2.1 Summary at 0.3 (2026-12-22; supersedes the table above where they differ)
+
+| Measure | Value |
+|---|---|
+| Rows | **182** = 138 of 0.2 + 13 (P2-134 to P2-146: 12 from S19 and S20, 1 owner directive) + 31 (P2-301 to P2-331, class ours) |
+| By class | F0 1, F1 72, F2 78, ours 31 |
+| By status | Planned 179 (P2-307 as a placeholder), Proposed 1 (P2-326), Descoped 1 (P2-065), Deferred 1 (P2-101), **Unknown 0** |
+| Rows by evidence | 97 observed (85 + 12), 40 documented only, 1 brief only, 7 owner decision (6 + P2-146), 37 our design (6 of 0.2 to re-check in E9, 31 of 0.3); 0 reproduced from a fresh state |
+| Mobile diff section 2 | 39 items: 21 Adopt (21 rows), 9 Consider (3 proposed adopt: M-12, M-26, M-33; 6 proposed skip), 6 N/A (no row), 3 already equivalent (no row); the 24 adopted items (21 + M-12, M-26, M-33) take 29 rows (21 + 3 + 4 + 1), the Session menu row and the copy row make 31 |
+| Verified | 0 of 182 (nothing is built) |
+| Must-match set (owner OD-6, tolerance 2 px on every LC value) | P2-040 to 049, 054 to 056, 122, 129 to 132 and P2-134 to 142; the code text size and pitch of P2-138 and P2-141 follow OD-7 instead (DV-P7) |
+| Floor | F0 verified 0 of 1; F1 and F2 at least Implemented 0 of 150; F2 walks PASS 0 of 78 rows (4 widths each); class ours: acceptance tests passed 0 of 31; floor reached: **no** |
+
+## 3. Deviation register
+
+| Id | Rows | Reference behaviour | Our behaviour | Kind | Reason | State | Decider | Date |
+|---|---|---|---|---|---|---|---|---|
+| DV-1 | 016, 017 and all icons | Reference icons and marks | Codicons, our own marks | difference | Trademark, clean room | approved (plan section 7) | owner | 2026-12-22 |
+| DV-2 | all | Reference brand colour and logo | No brand colour, no logo | difference | Trademark | approved (plan section 7) | owner | 2026-12-22 |
+| DV-3 | 095, 096 | Menus drawn inside the panel | Interactive CLI menus open in the terminal for that step | difference | Only the CLI draws them | approved (plan section 7) | owner | 2026-12-22 |
+| DV-4 | any | Private protocol with the CLI | Closest documented behaviour, recorded when found | difference | Clean room | approved (plan section 7) | owner | 2026-12-22 |
+| DV-P1 | 041, 043, 054, 077, 078, 084, 086 | Activity marks and stop fill in a warm orange | Activity role uses `--vscode-progressBar-background`; danger stays red; positions and sizes unchanged | difference | Trademark rule: no terracotta or orange brand colour | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P2 | 055 | Rotating working verbs | Our own cat-themed list (brief section 24 S6) | difference | Clean room, own copy | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P3 | 065, 097 | Sign-in, switch account, sign out inside the panel | Not offered; one muted line says sign-in is managed by the CLI on the computer | difference | Project rule: never offer a Claude login | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P4 | 006 | Unknown counting rule | Interim: lines added and removed by the session's edit and write calls in the loaded transcript | difference | Reference rule unknown at the time; superseded by DV-P6 | superseded | owner (OD-1) | 2026-12-22 |
+| DV-P5 | 007 | Bookmark toggled state not observed | Codicons have no filled bookmark: toggled state shown by accent colour and pressed fill | difference | Icon set limit | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P6 | 006, 117 | The pill counts lines added and removed over the files the session edited; S16 lists files in ignored folders and under a second repository root, with status letters A and M; it updates live | The pill counts the git diff of the session's working directory against the repository's last commit; a folder that is not a repository shows no pill; hover shows a summary, click opens the changes view | difference | Product: owner decision OD-1 ("simple") | approved | owner | 2026-12-22 |
+| DV-A1 | 201 to 205 | The header group has no folder control | Add-folder button between history and new chat; the pill, bookmark and history buttons sit 30 px further left than in the reference; Move to Folder stays in Familiar's sidebar and session menu and uses the move-directory command when the session is live in the panel | additive | Product: owner request OD-5 | approved | owner | 2026-12-22 |
+| DV-A2 | 093, 330 | The Session section of the command menu has four rows | Eight rows: the four plus Compact conversation, Agents, Workflow runs and Side question; 34 rows in the menu | additive | Product: parity with the mobile app (G-02) and our own session control | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-A3 | 319 to 322 | The Bookmarks pane lists this session's bookmarks only; removal is silent | Adds the All sessions scope, global entry points, a picker, a record kept per machine, a limit of 500, gone-reply rules and Undo for removals | additive | Product: one bookmark model on both products (mobile SC-86) | approved | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-A4 | 301 to 318, 323 to 329 | No counterpart observed | Our own designs adopted from the mobile app: message menu, delivery state, client tag, compaction figures, odd-item rows, table extras, side question, workflow and agents panes, card lifecycle, verbatim input, Needs you bar, terminal card, trust text, export, context popover, size limit, model row, other-client row (proposed), live switch, version drift, deleted session | additive | Product: parity with the mobile app (parity diff section 2) | approved (P2-326 proposed) | orchestrator (auto mode; owner may undo) | 2026-12-22 |
+| DV-P7 | 138, 141, 146 | Code text in diff snippets is larger than body text (about 14 px against 13 px, derived), in command blocks slightly smaller (about 12 px) | On every code surface the x-height of code text is 0.85 to 0.90 of the body x-height and the line pitch at most 0.80 of the body pitch; held by ratio, proved by a webview measurement | difference | Owner directive OD-7 | approved | owner | 2026-12-22 |
+| DV-M1 | 058, 059 | Approval cards: numbered choices and Esc | Mobile: two buttons (Deny, Allow once) and a More entry; the words are shared | platform difference (between our two products) | Pointer and keyboard against touch | approved | orchestrator (auto mode; owner may undo), agreed with the mobile session | 2026-12-22 |
+| DV-M2 | 029, 106 | Code colours follow the VS Code theme | Mobile has its own code theme picker | platform difference | Editor theme is the platform convention | approved | same | 2026-12-22 |
+| DV-M3 | 045, 139, 140 | File icons follow the user's file icon theme, plus codicons | Mobile uses its own icon set | platform difference | Same | approved | same | 2026-12-22 |
+| DV-M4 | 320 | Saving a bookmark shows "Saved to Bookmarks" in the status bar for 3 seconds, without a View action | Mobile shows a snackbar with View | platform difference | A pop-up notification per save is noisy in an editor; the header and pane already show the bookmark | proposed by the analyst (not in the agreed list); the orchestrator decides | pending | 2026-12-22 |
+
+Additive items (no reference row, no parity claim): one live session on several clients, background sessions, panel closes without stopping the session (plan section 1).
+
+## 4. Audit log
+
+| Audit date | Type | Reference version | Our build | Rows checked | Status changes | Auditor role |
+|---|---|---|---|---|---|---|
+| 2026-12-22 | full (baseline) | 2.1.353 (command-menu line); docs design 2.1.339 | none | 113 | none | clean-room-parity-analyst |
+| 2026-12-22 | decision record (deviations ruled, observations deferred) | 2.1.353 | none | 9 deviation rows, 9 Unknown rows | no status change; DV-P1 to DV-P5 proposed to approved | clean-room-parity-analyst |
+| 2026-12-22 | delta (contract 0.2: owner answers, S16 to S18, docs W-008 to W-010, add-folder addition) | 2.1.353 and later (S16 to S18 carry no version) | none | 25 rows added, 9 rows resolved, 3 evidence cells upgraded from brief to observed (P2-034, 035, 036) | 9 Unknown to Planned; DV-P4 superseded by DV-P6; DV-A1 added | clean-room-parity-analyst |
+| 2026-12-22 | delta (contract 0.3: mobile parity diff, copy resolution, side question, global bookmarks, owner screenshots S19 and S20, owner directive OD-7) | 2.1.353 and later (S19 and S20 carry no version) | none | 13 rows added from S19, S20 and OD-7; 31 rows of class ours added; 7 rows edited in place (P2-004, 077, 080, 086, 093, 108, 115); C-04 resolved | no status change except P2-326 Proposed; DV-A2, A3, A4, P7, M1 to M4 added | clean-room-parity-analyst |
+
+## 5. Decisions recorded 2026-12-22 (orchestrator, decision mode auto; the owner may undo)
+
+| No | Decision | Effect on this document |
+|---|---|---|
+| 1 | Approve DV-P1 to DV-P5 | Deviation register states changed from proposed to approved; decider "orchestrator (auto mode; owner may undo)" |
+| 2 | Header pill rule = option A: the sum of the session's Edit and Write line counts | Interim rule of 0.1; superseded on the same day by OD-1 and DV-P6 (see section 6) |
+| 3 | Screenshots S13 and S14 stay restricted | Kept in the restricted reference folder only |
+| 4 | OP-01 to OP-12 deferred to the E9 side-by-side walk; the four-width cells are "unmeasured, to be measured in E9"; the release does not wait | Superseded in 0.2 for the nine rows (no row is Unknown now); the width measurements (OP-04 and the re-checks) stay deferred to E9 |
+
+Superseded wording: feature-contracts.md section 9 ("Decision needed" and "Options for how to run OP-01 to OP-12") and surface-inventory.md section 4 (C-02 "Blocks build: Yes", U-05 transcript images) are superseded by this table and by RELEASE.md; those two files are unchanged so their checksums stay valid.
+
+## 6. Owner decisions and findings recorded in 0.2 (2026-12-22)
+
+Owner words are quoted verbatim (Indonesian) because they are our own project's words, not reference text.
+
+| No | Source | Decision or finding | Effect |
+|---|---|---|---|
+| OD-1 | Owner: "simple, on hover dia keluarkan tooltip summary this session directory git diff. saat klik dia tampilannya spt gambar-1" | The pill counts the git diff of the session's working directory; hover shows a summary tooltip; click opens the multi-file changes view of S16. Replaces the interim DV-P4 | P2-006, 117, 118; DV-P6 |
+| OD-2 | Owner: "gambar-2 on click bookmark" | The header bookmark button toggles the Bookmarks pane shown in S17 | P2-008, 114 to 116 |
+| OD-3 | Owner: "baru" | New chat opens a new tab | P2-013 |
+| OD-4 | Owner: "itu kamu kan bs tau sendiri yg saya tidak paham, kamu bisa cek dokumentasi" | The owner does not know the code-block, error, narrow-footer, empty, loading and offline behaviour; resolve from the docs and screenshots; otherwise our design, class F2, re-check in E9 | P2-029, 066, 087, 108, 109, 110 |
+| OD-5 | Owner: "sebelum tombol plus sepertinya saya ingin ada handle add-dir/change-dir ..." then "kita sudah ada move directory kan nah itu kan cd, tinggal adddir aja kan" | A header button runs only add-directory; moving a session stays Familiar's Move to Folder command, which uses the move-directory command while the session is live in the panel | P2-201 to 205; DV-A1 |
+| OD-6 | Owner on S18: "toolcall nya asik" | The tool-call presentation is a must-match area at F2 or better, 2 px tolerance | P2-040 to 049, 054 to 056, 122, 129 to 132 |
+| OD-6 (reaffirmed) | Owner on S19 and S20: "nih toolcall lagi, mantep kan" ("here is the tool call again, great, right?") | The tool-call presentation measured on S19 and S20 is a must-match area like S18, tolerance 2 px | P2-134 to 142 |
+| OD-7 | Owner on the code-change snippets of S20: "untuk code changes snippet terlalu besar fontnya, harusnya ukurannya lebih kecil dari normal chat secara view (bukan fontsize, karena bisa jadi lebih besar untuk size yg sama)" (in English: the code-change snippets have too large a font; they must be smaller than normal chat text as seen, not by font-size number, because the same number can look larger) | A deliberate deviation from the reference: on every code surface the rendered x-height of code text is 0.85 to 0.90 of the body x-height and the line pitch at most 0.80 of the body pitch, proved by a webview measurement. The orchestrator extended it to every code surface of the panel; whether inline code chips belong is listed as Q-OD7 below | P2-138, 141, 146; DV-P7; LC-230 to 235; FC-CODE-01, 02 |
+
+Findings that differ from what a decision says, listed once for the owner (not re-argued; the decisions stand):
+
+| Id | Finding | Options | Recommendation |
+|---|---|---|---|
+| C-03 | S16 lists 36 files including ignored folders and a second repository root with status letters A and M, and the docs describe the session's edited files (W-003). Both point to a session-edit set, not a git diff. S15 and S17 show the added figure grew from 357 to 589 with the removed figure unchanged at 77 (same session assumed), so the reference updates live | A keep the git diff (the owner's decision, executed as DV-P6); B session-edit sum (matches the reference); C git diff where the folder is a repository, session-edit sum elsewhere | A, as decided; look at C in the E9 walk if the pill visibly differs from the reference |
+| C-04 | The composer border is danger-coloured in bypass in S06, S13 and S18 and looks neutral in S17 with the same mode | A follow the majority (danger in bypass); B treat as focus-dependent | A (three captures against one; E9 re-check). **0.3: resolved in favour of B.** S19 (box without focus: neutral) and S20 (caret in the box: danger) show the focus dependence in one session; the earlier danger captures fit a focused box. Rule changed in FC-CMP-10, LC-217, P2-086, P2-144. This reverses the choice A of 2026-12-22; E9 re-check, hover not excluded |
+| C-05 | The agents chip label is in the activity colour in S06 and in the normal text colour in S18 (mark stays in the activity colour) | A follow the newest (S18) | A |
+| C-06 | S19 shows the blocked state as an amber leading mark of the group header and a suffix that is text only; 0.2 (LC-061, FC-TRN-08) read S17 as a suffix with its own filled amber mark. I did not re-view S17 for this | A follow S19 (newer, larger, clearer: LC-200, LC-204); B keep the 0.2 reading | A, and re-view S17 in the E9 walk; the two readings differ by one 7 px mark |
+| C-07 | The focus outline of a group header in S19 lies on the column edges (772 wide, 29 high); LC-052 (docs image, 15 % uncertainty) had it about 5 outside the text and 30 high | A S19 replaces LC-052 (done, LC-200) | A |
+| C-08 | S20 draws diff text at about 14 px and S19 draws command text at about 12 px (both derived from the character advance under an assumed 0.60 em, **[UNVERIFIED]**); body text is 13 px | The owner directive OD-7 sets the ratio rule for ours; the reference sizes are recorded only for DV-P7 | no action |
+
+## 7. Decisions recorded for 0.3 (orchestrator, decision mode auto, 2026-12-22; the owner may undo)
+
+| No | Decision | Effect |
+|---|---|---|
+| 1 | "session" is the noun in both products, not "chat" | copy-catalogue 0.3; copy-resolution-0.3.md; P2-331 |
+| 2 | Compact, Agents and Workflow runs become rows of the Session section; a fourth row, Side question, follows the /btw decision | DV-A2; P2-330; FC-MNU-08 |
+| 3 | Bookmarks: an All sessions toggle in the pane and a global entry, aligned with mobile SC-86 | DV-A3; P2-319 to 322; FC-BMK-12 to 18 |
+| 4 | Tables: "Show all N rows" beyond 50 rows, and Copy as Markdown | P2-306; FC-TRN-25 |
+| 5 | Version drift: no header icon; a dot on the overflow menu and an item inside it | P2-328; FC-MNU-10 |
+| 6 | Prompt-cache clock: "definition pending SPK-cache" | P2-080; FC-CMP-08 |
+| 7 | Intentional platform differences: approval cards, code colours, file icons | DV-M1 to M3 |
+| 8 | The 21 Adopt items of the mobile diff become rows; Consider items are proposals (3 adopt, 6 skip) | feature-contracts 14.10 |
+| 9 | The /btw side question and the global bookmarks list adapted to the panel | FC-SQ; FC-BMK-12 to 18; P2-308 to 310 |
+
+Questions the orchestrator may answer (each with a recommendation):
+
+| Id | Question | Options | Recommendation |
+|---|---|---|---|
+| Q-OD7 | Do inline code chips in running text belong to OD-7? The owner spoke of code-change snippets; the orchestrator said every code surface | A yes, every surface (LC-232 as written); B only snippets, command blocks and code blocks; inline chips stay as measured | A, one rule is simpler to test, and chips shrink by about one pixel |
+| Q-M4 | DV-M4: the status bar message instead of a snackbar with View | A accept; B add a View action through a notification | A |
+
+Re-audit triggers: a new reference version (the owner's VS Code updates), the open observations OP-01 to OP-12, and before any release that claims parity.
+
+Clean-room statement: inputs are owner screenshots O001 to O015, docs W-001 to W-007, our brief B-201 and mobile decision records; strict tier; no read exception; all rows observed once or documented only.

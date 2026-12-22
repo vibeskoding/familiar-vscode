@@ -42,6 +42,8 @@ const unavailableStarter = Object.freeze({ available: false, start: async () => 
 
 /** True when `row` is a session with a running process (a terminal, a panel or a background job). */
 const isLive = (row) => Boolean(row.pid || model.isRunningJob(row));
+/** A live row that is working: a background job counts only while the agent list says `working` (the shared `stateOf`); a row of another kind has no such state, so the transcript decides. */
+const isBusy = (row) => isLive(row) && (row.kind !== 'background' || model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) === 'working');
 
 /** One open panel: its webview, what the host knows about the session, and what to dispose with it. */
 class Entry {
@@ -55,6 +57,7 @@ class Entry {
     this.result = undefined;
     this.trust = panelTrust.TRUSTED;
     this.live = false;
+    this.busy = false;
     this.controls = undefined;
     this.changesTitle = undefined;
     this.opening = false;
@@ -445,6 +448,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
+    entry.busy = rows.some(isBusy);
     this.syncControls(entry);
     this.transcripts.syncWorking(entry);
   }

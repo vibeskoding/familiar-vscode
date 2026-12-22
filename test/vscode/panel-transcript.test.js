@@ -332,6 +332,37 @@ test('working: a live session whose turn is unanswered shows the working line; t
   }
 });
 
+test('working: an idle session (the agent list says blocked and idle) shows no working line, even when the transcript ends mid-turn', async () => {
+  const sessions = [{ sessionId: sid(1), name: 'Session 1', cwd: DOCS, pid: process.pid + 1, kind: 'background', id: 'aa000001', state: 'blocked', status: 'idle' }];
+  const t = setup({ rows: { sessions } });
+  try {
+    const tr = new Transcript();
+    tr.user('Do it');
+    tr.raw({ type: 'api-request-blob', n: 1 });
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    assert.equal(init(panel).working, null);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('working: a background job the agent list says is working shows the line', async () => {
+  const sessions = [{ sessionId: sid(1), name: 'Session 1', cwd: DOCS, pid: process.pid + 1, kind: 'background', id: 'aa000001', state: 'working', status: 'busy' }];
+  const t = setup({ rows: { sessions } });
+  try {
+    const tr = new Transcript();
+    tr.user('Do it');
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    assert.equal(init(panel).working.phase, 'think');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('a rewrite of the file (a new epoch) sends a full init, not an append the page would drop', async () => {
   const t = setup();
   try {

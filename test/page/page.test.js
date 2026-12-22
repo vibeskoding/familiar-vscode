@@ -287,7 +287,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.user('a');
   t.compact({ trigger: 'auto', pre: 168000, post: 21000 });
   t.summary('The **summary** text');
-  t.raw({ type: 'future-thing', n: 1 });
+  t.raw({ type: 'future-thing', message: { role: 'assistant', content: [] } });
   t.text('x'.repeat(1048576 + 10));
   t.text('after the large item');
   const { page, stand, done } = await open(t);
@@ -560,7 +560,7 @@ test('integration: no raw copy key ever shows in the page, before the copy arriv
   t.result(c.id, 'x');
   t.compact({ trigger: 'auto', pre: 5000, post: 900 });
   t.summary('s');
-  t.raw({ type: 'future-thing' });
+  t.raw({ type: 'future-thing', message: { role: 'assistant', content: [] } });
   t.text('Reply with `code` and a [link](https://example.test/)');
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());

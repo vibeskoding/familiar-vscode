@@ -141,7 +141,7 @@ test('compaction: figures, auto flag and the summary text; unknown figures are l
 test('an unsupported record and a large item are rows; the rest of the transcript still draws', async () => {
   const t = new Transcript();
   t.user('a');
-  t.raw({ type: 'future-thing', n: 1 });
+  t.raw({ type: 'future-thing', message: { role: 'assistant', content: [] } });
   t.text('x'.repeat(RENDER_CAP + 1));
   t.text('after');
   const { s } = await sessionOf(t);

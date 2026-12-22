@@ -180,9 +180,9 @@ class Transcripts {
     this.syncWorking(entry);
   }
 
-  /** `{ since, phase }` while the session is working, else null: a running process and a turn the transcript shows as not yet answered. */
+  /** `{ since, phase }` while the session is working, else null: a process the agent list shows as working and a turn the transcript shows as not yet answered. An idle session shows no line, whatever the tail of the file looks like. */
   workingOf(entry, tx) {
-    if (!entry.live) return null;
+    if (!entry.live || !entry.busy) return null;
     const turn = tx.session.turnState();
     return turn.open ? { since: Math.max(0, Math.floor(turn.since || 0)), phase: turn.phase } : null;
   }

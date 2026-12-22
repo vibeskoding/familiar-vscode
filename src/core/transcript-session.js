@@ -34,6 +34,7 @@ function estimateHeight(kind, bytes, records) {
   if (kind === E.ASSISTANT) return Math.min(2400, 30 + LINE * lines(Math.min(bytes, 60000), 100));
   if (kind === E.TOOLS) return 28 + 31 * Math.min(Math.ceil(records / 2), 12);
   if (kind === E.COMPACT) return 56;
+  if (kind === E.NOTICE) return 32;
   return 28;
 }
 

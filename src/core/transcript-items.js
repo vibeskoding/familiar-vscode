@@ -4,12 +4,13 @@
 // "unsupported item" (FC-TRN-24). Texts are capped, because the page holds a window of items, not the file; the full text is a
 // separate request (`fullText`).
 //
-// Item shapes (`k`): user, assistant, tools (a group of rows), compact, error, unsupported, large. Every item has `i` (its index)
+// Item shapes (`k`): user, assistant, tools (a group of rows), compact, shell, notice, error, unsupported, large. Every item has `i` (its index)
 // and `id` (the uuid a bookmark keeps) when it has one. Complexity: O(bytes of the records of the item).
 const path = require('path');
 const diffsnip = require('./diffsnip');
 const { E } = require('./transcript-index');
 const { shellRecord } = require('./shell-record');
+const notice = require('./notice');
 const { visibleText, visibleLine } = require('./visible-text');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
@@ -259,6 +260,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
   if (entry.kind === E.USER) return { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
+  if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
   if (entry.kind === E.COMPACT) return { ...base, k: 'compact', ...compaction(docs) };
   if (entry.kind === E.SHELL) return shellItem(base, docs) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
@@ -295,6 +297,16 @@ function shellItem(base, docs) {
   return {
     ...base, k: 'shell', ts: (docs[0] || {}).time, command: cmd.text, cmdCut: cmd.cut, pending: output === undefined,
     stdout: out.text, stdoutCut: out.cut, stdoutLines: lineCount(output ? output.stdout : ''), stderr: err.text, stderrCut: err.cut, stderrLines: lineCount(output ? output.stderr : ''),
+  };
+}
+
+/** A system-injected user record as one compact line: the variant, the status word, the summary and the collapsible detail (notice.js). */
+function noticeItem(base, first) {
+  const text = contentText(isObject(first.doc.message) ? first.doc.message.content : undefined).text;
+  const parsed = notice.parseNotice(text, notice.variantOf(notice.outerTag(text)) || 'output');
+  return {
+    ...base, k: 'notice', ts: first.time, variant: parsed.variant, status: visibleLine(parsed.status), summary: visibleLine(parsed.summary),
+    detail: visibleText(parsed.detail), name: visibleLine(parsed.name),
   };
 }
 

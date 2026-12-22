@@ -41,7 +41,12 @@ class Cdp {
   /** Connects to the workbench page of the window on `port`. */
   static async connect(port, timeoutMs = CONNECT_TIMEOUT_MS) {
     const page = await findWorkbench(port, timeoutMs);
-    const socket = new WebSocketClient(page.webSocketDebuggerUrl);
+    return Cdp.connectUrl(page.webSocketDebuggerUrl);
+  }
+
+  /** Connects to any DevTools target by its WebSocket URL (a webview's frame, for example). */
+  static async connectUrl(url) {
+    const socket = new WebSocketClient(url);
     await bounded('the DevTools socket to open', new Promise((resolve, reject) => {
       socket.addEventListener('open', resolve, { once: true });
       socket.addEventListener('error', () => reject(new Error('cannot open the DevTools socket')), { once: true });
@@ -123,4 +128,9 @@ class Cdp {
   }
 }
 
-module.exports = { Cdp };
+/** The DevTools targets of the window on `port`: `{ type, url, title, webSocketDebuggerUrl }`. */
+async function listTargets(port) {
+  return (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) })).json();
+}
+
+module.exports = { Cdp, listTargets };

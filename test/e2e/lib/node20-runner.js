@@ -7,8 +7,10 @@
 // each bounded, and the stream emits `test:pass` / `test:fail` events `{ name, nesting, details: { duration_ms, error } }`
 // like Node's runner does, one per test and one per suite (a suite fails when a hook or a test in it failed).
 // An exception nobody catches or a promise nobody awaits that fails while a test (or one of its hooks) runs fails that test at
-// once, as `node:test` does. `it` accepts the option `timeout` (ms, bounds that test); any other option (`skip`, `todo`, `only`,
+// once, as `node:test` does. `it` accepts the option `timeout` (ms, bounds that test); any other option (`todo`, `only`,
 // `concurrency`, ...) is refused when the test is registered, because ignoring it would run a test the author meant to skip.
+// `describe(name, { skip: reason }, fn)` skips the whole suite as `node:test` does: nothing in it runs, no hook either, and the suite
+// and every test below it are reported as passed with `skip: reason` on the event.
 // Complexity: O(tests + hooks) time, O(suites) space.
 const { EventEmitter } = require('events');
 const Module = require('module');
@@ -31,9 +33,15 @@ class Suite {
 
 let current;
 
-/** `describe(name, fn)`: registers a suite and runs `fn` now, which registers what is inside it. */
-function describe(name, fn) {
+/** `describe(name, [{ skip }, ] fn)`: registers a suite and runs `fn` now, which registers what is inside it. */
+function describe(name, ...rest) {
+  const fn = rest[rest.length - 1];
+  const options = rest.length === 2 ? rest[0] : {};
+  if (typeof fn !== 'function' || rest.length > 2) throw new Error(`describe("${name}"): expected (name, fn) or (name, { skip }, fn)`);
+  const unsupported = Object.keys(options || {}).filter((key) => key !== 'skip');
+  if (unsupported.length > 0) throw new Error(`describe("${name}"): the Node 20 runner supports only the option "skip", not ${unsupported.map((k) => `"${k}"`).join(', ')}`);
   const suite = new Suite(name, current);
+  if (options.skip) suite.skip = options.skip === true ? 'skipped' : String(options.skip);
   current.children.push(suite);
   const outer = current;
   current = suite;
@@ -138,7 +146,17 @@ async function runTest(test, emit, limitMs) {
   return !error;
 }
 
+/** Reports `node` and everything below it as skipped for `reason` (the suite's own report comes last, as for a run suite). */
+function skipAll(node, emit, reason) {
+  for (const child of node.children || []) skipAll(child, emit, reason);
+  emit(node, Date.now(), NO_ERROR, reason);
+}
+
 async function runSuite(suite, emit, limitMs) {
+  if (suite.skip) {
+    skipAll(suite, emit, suite.skip);
+    return true;
+  }
   const started = Date.now();
   let error = NO_ERROR;
   let ok = true;
@@ -183,8 +201,8 @@ function run({ files, timeout }) {
   const stream = new EventEmitter();
   stream.resume = () => undefined;
   const root = new Suite('root', undefined);
-  const report = (node, started, error) => {
-    const data = { name: node.name, nesting: node.nesting, details: { duration_ms: Date.now() - started, error } };
+  const report = (node, started, error, skip) => {
+    const data = { name: node.name, nesting: node.nesting, ...(skip ? { skip } : {}), details: { duration_ms: Date.now() - started, error } };
     stream.emit(error ? 'test:fail' : 'test:pass', data);
   };
   setImmediate(async () => {

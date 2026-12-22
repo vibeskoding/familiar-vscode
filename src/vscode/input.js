@@ -72,7 +72,8 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
     leave();
   };
   let shown = false;
-  leave = attachGroup.join(jobId, end, () => shown);
+  let busy = false;
+  leave = attachGroup.join(jobId, end, () => shown || busy);
   const check = async () => {
     const now = await sizeNow().catch(() => undefined);
     if (ended) return;
@@ -84,6 +85,7 @@ function closedOnResize(channelTerminal, jobId, size, sizeNow, everyMs) {
     ...channelTerminal,
     show: () => { shown = true; channelTerminal.show(); },
     hide: () => { shown = false; channelTerminal.hide(); },
+    inUse: (on) => { busy = on; },
     dispose: end,
     isClosed: () => ended || channelTerminal.isClosed(),
   };

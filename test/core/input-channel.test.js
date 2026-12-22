@@ -1365,6 +1365,17 @@ test('a queued command whose attach was ended with the reader at the turn end st
   channel.dispose();
 });
 
+test('the attach is marked in use while a message is written, so the reader\'s end cannot take it away mid-send', async () => {
+  const { channel, log, terminal } = setup();
+  const marks = [];
+  terminal.inUse = (on) => marks.push([on, log.writes.length]);
+  await channel.send(SID, 'held until the turn ended');
+  assert.deepEqual(marks[0], [true, 0], 'marked before the first byte');
+  assert.equal(marks.at(-1)[0], false, 'released when the send ends');
+  assert.ok(marks.slice(0, -1).every(([on]) => on), 'never released in between');
+  channel.dispose();
+});
+
 test('a queued command that opens no screen lets its terminal go after the turn', async () => {
   const { channel, log, world, timers } = setup({ state: 'working', registry: new Set(['usage']) });
   await channel.send(SID, '/usage');

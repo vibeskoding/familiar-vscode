@@ -280,6 +280,8 @@ class InputChannel {
           terminal.dispose();
           throw new Error('nobody needs the terminal any more');
         }
+        // An operation holds the session here: the attach is in use from its first moment.
+        if (terminal.inUse) terminal.inUse(true);
         const entry = { terminal, jobId: row.jobId, readyAt: this.now() + SETTLE_MS, floorAt: this.now() + READY_FLOOR_MS, ready: terminal.ready };
         this.sessions.set(sessionId, entry);
         return entry;
@@ -312,11 +314,18 @@ class InputChannel {
   async using(sessionId, task) {
     this.unwatch(sessionId);
     this.holds.set(sessionId, (this.holds.get(sessionId) || 0) + 1);
+    this.markInUse(sessionId, true);
     try {
       return await task();
     } finally {
       this.unhold(sessionId);
     }
+  }
+
+  /** While an operation runs, the end of another attach of the job must not end this one under its write (core/attach-group.js). */
+  markInUse(sessionId, on) {
+    const entry = this.sessions.get(sessionId);
+    if (entry && entry.terminal.inUse) entry.terminal.inUse(on);
   }
 
   unhold(sessionId) {
@@ -326,6 +335,7 @@ class InputChannel {
       return;
     }
     this.holds.delete(sessionId);
+    this.markInUse(sessionId, false);
     const entry = this.sessions.get(sessionId);
     if (!entry || entry.pinned) return;
     const known = this.known.get(sessionId);

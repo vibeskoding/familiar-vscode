@@ -230,6 +230,22 @@ test('open: a job without a process (nobody can be attached) is woken at a fixed
   }
 });
 
+test('an input attach that is being written to outlives the end of another attach of the job', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
+  const attachGroup = require('../../src/core/attach-group');
+  const t = setup({ rows: [row()] });
+  try {
+    const terminal = await t.input.open({ jobId: JOB, cwd: path.resolve('work-docs') });
+    terminal.inUse(true);
+    attachGroup.join(JOB, () => undefined)();
+    assert.equal(terminal.isClosed(), false, 'in use: kept');
+    terminal.inUse(false);
+    attachGroup.join(JOB, () => undefined)();
+    assert.equal(terminal.isClosed(), true, 'idle again: it ends with the others');
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('the input attach and another Familiar attach of the job end together', { skip: !fs.existsSync('/usr/bin/script') }, async () => {
   const attachGroup = require('../../src/core/attach-group');
   const t = setup({ rows: [row()] });

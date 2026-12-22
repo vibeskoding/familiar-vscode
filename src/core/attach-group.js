@@ -8,7 +8,7 @@ const groups = new Map();
 /**
  * Registers an open attach of `jobId`; `end` closes it. Returns `leave()`, to be called once that attach is closed for any reason: it ends
  * the job's other attaches and answers how many there were. A second call, or one from an attach already ended that way, does nothing.
- * An attach whose `stays()` answers true (its terminal is in front of the user) is not ended by another's end. O(members of the job).
+ * An attach whose `stays()` answers true (its terminal is in front of the user, or being written to) is not ended by another's end. O(members of the job).
  */
 function join(jobId, end, stays = () => false) {
   const members = groups.get(jobId) || new Set();

@@ -28,7 +28,6 @@ module.exports = {
   diffrebuild: require('./diffrebuild'),
   diffsnip: require('./diffsnip'),
   diffstat: require('./diffstat'),
-  gitdiff: require('./gitdiff'),
   grouping: require('./grouping'),
   host: require('./host'),
   'hook-protocol': require('./hook-protocol'),

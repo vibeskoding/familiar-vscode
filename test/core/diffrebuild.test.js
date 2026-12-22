@@ -284,7 +284,7 @@ test('scanTranscript: a call keeps its position, so its text is read again later
   const text = '\u65e5'.repeat(100000);
   fs.writeFileSync(file, `${write('t1', 'a.txt', text)}\n${edit('t2', 'a.txt', '\u{1f600}', 'x')}\n`);
   const scan = await rb.scanTranscript(file);
-  assert.deepEqual(Object.keys(scan.ops[0]).sort(), ['file', 'id', 'len', 'off', 'tool'], 'no text is kept per call');
+  assert.deepEqual(Object.keys(scan.ops[0]).sort(), ['add', 'del', 'file', 'id', 'len', 'off', 'tool'], 'no text is kept per call, only the counts');
   const planned = rb.plan(scan, { cwd: CWD, roots: [CWD] });
   assert.equal((await rb.diffOfCall(planned, 't1')).after, text);
   const loaded = await rb.loadOps(planned, planned.files.get(F));
@@ -321,4 +321,44 @@ test('complexity guard: 150 chained edits on a 100 KB file rebuild in well under
   const d = await diff(planned, 'e149');
   assert.ok(Date.now() - t0 < 1000);
   assert.equal(d.mode, 'full');
+});
+
+// ---------- the figures of the header pill ----------
+
+const op = (file, o, n) => ({ id: 'x', tool: 'Edit', file, edits: [{ o, n, all: false }] });
+
+test('countsOfCall: a Write adds every line; an edit counts what changed after the shared first and last lines are left out', () => {
+  assert.deepEqual(rb.countsOfCall({ id: 'w', tool: 'Write', file: F, content: 'a\nb\nc\n' }), { add: 3, del: 0 });
+  assert.deepEqual(rb.countsOfCall({ id: 'w', tool: 'Write', file: F, content: '' }), { add: 0, del: 0 }, 'an empty file has no line');
+  assert.deepEqual(rb.countsOfCall({ id: 'w', tool: 'Write', file: F, content: 'no break' }), { add: 1, del: 0 });
+  assert.deepEqual(rb.countsOfCall(op(F, 'a', 'b')), { add: 1, del: 1 });
+  assert.deepEqual(rb.countsOfCall(op(F, 'ctx\nold\nend', 'ctx\nnew1\nnew2\nend')), { add: 2, del: 1 }, 'the context lines are not counted');
+  assert.deepEqual(rb.countsOfCall(op(F, 'same\n', 'same\n')), { add: 0, del: 0 }, 'an edit that changes nothing');
+  assert.deepEqual(rb.countsOfCall(op(F, 'gone', '')), { add: 0, del: 1 });
+  assert.deepEqual(rb.countsOfCall(op(F, '', 'new\nlines')), { add: 2, del: 0 });
+  assert.deepEqual(rb.countsOfCall(op(F, 'a\r\nb', 'a\r\nc')), { add: 1, del: 1 }, 'CRLF and LF read alike');
+  assert.deepEqual(rb.countsOfCall(op(F, 'ünï\nçode', 'ünï\n日本')), { add: 1, del: 1 }, 'Unicode lines');
+  assert.deepEqual(rb.countsOfCall({ id: 'm', tool: 'MultiEdit', file: F, edits: [{ o: 'a', n: 'b', all: false }, { o: 'c', n: 'd\ne', all: true }] }), { add: 3, del: 2 });
+});
+
+test('summary and listFiles: per-file figures sum to the pill; failed calls and an empty plan count nothing', () => {
+  const lines = [
+    write('w1', F, 'one\ntwo\nthree\n'), result('w1', {}, { toolUseResult: { type: 'create' } }),
+    edit('e1', F, 'two', 'TWO\nTWO2'),
+    edit('e2', path.join(CWD, 'b.txt'), 'x\ny', 'x\nz'),
+    edit('bad', path.join(CWD, 'c.txt'), 'q', 'r'), result('bad', { is_error: true }),
+  ];
+  const planned = planOf(lines);
+  const files = rb.listFiles(planned);
+  assert.deepEqual(files.map((f) => [f.name, f.added, f.removed]), [['a.txt', 5, 1], ['b.txt', 1, 1]]);
+  assert.deepEqual(rb.summary(planned), { files: 2, added: 6, removed: 2 });
+  assert.deepEqual(rb.summary(planOf([])), { files: 0, added: 0, removed: 0 });
+  assert.equal(rb.summary(planned).added, files.reduce((n, f) => n + f.added, 0));
+});
+
+test('summary: a session of thousands of calls is counted in one pass over the records, nothing dropped (limit and limit + 1 around 1,000 files)', () => {
+  for (const files of [999, 1000, 1001]) {
+    const lines = Array.from({ length: files }, (_, i) => edit(`t${i}`, `f${i}.txt`, 'a', 'b\nc'));
+    assert.deepEqual(rb.summary(planOf(lines)), { files, added: 2 * files, removed: files }, String(files));
+  }
 });

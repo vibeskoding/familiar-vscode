@@ -35,7 +35,7 @@ test('the command opens the session in a panel tab and a second call reveals it;
   const run = activateExtension();
   try {
     assert.ok(run.fake.state.serializers.has(VIEW_TYPE));
-    assert.ok(run.fake.state.contentProviders.has('familiar-base'));
+    assert.ok(run.fake.state.contentProviders.has('familiar-diff'));
     const session = { sessionId: SID, name: 'Docs sweep', cwd: path.join(run.scratch, 'folder') };
     await run.fake.vscode.commands.executeCommand('familiar.openPanel', { session });
     assert.equal(run.fake.state.panels.length, 1);

@@ -80,7 +80,7 @@ test('open: a row without a valid session id opens nothing; a title is cleaned; 
     t.all[0].send({ v: 1, type: 'ready' });
     await waitFor(() => t.all[0].got('init').length, 'init');
     assert.equal(t.all[0].got('init')[0].state.cwd, undefined);
-    assert.equal(t.calls.readDiff.length, 0, 'no folder, no diff');
+    assert.equal(t.calls.readEdits.length, 0, 'no folder, no diff');
   } finally {
     t.cleanup();
   }
@@ -109,14 +109,14 @@ test('ready: the host answers with init (state, diff, add-folder state); message
     assert.equal(init.v, protocol.PROTOCOL_VERSION);
     assert.deepEqual(init.state, { v: 2, sessionId: sid(1), title: 'Session 1', bookmarksOpen: false, cwd: DOCS });
     assert.deepEqual(init.controls, { addDir: 'noLive', newChat: 'enabled' });
-    const before = t.calls.readDiff.length;
+    const before = t.calls.readEdits.length;
     for (const bad of [undefined, null, 'ready', 7, { type: 'history.open' }, { v: 2, type: 'chat.new' }, { v: 1, type: 'nope' }, { v: 1, type: 'bookmarks.toggle', open: 'yes' }]) {
       panel.send(bad);
     }
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(t.all.length, 1, 'no new chat from a refused message');
     assert.equal(t.fake.state.quickPicks.length, 0);
-    assert.equal(t.calls.readDiff.length, before);
+    assert.equal(t.calls.readEdits.length, before);
   } finally {
     t.cleanup();
   }
@@ -408,18 +408,18 @@ test('reload: a state that cannot be trusted closes the tab (another version, no
 test('dispose: no timer stays armed, no listener answers, and the tabs stay open for the serializer', async () => {
   const t = setup();
   const panel = await t.open(1);
-  await waitFor(() => t.calls.readDiff.length > 0, 'a read');
+  await waitFor(() => t.calls.readEdits.length > 0, 'a read');
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(t.life.pending.size > 0, 'a poll is armed while the tab is visible');
   t.panels.dispose();
   assert.equal(t.life.pending.size, 0, 'no timer');
   assert.equal(panel.disposed, false, 'the tab is not closed by deactivation');
-  const before = t.calls.readDiff.length;
+  const before = t.calls.readEdits.length;
   panel.send({ v: 1, type: 'diff.open' });
   panel.send({ v: 1, type: 'chat.new' });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(t.all.length, 1);
-  assert.equal(t.calls.readDiff.length, before);
+  assert.equal(t.calls.readEdits.length, before);
   t.cleanup();
 });
 
@@ -432,18 +432,18 @@ test('a hidden tab is not polled: its timer is dropped at once, nothing reads wh
     panel.send({ v: 1, type: 'ready' });
     await flush();
     await flush();
-    assert.equal(x.calls.readDiff.length, 1);
+    assert.equal(x.calls.readEdits.length, 1);
     assert.equal(x.life.pending.size, 1, 'a poll is armed while the tab is visible');
     panel.hide();
     assert.equal(x.life.pending.size, 0, 'dropped at once, not at the next tick');
     t.mock.timers.tick(5000);
     t.mock.timers.tick(60000);
     await flush();
-    assert.equal(x.calls.readDiff.length, 1, 'no read for a hidden tab');
+    assert.equal(x.calls.readEdits.length, 1, 'no read for a hidden tab');
     panel.show();
     await flush();
     await flush();
-    assert.equal(x.calls.readDiff.length, 2, 'showing it reads');
+    assert.equal(x.calls.readEdits.length, 2, 'showing it reads');
   } finally {
     x.cleanup();
   }

@@ -613,8 +613,8 @@ test('follow: /cd lists the session under a new job in the new folder: the tab k
   const t = setup({ fake: { folders: [DOCS, SITE] }, rows: { sessions: [job(1)] } });
   try {
     const panel = await t.open(1);
-    await waitFor(() => t.calls.readDiff.length > 0, 'the first read');
-    const reads = t.calls.readDiff.length;
+    await waitFor(() => t.calls.readEdits.length > 0, 'the first read');
+    const reads = t.calls.readEdits.length;
     t.data.sessions = [job(1, { id: 'bb000002', cwd: SITE })];
     t.panels.sync();
     assert.equal(t.panels.entries.get(sid(1)).panel, panel, 'same session, same tab');
@@ -622,7 +622,7 @@ test('follow: /cd lists the session under a new job in the new folder: the tab k
     await waitFor(() => panel.got('state').length === 1, 'the state message');
     assert.equal(panel.got('state')[0].state.cwd, SITE);
     assert.deepEqual(t.events.filter((e) => e.type === 'session.moved'), [{ type: 'session.moved', sessionId: sid(1), cwd: SITE }]);
-    await waitFor(() => t.calls.readDiff.length > reads && t.calls.readDiff[t.calls.readDiff.length - 1].cwd === SITE, 'a read of the new folder');
+    await waitFor(() => t.calls.readEdits.length > reads && t.calls.readEdits[t.calls.readEdits.length - 1].cwd === SITE, 'a read of the new folder');
     assert.equal(panel.got('init').length, 1, 'no new init: the session is the same');
   } finally {
     t.cleanup();

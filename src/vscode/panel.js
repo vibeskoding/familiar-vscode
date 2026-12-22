@@ -9,7 +9,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const vscode = require('vscode');
-const { diffstat, gitdiff, host, ids, model } = require('../core');
+const { diffstat, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
@@ -25,7 +25,7 @@ const notify = require('./notify');
 const { BookmarkPicker } = require('./bookmark-picker');
 const { BookmarkPanes } = require('./panel-bookmarks');
 const { PanelCards } = require('./panel-cards');
-const { BaseContent, SCHEME, openChanges } = require('./panel-changes');
+const { openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
@@ -58,7 +58,6 @@ class Entry {
     this.disposed = false;
     this.view = null;
     this.result = undefined;
-    this.trust = panelTrust.TRUSTED;
     this.live = false;
     this.working = false;
     this.controls = undefined;
@@ -76,15 +75,14 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {} }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {} }) {
     this.context = context;
     this.life = life;
     this.data = data;
     this.folders = folders;
     this.onChange = onChange;
-    this.readDiff = readDiff;
     this.input = input;
     this.starter = starter;
     this.entries = new Map();
@@ -92,7 +90,6 @@ class ChatPanels {
     this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
-    this.content = new BaseContent({ life, trustOf: (cwd) => this.trustOf(cwd), folders, readBase });
     this.bookmarks = new Bookmarks(context.globalState);
     this.transcripts = new Transcripts({
       post: (entry, message) => this.post(entry, message),
@@ -102,6 +99,7 @@ class ChatPanels {
       store: context.globalState,
       bookmarks: this.bookmarks,
       onInit: (entry) => this.bookmarkPanes.flushReveal(entry),
+      onGrow: (entry) => entry.poller.trigger().catch(NOOP),
     });
     this.bookmarkPanes = new BookmarkPanes({
       post: (entry, message) => this.post(entry, message),
@@ -119,6 +117,7 @@ class ChatPanels {
       afterChange: (bookmark) => this.bookmarkPanes.syncGlyphs(bookmark.session),
     });
     this.diffs = new PanelDiffs({ trustOf: (cwd) => this.trustOf(cwd), configDir: () => configDir, ...diffOptions });
+    this.readEdits = readEdits || ((entry) => this.diffs.summaryOf(entry));
     this.router = this.diffs.handlers(new Router())
       .on('ready', (entry) => this.onReady(entry))
       .on('diff.open', (entry) => this.onDiffClick(entry))
@@ -151,15 +150,13 @@ class ChatPanels {
     }).register(this.router);
   }
 
-  /** Register the panel serializer, the content provider of the changes view and the save listener; the returned disposables go to `context.subscriptions`. */
+  /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */
   register() {
     // Images pasted before a crash or a reload are orphans: nothing refers to them now.
     sweepAttachments(this.composer.storageDir).catch(NOOP);
     return [
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: (panel, state) => this.revive(panel, state) }),
-      vscode.workspace.registerTextDocumentContentProvider(SCHEME, this.content),
       ...this.diffs.register(),
-      vscode.workspace.onDidSaveTextDocument((doc) => this.onSave(doc)),
       this.events,
       // ---- E3 ----
       ...this.transcripts.register(),
@@ -289,7 +286,7 @@ class ChatPanels {
     panel.webview.html = html;
     entry.poller = new DiffPoller({
       life: this.life,
-      read: (signal) => this.read(entry, signal),
+      read: (signal) => this.readEdits(entry, signal),
       apply: (result) => this.apply(entry, result),
       visible: () => !entry.disposed && entry.panel.visible,
     });
@@ -379,30 +376,12 @@ class ChatPanels {
   // ---------- the diff pill ----------
 
   /**
-   * One read for the poller: not at all when the folder is not trusted (a repository's own files can name commands), and not when git's
-   * repository lies outside the trusted folders. Resolves what `apply` shows; a failure rejects, and the poller keeps the last figures.
+   * What the poller shows: the lines the session's own Edit, MultiEdit and Write calls added and removed, counted from its transcript
+   * (no git, no folder read, so no trust gate). Nothing is shown for a session without edits.
    */
-  async read(entry, signal) {
-    const { cwd } = entry.state;
-    entry.trust = this.trustOf(cwd);
-    if (entry.trust !== panelTrust.TRUSTED) return { off: entry.trust };
-    try {
-      return await this.readDiff(cwd, { signal, trustedRoots: this.folders() });
-    } catch (err) {
-      if (err && err.code === 'EUNSAFE') return { repo: false };
-      if (err && err.code === 'EOUTSIDE') {
-        entry.trust = panelTrust.OUTSIDE;
-        return { off: panelTrust.OUTSIDE };
-      }
-      throw err;
-    }
-  }
-
-  apply(entry, result) {
-    entry.result = result;
-    const cwd = entry.state.cwd;
-    if (result.off) this.show(entry, diffstat.offView(result.off));
-    else this.show(entry, result.repo ? diffstat.pillView(diffstat.summarize(result.entries), cwd) : null);
+  apply(entry, summary) {
+    entry.result = summary;
+    this.show(entry, diffstat.pillView(summary, entry.state.cwd || ''));
   }
 
   show(entry, view) {
@@ -412,37 +391,18 @@ class ChatPanels {
   }
 
   /**
-   * A click on the pill: the multi-file changes view (one tab per session: an open one is closed and opened again with the current
-   * files), or, where the count is off, the way to turn it on. A click while one is being opened is ignored, and the read behind it
-   * is the poller's: a result newer than 2 s is reused.
+   * A click on the pill: the multi-file changes view of the session's edits (one tab per session: an open one is closed and opened
+   * again with the current files). A click while one is being opened is ignored.
    */
   async onDiffClick(entry) {
-    const { cwd } = entry.state;
     if (entry.opening) return;
     entry.opening = true;
     try {
-      if (entry.trust === panelTrust.WINDOW_UNTRUSTED) {
-        await vscode.commands.executeCommand('workbench.trust.manage');
-        return;
-      }
-      if (!cwd || entry.trust !== panelTrust.TRUSTED) return;
-      await entry.poller.trigger();
-      const { result } = entry;
-      if (!result || !result.repo || !result.entries.length || entry.disposed) return;
-      entry.changesTitle = await openChanges({
-        cwd, dirs: result.dirs, entries: result.entries, session: entry.state.title, content: this.content, previousTitle: entry.changesTitle,
-      }) || entry.changesTitle;
+      const changes = await this.diffs.changesOf(entry);
+      if (!changes || entry.disposed) return;
+      entry.changesTitle = await openChanges({ ...changes, session: entry.state.title, previousTitle: entry.changesTitle }) || entry.changesTitle;
     } finally {
       entry.opening = false;
-    }
-  }
-
-  /** A file was saved: a panel whose folder holds it reads again soon. */
-  onSave(doc) {
-    const file = doc && doc.uri && doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined;
-    if (!file) return;
-    for (const entry of this.entries.values()) {
-      if (entry.state.cwd && entry.panel.visible && ids.isInside(file, entry.state.cwd)) entry.poller.touch();
     }
   }
 

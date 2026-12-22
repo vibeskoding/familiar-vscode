@@ -52,10 +52,10 @@ class ItemContent {
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list). Test seams: `bookmarks`,
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent). Test seams: `bookmarks`,
    * `open` (`{ file, text, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, open = {}, undoMs = UNDO_MS }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, open = {}, undoMs = UNDO_MS }) {
     this.undoMs = undoMs;
     this.post = post;
     this.update = update;
@@ -63,6 +63,7 @@ class Transcripts {
     this.configDir = configDir;
     this.bookmarks = bookmarks;
     this.onInit = onInit;
+    this.onGrow = onGrow;
     this.content = new ItemContent();
     this.open = {
       file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
@@ -181,6 +182,7 @@ class Transcripts {
     tx.seq = body.seq;
     this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
+    this.onGrow(entry);
   }
 
   /** `{ since, phase }` only while the live state (`claude agents --json`) says the session is working; the transcript gives the start and phase, never the decision. */

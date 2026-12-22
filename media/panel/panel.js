@@ -51,8 +51,6 @@
     el.added.textContent = String(diff.added);
     el.removed.textContent = diff.removed ? String(diff.removed) : '';
     el.removed.hidden = !diff.removed;
-    el.pill.classList.toggle('off', diff.off === true);
-    el.pill.setAttribute('aria-disabled', String(diff.off === true));
     el.pill.title = String(diff.tip);
     el.pill.setAttribute('aria-label', String(diff.aria));
   }
@@ -105,10 +103,7 @@
   });
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
-  // The not-counted dash opens nothing (FC-HDR-14); a figure opens the changes view (FC-HDR-08).
-  el.pill.addEventListener('click', () => {
-    if (!el.pill.classList.contains('off')) post('diff.open');
-  });
+  el.pill.addEventListener('click', () => post('diff.open'));
   el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');

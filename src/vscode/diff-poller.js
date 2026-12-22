@@ -1,15 +1,14 @@
 'use strict';
-// When and how often one panel reads its folder's git diff (no `vscode` import; the clock and the timers are the Lifecycle's, so a
+// When and how often one panel reads the figures of its session's edits (no `vscode` import; the clock and the timers are the Lifecycle's, so a
 // test drives them with mock timers). One poller per panel:
 //  - a single read at a time: a trigger that arrives mid-read queues exactly one more (the Loop it is built on);
 //  - nothing runs while the panel is hidden, and a hidden panel arms no timer;
 //  - a read newer than `minIntervalMs` is reused unless forced;
-//  - the delay between idle reads is `pollMs`, stretched to `slowFactor` times the last read's duration, so a slow repository costs at
+//  - the delay between idle reads is `pollMs`, stretched to `slowFactor` times the last read's duration, so a slow read costs at
 //    most 1 / slowFactor of a core's time; a failure waits `failureDelayMs` (no retry storm);
-//  - a file save under the folder asks for a read after `saveDebounceMs`;
-//  - every read carries one signal that ends with the extension, with `dispose()` (a closed tab kills its git) and after `deadlineMs`.
-// Contract FC-HDR-06 asks for the figure to follow a tool call ending or a file being saved within about 2 s. Saves are handled here;
-// the tool-call-end trigger arrives with the transcript (E3). Until then an agent's edit shows at the next idle read: up to `pollMs`.
+//  - every read carries one signal that ends with the extension, with `dispose()` (a closed tab ends its read) and after `deadlineMs`.
+// The figure follows a tool call ending: the transcript tail asks for a read (`trigger`) when it sends new records, and the 2 s
+// freshness rule keeps a burst of calls to one read. Between triggers the idle read runs every `pollMs`.
 const { Loop, NOOP } = require('./lifecycle');
 
 const POLL_MS = 5000;
@@ -17,7 +16,6 @@ const MIN_INTERVAL_MS = 2000;
 const FAILURE_DELAY_MS = 60000;
 const DEADLINE_MS = 30000;
 const SLOW_FACTOR = 4;
-const SAVE_DEBOUNCE_MS = 2000;
 
 /** One AbortSignal that aborts when any of `signals` does; `release()` detaches the listeners. O(signals). */
 function linked(signals) {
@@ -43,16 +41,15 @@ class DiffPoller {
    */
   constructor({
     life, read, apply, visible, pollMs = POLL_MS, minIntervalMs = MIN_INTERVAL_MS, failureDelayMs = FAILURE_DELAY_MS,
-    deadlineMs = DEADLINE_MS, slowFactor = SLOW_FACTOR, saveDebounceMs = SAVE_DEBOUNCE_MS, now = Date.now,
+    deadlineMs = DEADLINE_MS, slowFactor = SLOW_FACTOR, now = Date.now,
   }) {
-    Object.assign(this, { life, readFn: read, applyFn: apply, visible, pollMs, minIntervalMs, failureDelayMs, deadlineMs, slowFactor, saveDebounceMs, now });
+    Object.assign(this, { life, readFn: read, applyFn: apply, visible, pollMs, minIntervalMs, failureDelayMs, deadlineMs, slowFactor, now });
     this.disposed = false;
     this.lastAt = 0;
     this.fresh = false;
     this.lastMs = 0;
     this.failures = 0;
     this.forceNext = false;
-    this.saveTimer = undefined;
     this.ended = new AbortController();
     this.loop = new Loop(life, () => this.run(), () => this.nextDelay());
   }
@@ -69,16 +66,9 @@ class DiffPoller {
     this.loop.stop();
   }
 
-  /** The next read is a real one, whatever its age (the trust or the folder changed). */
+  /** The next read is a real one, whatever its age (the session or its folder changed). */
   invalidate() {
     this.fresh = false;
-  }
-
-  /** A file under the folder was saved: read again after the debounce (a burst of saves is one read). */
-  touch() {
-    if (this.disposed) return;
-    this.life.clearTimeout(this.saveTimer);
-    this.saveTimer = this.life.setTimeout(() => this.trigger({ force: true }).catch(NOOP), this.saveDebounceMs);
   }
 
   nextDelay() {
@@ -113,13 +103,12 @@ class DiffPoller {
     this.applyFn(result);
   }
 
-  /** Stop everything: no timer, and a read in progress is aborted (its git process is killed). */
+  /** Stop everything: no timer, and a read in progress is aborted. */
   dispose() {
     this.disposed = true;
     this.ended.abort(new Error('the panel was closed'));
     this.loop.stop();
-    this.life.clearTimeout(this.saveTimer);
   }
 }
 
-module.exports = { DiffPoller, linked, POLL_MS, MIN_INTERVAL_MS, FAILURE_DELAY_MS, DEADLINE_MS, SLOW_FACTOR, SAVE_DEBOUNCE_MS };
+module.exports = { DiffPoller, linked, POLL_MS, MIN_INTERVAL_MS, FAILURE_DELAY_MS, DEADLINE_MS, SLOW_FACTOR };

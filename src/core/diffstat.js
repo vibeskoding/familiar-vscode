@@ -1,6 +1,6 @@
 'use strict';
-// The header pill of the chat panel: parse `git diff --raw --numstat -z`, count and format the figures, and word the tooltip
-// (contract FC-HDR-03 to 07). No `vscode` import and no process: pure functions over text.
+// The header pill of the chat panel: format the figures of the session's edits (diffrebuild.summary) and word the tooltip
+// (contract FC-HDR-03 to 07). No `vscode` import and no process: pure functions.
 const path = require('path');
 const { copy } = require('./panel-copy');
 
@@ -14,48 +14,6 @@ const MILLION_ROUNDING = 50000;
 const TENTH_OF_MILLION = 100000;
 const TENTHS_ROUNDING = 50;
 const TENTH_OF_THOUSAND = 100;
-const NUMSTAT = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/;
-
-/**
- * The changed files of `git diff --raw --numstat -z -M`: the raw records (`:<modes> <ids> <status>`, then the path, or two
- * paths for a rename or copy) come first, then one numstat record per file in the same order (`<added>\t<removed>\t<path>`, or
- * `<added>\t<removed>\t` and then the old and the new path for a rename). Returns `[{ status, path, oldPath?, added, removed, binary }]`
- * where `status` is the first letter of git's (A, M, D, R, C, T, U), and `binary` marks a file whose counts git prints as `-`
- * (it counts no lines). A record that cannot be read is skipped. O(length) time, O(files) space.
- */
-function parseDiff(stdout) {
-  const tokens = String(stdout || '').split('\0');
-  if (tokens[tokens.length - 1] === '') tokens.pop();
-  const raw = [];
-  const counts = [];
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i];
-    if (token.startsWith(':')) {
-      const letter = token.slice(token.lastIndexOf(' ') + 1)[0];
-      const twoPaths = letter === 'R' || letter === 'C';
-      const entry = twoPaths ? { status: letter, oldPath: tokens[i + 1], path: tokens[i + 2] } : { status: letter, path: tokens[i + 1] };
-      i += twoPaths ? 2 : 1;
-      if (entry.path !== undefined) raw.push(entry);
-      continue;
-    }
-    const m = NUMSTAT.exec(token);
-    if (!m) continue;
-    if (m[3] === '') i += 2;
-    counts.push({ added: m[1] === '-' ? 0 : Number(m[1]), removed: m[2] === '-' ? 0 : Number(m[2]), binary: m[1] === '-' });
-  }
-  return raw.map((entry, i) => ({ ...entry, ...(counts[i] || { added: 0, removed: 0, binary: false }) }));
-}
-
-/** `{ files, added, removed }` over `entries` (each `{ added, removed }`). O(files). */
-function summarize(entries) {
-  let added = 0;
-  let removed = 0;
-  for (const e of entries) {
-    added += e.added;
-    removed += e.removed;
-  }
-  return { files: entries.length, added, removed };
-}
 
 /**
  * A line count as the pill shows it: exact below 1,000; a k and one decimal in the thousands (6.7k), rounded half up; from 9,950
@@ -75,9 +33,9 @@ function formatCount(n) {
 }
 
 /**
- * What the header shows for a diff `summary` of the folder `cwd`: `{ added: '+357', removed: '\u221277' | null, aria, tip }`, or
- * null when nothing changed (no pill). Nothing removed: only the added figure. Nothing added but something removed: both. A
- * file that only changed in a way that counts no lines (binary, empty) still shows the pill, as "+0". O(1).
+ * What the header shows for the `summary` (`{ files, added, removed }`, diffrebuild.summary) of the session in folder `cwd`: `{ added: '+357', removed: '\u221277' | null, aria, tip }`, or
+ * null when the session edited no file (no pill). Nothing removed: only the added figure. Nothing added but something removed: both. A
+ * file whose edits count no lines (an empty write) still shows the pill, as "+0". O(1).
  */
 function pillView(summary, cwd) {
   if (!summary || summary.files < 1) return null;
@@ -91,17 +49,4 @@ function pillView(summary, cwd) {
   };
 }
 
-/** The dash shown in place of the figures while the folder is not read. */
-const NOT_COUNTED = '\u2013';
-const NOT_COUNTED_COPY = { untrusted: 'hdr.diff.untrusted', outside: 'hdr.diff.outside' };
-
-/**
- * What the header shows where the figures would be when the folder is not read (`reason` from panel-trust: `untrusted` or
- * `outside`): a muted dash with a tooltip that says why. `off: true` tells the webview to draw it muted. O(1).
- */
-function offView(reason) {
-  const tip = copy(NOT_COUNTED_COPY[reason]);
-  return { added: NOT_COUNTED, removed: null, aria: tip, tip, off: true };
-}
-
-module.exports = { parseDiff, summarize, formatCount, pillView, offView, MINUS, NOT_COUNTED };
+module.exports = { formatCount, pillView, MINUS };

@@ -100,7 +100,7 @@ const REPLY = [
   '```',
 ].join('\n');
 
-async function open() {
+async function open({ theme = 'vscode-light' } = {}) {
   const t = new Transcript();
   t.user('ok');
   t.text('Short answer.');
@@ -110,7 +110,7 @@ async function open() {
   const file = path.join(tempDir('test-type-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
   const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
-  const page = await browser.openPage(chrome, server, { width: WIDTH, height: 1500 });
+  const page = await browser.openPage(chrome, server, { width: WIDTH, height: 1500, theme });
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 4", { what: 'the items' });
@@ -361,6 +361,55 @@ test('LC-038, 036: the bubble to the next reply is 5 to 10; the time under a bub
     assert.ok(m.gap >= 5 && m.gap <= 10 + TOLERANCE, `bubble to reply: ${m.gap}`);
     assert.equal(m.position, 'absolute');
     assert.equal(m.opacity, '0');
+  } finally {
+    await page.close();
+  }
+});
+
+const COLOURS = `(() => {
+  const md = [...document.querySelectorAll('.md')].pop();
+  const c = (e, p) => getComputedStyle(e)[p];
+  const scroller = document.getElementById('tx-scroller');
+  return {
+    body: c(md.querySelector('p'), 'color'),
+    strong: c(md.querySelector('strong'), 'color'),
+    code: c(md.querySelector('p code.inline'), 'color'),
+    muted: c(md.querySelector('blockquote'), 'color'),
+    tableFill: c(md.querySelector('.table table'), 'backgroundColor'),
+    tableBorder: c(md.querySelector('.table table'), 'borderTopColor'),
+    divider: c(md.querySelector('tbody td'), 'borderTopColor'),
+    thumb: getComputedStyle(scroller, '::-webkit-scrollbar-thumb').backgroundColor,
+  };
+})()`;
+
+test('colour pass: under a dark theme the measured colours apply (body D6D6D6, bold E9E9E9, code text DEDEDE, muted 989899, table fill 1C1D1E and borders 323334, thumb 737373)', { skip }, async () => {
+  const page = await open({ theme: 'vscode-dark' });
+  try {
+    const c = await page.evaluate(COLOURS);
+    assert.equal(c.body, 'rgb(214, 214, 214)');
+    assert.equal(c.strong, 'rgb(233, 233, 233)');
+    assert.equal(c.code, 'rgb(222, 222, 222)');
+    assert.equal(c.muted, 'rgb(152, 152, 153)');
+    assert.equal(c.tableFill, 'rgb(28, 29, 30)');
+    assert.equal(c.tableBorder, 'rgb(50, 51, 52)');
+    assert.equal(c.divider, 'rgb(50, 51, 52)');
+    assert.equal(c.thumb, 'rgb(115, 115, 115)');
+  } finally {
+    await page.close();
+  }
+});
+
+test('colour pass: under a light theme the theme variables stand in (foreground for text, the sidebar fill and the widget border for the table)', { skip }, async () => {
+  const page = await open({ theme: 'vscode-light' });
+  try {
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-sideBar-background', '#191a1b'), true");
+    const c = await page.evaluate(COLOURS);
+    assert.equal(c.body, 'rgb(204, 204, 204)');
+    assert.equal(c.strong, 'rgb(204, 204, 204)');
+    assert.equal(c.code, 'rgb(204, 204, 204)');
+    assert.equal(c.muted, 'rgb(157, 157, 157)');
+    assert.equal(c.tableFill, 'rgb(25, 26, 27)');
+    assert.equal(c.tableBorder, 'rgb(69, 69, 69)');
   } finally {
     await page.close();
   }

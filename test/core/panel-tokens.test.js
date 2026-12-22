@@ -9,6 +9,7 @@ const { PANE_OVERLAY_BELOW_PX } = tokens;
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 // The header and the transcript each have a stylesheet; both follow the same rules.
 const css = ['panel.css', 'transcript.css'].map((f) => fs.readFileSync(path.join(MEDIA, f), 'utf8')).join('\n');
+const composerTokens = require('../../src/core/composer-tokens');
 const px = (name) => Number.parseFloat(tokens.SIZES[name]);
 
 test('the measured values of the layout contract (LC rows) are the token values', () => {
@@ -36,8 +37,8 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
   for (const [name, value] of Object.entries(tokens.ALL)) assert.deepEqual(tokens.literalColours(value), [], name);
 });
 
-test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
-  const out = tokens.toCss();
+test('toCss: one --familiar- property per token, in a :root rule, then only the fixed colours of the theme kinds', () => {
+  const out = tokens.toCss().replace(tokens.toFixedCss(), '');
   assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
   const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
@@ -98,4 +99,21 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
 test('E3 tokens: syntax and diff colours are theme variables, and no token names a spark, a star or the reference palette', () => {
   for (const name of Object.keys(tokens.COLOURS).filter((n) => n.startsWith('hl-') || n.startsWith('diff-'))) assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
+});
+
+test('FIXED is the one table of literal colours (option C): hex values for tokens that keep a theme variable as fallback, emitted once under the dark kind, never for high contrast', () => {
+  const roles = ['ref-muted', 'meta', 'muted', 'text', 'text-strong', 'code-text', 'table-fill', 'table-border', 'scrollbar-thumb',
+    'cmp-bypass-border', 'cmp-bypass-ink', 'cmp-bypass-fill', 'cmp-bypass-arrow', 'cmp-clock-ink', 'cmp-placeholder'];
+  assert.deepEqual(Object.keys(tokens.FIXED).sort(), roles.sort());
+  for (const [name, value] of Object.entries(tokens.FIXED)) {
+    assert.match(value, /^#[0-9A-F]{6}$/, name);
+    assert.match(tokens.ALL[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, `${name} keeps its theme variable as the fallback`);
+  }
+  assert.equal(tokens.FIXED_SELECTOR, 'body.vscode-dark:not(.vscode-high-contrast)');
+  const fixed = tokens.toFixedCss();
+  assert.equal(fixed, `${tokens.FIXED_SELECTOR} {\n${Object.entries(tokens.FIXED).map(([n, v]) => `  ${tokens.prop(n)}: ${v};`).join('\n')}\n}\n`);
+  assert.ok(tokens.toCss().endsWith(fixed), 'one emitter: the page carries the table after the :root rule');
+  assert.equal(tokens.toCss().split(tokens.FIXED_SELECTOR).length, 2, 'once');
+  assert.deepEqual(tokens.literalColours(tokens.toCss().replace(fixed, '')), [], 'no literal colour outside the FIXED block');
+  assert.deepEqual(tokens.literalColours(css), [], 'no literal colour in the stylesheets');
 });

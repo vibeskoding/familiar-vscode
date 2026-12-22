@@ -24,14 +24,17 @@ async function sessionOf(t) {
   return s;
 }
 
-test('trailing image mention lines are cut from the text and named; a mention in the middle, a non-image file and quoted paths behave', () => {
-  assert.deepEqual(splitImageMentions('look\n@/a/paste-0123456789abcdef.png'), { text: 'look', names: ['/a/paste-0123456789abcdef.png'] });
-  assert.deepEqual(splitImageMentions('\n@/a/x.png'), { text: '', names: ['/a/x.png'] });
-  assert.deepEqual(splitImageMentions('hi\n@"/a b/x.JPG"\n@/c/y.webp'), { text: 'hi', names: ['/a b/x.JPG', '/c/y.webp'] });
-  assert.deepEqual(splitImageMentions('see @/a/x.png here'), { text: 'see @/a/x.png here', names: [] });
-  assert.deepEqual(splitImageMentions('a\n@/a/notes.md'), { text: 'a\n@/a/notes.md', names: [] });
-  assert.deepEqual(splitImageMentions('a\n@/a/x.png\nafter'), { text: 'a\n@/a/x.png\nafter', names: [] });
-  assert.deepEqual(splitImageMentions(''), { text: '', names: [] });
+test('trailing mention lines of attached files are cut from the text and named by kind; a mention in the middle, a relative or selection mention and quoted paths behave', () => {
+  assert.deepEqual(splitImageMentions('look\n@/a/paste-0123456789abcdef.png'), { text: 'look', names: ['/a/paste-0123456789abcdef.png'], files: [] });
+  assert.deepEqual(splitImageMentions('\n@/a/x.png'), { text: '', names: ['/a/x.png'], files: [] });
+  assert.deepEqual(splitImageMentions('hi\n@"/a b/x.JPG"\n@/c/y.webp'), { text: 'hi', names: ['/a b/x.JPG', '/c/y.webp'], files: [] });
+  assert.deepEqual(splitImageMentions('see @/a/x.png here'), { text: 'see @/a/x.png here', names: [], files: [] });
+  assert.deepEqual(splitImageMentions('a\n@/a/notes.md'), { text: 'a', names: [], files: ['/a/notes.md'] });
+  assert.deepEqual(splitImageMentions('a\n@/a/x.png\n@"C:\\d\\r e.pdf"\n@src/a.js'), { text: 'a\n@src/a.js', names: ['/a/x.png'], files: ['C:\\d\\r e.pdf'] });
+  assert.deepEqual(splitImageMentions('a\n@/a/x.js#L3-5'), { text: 'a\n@/a/x.js#L3-5', names: [], files: [] });
+  assert.deepEqual(splitImageMentions('a\n@reviewer'), { text: 'a\n@reviewer', names: [], files: [] });
+  assert.deepEqual(splitImageMentions('a\n@/a/x.png\nafter'), { text: 'a\n@/a/x.png\nafter', names: [], files: [] });
+  assert.deepEqual(splitImageMentions(''), { text: '', names: [], files: [] });
 });
 
 test('segments: tokens of pictures the message has become image parts in place; others stay text', () => {
@@ -104,7 +107,7 @@ test('the owner\'s record: blank lines, a paste wrapper, four tokens and four @p
   assert.deepEqual(split.names, paths);
   assert.equal(splitImageMentions(split.text).text, split.text, 'idempotent');
   assert.ok(record.includes('<pasted_content'), 'the input is a plain string: nothing was changed in it');
-  assert.deepEqual(splitImageMentions('\n\n  indented\n\n'), { text: '  indented', names: [] }, 'blank lines go, indentation stays');
-  assert.deepEqual(splitImageMentions('<pasted_content id="x">\nbody\n</pasted_content id="x">'), { text: 'body', names: [] });
-  assert.deepEqual(splitImageMentions('keep <b>this</b>\n<div>'), { text: 'keep <b>this</b>\n<div>', names: [] }, 'only the paste wrapper is cut');
+  assert.deepEqual(splitImageMentions('\n\n  indented\n\n'), { text: '  indented', names: [], files: [] }, 'blank lines go, indentation stays');
+  assert.deepEqual(splitImageMentions('<pasted_content id="x">\nbody\n</pasted_content id="x">'), { text: 'body', names: [], files: [] });
+  assert.deepEqual(splitImageMentions('keep <b>this</b>\n<div>'), { text: 'keep <b>this</b>\n<div>', names: [], files: [] }, 'only the paste wrapper is cut');
 });

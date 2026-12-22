@@ -71,6 +71,8 @@ const COPY = Object.freeze({
   'cmp.more': 'More options',
   'cmp.chip.remove': 'Remove attachment',
   'cmp.chip.view': 'View image',
+  'cmp.chip.gone': '{name}: file no longer available',
+  'cmp.note.chip.gone': 'A file of this message is no longer available. Remove its chip or attach it again.',
   'cmp.sel.chip': '{n} lines selected',
   'cmp.sel.chip.one': '1 line selected',
   'cmp.sel.drop': 'Leave out the selection',

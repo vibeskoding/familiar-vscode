@@ -67,6 +67,8 @@ const INBOUND = Object.freeze({
   // Open an attached picture in the separate image viewer: its id, and the ids of the message's pictures in token order (for Previous and Next).
   'composer.view': { id: { string: MAX_ID_CHARS }, ids: { array: { string: MAX_ID_CHARS }, max: MAX_LIST } },
   'composer.unattach': { id: { string: MAX_ID_CHARS } },
+  // A sent message taken up again: the recalled entry `i`, or the pasted `text` of a copied one. The host answers `composer.reused`, then names each file.
+  'composer.reuse': { ref: { string: MAX_ID_CHARS }, i: { optional: { int: [0, 1e9] } }, text: { optional: { string: MAX_SEND_CHARS } } },
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
@@ -100,6 +102,8 @@ const OUTBOUND = Object.freeze({
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS }, info: { optional: { array: 'object', max: MAX_COMMANDS } } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
+  // The files of a reused message by the page's own `ref` for each; `text` only for a paste (the words without the `@path` lines).
+  'composer.reused': { ref: { string: MAX_ID_CHARS }, text: { optional: { string: MAX_SEND_CHARS } }, chips: { array: { shape: { ref: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, token: { optional: { int: [1, 1e9] } }, gone: { optional: 'boolean' } } }, max: MAX_LIST } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.
   'composer.context': { context: { nullable: { shape: { file: { nullable: { shape: { name: { string: MAX_NAME_CHARS } } } }, selection: { nullable: { shape: { lines: { int: [1, 1e9] } } } }, key: { string: 40 } } } } },
   // The picture behind an image chip, to be shrunk to a thumbnail by the page and dropped.

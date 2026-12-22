@@ -16,6 +16,8 @@ const LINE_MAX = 2147483647;
 function createFileLinks({ post, t, root }) {
   let where = {};
   const asked = new Map();
+  // The last answer per path, for an attachment chip drawn after it came.
+  const states = new Map();
   let notice;
 
   const label = (info) => displayPath(info.path, where) + (info.suffix || '');
@@ -27,6 +29,15 @@ function createFileLinks({ post, t, root }) {
 
   const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const attrHtml = (map) => Object.entries(map).filter(([, v]) => v !== undefined).map(([k, v]) => ` ${k}="${esc(v)}"`).join('');
+
+  /** A chip of a file that is gone says so, in its label and to a screen reader. */
+  function markChip(el, state) {
+    el.dataset.state = state;
+    const name = el.dataset.path.split(/[\\/]/).pop();
+    const gone = state === 'missing';
+    el.firstChild.textContent = gone ? t('link.file.gone', { name }) : name;
+    el.setAttribute('aria-label', gone ? t('link.file.gone', { name }) : t('link.file.open', { path: name }));
+  }
 
   return {
     /** The session folder and home the paths are shown against; the links already on the page are shown again (only text changes, nothing moves). */
@@ -80,8 +91,24 @@ function createFileLinks({ post, t, root }) {
       post('file.stat', { path });
     },
 
+    /**
+     * The chip of an attached file: its name, a click or Enter opens it. Whether it is still there is asked when it is drawn; a chip of a file
+     * that is gone says so in words.
+     */
+    chip(path) {
+      const name = path.split(/[\\/]/).pop();
+      const el = h('button', { type: 'button', class: 'chip fchip', 'data-path': path, title: absoluteOf(path, where), 'aria-label': t('link.file.open', { path: name }) }, h('span', { text: name }));
+      const known = states.get(path);
+      if (known) markChip(el, known);
+      this.reach(el);
+      return el;
+    },
+
     /** The host's answer: the state styles the links of that path; a symlink's real path joins the tooltip. */
     onStat(msg) {
+      states.set(msg.path, msg.state);
+      if (states.size > 500) states.delete(states.keys().next().value);
+      for (const el of document.querySelectorAll('.fchip')) if (el.dataset.path === msg.path) markChip(el, msg.state);
       for (const el of document.querySelectorAll('.fpath')) {
         if (el.dataset.path !== msg.path) continue;
         el.dataset.state = msg.state;
@@ -134,7 +161,7 @@ function createFileLinks({ post, t, root }) {
 
     /** Listen on the document: click, Enter and Space open; hover and focus ask; copy puts the original text back. Returns a function that removes them. */
     listen(signal) {
-      const link = (event) => (event.target && event.target.closest ? event.target.closest('.fpath') : null);
+      const link = (event) => (event.target && event.target.closest ? event.target.closest('.fpath, .fchip') : null);
       const self = this;
       document.addEventListener('click', (event) => {
         const el = link(event);

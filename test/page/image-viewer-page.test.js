@@ -183,7 +183,7 @@ test('a picture that is gone (missing) or an address that is not an image gives 
   const { page, show } = await openViewer();
   try {
     await show({ missing: true });
-    assert.equal(await page.evaluate("document.querySelector('.dgv-note').textContent"), 'This image is no longer in the session file, so it cannot be shown.');
+    assert.equal(await page.evaluate("document.querySelector('.dgv-note').textContent"), 'This image cannot be shown. Its file could not be read; it may have been deleted or cleaned up.');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage img').hidden"), true);
     assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.dgv-stage img')).display"), 'none', 'nothing of the earlier picture is left on the stage');
     assert.equal(await page.evaluate("document.querySelector('.dgv-stage img').hasAttribute('src')"), false);

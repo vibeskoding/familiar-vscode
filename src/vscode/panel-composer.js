@@ -4,10 +4,13 @@
 // path (attachments, mentions) is owned here: the page names an id the host gave it. Nothing in this file touches a terminal itself.
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
+const refs = require('../core/attachment-refs');
+const reuse = require('../core/reuse-message');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
@@ -189,6 +192,7 @@ class PanelComposer {
       .on('composer.dropFile', (e, m) => this.dropFile(e, m))
       .on('composer.view', (e, m) => this.viewImage(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
+      .on('composer.reuse', (e, m) => this.reuse(e, m))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
@@ -1181,14 +1185,23 @@ class PanelComposer {
     await this.memento.update(OWNERS_KEY, { ...(this.memento.get(OWNERS_KEY) || {}), ...Object.fromEntries(own.map((n) => [n, sessionId])) });
   }
 
-  /** Delete old files of sessions that are gone (see `sweepAttachments`); `exists(sessionId)` says whether the session is still known. Forgets the owners of what was deleted. */
-  async sweep(exists, now = Date.now()) {
+  /**
+   * Delete the old files no transcript can show (see `sweepAttachments`): a file stays while the session that sent it has a transcript, or
+   * any transcript names it (a fork, or a message whose owner was never recorded; its owner is recorded then). Nothing is deleted when the
+   * transcripts cannot be listed or read. Forgets the owners of what was deleted.
+   */
+  async sweep(now = Date.now()) {
     const owners = (this.memento && this.memento.get(OWNERS_KEY)) || {};
-    await sweepAttachments(this.storageDir, { now, inUse: (name) => Boolean(owners[name]) && exists(owners[name]) });
+    const sessions = await refs.sessionFiles(this.configDir);
+    if (!sessions) return;
+    const owned = (name) => sessions.has(owners[name]);
+    const unowned = (await refs.expired(this.storageDir, { now, keepDays: ATTACHMENT_KEEP_DAYS })).filter((name) => !owned(name));
+    const named = await refs.referencedBy(sessions, unowned);
+    await sweepAttachments(this.storageDir, { now, inUse: (name) => owned(name) || named.has(name) });
     if (!this.memento) return;
     const left = new Set(await fs.promises.readdir(this.storageDir).catch(() => []));
-    const kept = Object.fromEntries(Object.entries(owners).filter(([name]) => left.has(name)));
-    if (Object.keys(kept).length !== Object.keys(owners).length) await this.memento.update(OWNERS_KEY, kept);
+    const kept = Object.fromEntries(Object.entries({ ...owners, ...Object.fromEntries(named) }).filter(([name]) => left.has(name)));
+    await this.memento.update(OWNERS_KEY, kept);
   }
 
   /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
@@ -1342,6 +1355,41 @@ class PanelComposer {
     }
   }
 
+  /**
+   * A sent message taken up again (recall, or a pasted copy): tell the page its chips, then attach each file as a pick would, under the page's
+   * `ref`. A file that is gone is named as such and never attached. A picture only the record holds is written out again.
+   */
+  async reuse(entry, { ref, i, text }) {
+    const session = entry.tx && entry.tx.session;
+    const parsed = i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined);
+    const home = os.homedir();
+    const cwd = folderOf(entry);
+    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], confined: i === undefined, own: this.storageDir }) : [];
+    for (const file of files) if (file.block) Object.assign(file, await this.writeOut(session, i, file.block));
+    if (entry.disposed) return;
+    const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));
+    this.panels.post(entry, panelProtocol.message('composer.reused', { ref, ...(i === undefined ? { text: parsed.text } : {}), chips }));
+    for (const [k, file] of files.entries()) {
+      if (!file.gone) this.added(entry, this.state(entry).attachments.add(file.path, { kind: file.kind, name: file.name, own: Boolean(file.block) }), chips[k].ref);
+    }
+  }
+
+  /** Picture `n` of the prompt at entry `i`, saved as a new attachment file: `{ path }`, or `{ gone: true }`. */
+  async writeOut(session, i, n) {
+    const picture = await session.imageOf(i, n).catch(() => undefined);
+    const bytes = picture && Buffer.from(picture.data, 'base64');
+    const extension = bytes && attachments.imageExtension(bytes);
+    if (!extension) return { gone: true };
+    const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
+    try {
+      await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      return { path: file };
+    } catch {
+      return { gone: true };
+    }
+  }
+
   unattach(entry, id) {
     this.removeFiles([this.state(entry).attachments.remove(id)].filter(Boolean));
   }
@@ -1395,20 +1443,13 @@ async function readPicture(file) {
 }
 
 /**
- * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and that no live session refers to: `inUse(name)`
- * says whether a name is still needed (the files of a session that exists). Nothing else in the folder is touched; a file that cannot be read or removed
- * is left. Best effort. O(files).
+ * Delete the files the host wrote (`paste-<hex>.<ext>`, `drop-<hex>/`) that are older than `keepDays` and not in use: `inUse(name)` says whether
+ * a transcript can still show a name. Nothing else in the folder is touched; a file that cannot be read or removed is left. Best effort. O(files).
  */
 async function sweepAttachments(dir, { now = Date.now(), keepDays = ATTACHMENT_KEEP_DAYS, inUse = () => false } = {}) {
   if (!dir) return;
-  const names = await fs.promises.readdir(dir).catch(() => []);
-  const ours = names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n));
-  await Promise.all(ours.map(async (n) => {
-    const full = path.join(dir, n);
-    const st = await fs.promises.stat(full).catch(() => undefined);
-    if (!st || now - st.mtimeMs < keepDays * DAY_MS || inUse(n)) return;
-    await fs.promises.rm(full, { recursive: true, force: true }).catch(NOOP);
-  }));
+  const old = await refs.expired(dir, { now, keepDays });
+  await Promise.all(old.filter((n) => !inUse(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
 }
 
 module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments, ATTACHMENT_KEEP_DAYS };

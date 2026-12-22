@@ -467,4 +467,4 @@ async function openTextDocument(content) {
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 
-module.exports = { PanelCards, SEND_TIMEOUT_MS, GONE_GRACE_MS };
+module.exports = { PanelCards, openPlanDocument, SEND_TIMEOUT_MS, GONE_GRACE_MS };

@@ -11,6 +11,7 @@ const { InputChannel } = require('../core/input-channel');
 const probes = require('../core/input-probe');
 const { attachLaunch } = require('../core/attach-plan');
 const panelTrust = require('../core/panel-trust');
+const sessionState = require('../core/session-state');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
@@ -76,6 +77,12 @@ class PanelInput {
     return { jobId: row.id, cwd: row.cwd, state: model.stateOf({ ...row, inPanel: false, inOtherWindow: false }), waitingFor: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, row };
   }
 
+  /** Who holds the session outside Familiar (`session-state.holderOf`): a name for the read-only line, or null. A listing that fails says nobody. */
+  async holder(sessionId, { maxAgeMs = 0 } = {}) {
+    const rows = await this.agents.list({ maxAgeMs }).catch(() => []);
+    return sessionState.holderOf(rows, sessionId);
+  }
+
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
   async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
     const row = await this.agentRow(sessionId, { maxAgeMs });
@@ -119,6 +126,14 @@ class PanelInput {
 
   retry(clientId) {
     return this.channel.retry(clientId);
+  }
+
+  sendNow(sessionId) {
+    return this.channel.sendNow(sessionId);
+  }
+
+  takeBack(sessionId) {
+    return this.channel.takeBack(sessionId);
   }
 
   pressMode(sessionId) {

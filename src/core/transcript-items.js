@@ -13,6 +13,7 @@ const { shellRecord } = require('./shell-record');
 const { taskIdOf, END_STATE } = require('./task-notes');
 const notice = require('./notice');
 const { visibleText, visibleLine } = require('./visible-text');
+const { fromTodoWrite, STATE_OF } = require('./todo-list');
 
 /** Characters of a message text sent in a window; a longer text carries `cut: true`. */
 const MAX_TEXT = 200000;
@@ -29,10 +30,11 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v) => (typeof v === 'string' ? v : '');
 const cap = (text, max) => (text.length > max ? { text: text.slice(0, max), cut: true } : { text, cut: false });
 
-/** The kind label key of a tool by name (the keys are `tool.kind.*`): read, edit, write, run, search, fetch, agent, message, other. */
+/** The kind label key of a tool by name (the keys are `tool.kind.*`): read, edit, write, run, search, fetch, agent, message, plan, other. */
 const KIND_OF_TOOL = Object.freeze({
   Read: 'read', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', Write: 'write', Bash: 'run', BashOutput: 'run', KillShell: 'run',
-  Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message',
+  Grep: 'search', Glob: 'search', LS: 'search', WebSearch: 'search', ToolSearch: 'search', WebFetch: 'fetch', Task: 'agent', Agent: 'agent', SendMessage: 'message', ExitPlanMode: 'plan',
+  TodoWrite: 'todo', TaskCreate: 'todo', TaskUpdate: 'todo', TaskList: 'todo', TaskGet: 'todo',
 });
 const toolKind = (name) => (Object.prototype.hasOwnProperty.call(KIND_OF_TOOL, name) ? KIND_OF_TOOL[name] : 'other');
 
@@ -81,6 +83,7 @@ function describeFull(name, input, kind) {
   else if (kind === 'fetch') text = first('url');
   else if (kind === 'agent') text = [first('subagent_type', 'name'), first('description', 'prompt')].filter(Boolean).join(': ');
   else if (kind === 'message') text = first('summary', 'type');
+  else if (kind === 'todo') text = name === 'TaskCreate' ? first('subject') : name === 'TaskUpdate' ? first('subject') || `#${str(i.taskId)}` : '';
   else text = kind === 'other' ? name : '';
   return text.replace(/\s+/g, ' ').trim();
 }
@@ -144,12 +147,16 @@ function toolRow(block, res, ctx) {
     row.state = 'done';
     if (res.block.is_error === true) Object.assign(row, failureRow(row, text));
   }
-  if (kind === 'run') commandBody(row, input, text, res);
+  if (kind === 'run') commandBody(row, input, text, res, extra);
   else if (kind === 'edit') editBody(row, input, extra);
   else if (kind === 'write') writeBody(row, input);
-  else if (kind === 'search' && res && row.state === 'done') row.lines = lineCount(text);
+  else if (kind === 'search' || kind === 'fetch') resultBody(row, text, res);
   else if (kind === 'agent') agentTally(row, extra, res);
   else if (kind === 'message') messageBody(row, input, res);
+  else if (kind === 'plan') planBody(row, input, res);
+  else if (kind === 'todo') todoBody(row, name, input);
+  else if (kind === 'other') toolBody(row, input, text, res);
+  if (row.hook) row.open = true;
   if (kind === 'run' || kind === 'agent') backgroundState(row, input, extra, res, ctx);
   return cleanRow(row);
 }
@@ -187,13 +194,36 @@ function cleanRow(row) {
   if (body && body.t === 'cmd') {
     body.cmd = visibleText(body.cmd);
     if (body.out !== undefined) body.out = visibleText(body.out);
+    if (body.err !== undefined) body.err = visibleText(body.err);
+  } else if (body && body.t === 'out') {
+    body.out = visibleText(body.out);
+  } else if (body && body.t === 'kv') {
+    for (const r of body.rows) {
+      r.k = visibleLine(r.k);
+      r.v = visibleText(r.v);
+    }
+    if (body.out !== undefined) body.out = visibleText(body.out);
   } else if (body && body.t === 'msg') {
     body.to = visibleLine(body.to);
     body.text = visibleText(body.text);
+    if (body.reply !== undefined) body.reply = visibleLine(body.reply);
+  } else if (body && body.t === 'plan') {
+    body.md = visibleText(body.md);
   } else if (body && body.t === 'diff') {
     for (const r of body.rows) r.text = visibleLine(r.text);
   }
   return row;
+}
+
+/**
+ * The plan of an ExitPlanMode call (FC-CRD-04): the Markdown text, capped like a reply (the whole text is one click away), and the outcome
+ * once the call has a result: `approved`, or `rejected` when the result is an error (the user kept planning). No result: still waiting.
+ */
+function planBody(row, input, res) {
+  const plan = capped('md', str(input.plan));
+  row.body = { t: 'plan', md: plan.md, cut: plan.cut };
+  row.open = true;
+  if (res) row.outcome = res.block.is_error === true ? 'rejected' : 'approved';
 }
 
 function failureRow(row, text) {
@@ -203,11 +233,31 @@ function failureRow(row, text) {
   return out;
 }
 
-function commandBody(row, input, text, res) {
+/** A Bash result that failed starts with "Exit code N" and then the output (the CLI's own wording, matched from our own transcripts). */
+const EXIT_RE = /^Exit code (-?\d+)(?:\n|$)/;
+
+/**
+ * The body of a command: the command, then its standard output and, when the record carries it apart, its standard error, and the exit
+ * code of a failed run (`exit`; zero is the normal case and is not shown). A blocked call has the hook text instead of output.
+ */
+function commandBody(row, input, text, res, extra) {
   const cmd = cap(str(input.command), MAX_FIELD);
   const body = { t: 'cmd', cmd: cmd.text, cmdCut: cmd.cut };
   if (res) {
-    const out = cap(row.hook ? '' : text, MAX_FIELD);
+    let shown = text;
+    const exit = res.block.is_error === true ? EXIT_RE.exec(text) : null;
+    if (exit) {
+      body.exit = Number(exit[1]);
+      shown = text.slice(exit[0].length);
+    }
+    const split = isObject(extra) && typeof extra.stdout === 'string' && typeof extra.stderr === 'string' && extra.stderr !== '' && !row.hook;
+    if (split) {
+      const err = cap(extra.stderr, MAX_FIELD);
+      body.err = err.text;
+      body.errCut = err.cut;
+      shown = extra.stdout;
+    }
+    const out = cap(row.hook ? '' : shown, MAX_FIELD);
     body.out = out.text;
     body.outCut = out.cut;
     body.lines = lineCount(text);
@@ -215,6 +265,36 @@ function commandBody(row, input, text, res) {
   }
   row.body = body;
   row.open = row.state === 'blocked';
+}
+
+/** The result of a search or a page fetch (Grep, Glob, WebFetch, WebSearch): the text as a folded output block; a search also counts its lines. */
+function resultBody(row, text, res) {
+  if (!res || row.state === 'pending' || row.hook) return;
+  if (row.kind === 'search' && row.state === 'done') row.lines = lineCount(text);
+  if (!text.trim()) return;
+  const out = cap(text, MAX_FIELD);
+  row.body = { t: 'out', out: out.text, outCut: out.cut };
+}
+
+/** Input fields of a call of a tool we have no kind for (an MCP tool): `k` and `v` as text, at most MAX_KV_ROWS, each value cut at MAX_KV_VALUE. */
+const MAX_KV_ROWS = 24;
+const MAX_KV_VALUE = 500;
+
+function kvValue(v) {
+  const text = typeof v === 'string' ? v : JSON.stringify(v);
+  return text === undefined ? '' : text.slice(0, MAX_KV_VALUE) + (text.length > MAX_KV_VALUE ? '\u2026' : '');
+}
+
+/** The generic body of any other tool: its input as key and value rows, then its result text. */
+function toolBody(row, input, text, res) {
+  const rows = Object.keys(input).slice(0, MAX_KV_ROWS).map((k) => ({ k: k.slice(0, 80), v: kvValue(input[k]) }));
+  const body = { t: 'kv', rows };
+  if (res && !row.hook && text.trim()) {
+    const out = cap(text, MAX_FIELD);
+    body.out = out.text;
+    body.outCut = out.cut;
+  }
+  if (rows.length || body.out !== undefined) row.body = body;
 }
 
 function editBody(row, input, extra) {
@@ -239,11 +319,30 @@ function agentTally(row, extra, res) {
   if (Number.isFinite(extra.totalToolUseCount)) tally.tools = extra.totalToolUseCount;
   if (Number.isFinite(extra.totalDurationMs)) tally.ms = extra.totalDurationMs;
   row.tally = tally;
+  if (typeof extra.agentId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(extra.agentId)) row.agentId = extra.agentId;
+}
+
+/**
+ * The row of a task-list call: a `TodoWrite` shows the list it wrote (the state of each task), the current task as its line; a `TaskUpdate`
+ * carries the new state of its task (`todo`); a `TaskCreate` its subject.
+ */
+function todoBody(row, name, input) {
+  if (name === 'TodoWrite') {
+    const list = fromTodoWrite(input);
+    const now = list.find((t) => t.state === 'active') || list.find((t) => t.state === 'pending') || list[list.length - 1];
+    row.desc = now ? now.text : '';
+    row.body = { t: 'todo', items: list.map(({ text, active, state }) => ({ text, active, state })) };
+    row.todo = { done: list.filter((t) => t.state === 'done').length, total: list.length };
+  } else if (name === 'TaskUpdate') {
+    const state = input.status === 'deleted' ? 'deleted' : STATE_OF[input.status];
+    if (state) row.todo = { state };
+  }
 }
 
 function messageBody(row, input, res) {
   const text = cap(str(input.message) || str(input.content), MAX_FIELD);
-  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut };
+  const reply = res ? resultText(res.block).split('\n').find((l) => l.trim()) : undefined;
+  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut, ...(reply ? { reply: reply.trim().slice(0, MAX_DESC) } : {}) };
   row.open = true;
   row.queued = Boolean(res) && row.state === 'done';
 }
@@ -289,7 +388,7 @@ function buildItem(i, entry, docs, id, ctx = {}) {
   const first = docs[0] || {};
   if (entry.kind !== E.TOOLS && docs.some((d) => d.big)) return { ...base, k: 'large', size: docs.reduce((n, d) => n + d.size, 0) };
   if (!first.doc && entry.kind !== E.TOOLS) return { ...base, k: 'unsupported', type: str(ctx.typeName) || '?' };
-  if (entry.kind === E.USER) return { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
+  if (entry.kind === E.USER) return interruptItem(base, first) || { ...base, k: 'user', ts: first.time, ...userText(first.doc) };
   if (entry.kind === E.ASSISTANT) return { ...base, k: 'assistant', ts: first.time, last: entry.last, ...capped('md', assistantText(first.doc)) };
   if (entry.kind === E.NOTICE) return noticeItem(base, first);
   if (entry.kind === E.ERROR) return { ...base, k: 'error', text: assistantText(first.doc).slice(0, MAX_DESC) };
@@ -351,6 +450,15 @@ function userText(doc) {
   return { ...capped('text', text), images };
 }
 
+/** The marker the CLI writes as a user record when a turn is stopped (Esc), with or without "for tool use": the whole text, nothing else. */
+const INTERRUPT_MARKER_RE = /^\[Request interrupted by user(?: for tool use)?\]$/;
+
+/** The muted "Interrupted" item for a stop marker (FC-CRD-08 family), or undefined for any other prompt. */
+function interruptItem(base, first) {
+  const { text, images } = userText(first.doc);
+  return INTERRUPT_MARKER_RE.test(str(text).trim()) && !images ? { ...base, k: 'interrupted', ts: first.time } : undefined;
+}
+
 function assistantText(doc) {
   return blocksOf(doc).filter((b) => b.type === 'text').map((b) => str(b.text)).join('\n\n');
 }
@@ -382,13 +490,25 @@ function fullText(entryKind, docs) {
   return entryKind === E.USER ? contentText(isObject(first.message) ? first.message.content : undefined).text : assistantText(first);
 }
 
-/** The complete result text of row `rowIndex` of the group whose records are `docs`, or undefined. */
-function fullResult(docs, rowIndex, ctx = {}) {
+/**
+ * The complete text of row `rowIndex` of the group whose records are `docs`, or undefined: the result text, without the "Exit code" line of a
+ * failed run; with `part` `err` the standard error, and with `part` `out` the standard output alone when the record carries both apart.
+ */
+function fullResult(docs, rowIndex, ctx = {}, part = 'out') {
   const rows = toolRows(docs, ctx);
   const row = rows[rowIndex];
   if (!row || !row.id) return undefined;
   for (const { doc } of docs) {
-    for (const block of blocksOf(doc)) if (block.type === 'tool_result' && block.tool_use_id === row.id) return visibleText(resultText(block));
+    for (const block of blocksOf(doc)) {
+      if (block.type !== 'tool_result' || block.tool_use_id !== row.id) continue;
+      const extra = isObject(doc.toolUseResult) ? doc.toolUseResult : {};
+      const apart = typeof extra.stdout === 'string' && typeof extra.stderr === 'string' && extra.stderr !== '';
+      if (part === 'err') return apart ? visibleText(extra.stderr) : undefined;
+      if (apart) return visibleText(extra.stdout);
+      const text = resultText(block);
+      const exit = block.is_error === true ? EXIT_RE.exec(text) : null;
+      return visibleText(exit ? text.slice(exit[0].length) : text);
+    }
   }
   return undefined;
 }
@@ -402,6 +522,7 @@ function fullPart(docs, part) {
     for (const block of blocksOf(doc)) {
       if (block.type !== 'tool_use' || !isObject(block.input)) continue;
       if (part === 'msg') return visibleText(str(block.input.message) || str(block.input.content));
+      if (part === 'plan') return visibleText(str(block.input.plan));
       if (part === 'desc') return visibleLine(describeFull(str(block.name), block.input, toolKind(str(block.name))));
       if (part === 'hook') {
         for (const { doc: later } of docs) {
@@ -424,4 +545,4 @@ function fullCommand(docs) {
   return undefined;
 }
 
-module.exports = { toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };
+module.exports = { describeFull, toolRows, fullCommand, fullPart, buildItem, fullText, fullResult, fullShell, MAX_ENTRY_RECORDS, MAX_STUBS, contentText, toolKind, failure, MAX_TEXT, MAX_FIELD };

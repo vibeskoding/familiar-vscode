@@ -485,6 +485,30 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
+test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("window.__keys = []; for (const k of ['sendNow', 'takeBack']) window.addEventListener('familiar:' + k, () => window.__keys.push(k)), true");
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'first'), window.familiarTranscript.setDelivery('c2', 'queued', 'second'), true");
+    assert.deepEqual(await text(page, '.pending .bubble-text'), ['first', 'second']);
+    assert.equal(await count(page, '.queue-bar'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.queue-bar').previousElementSibling.dataset.client"), 'c2', 'the bar follows the last queued bubble');
+    assert.deepEqual(await text(page, '.queue-bar button'), ['Send now', 'Edit']);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pending .bubble-text')).color === getComputedStyle(document.querySelector('.delivery')).color"), true, 'queued text is muted');
+    await click(page, '.queue-bar [data-act="sendNow"]');
+    await click(page, '.queue-bar [data-act="takeBack"]');
+    assert.deepEqual(await page.evaluate('window.__keys'), ['sendNow', 'takeBack']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.equal(await count(page, '.queue-bar'), 1);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c2'), true");
+    assert.equal(await count(page, '.queue-bar'), 0);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
 test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
   const { t } = sample();
   const { page, done } = await open(t);
@@ -1054,13 +1078,13 @@ test('TOL-P1: a running mixed group: one sentence of verbs, " · N running", a r
     assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true', 'a running group is open');
     assert.equal(await page.evaluate("document.querySelector('.group-head').lastElementChild.classList.contains('group-chev')"), true, 'the chevron ends the header');
-    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Agent', 'Agent', 'Send message']);
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Send message'], 'an agent row shows its title only, no kind word (panel-spec-diff2, LC-142)');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'running', 'running', 'running', 'done']);
     assert.deepEqual(await text(page, '.row .badge'), ['Blocked']);
     assert.deepEqual(await text(page, '.row .figs'), ['+2−2']);
     assert.deepEqual(await text(page, '.row .tally'), [], 'a running agent shows no tally');
     assert.deepEqual(await text(page, '.row .meta .muted'), ['2 lines', 'Queued']);
-    assert.equal(await count(page, '.row .chev'), 5, 'edit, three commands and the message have a chevron; reads and agents do not');
+    assert.equal(await count(page, '.row .chev'), 7, 'edit, three commands, the message and the two agents (their own transcript) have a chevron; reads do not');
   } finally {
     await done();
   }
@@ -1119,6 +1143,25 @@ test('action row colours (F5): the glyphs and the time are #989899 in the dark k
     assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'light keeps the theme variable');
   } finally {
     await dark.done();
+  }
+});
+
+test('LC-240: scrolled to the end, the last reply\'s glyph centre is 61 above the composer top (53 clear)', { skip }, async () => {
+  const t = new Transcript({ start: Date.parse('2026-12-01T13:03:59.000Z') });
+  for (let n = 0; n < 12; n += 1) {
+    t.user(`question ${n}`);
+    t.text(`answer ${n}`);
+  }
+  const { page, done } = await open(t, { width: 600, height: 400 });
+  try {
+    await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); sc.scrollTop = sc.scrollHeight; return true; })()");
+    await page.frames();
+    await page.waitFor("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1; })()", { what: 'the end' });
+    const got = await page.evaluate("(() => { const sc = document.querySelector('#tx-scroller, .tx-scroller, [id*=scroller]'); const rows = document.querySelectorAll('.actions-row'); const g = rows[rows.length - 1].querySelector('svg').getBoundingClientRect(); const end = sc.getBoundingClientRect().bottom; return { centre: end - (g.top + g.bottom) / 2, clear: end - g.bottom }; })()");
+    assert.ok(Math.abs(got.centre - 61) < 0.6, `glyph centre ${got.centre} above the end`);
+    assert.ok(Math.abs(got.clear - 53) < 0.6, `clear ${got.clear}`);
+  } finally {
+    await done();
   }
 });
 
@@ -1277,6 +1320,43 @@ test('TOL-P4: a notification in the transcript ends the agent and gives its tall
     await page.waitFor("document.querySelector('.group-head .suffix').textContent.includes('2 running')", { what: 'the running count to fall' });
     assert.deepEqual(await text(page, '.row .tally'), ['74.7k tokens · 18 tools · 1m 8s']);
     assert.equal(await page.evaluate("document.querySelectorAll('.row')[5].dataset.state"), 'done');
+  } finally {
+    await done();
+  }
+});
+
+test('tool bodies draw: a multi-line command with the continuation glyph, stderr and the exit state, a result, a key and value body and the hook band of a blocked call', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  const b = t.tool('Bash', { command: 'npm test \\\n  --silent' });
+  t.result(b.id, 'Exit code 1\nok\nbad', { isError: true, extra: { toolUseResult: { stdout: 'ok', stderr: 'bad' } } });
+  const g = t.tool('Glob', { pattern: '*.js' });
+  t.result(g.id, 'a.js\nb.js');
+  const m = t.tool('mcp__db__query', { sql: 'select 1' });
+  t.result(m.id, 'rows: 1');
+  const sm = t.tool('SendMessage', { to: 'reviewer', summary: 'Hi', message: 'Please look' });
+  t.result(sm.id, 'queued for reviewer');
+  const r = t.tool('Read', { file_path: '/w/repo/.env' });
+  t.result(r.id, 'PreToolUse:Read hook blocking error from command: "guard.sh": no secrets', { isError: true });
+  const { page, done } = await open(t);
+  try {
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.hook-box .hook'), 1, 'a blocked row starts open with the hook text');
+    for (const index of [0, 1, 2]) {
+      await click(page, '.row .chev', index);
+      await page.frames();
+    }
+    assert.deepEqual(await text(page, '.cmd-line .prompt'), ['$', '↳']);
+    assert.deepEqual(await text(page, '.cmd .out'), ['ok', 'bad', 'a.js\nb.js']);
+    assert.deepEqual(await text(page, '.exit-state'), ['Exit code 1']);
+    assert.deepEqual(await text(page, '.kv dt'), ['sql']);
+    assert.deepEqual(await text(page, '.kv dd'), ['select 1']);
+    assert.match((await text(page, '.hook-box'))[0], /no secrets/);
+    assert.deepEqual([await text(page, '.msg-foot'), await text(page, '.msg-status')], [['queued for reviewer'], ['Done']], 'a message card has its reply strip and its status line');
+    assert.equal(await count(page, '.group-head .mark.warn'), 1, 'a group with a blocked call leads with the amber mark');
+    assert.deepEqual([await count(page, '.row[data-state="blocked"] .dot'), await count(page, '.badge.blocked')], [1, 1], 'a blocked row has its dot and the pill');
+    assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');
   } finally {
     await done();
   }

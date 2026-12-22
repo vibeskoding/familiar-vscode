@@ -7,11 +7,17 @@ const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
+const { todoItems } = require('./todo');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
+/** The glyph under the `$` prompt on the following lines of a multi-line command. */
+const CONTINUATION = '\u21b3';
 /** Rows a click on "Show more" adds to a group. */
 const MORE_ROWS = 100;
+/** A message that is one slash command with its arguments (LC-033: drawn in monospace). */
+const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
+
 /** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
 const CLAMP_MIN_CHARS = 90;
 
@@ -38,7 +44,7 @@ const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim()
  * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
  * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML.
  */
-function createItemRenderer({ t, ui, renderMarkdown, locale }) {
+function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
     const d = time(ms);
@@ -53,15 +59,24 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   const messageText = (item, key) => (ui.full.has(`${item.i}:msg`) ? ui.full.get(`${item.i}:msg`) : item[key]);
   const fullMessageButton = (item) => (item.cut && !ui.full.has(`${item.i}:msg`) ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full-msg', text: t('trn.showFull') }) : undefined);
 
+  /** An agent that works cannot be rewound or edited (FC-TRN-20): the button stays in the tab order, says why, and does nothing. */
+  function actButton(act, label, glyph) {
+    const off = Boolean(ui.working);
+    return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
+  }
+
+  /** One attachment chip (LC-035): a thumbnail box and its label. The transcript carries the image count only, never its bytes, so the box is a placeholder. */
+  const attachChip = (n) => h('span', { class: 'chip' }, h('span', { class: 'thumb', 'aria-hidden': 'true' }), h('span', { text: t('trn.attach.n', { n }) }));
+
   function user(item) {
     const text = messageText(item, 'text');
     const long = text.length > CLAMP_MIN_CHARS || text.includes('\n');
-    const chips = Array.from({ length: item.images || 0 }, (_, n) => h('span', { class: 'chip', text: t('trn.attach.n', { n: n + 1 }) }));
-    const rewind = h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': t('trn.rewind'), title: t('trn.rewind') }, icon('discard'));
+    const chips = Array.from({ length: item.images || 0 }, (_, n) => attachChip(n + 1));
     const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
-      rewind,
+      actButton('rewind', t('trn.rewind'), 'discard'),
+      actButton('edit', t('trn.edit'), 'edit'),
       chips.length ? h('div', { class: 'chips' }, chips) : undefined,
-      h('div', { class: 'bubble-text', text }),
+      h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}`, text }),
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
     return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item), stamp(item.ts));
   }
@@ -85,7 +100,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   function fileParts(row, item, index) {
     const parts = [h('button', { type: 'button', class: 'file-link', 'data-act': 'file', 'data-row': String(index), text: row.file.name })];
     if (row.range) parts.push(h('span', { class: 'muted', text: t('tool.range', { from: row.range.from, to: row.range.to === undefined ? '\u2026' : row.range.to }) }));
-    parts.push(h('span', { class: 'path', title: row.file.path, text: row.file.shown || row.file.path }));
+    if (row.kind !== 'read') parts.push(h('span', { class: 'path', title: row.file.path, text: row.file.shown || row.file.path }));
     return parts;
   }
 
@@ -95,6 +110,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       return h('span', { class: 'figs' }, row.add ? h('span', { class: 'add', text: `+${format.figure(row.add, t)}` }) : undefined, row.del ? h('span', { class: 'del', text: `\u2212${format.figure(row.del, t)}` }) : undefined);
     }
     if (row.kind === 'agent' && row.tally && tallyText(row.tally, t)) return h('span', { class: 'tally', text: tallyText(row.tally, t) });
+    if (row.kind === 'todo' && row.todo) return h('span', { class: 'muted', text: row.todo.total === undefined ? t(`todo.state.${row.todo.state}`) : t('todo.progress', { done: row.todo.done, total: row.todo.total }) });
     if (row.kind === 'message' && row.queued) return h('span', { class: 'muted', text: t('tool.row.queued') });
     if (row.lines) return h('span', { class: 'muted', text: row.lines === 1 ? t('tool.result.line1') : t('tool.result.lines', { n: row.lines }) });
     return undefined;
@@ -120,33 +136,77 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return h('div', { class: 'block diff', role: 'group' }, rows);
   }
 
+  /**
+   * A folded output of a body: the text in a code box clipped to OUTPUT_LINES with "{n} more lines", and "Show the full output" when the host cut it.
+   * `part` names what the host is asked for (`out`, or `err` for standard error); the whole text is kept in `ui.full` under `key`.
+   */
+  function outputPre(item, index, text, cut, part) {
+    const key = part === 'out' ? `${item.i}:${index}` : `${item.i}:${index}:${part}`;
+    const full = ui.full.has(key);
+    const out = full ? ui.full.get(key) : text;
+    const lines = out.split('\n');
+    const long = lines.length > OUTPUT_LINES;
+    return [
+      h('pre', { class: `out code-text${part === 'err' ? ' err' : ''}${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }),
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
+      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': part, 'data-row': String(index), text: t('tool.full') }) : undefined,
+    ];
+  }
+
+  /** The command box (LC-207): a `$` prompt on the first line and a continuation glyph on each following line of a multi-line command, the program name in bold. */
+  function commandLines(command) {
+    return command.split('\n').map((line, n) => {
+      const [first, ...rest] = line.split(' ');
+      const code = n === 0 ? [h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''] : [line];
+      return h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: n === 0 ? '$' : CONTINUATION }), h('code', { class: 'code-text' }, code));
+    });
+  }
+
+  /** The hook band: a bold label, the text the hook returned and a muted line with the event (LC-208). */
+  function hookBand(row, item, index) {
+    const hookFull = ui.full.has(`${item.i}:${index}:hook`);
+    return h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), hookFull ? ui.full.get(`${item.i}:${index}:hook`) : row.hook.text, h('div', { class: 'muted', text: row.hook.event }),
+      row.hook.cut && !hookFull ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'hook', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+  }
+
   function commandBody(row, item, index) {
     const body = row.body;
     const key = `${item.i}:${index}`;
     const command = ui.full.has(`${key}:cmd`) ? ui.full.get(`${key}:cmd`) : body.cmd;
-    const [first, ...rest] = command.split(' ');
-    const full = ui.full.has(key);
-    const out = full ? ui.full.get(key) : body.out || '';
-    const lines = out.split('\n');
-    const long = lines.length > OUTPUT_LINES;
-    const kids = [h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text' }, h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''))];
+    const kids = commandLines(command);
     if (body.cmdCut && !ui.full.has(`${key}:cmd`)) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'cmd', 'data-row': String(index), text: t('tool.fullCommand') }));
     if (row.hook) {
-      const hookFull = ui.full.has(`${key}:hook`);
-      kids.push(h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), hookFull ? ui.full.get(`${key}:hook`) : row.hook.text, h('div', { class: 'muted', text: row.hook.event }),
-        row.hook.cut && !hookFull ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'hook', 'data-row': String(index), text: t('tool.fullText') }) : undefined));
-    } else if (out) {
-      kids.push(h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }));
-      if (long) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }));
-      if (body.outCut && !full) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'out', 'data-row': String(index), text: t('tool.full') }));
+      kids.push(hookBand(row, item, index));
+    } else {
+      if (body.out) kids.push(...outputPre(item, index, body.out, body.outCut, 'out'));
+      if (body.err) kids.push(h('div', { class: 'shell-label muted', text: t('shell.stderr') }), ...outputPre(item, index, body.err, body.errCut, 'err'));
+      if (body.exit) kids.push(h('div', { class: 'exit-state', text: t('tool.exit', { n: body.exit }) }));
     }
     return h('div', { class: 'block cmd' }, kids);
+  }
+
+  /** The result of a search or a fetch: the text as a folded output. */
+  function resultBlock(row, item, index) {
+    return h('div', { class: 'block cmd result' }, outputPre(item, index, row.body.out, row.body.outCut, 'out'));
+  }
+
+  /** The body of a tool we have no kind for: the input as key and value rows, then the result text. */
+  function keyValueBody(row, item, index) {
+    const body = row.body;
+    const list = h('dl', { class: 'kv' }, body.rows.flatMap((r) => [h('dt', { class: 'muted', text: r.k }), h('dd', { text: r.v })]));
+    return h('div', { class: 'block kvbox' }, body.rows.length ? list : undefined, body.out !== undefined ? outputPre(item, index, body.out, body.outCut, 'out') : undefined);
   }
 
   function messageBody(body, item, index) {
     const full = ui.full.has(`${item.i}:${index}:msg`);
     return h('div', { class: 'block msg' }, h('div', { class: 'muted', text: t('tool.msg.to', { recipient: body.to }) }), h('div', { text: full ? ui.full.get(`${item.i}:${index}:msg`) : body.text }),
-      body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+      body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined,
+      body.reply ? h('div', { class: 'msg-foot code-text', text: body.reply }) : undefined);
+  }
+
+  /** The status line under a message card: whether the recipient still works or is done, with a small document glyph, `message-log` (inert: the recipient's transcript is not reachable from here). */
+  function messageStatus(row) {
+    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), icon('message-log', 'msg-glyph'));
   }
 
   /**
@@ -175,14 +235,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     }
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
-    const expandable = Boolean(r.body) || r.big;
+    const expandable = Boolean(r.body) || Boolean(r.hook) || r.big || (r.kind === 'agent' && Boolean(agentBody));
     const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
     const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
       h('span', { class: 'dot', 'data-state': state }),
-      h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
+      r.kind === 'agent' ? undefined : h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
       desc,
       descMore,
       r.file ? fileParts(r, item, index) : undefined,
@@ -190,23 +250,62 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
       expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
+    // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
+    if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
-      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
+      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
+      else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
+      else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
+      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+      else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
+      if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
     if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
   }
 
+  /**
+   * A plan the model submitted (ExitPlanMode, FC-CRD-04): the Markdown text in a block of its own, outside the folded tool group, with the
+   * button that opens it in an editor tab and the outcome of the review once there is one.
+   */
+  function plan(item, r, index) {
+    const full = ui.full.has(`${item.i}:${index}:plan`);
+    const text = full ? ui.full.get(`${item.i}:${index}:plan`) : r.body.md;
+    const body = h('div', { class: 'md plan-text' });
+    markup(body, renderMarkdown(text));
+    const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
+    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
+      h('div', { class: 'plan-head' },
+        h('span', { class: 'plan-title', text: t('tool.plan.title') }),
+        h('span', { class: 'plan-outcome', text: outcome }),
+        h('button', { type: 'button', class: 'icon-button plan-open', 'data-act': 'plan', 'data-row': String(index), 'aria-label': t('tool.plan.open'), title: t('tool.plan.open') }, icon('go-to-file'))),
+      body,
+      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+  }
+
   function group(item) {
     const view = ui.groupRows(item);
+    const isPlan = (r) => r.kind === 'plan' && r.body && r.body.t === 'plan';
+    const indexed = view.drawable.map((r, i) => ({ r, i: r.ri !== undefined ? r.ri : i }));
+    const blocks = indexed.filter(({ r }) => isPlan(r)).map(({ r, i }) => plan(item, r, i));
+    if (!blocks.length) return groupOf(item, view, [], blocks);
+    const kept = indexed.filter(({ r }) => !isPlan(r));
+    if (!kept.length && !view.stubs.length) return h('div', { class: 'tx-item plan-group' }, blocks);
+    return groupOf(item, { ...view, drawable: kept.map(({ r }) => r) }, kept.map(({ i }) => i), blocks);
+  }
+
+  /** The folded group of the calls of `item`; `at` holds the row index of each drawable row when some rows were taken out, `after` the plan blocks that follow it. */
+  function groupOf(item, view, at, after) {
     const rows = [...view.drawable, ...view.stubs];
     const live = rows.filter((r) => running(item, r)).length;
     const isRunning = live > 0;
     const sum = summarize(rows, t);
-    const open = ui.openGroups.has(item.i) || isRunning;
+    // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
+    const open = ui.openGroups.has(item.i) || (isRunning && !ui.closedGroups.has(item.i));
+    const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
@@ -223,11 +322,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const shown = view.drawable.slice(0, view.limit);
       const hidden = view.drawable.length - shown.length;
       const waiting = view.remainingCalls;
-      const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, i)),
+      const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, at.length ? at[i] : i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
       wrap.append(list);
+    } else if (peek.length) {
+      wrap.append(h('div', { class: 'group-rows peek', role: 'list' }, peek.map((r, i) => row(item, r, i))));
     }
+    wrap.append(...after);
     return wrap;
   }
 
@@ -304,6 +406,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
     else if (item.k === 'error') el = note('error', 'error', item.text);
+    else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));
     } else el = note('unsupported', 'info', t('trn.unsupported', { kind: String(item.type || '?').slice(0, 40) + (String(item.type || '').length > 40 ? '\u2026' : '') }));

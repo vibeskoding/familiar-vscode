@@ -92,11 +92,11 @@ function historyPopover(t) {
  * `csp` is the optional widening of `policy`.
  * O(length).
  */
-function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, historyUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
+function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, cardUris = {}, sqStyleUri, agentsStyleUri, historyUri, motionUri, title, copy = webviewCopy(), lang = 'en', csp = {}, transcript }) {
   if (!NONCE_PATTERN.test(nonce)) throw new Error('the nonce must be 16 to 64 letters and digits');
   if (!sourceTokens(cspSource)) throw new Error('the webview source of the page holds a character that is not allowed');
   const extraUris = transcript ? [transcript.scriptUri, transcript.styleUri, transcript.assetBase] : [];
-  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...extraUris, ...(historyUri === undefined ? [] : [historyUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
+  for (const value of [scriptUri, styleUri, ...Object.values(composerUris), ...Object.values(cardUris), ...(sqStyleUri === undefined ? [] : [sqStyleUri]), ...(agentsStyleUri === undefined ? [] : [agentsStyleUri]), ...extraUris, ...(historyUri === undefined ? [] : [historyUri]), ...(motionUri === undefined ? [] : [motionUri])]) if (typeof value !== 'string' || /["'<>\s;]/.test(value)) throw new Error('an address of the page holds a character that is not allowed');
   const t = (key) => copy[key];
   const bookmark = iconButton({
     id: 'bookmark', icon: 'bookmark', label: t('hdr.bookmark'),
@@ -124,7 +124,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <style nonce="${nonce}">
 ${toCss()}</style>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
-${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}</head>
+${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 ${sprite()}
 <div class="panel" id="panel" data-pane="closed">
@@ -144,6 +144,7 @@ ${sprite()}
   <div class="body">
     <main class="column" id="column">
 ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
+    <div class="sq" id="sq" hidden></div>
     <aside class="pane" id="pane" aria-labelledby="pane-title" hidden>
       <div class="pane-header">
         ${svg('bookmark')}
@@ -151,6 +152,14 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
         ${iconButton({ id: 'pane-close', icon: 'close', label: t('bm.close') })}
       </div>
       <div class="pane-body bm-body" id="pane-body"></div>
+    </aside>
+    <aside class="pane agents-pane" id="agents-pane" aria-labelledby="agents-title" hidden>
+      <div class="pane-header">
+        ${svg('hubot')}
+        <h2 class="pane-title" id="agents-title">${escapeHtml(t('agt.title'))}</h2>
+        ${iconButton({ id: 'agents-close', icon: 'close', label: t('agt.close') })}
+      </div>
+      <div class="pane-body agents-body" id="agents-body"></div>
     </aside>
   </div>
   ${cardHtml((key) => cardCopy.webviewCopy()[key])}
@@ -176,6 +185,7 @@ function transcriptMarkup(transcript, copy) {
           <div class="tx-pinned" id="tx-pinned" hidden></div>
           <div class="tx-spacer" id="tx-spacer"><div class="tx-rows" id="tx-rows"></div></div>
         </div>
+        <div class="tx-todo" id="tx-todo" hidden></div>
         <button type="button" class="tx-latest" id="tx-latest" hidden aria-label="${escapeHtml(copy['trn.scrollEnd'] || '')}" title="${escapeHtml(copy['trn.scrollEnd'] || '')}">${svg('arrow-down')}<span class="tx-dot" id="tx-dot" hidden></span></button>
       </div>
 `;

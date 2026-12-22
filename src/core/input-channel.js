@@ -71,6 +71,7 @@ class InputChannel {
     this.opening = new Map();
     this.holds = new Map();
     this.rewinding = new Set();
+    this.matched = new Map();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
 
@@ -293,15 +294,25 @@ class InputChannel {
 
   /**
    * Match what the session's transcript shows against the messages still waiting (Sending, Queued, Not sent): the n oldest become Sent
-   * when n real prompts arrived since the oldest one was written. O(records + waiting).
+   * when n real prompts arrived since the oldest one was written. The prompts already matched are counted (`matched`), so the prompt of an
+   * older entry is never read again as the start of a younger one: a queued entry stays Queued until Claude starts on it. O(records + waiting).
    */
   async reconcile(sessionId) {
     const waiting = this.delivery.pending().filter((p) => this.delivery.get(p.clientId).sessionId === sessionId);
-    if (!waiting.length) return;
+    if (!waiting.length) {
+      this.matched.delete(sessionId);
+      return;
+    }
     const since = Math.min(...waiting.map((w) => w.sentAt));
+    const book = this.matched.get(sessionId);
+    const before = book && book.since <= since ? book.count : 0;
+    const from = book && book.since <= since ? book.since : since;
     const records = await this.records(sessionId);
-    const shown = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= since).length;
-    waiting.sort((a, b) => a.sentAt - b.sentAt).slice(0, shown).forEach((w) => this.delivery.seen(w.clientId));
+    const shown = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= from).length;
+    const fresh = Math.max(0, shown - before);
+    waiting.sort((a, b) => a.sentAt - b.sentAt).slice(0, fresh).forEach((w) => this.delivery.seen(w.clientId));
+    if (fresh >= waiting.length) this.matched.delete(sessionId);
+    else this.matched.set(sessionId, { since: from, count: before + fresh });
   }
 
   /** Apply the Sending timeout and look for queued messages that have been taken up; the panel calls this about once a second while any wait. */
@@ -314,6 +325,81 @@ class InputChannel {
   /** True while any message waits to show in the transcript (the panel keeps its poll timer only then). */
   get tracking() {
     return this.delivery.pending().length > 0;
+  }
+
+  // ---------- the queue: send now and take back ----------
+
+  /**
+   * Send what is queued now: the documented chord Ctrl+X Ctrl+S (never Ctrl+Enter, which arrives as plain Enter in some terminals and would queue
+   * instead). Written only for a session that works, that does not wait for an answer, and with a message of this panel Queued: otherwise
+   * `nothing` (the turn ended, so the queue already went out) or `refused`. Resolves `{ status }`: `sent`, `nothing`, `refused`, `noLive`, `failed`.
+   */
+  async sendNow(sessionId) {
+    if (!this.delivery.queuedOf(sessionId).length) return { status: 'nothing' };
+    return this.serial(sessionId, async () => {
+      const got = await this.ensure(sessionId);
+      if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+      try {
+        const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+        if (isWaiting(row) || isWaiting(got.row)) return refused('waiting');
+        if (!row || row.state !== 'working') return { status: 'nothing' };
+        this.write(got.entry, frames.KEYS.sendNow);
+        return { status: 'sent' };
+      } finally {
+        this.touch(sessionId);
+      }
+    });
+  }
+
+  /**
+   * The Queued messages the CLI gives back on Up: every message and command, but a `!` shell command only when nothing else is queued
+   * (interactive-mode, "Take back what you queued"). O(queued).
+   */
+  takeable(sessionId) {
+    const queued = this.delivery.queuedOf(sessionId);
+    const others = queued.filter((q) => !q.text.trimStart().startsWith('!'));
+    return others.length ? others : queued;
+  }
+
+  /**
+   * Take the Queued messages back: Up from the first line, then the box of the hidden terminal is cleared (the CLI puts the entries there, one
+   * per line, and the next paste would be glued to them). The text goes back to the panel's box, never to the session. Resolves `{ status, items }`:
+   * `taken` with `items: [{ clientId, text }]` oldest first, `nothing`, `refused` (the session waits: Up there would move a prompt's choice), `noLive`, `failed`.
+   * UNVERIFIED: how the CLI lays out a multi-line entry and where its cursor stands; check in a real terminal (E2E).
+   */
+  async takeBack(sessionId) {
+    await this.reconcile(sessionId);
+    if (!this.takeable(sessionId).length) return { status: 'nothing' };
+    return this.serial(sessionId, async () => {
+      const got = await this.ensure(sessionId);
+      if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
+      try {
+        const row = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
+        if (isWaiting(row) || isWaiting(got.row)) return refused('waiting');
+        const items = this.takeable(sessionId);
+        // Up with nothing queued would walk the command history: only while the turn still runs, and only with an entry to take.
+        if (!row || row.state !== 'working' || !items.length) return { status: 'nothing' };
+        this.write(got.entry, frames.KEYS.takeBack);
+        await this.sleep(CLEAR_SETTLE_MS);
+        this.clearBox(got.entry, items.reduce((n, i) => n + i.text.split('\n').length, 0));
+        // An entry the CLI had already started on shows in the transcript by now: it is Sent, not taken.
+        await this.reconcile(sessionId);
+        const taken = items.filter((i) => this.delivery.get(i.clientId));
+        for (const item of taken) this.delivery.take(item.clientId);
+        return { status: 'taken', items: taken.map(({ clientId, text }) => ({ clientId, text })) };
+      } finally {
+        this.touch(sessionId);
+      }
+    });
+  }
+
+  /** Empty the terminal's prompt that holds `lines` lines: Ctrl+U on the last line, then Backspace to join and Ctrl+U for each line above. */
+  clearBox(entry, lines) {
+    this.write(entry, frames.KEYS.clearLine);
+    for (let line = 1; line < lines; line += 1) {
+      this.write(entry, frames.KEYS.eraseBack);
+      this.write(entry, frames.KEYS.clearLine);
+    }
   }
 
   // ---------- stopping and modes ----------

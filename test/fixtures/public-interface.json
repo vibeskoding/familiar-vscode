@@ -40,6 +40,8 @@
     "familiar.openInChatPanel",
     "familiar.openPanel",
     "familiar.openSettings",
+    "familiar.panel.focusComposer",
+    "familiar.panel.history",
     "familiar.refresh",
     "familiar.remove",
     "familiar.rename",
@@ -97,6 +99,17 @@
     "familiar.claudePath": {
       "type": "string",
       "scope": "machine"
+    },
+    "familiar.composer.attachOpenFile": {
+      "type": "boolean"
+    },
+    "familiar.composer.attachSelection": {
+      "type": "boolean"
+    },
+    "familiar.contextRing.threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
     },
     "familiar.continueOnClose": {
       "type": "boolean"

@@ -17,7 +17,7 @@ Command ids work in the Command Palette, keybindings, tasks and `command:` links
 
 | Area | Command ids |
 |---|---|
-| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
+| Sessions: start and open | `familiar.refresh`, `familiar.newSession`, `familiar.newSessionIn`, `familiar.open`, `familiar.openPanel`, `familiar.bookmarks`, `familiar.panel.focusComposer`, `familiar.panel.history`, `familiar.openInChatPanel`, `familiar.attach`, `familiar.sendToBackground`, `familiar.rename`, `familiar.logs`, `familiar.openAgentView` |
 | Sessions: move between folders | `familiar.moveHere`, `familiar.moveToFolder` |
 | Sessions: lifecycle | `familiar.stop`, `familiar.kill`, `familiar.respawn`, `familiar.remove`, `familiar.archive`, `familiar.unarchive` |
 | Sessions: trash | `familiar.deletePermanently`, `familiar.restoreDeleted` |
@@ -37,8 +37,11 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 |---|---|---|
 | `familiar.archiveAfterDays` | number | any number from 0 (0 = never archive by age) |
 | `familiar.attachInTerminal.enabled` | boolean | true or false |
+| `familiar.composer.attachOpenFile` | boolean | true or false |
+| `familiar.composer.attachSelection` | boolean | true or false |
 | `familiar.officialPanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
+| `familiar.contextRing.threshold` | number | any number from 0 to 100 |
 | `familiar.continueOnClose` | boolean | true or false |
 | `familiar.autoHandoff` | boolean | true or false |
 | `familiar.notify` | boolean | true or false |

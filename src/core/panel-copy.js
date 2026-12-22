@@ -3,9 +3,13 @@
 // the shipped panel uses are here; a later epic adds its own. Every string reaches the user through `copy` or `webviewCopy`.
 
 const composerCopy = require('./composer-copy');
+const agentsCopy = require('./agents-copy');
+const sqCopy = require('./sq-copy');
 
 const COPY = Object.freeze({
   ...composerCopy.COPY,
+  ...agentsCopy.COPY,
+  ...sqCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
   'hdr.diff.m': '{n}M',
@@ -83,8 +87,17 @@ const COPY = Object.freeze({
   'st.empty.title': 'No messages yet',
   'st.empty.body': 'Ask about your code, or type / for commands',
   'st.loading': 'Loading this session…',
-  'st.missing': 'The transcript of this session was not found',
   'st.error': 'The transcript could not be read',
+  'st.loading.starting': 'Starting the session…',
+  'st.loading.slow': 'Still starting. This is taking longer than usual',
+  'st.empty.tour': 'Take a quick tour',
+  'st.readonly': 'Open in {client}. You can read it here.',
+  'st.readonly.unknown': 'another program',
+  'st.readonly.wait': 'If nothing else has it open, wait a few minutes and try again',
+  'st.readonly.take': 'Continue here',
+  'st.live': 'Now running in the background. You can continue here.',
+  'st.deleted': 'This session no longer exists',
+  'st.deleted.go': 'Go to sessions',
   'trn.user.time.aria': 'Sent at {time}',
   'trn.copy': 'Copy',
   'trn.quote': 'Quote',
@@ -95,7 +108,13 @@ const COPY = Object.freeze({
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Queued',
   'trn.send.failed': 'Not sent',
+  'trn.interrupted': 'Interrupted',
   'trn.retry': 'Retry',
+  'trn.queue.sendNow': 'Send now',
+  'trn.queue.sendNow.tip': 'Send the queued messages now (Ctrl+Enter)',
+  'trn.queue.edit': 'Edit',
+  'trn.queue.edit.tip': 'Take the queued messages back into the box (Up)',
+  'trn.queue.aria': 'Queued messages',
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',
   'trn.attach.n': 'Image {n}',
@@ -104,6 +123,8 @@ const COPY = Object.freeze({
   'trn.reply.aria': 'Reply',
   'trn.message.aria': 'Your message',
   'trn.rewind': 'Rewind to here',
+  'trn.edit': 'Edit and resend',
+  'trn.act.off': 'Stop the turn first',
   'trn.newContent': 'New messages below',
   'trn.compact': 'Conversation compacted · {before} → {after} tokens',
   'trn.compact.auto': 'Conversation compacted · {before} → {after} tokens · auto',
@@ -158,6 +179,11 @@ const COPY = Object.freeze({
   'tool.moreLines': '{n} more lines',
   'tool.openEditor': 'Show in editor',
   'tool.collapse': 'Collapse',
+  'tool.plan.title': 'Plan',
+  'tool.plan.open': 'Open in editor',
+  'tool.plan.ok': 'Plan approved',
+  'tool.plan.revise': 'Kept planning',
+  'tool.plan.waiting': 'Waiting for your review',
   'tool.agent.tally': '{tokens} tokens · {tools} tools · {time}',
   'tool.blocked': '{n} blocked',
   'tool.stopped': '{n} stopped',
@@ -170,10 +196,23 @@ const COPY = Object.freeze({
   'tool.kind.agent': 'Agent',
   'tool.kind.message': 'Send message',
   'tool.kind.other': 'Tool',
+  'tool.kind.todo': 'Task list',
+  'tool.todo': 'Task list',
+  'todo.progress': '{done} of {total}',
+  'todo.expand': 'Show the task list',
+  'todo.collapse': 'Hide the task list',
+  'todo.state.pending': 'Pending',
+  'todo.state.active': 'In progress',
+  'todo.state.done': 'Done',
+  'todo.state.deleted': 'Removed',
+  'todo.announce': 'In progress: {task}',
   'tool.row.blocked': 'Blocked',
   'tool.row.queued': 'Queued',
   'tool.msg.to': 'To {recipient}',
+  'trn.msg.running': 'Still running',
+  'trn.msg.done': 'Done',
   'tool.hook': 'Hook output',
+  'tool.exit': 'Exit code {n}',
   'tool.thought': 'Thought for {time}',
   'tool.thinking': 'Thinking',
   'tool.range': '(lines {from}-{to})',
@@ -200,6 +239,8 @@ const COPY = Object.freeze({
   'bm.removed': 'Bookmark removed',
   'bm.undo': 'Undo',
   'link.refused': 'That link was not opened',
+  'link.footnote': 'Footnote {n}',
+  'link.footnoteBack': 'Back to the text',
 });
 
 /** The cat-themed working verbs of the working line (the catalogue's own words, never the reference's). */
@@ -213,13 +254,13 @@ const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more',
-  'bm.title', 'bm.close',
+  'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'err.render']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

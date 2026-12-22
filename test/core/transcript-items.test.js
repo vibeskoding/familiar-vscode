@@ -76,7 +76,7 @@ test('tools: rows by kind with file, range, counts, body and state (read, edit w
   assert.equal(rows[4].lines, 3);
   assert.equal(rows[5].desc, 'https://example.test/x');
   assert.deepEqual([rows[6].desc, rows[6].tally], ['explore: Find it', { tokens: 221700, tools: 4, ms: 10000 }]);
-  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look', textCut: false }, true]);
+  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look', textCut: false, reply: 'queued' }, true]);
 });
 
 test('a call without a result is pending; a long command and output are cut and the full output is a request', async () => {
@@ -159,6 +159,19 @@ test('an API error record is an error row', async () => {
   t.add('assistant', { message: { role: 'assistant', content: [{ type: 'text', text: 'API Error: 529 overloaded' }] } }, { flags: { isApiErrorMessage: true } });
   const { s } = await sessionOf(t);
   assert.deepEqual((await all(s))[1], { i: 1, id: s.index.idOf(1), k: 'error', text: 'API Error: 529 overloaded' });
+});
+
+test('a stop marker is an interrupted item; the same words inside a longer prompt, or with an image, stay a prompt', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.user('[Request interrupted by user]');
+  t.user('[Request interrupted by user for tool use]');
+  t.user('[Request interrupted by user] and then what');
+  t.user('Why does it say [Request interrupted by user]?');
+  const { s } = await sessionOf(t);
+  const items = await all(s);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'interrupted', 'interrupted', 'user', 'user']);
+  assert.equal(items[1].text, undefined);
 });
 
 test('window: at most MAX_WINDOW items, clamped to the list, and a start past the end is empty', async () => {
@@ -485,4 +498,60 @@ test('a field that fits is not offered whole; a part the row does not have answe
   assert.equal(await s.resultOf(1, 1, 'hook'), undefined, 'no hook on a read');
   assert.equal(await s.resultOf(1, 1, 'msg'), '');
   assert.equal(await s.resultOf(1, 0, 'out') === undefined, false, 'the plain result still answers');
+});
+
+test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an outcome from its result; the whole text is one request away', async () => {
+  const long = `# Plan\n${'- step\n'.repeat(2)}${'é'.repeat(MAX_TEXT + 5)}`;
+  const t = new Transcript();
+  t.user('plan it');
+  const waiting = t.tool('ExitPlanMode', { plan: '# Plan\n1. one\n2. two' });
+  const approved = t.tool('ExitPlanMode', { plan: 'ok' });
+  t.result(approved.id, 'User has approved your plan');
+  const rejected = t.tool('ExitPlanMode', { plan: 'no' });
+  t.result(rejected.id, 'The user does not want to proceed', { isError: true });
+  const big = t.tool('ExitPlanMode', { plan: long });
+  assert.ok(waiting.id && big.id);
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan']);
+  assert.deepEqual([rows[0].body, rows[0].open, rows[0].outcome], [{ t: 'plan', md: '# Plan\n1. one\n2. two', cut: false }, true, undefined]);
+  assert.deepEqual([rows[1].outcome, rows[2].outcome], ['approved', 'rejected']);
+  assert.equal(rows[3].body.cut, true);
+  assert.equal(await s.resultOf(1, 3, 'plan'), long, 'the whole plan, not the cut one');
+});
+
+test('tool bodies: exit code and apart stderr of a command, a search and a fetch result, the key and value body of an MCP tool, the hook text of a blocked read', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const failed = t.tool('Bash', { command: 'false' });
+  t.result(failed.id, 'Exit code 2\nboom', { isError: true });
+  const apart = t.tool('Bash', { command: 'make' });
+  t.result(apart.id, 'built\nwarn', { extra: { toolUseResult: { stdout: 'built', stderr: 'warn' } } });
+  const clean = t.tool('Bash', { command: 'true' });
+  t.result(clean.id, 'fine', { extra: { toolUseResult: { stdout: 'fine', stderr: '' } } });
+  const g = t.tool('Glob', { pattern: '**/*.js' });
+  t.result(g.id, 'a.js\nb.js');
+  const empty = t.tool('Grep', { pattern: 'zzz' });
+  t.result(empty.id, '');
+  const w = t.tool('WebSearch', { query: 'q' });
+  t.result(w.id, 'one result');
+  const m = t.tool('mcp__db__query', { sql: 'select 1', limit: 5, opts: { a: [1] } });
+  t.result(m.id, 'rows: 1');
+  const bare = t.tool('mcp__db__ping', {});
+  t.result(bare.id, '');
+  const blocked = t.tool('Read', { file_path: '/w/repo/.env' });
+  t.result(blocked.id, 'PreToolUse:Read hook blocking error from command: "guard.sh": no secrets', { isError: true });
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual([rows[0].body.exit, rows[0].body.out, rows[0].body.err], [2, 'boom', undefined], 'the exit line is not part of the output');
+  assert.deepEqual([rows[1].body.out, rows[1].body.err, rows[1].body.exit], ['built', 'warn', undefined]);
+  assert.deepEqual([rows[2].body.out, rows[2].body.err], ['fine', undefined], 'an empty stderr draws nothing');
+  assert.deepEqual([rows[3].body, rows[3].lines], [{ t: 'out', out: 'a.js\nb.js', outCut: false }, 2]);
+  assert.equal(rows[4].body, undefined, 'an empty result has no body');
+  assert.deepEqual(rows[5].body, { t: 'out', out: 'one result', outCut: false });
+  assert.deepEqual(rows[6].body, { t: 'kv', rows: [{ k: 'sql', v: 'select 1' }, { k: 'limit', v: '5' }, { k: 'opts', v: '{"a":[1]}' }], out: 'rows: 1', outCut: false });
+  assert.equal(rows[7].body, undefined, 'no input and no result: nothing to show');
+  assert.deepEqual([rows[8].state, rows[8].hook.text, rows[8].open, rows[8].body], ['blocked', 'no secrets', true, undefined]);
+  assert.equal(await s.resultOf(1, 0, 'out'), 'boom');
+  assert.equal(await s.resultOf(1, 1, 'err'), 'warn');
 });

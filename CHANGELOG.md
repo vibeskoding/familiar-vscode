@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ## [Unreleased]
 
 ### Changed
+- Familiar never injects a prompt into a session. The "Familiar (VS Code extension): ..." texts (the continue prompt of a closed chat tab and the pre-filled prompt of a stop-and-open hand-off) are sent only while `familiar.officialPanel.enabled` is on; the Familiar panel sends only what you type or pick.
 - **Open** goes to the Familiar panel, and so does a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open`. A session opens in a tab of this window whatever its folder: this project, a folder below it or a folder outside every open folder. No other window opens and no question is asked. The tab of a session of a folder outside this window's folders names that folder.
 - A session that the Claude Code panel holds is not opened a second time (that would fork it): Open says "Open in the Claude Code panel, or close it there first". Its state label is now "In Claude Code panel"; a session with a tab in the Familiar panel is marked "Familiar panel: open in this window" in its tooltip and in its screen reader label.
 - **Attach to Terminal** is off by default and behind the new setting `familiar.attachInTerminal.enabled`.
@@ -14,9 +15,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
 
-54 commands and 15 settings in total (1 command and 2 settings added).
+56 commands and 18 settings in total (4 commands and 5 settings added).
+
+### Fixed
+- Familiar's mark is now on the tab of every Familiar chat panel, on the project folder row in Projects that holds a session open in the Familiar panel, and the row of such a session says "Familiar" in its description (its state colour icon does not change).
 
 ### Added
+- Keyboard in the chat panel: **Ctrl+K** (Cmd+K on a Mac) opens and closes the Command menu from anywhere on the page; **Esc** anywhere on the page closes an open popover first and then stops the turn (a held key and an input method composing do nothing); the commands **Focus the Message Box** (`familiar.panel.focusComposer`) and **Show History** (`familiar.panel.history`) show in the Command Palette while a Familiar tab is active; they have no default keybinding, bind them in Keyboard Shortcuts.
+- Message box of Familiar's panel: the file open in the editor and the text selected in it show as chips above the text (a file name, "N lines selected"), each with a cross that leaves it out of that message; on send they are named as `@path` and `@path#Lstart-end` mentions. The new settings `familiar.composer.attachOpenFile` and `familiar.composer.attachSelection` (both on) turn them off.
+- Image chips show a thumbnail; the cross of every chip appears on hover or focus. Pictures and files can be pasted, or dropped on the box from the editor, the explorer or the file manager, in any number and size.
+- Selecting text in the transcript offers a **Quote** button that puts the lines into the box with a `> ` prefix.
 - The Bookmarks pane of Familiar's panel: the bookmarked replies of this session (oldest first, the first words and the time), the whole reply of the selected one in the transcript's own styles, **Show in session** to scroll to it and highlight it, and a solid bookmark button that removes it. A removal can be undone for 8 seconds. An **All sessions** switch lists every bookmark, newest first, with the session's title; opening a bookmark of another session opens that session's tab and scrolls to the reply. A reply or a session that no longer exists says so and can still be removed.
 - **Bookmarks** (`familiar.bookmarks`): a picker of the bookmarks of every session, from the Command Palette and the `…` menu of Projects.
 

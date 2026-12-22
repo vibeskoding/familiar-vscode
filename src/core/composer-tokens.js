@@ -31,6 +31,14 @@ const SIZES = Object.freeze({
   // Attachment chip (LC-085) and the size strip (LC-182).
   'cmp-chip-height': '24px',
   'cmp-chip-radius': '5px',
+  // LC-085, LC-086: the row is inset 11.5 from the outer top edge of the box (10.5 plus the 1 px border); the first text line's centre sits 25 below the chips (14.5 + half a 21 line).
+  'cmp-chips-top': '10.5px',
+  'cmp-chips-bottom': '6.5px',
+  'cmp-thumb-width': '24px',
+  'cmp-thumb-height': '21px',
+  'cmp-thumb-radius': '3px',
+  'cmp-chip-cross': '12px',
+  'cmp-quote-gap': '6px',
   'cmp-strip-height': '20px',
   // Popovers (LC-090 to LC-098, LC-181): menu 612 wide at most, rows 28, filter 36, sections 26, radius 8.
   'cmp-pop-width': '612px',
@@ -42,6 +50,8 @@ const SIZES = Object.freeze({
   'cmp-filter-height': '36px',
   'cmp-section-height': '26px',
   'cmp-row-inset': '6px',
+  // Rows within this distance of a list's scroll edge fade (LC-262): a focused row is scrolled clear of it.
+  'cmp-edge-fade': '20px',
   'cmp-hint-column': '143px',
   'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',
@@ -58,9 +68,6 @@ const SIZES = Object.freeze({
   'cmp-slider-height': '18px',
   'cmp-slider-thumb': '16px',
   'cmp-slider-dot': '4px',
-  // The open motion is unmeasured (panel-spec-diff, 2026-12-22): an interim value of ours, no parity claimed.
-  'cmp-pop-motion': '120ms',
-  'cmp-pop-rise': '4px',
   'cmp-bar-height': '4px',
   'cmp-dot': '6px',
   // Left footer (LC-075 to LC-079, LC-087): add and commands pitch 28 so their centres sit at 19 and 47; the agents mark is two animated dots; model and effort 5 apart.
@@ -68,8 +75,6 @@ const SIZES = Object.freeze({
   'cmp-chip-pad': '4px',
   'cmp-agent-dot': '3px',
   'cmp-agent-dot-gap': '1.5px',
-  // UNMEASURED (spec-diff v0, 2026-12-22): the pulse period, easing and offset are our own values until a recording of the reference arrives; no parity is claimed.
-  'cmp-agent-pulse': '1.2s',
   'cmp-model-gap': '5px',
 });
 
@@ -100,6 +105,8 @@ const COLOURS = Object.freeze({
   'cmp-activity': 'var(--vscode-progressBar-background)',
   'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
   'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
+  'cmp-drop-border': 'var(--vscode-focusBorder)',
+  'cmp-drop-bg': 'var(--vscode-list-dropBackground)',
   'cmp-badge-bg': 'var(--vscode-badge-background)',
   'cmp-badge-fg': 'var(--vscode-badge-foreground)',
   'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',

@@ -7,6 +7,7 @@
 // Complexity: n items, k drawn: O(k log n) per frame, O(k) DOM nodes, 6 bytes per item beside the tree; payload cache bounded (800).
 const { h } = require('./dom');
 const { Fenwick } = require('./fenwick');
+const { play } = require('./motion');
 
 const OVERSCAN_PX = 1200;
 const STICK_PX = 8;
@@ -88,8 +89,14 @@ class VirtualList {
     const measured = new Uint8Array(n);
     measured.set(this.measured.subarray(0, Math.min(from, n)));
     this.measured = measured;
+    const before = this.n;
     this.n = n;
     this.setItems(from, items, false);
+    // An item beyond the old end is new: it enters with a short fade. An item that only changed (a streaming reply) never replays it.
+    for (let i = Math.max(from, before); i < n; i += 1) {
+      const fresh = this.cache.get(i);
+      if (fresh) fresh.enter = true;
+    }
     this.spacer.style.height = `${this.fen.total}px`;
     this.syncNow();
     if (wasStuck) this.scrollToEnd();
@@ -189,6 +196,10 @@ class VirtualList {
           el = this.render(entry.item);
           el.__rev = entry.rev;
           el.dataset.filled = '1';
+          if (entry.enter) el.classList.add('mo-enter');
+          if (entry.fx) play(el, entry.fx);
+          entry.enter = false;
+          entry.fx = undefined;
         }
       } else {
         if (!el) el = placeholder(i, this.fen.heights[i]);
@@ -275,10 +286,11 @@ class VirtualList {
     return this.drawn.get(index);
   }
 
-  /** Draw item `index` again (its local state changed: a group opened). */
-  refresh(index) {
+  /** Draw item `index` again (its local state changed: a group opened). `fx` says what toggled, for the motion layer (see motion.js). */
+  refresh(index, fx) {
     const entry = this.cache.get(index);
     if (!entry) return;
+    entry.fx = fx;
     this.revision += 1;
     entry.rev = this.revision;
     this.schedule();

@@ -77,7 +77,7 @@ const SIZES = Object.freeze({
   'tx-list-indent': '25px',
   'tx-bubble-pad-x': '12px',
   'tx-bubble-pad-y': '7px',
-  'tx-bubble-radius': '11px',
+  'tx-bubble-radius': '12px',
   'tx-reply-gap': '10px',
   'tx-turn-gap': '38px',
   'tx-time-gap': '9px',
@@ -93,7 +93,7 @@ const SIZES = Object.freeze({
   'tx-cell-pad-y': '4.5px',
   'tx-cell-pad-x': '11px',
   'tx-chip-pad-x': '4px',
-  'tx-chip-radius': '3px',
+  'tx-chip-radius': '4px',
   // Inline code chip height (LC-040), the th row of a table (LC-039: 28 with its divider), the bubble width cap (LC-034, LC-045: about 85 % of
   // the column), heading scale in em of the body size and their line height (ours), link underline offset (ours).
   'tx-chip-height': '17px',
@@ -145,10 +145,23 @@ const SIZES = Object.freeze({
   'tx-action-pitch': '25px',
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
-  // Hover fade of the action row and the rewind icon: UNVERIFIED starting value, not measured in the reference; replace with the measured one.
-  'tx-fade': '150ms ease-out',
+  // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
+  'tx-action-end-extra': '3.5px',
   'tx-rewind-start': '28.5px',
   'tx-rewind-top': '6.5px',
+  // Attachment chip of a user bubble (LC-035): thumbnail 25 x 18 in a chip 23 high, 8 clear of the text. The edit-and-resend icon (ours, FC-TRN-20)
+  // sits one icon pitch under the rewind icon, same column.
+  'tx-thumb-w': '25px',
+  'tx-thumb-h': '18px',
+  'tx-chip-row-height': '23px',
+  'tx-chips-gap': '8px',
+  'tx-edit-top': '30px',
+  // Chevron of a clamped message (LC-045): glyph 14, 18 from the bubble edge (the 25 wide button holds it centred, so 12.5 to the button edge),
+  // centred on line 2 (5 from the bubble bottom); the clamped text keeps 22 clear at the end of its lines.
+  'tx-chev-size': '14px',
+  'tx-chev-end': '12.5px',
+  'tx-chev-bottom': '5px',
+  'tx-chev-clear': '22px',
   'tx-divider-gap': '10px',
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
@@ -162,6 +175,12 @@ const SIZES = Object.freeze({
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
   'tx-pinned-height': '28px',
+  // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
+  'tx-todo-head': '28px',
+  'tx-todo-row': '22px',
+  'tx-todo-mark': '14px',
+  'tx-todo-ring': '1.5px',
+  'tx-todo-max': '30vh',
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',
@@ -173,8 +192,6 @@ const SIZES = Object.freeze({
   'history-pad': '4px',
   'history-gap': '8px',
   'history-radius': '9px',
-  // UNMEASURED motion (no recording of the reference yet): our own value, a short fade; off under reduced motion.
-  'history-fade': '120ms',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
 });
@@ -242,6 +259,8 @@ const COLOURS = Object.freeze({
   'hl-property': 'var(--vscode-symbolIcon-propertyForeground)',
   'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
   'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
+  'hl-comment': 'var(--vscode-descriptionForeground)',
+  'chip-bg': 'var(--vscode-textCodeBlock-background)',
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
@@ -255,56 +274,80 @@ const COLOURS = Object.freeze({
 /** Panel width in CSS px below which the Bookmarks pane covers the chat area instead of sitting beside it (FC-BMK-11, ours). */
 const PANE_OVERLAY_BELOW_PX = 640;
 
+/**
+ * The ONE table of fixed colours: measured values (colour-samples.md, 2026 Dark capture against the reference) for a role whose sampled colour is more
+ * than dE 3 from every theme variable. Key = the body selector they apply under, value = role to hex. Every role keeps its theme variable in COLOURS as
+ * the fallback for the other theme kinds. Kept out of COLOURS and ALL, which the no-literal-colour checks cover; toFixedCss() is the only emitter.
+ */
+const FIXED = Object.freeze({
+  'body.vscode-dark:not(.vscode-high-contrast)': Object.freeze({
+    text: '#D6D6D6',
+    'text-strong': '#E9E9E9',
+    'code-text': '#DEDEDE',
+    muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
+    meta: '#989899', // F5: ref meta text of a tool row
+    'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'table-fill': '#1C1D1E',
+    'chip-bg': '#28292A', // SR-07: inline code fill; textCodeBlock-background (the fallback) is dE 1.3 away
+    'table-border': '#323334',
+    'scrollbar-thumb': '#737373',
+    // Composer (colour-samples.md SR-11 to SR-15): no theme variable within dE 3; each keeps its variable in composer-tokens COLOURS.
+    'cmp-bypass-border': '#F75C66',
+    'cmp-bypass-ink': '#FFB1B0',
+    'cmp-bypass-fill': '#40282A',
+    'cmp-bypass-arrow': '#B64951',
+    'cmp-clock-ink': '#989899',
+    'cmp-placeholder': '#989899',
+    // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
+    // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
+    'hl-keyword': '#569CD6',
+    'hl-string': '#CE9178',
+    'hl-number': '#B5CEA8',
+    'hl-function': '#DCDCAA',
+    'hl-type': '#4EC9B0',
+    'hl-variable': '#9CDCFE',
+    'hl-property': '#9CDCFE',
+    'hl-meta': '#4EC9B0',
+    'hl-comment': '#6A9955',
+  }),
+  // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
+  'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
+    'hl-keyword': '#0000FF',
+    'hl-string': '#A31515',
+    'hl-number': '#098658',
+    'hl-function': '#795E26',
+    'hl-type': '#267F99',
+    'hl-variable': '#001080',
+    'hl-property': '#001080',
+    'hl-meta': '#267F99',
+    'hl-comment': '#008000',
+  }),
+});
+
 const PREFIX = '--familiar-';
 const cardTokens = require('./card-tokens');
 const composerTokens = require('./composer-tokens');
+const motionTokens = require('./motion-tokens');
+const sessionTokens = require('./session-tokens');
+const sqTokens = require('./sq-tokens');
+const agentsTokens = require('./agents-tokens');
 
-const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS });
+const ALL = Object.freeze({ ...SIZES, ...COLOURS, ...composerTokens.SIZES, ...composerTokens.COLOURS, ...cardTokens.SIZES, ...cardTokens.COLOURS, ...motionTokens.SIZES, ...sessionTokens.SIZES, ...sessionTokens.COLOURS, ...sqTokens.SIZES, ...sqTokens.COLOURS, ...agentsTokens.SIZES, ...agentsTokens.COLOURS });
 /** A literal colour (hex, a colour function) or the reference's terracotta; none may appear in a token, a stylesheet or markup. */
 const COLOUR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\(/;
 
 /** The full custom property name of token `name`. */
 const prop = (name) => `${PREFIX}${name}`;
 
-/**
- * THE table of fixed colours (option C, owner 2026-12-22): a role whose measured reference colour is more than dE 3 (CIEDE2000) from every theme
- * variable (colour-samples.md, theme 2026 Dark). Each key is a token of ALL, whose theme variable is its fallback in every theme this table does
- * not cover. The values apply only under FIXED_SELECTOR: a dark theme, not high contrast (whose colours the theme owns). Only dark is measured so far;
- * light and high contrast need their own samples (SR-26). The only place in the panel where a colour is a literal.
- */
-const FIXED = Object.freeze({
-  'ref-muted': '#989899', // F5, 24: action glyphs and the reply time; descriptionForeground and icon.foreground #8C8C8C are dE 4.1 away
-  meta: '#989899', // 19-meta: meta text of a tool row
-  // Transcript text, table and scrollbar roles (SR-03, 04, 06, 08, 09, 21), the 2026 Dark capture against the reference.
-  text: '#D6D6D6',
-  'text-strong': '#E9E9E9',
-  'code-text': '#DEDEDE',
-  muted: '#989899',
-  'table-fill': '#1C1D1E',
-  'table-border': '#323334',
-  'scrollbar-thumb': '#737373',
-  // Bypass and clock roles of the composer (SR-11 to SR-15): no 2026 Dark variable is within dE 3.
-  'cmp-bypass-border': '#F75C66',
-  'cmp-bypass-ink': '#FFB1B0',
-  'cmp-bypass-fill': '#40282A',
-  'cmp-bypass-arrow': '#B64951',
-  'cmp-clock-ink': '#989899',
-  'cmp-placeholder': '#989899',
-});
-
-/** Where the fixed colours apply. */
-const FIXED_SELECTOR = 'body.vscode-dark:not(.vscode-high-contrast)';
-
-/** The rule of the fixed colours. O(fixed colours). */
+/** `<selector> { --familiar-...: <hex>; }` for each key of FIXED: the one emitter of the fixed colours. O(fixed colours). */
 function toFixedCss() {
-  const lines = Object.entries(FIXED).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `${FIXED_SELECTOR} {\n${lines.join('\n')}\n}\n`;
+  return Object.entries(FIXED).map(([selector, values]) => `${selector} {\n${Object.entries(values).map(([name, value]) => `  ${prop(name)}: ${value};`).join('\n')}\n}\n`).join('');
 }
 
-/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours of a dark theme. O(tokens). */
+/** `:root { --familiar-...: ...; }`, one property per token, in a stable order, then the fixed colours. O(tokens). */
 function toCss() {
   const lines = Object.entries(ALL).map(([name, value]) => `  ${prop(name)}: ${value};`);
-  return `:root {\n${lines.join('\n')}\n}\n${toFixedCss()}`;
+  return `:root {\n${lines.join('\n')}\n}\n${motionTokens.reducedMotionCss()}${toFixedCss()}`;
 }
 
 /** The literal colours found in `source` (a stylesheet, markup or script text); empty when there is none. */
@@ -312,4 +355,4 @@ function literalColours(source) {
   return String(source).match(new RegExp(COLOUR_LITERAL, 'g')) || [];
 }
 
-module.exports = { SIZES, COLOURS, FIXED, FIXED_SELECTOR, ALL, toFixedCss, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };
+module.exports = { SIZES, COLOURS, FIXED, ALL, toFixedCss, PANE_OVERLAY_BELOW_PX, PREFIX, prop, toCss, literalColours };

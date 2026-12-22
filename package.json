@@ -173,6 +173,17 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "familiar.panel.focusComposer",
+        "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.history",
+        "title": "Show History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
         "command": "familiar.bookmarks",
         "title": "Bookmarks",
         "category": "Familiar",
@@ -836,6 +847,14 @@
       ],
       "commandPalette": [
         {
+          "command": "familiar.panel.focusComposer",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
           "command": "familiar.expandAll.projects",
           "when": "false"
         },
@@ -1003,6 +1022,16 @@
           "default": false,
           "markdownDescription": "Offer **Attach to Terminal**: it opens a session in a terminal tab of this window, attached to its background session. Off by default: Open uses the Familiar panel. While it is off the command, its menu entries and every other way to start it are hidden or refused."
         },
+        "familiar.composer.attachOpenFile": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the file open in the editor as a chip above the message box of Familiar's panel, and name it in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
+        "familiar.composer.attachSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the text selected in the editor as a chip (the number of lines) above the message box of Familiar's panel, and name that line range in the message when you send. The cross on the chip leaves it out of that message. Read on every use."
+        },
         "familiar.officialPanel.enabled": {
           "type": "boolean",
           "default": false,
@@ -1102,6 +1131,13 @@
             "Status, reversed"
           ],
           "description": "Order of sessions in every section (also from the sort button in each section header)."
+        },
+        "familiar.contextRing.threshold": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Share of the context window, in percent, from which the context ring shows in the session box. 0 always shows it."
         },
         "familiar.searchIndexMaxMB": {
           "type": "number",

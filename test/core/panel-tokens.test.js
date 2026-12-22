@@ -82,7 +82,7 @@ test('no spark, star or asterisk shape and no reference palette anywhere in the 
 
 test('E3 tokens: the contract values of the transcript are the token values (LC rows), code text keeps its fixed pitch and a starting size', () => {
   const expected = {
-    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 11, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
+    'tx-body-line': 21, 'tx-bubble-pad-x': 12, 'tx-bubble-pad-y': 7, 'tx-bubble-radius': 12, 'tx-turn-gap': 38, 'tx-para-gap': 9, 'tx-leadin-gap': 14, 'tx-list-gap': 4,
     'tx-block-pad-x': 11, 'tx-block-pad-y': 6, 'tx-block-radius': 5, 'tx-block-radius-lg': 6, 'tx-group-height': 29, 'tx-group-mark': 7, 'tx-group-text-start': 20,
     'tx-row-pitch': 31, 'tx-dot': 8, 'tx-dot-center': 22.6, 'tx-label-start': 36.3, 'tx-desc-gap': 7.5, 'tx-path-line': 20.2, 'tx-badge-height': 15.5, 'tx-scroll-button': 29,
     'tx-scroll-gap': 9, 'tx-code-line': 16, 'tx-chip-height': 17, 'tx-th-pad-y': 3, 'tx-working-mark': 12.5, 'tx-working-gap': 8, 'tx-working-elapsed-gap': 7, 'tx-new-dot': 7, 'tx-new-dot-dx': 10.7, 'tx-new-dot-dy': 10,
@@ -101,19 +101,23 @@ test('E3 tokens: syntax and diff colours are theme variables, and no token names
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
 });
 
-test('FIXED is the one table of literal colours (option C): hex values for tokens that keep a theme variable as fallback, emitted once under the dark kind, never for high contrast', () => {
-  const roles = ['ref-muted', 'meta', 'muted', 'text', 'text-strong', 'code-text', 'table-fill', 'table-border', 'scrollbar-thumb',
-    'cmp-bypass-border', 'cmp-bypass-ink', 'cmp-bypass-fill', 'cmp-bypass-arrow', 'cmp-clock-ink', 'cmp-placeholder'];
-  assert.deepEqual(Object.keys(tokens.FIXED).sort(), roles.sort());
-  for (const [name, value] of Object.entries(tokens.FIXED)) {
-    assert.match(value, /^#[0-9A-F]{6}$/, name);
-    assert.match(tokens.ALL[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, `${name} keeps its theme variable as the fallback`);
+test('FIXED: the one table and toFixedCss the one emitter; the stylesheets still hold no literal colour', () => {
+  const out = tokens.toFixedCss();
+  const kinds = Object.entries(tokens.FIXED);
+  assert.deepEqual(kinds.map(([selector]) => selector), ['body.vscode-dark:not(.vscode-high-contrast)', 'body.vscode-light:not(.vscode-high-contrast-light)'], 'dark and light; high contrast keeps the theme variables');
+  const emitted = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): (#[0-9A-F]{6});$/gm)].map((m) => m[1]);
+  assert.deepEqual(emitted, kinds.flatMap(([, v]) => Object.keys(v)).map(tokens.prop));
+  for (const [, values] of kinds) {
+    for (const name of Object.keys(values)) {
+      assert.ok(name in tokens.ALL, `${name} has a theme-variable fallback for other themes`);
+      assert.match(tokens.ALL[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
+      assert.deepEqual(tokens.literalColours(tokens.ALL[name]), [], name);
+    }
   }
-  assert.equal(tokens.FIXED_SELECTOR, 'body.vscode-dark:not(.vscode-high-contrast)');
-  const fixed = tokens.toFixedCss();
-  assert.equal(fixed, `${tokens.FIXED_SELECTOR} {\n${Object.entries(tokens.FIXED).map(([n, v]) => `  ${tokens.prop(n)}: ${v};`).join('\n')}\n}\n`);
-  assert.ok(tokens.toCss().endsWith(fixed), 'one emitter: the page carries the table after the :root rule');
-  assert.equal(tokens.toCss().split(tokens.FIXED_SELECTOR).length, 2, 'once');
-  assert.deepEqual(tokens.literalColours(tokens.toCss().replace(fixed, '')), [], 'no literal colour outside the FIXED block');
-  assert.deepEqual(tokens.literalColours(css), [], 'no literal colour in the stylesheets');
+  const values = kinds[0][1];
+  assert.ok(tokens.toCss().endsWith(out), 'the page carries the table after the :root rule');
+  assert.equal(tokens.toCss().replace(out, '').includes('#'), false, 'the :root block holds no literal colour');
+  assert.deepEqual(tokens.literalColours(css), []);
+  assert.deepEqual(values, { text: '#D6D6D6', 'text-strong': '#E9E9E9', 'code-text': '#DEDEDE', muted: '#989899', meta: '#989899', 'ref-muted': '#989899', 'table-fill': '#1C1D1E', 'chip-bg': '#28292A', 'table-border': '#323334', 'scrollbar-thumb': '#737373', 'cmp-bypass-border': '#F75C66', 'cmp-bypass-ink': '#FFB1B0', 'cmp-bypass-fill': '#40282A', 'cmp-bypass-arrow': '#B64951', 'cmp-clock-ink': '#989899', 'cmp-placeholder': '#989899', 'hl-keyword': '#569CD6', 'hl-string': '#CE9178', 'hl-number': '#B5CEA8', 'hl-function': '#DCDCAA', 'hl-type': '#4EC9B0', 'hl-variable': '#9CDCFE', 'hl-property': '#9CDCFE', 'hl-meta': '#4EC9B0', 'hl-comment': '#6A9955' });
+  assert.deepEqual(Object.keys(kinds[1][1]), ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment']);
 });

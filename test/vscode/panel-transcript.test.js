@@ -60,7 +60,7 @@ test('ready: the page gets the list: epoch, every height, the last window, the s
   }
 });
 
-test('a session whose file cannot be found says so; a new chat is empty; neither reads the real session folder', async () => {
+test('a session whose file cannot be found says so; a new chat tab says it is starting; neither reads the real session folder', async () => {
   const t = setup();
   try {
     const panel = await t.open(7);
@@ -69,8 +69,8 @@ test('a session whose file cannot be found says so; a new chat is empty; neither
     t.panels.openDraft();
     const draft = t.all[t.all.length - 1];
     ready(draft);
-    await waitFor(() => inits(draft).length, 'the empty init');
-    assert.deepEqual([init(draft).status, init(draft).n, init(draft).epoch], ['empty', 0, 0]);
+    await waitFor(() => inits(draft).length, 'the starting init');
+    assert.deepEqual([init(draft).status, init(draft).n, init(draft).epoch], ['starting', 0, 0]);
   } finally {
     t.cleanup();
   }
@@ -450,6 +450,32 @@ test('TL F-6: a handler that fails tells the page once that the transcript has a
     await new Promise((r) => setTimeout(r, 100));
     assert.deepEqual(panel.got('transcript.status').map((m) => m.status), ['error'], 'once, not per failure');
     assert.equal(t.fake.state.messages.length, 0, 'no notice with the error text');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('transcript.plan: Open in editor on a plan row gives the host the whole plan text; any other row, a user entry and a stale epoch open nothing', async () => {
+  const t = setup();
+  try {
+    const plans = [];
+    t.panels.transcripts.open.plan = async (text) => { plans.push(text); };
+    const tr = new Transcript();
+    tr.user('plan');
+    const read = tr.tool('Read', { file_path: '/w/a.txt' });
+    tr.result(read.id, 'x');
+    tr.tool('ExitPlanMode', { plan: '# Plan\n1. one' });
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 1, row: 0 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 0, row: 0 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch: epoch + 1, item: 1, row: 1 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 1, row: 1 });
+    await waitFor(() => plans.length, 'the plan open');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(plans, ['# Plan\n1. one']);
   } finally {
     t.cleanup();
   }

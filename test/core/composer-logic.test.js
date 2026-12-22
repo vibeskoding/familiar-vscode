@@ -131,3 +131,24 @@ test('formatCount follows the figure rules: exact below 1,000, one decimal to 9,
   const cases = [[0, '0'], [999, '999'], [1000, '1k'], [1234, '1.2k'], [6650, '6.7k'], [9949, '9.9k'], [9950, '10k'], [26000, '26k'], [168000, '168k'], [999499, '999k'], [999500, '1M'], [1000000, '1M'], [1234000, '1.2M'], [-5, '0'], [NaN, '0'], [undefined, '0']];
   for (const [n, text] of cases) assert.equal(logic.formatCount(n), text, String(n));
 });
+
+test('escapeAction: a popover closes first, then a running turn stops; a held key, composing, another overlay and a handled key do nothing', () => {
+  const base = { popOpen: false, working: true, canStop: true, repeat: false, composing: false, overlay: false, handled: false };
+  assert.equal(logic.escapeAction(base), 'stop');
+  assert.equal(logic.escapeAction({ ...base, popOpen: true }), 'close');
+  assert.equal(logic.escapeAction({ ...base, popOpen: true, working: false }), 'close');
+  assert.equal(logic.escapeAction({ ...base, working: false }), '');
+  assert.equal(logic.escapeAction({ ...base, canStop: false }), '');
+  for (const stop of ['repeat', 'composing', 'overlay', 'handled']) {
+    assert.equal(logic.escapeAction({ ...base, [stop]: true }), '', stop);
+    assert.equal(logic.escapeAction({ ...base, popOpen: true, [stop]: true }), '', `${stop} with a popover`);
+  }
+});
+
+test('isCommandChord: Ctrl+K or Cmd+K only, either case, no other modifier', () => {
+  assert.equal(logic.isCommandChord({ key: 'k', ctrlKey: true }), true);
+  assert.equal(logic.isCommandChord({ key: 'K', metaKey: true }), true);
+  for (const init of [{ key: 'k' }, { key: 'k', ctrlKey: true, metaKey: true }, { key: 'k', ctrlKey: true, shiftKey: true }, { key: 'k', metaKey: true, altKey: true }, { key: 'l', ctrlKey: true }]) {
+    assert.equal(logic.isCommandChord(init), false, JSON.stringify(init));
+  }
+});

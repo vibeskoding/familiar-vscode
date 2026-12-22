@@ -22,14 +22,24 @@
   const PICKER_KINDS = ['mode', 'model'];
   const MODEL_ALIASES = ['default', 'sonnet', 'opus', 'haiku'];
   const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
-  /** Circumference of the ring (radius 6): the dash that draws it. */
-  const RING_LENGTH = 37.7;
+  /** Circumference of the ring (radius 7.5): the dash that draws it. */
+  const RING_LENGTH = 47.12;
   const GLYPH = 16;
+  /** Thumbnail size in pixels: twice the chip's 24 x 21, for sharp edges on a dense screen. */
+  const THUMB_W = 48;
+  const THUMB_H = 42;
+  /** The largest file the page reads whole: the host's message limit for a file (base64 of three quarters of it). */
+  const MAX_FILE_BYTES = 3 * 2 ** 26;
   const FOOTER_GAP = 8;
   const ACTION_SIZE = 26;
 
-  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
+  let session = { live: false, working: false, readOnly: false, mode: null, modes: [], modePending: false, modeNext: null, modeNeedsConfirm: false, model: null, effort: null, tokens: null, ringAt: undefined, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '', agentVersion: null, testedVersion: '' };
   let chips = [];
+  /** The editor context the host last described: `{ file, selection, key }` or null; `dropped` holds the parts of it the user left out (cleared when the key changes). */
+  let context = null;
+  const dropped = new Set();
+  /** Thumbnails of image chips by id, small data URLs made here from the picture the host sent; never saved. */
+  const thumbs = new Map();
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
@@ -41,6 +51,8 @@
   let mentionState;
   let counter = 0;
   const pending = new Map();
+  /** The ids of this panel's messages that are Queued (the agent has not started on them): the page's own copy of the host's queue. */
+  const queued = new Set();
   const widths = {};
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -96,18 +108,58 @@
     el.text.style.height = `${Math.min(el.text.scrollHeight, cap)}px`;
   }
 
+  /** One chip: the leading `visual` node, a label, and a cross that calls `onRemove` (shown on hover or focus). */
+  function chipItem(visual, label, removeLabel, onRemove) {
+    const remove = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': removeLabel, title: removeLabel } }, [icon('close')]);
+    remove.addEventListener('click', () => {
+      onRemove();
+      renderAll();
+      el.text.focus();
+    });
+    return h('span', { cls: 'cmp-chip-item' }, [visual, h('span', { cls: 'cmp-chip-name', text: label }), remove]);
+  }
+
+  /** The chips above the text: the editor context first (selection, then file), then what was attached. O(chips). */
   function renderChips() {
-    el.chips.hidden = chips.length === 0;
-    el.chips.replaceChildren(...chips.map((chip) => {
-      const remove = h('button', { cls: 'cmp-btn', attrs: { type: 'button', 'aria-label': t('cmp.chip.remove'), title: t('cmp.chip.remove') } }, [icon('close')]);
-      remove.addEventListener('click', () => {
+    const nodes = [];
+    if (context && context.selection && !dropped.has('selection')) {
+      const lines = context.selection.lines;
+      nodes.push(chipItem(icon('list-unordered'), t(lines === 1 ? 'cmp.sel.chip.one' : 'cmp.sel.chip', { n: lines }), t('cmp.sel.drop'), () => dropped.add('selection')));
+    }
+    if (context && context.file && !dropped.has('file')) nodes.push(chipItem(icon('file'), context.file.name, t('cmp.file.drop'), () => dropped.add('file')));
+    for (const chip of chips) {
+      const thumb = chip.kind === 'image' ? thumbs.get(chip.id) : undefined;
+      const visual = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
+      nodes.push(chipItem(visual, chip.name, t('cmp.chip.remove'), () => {
         chips = chips.filter((c) => c.id !== chip.id);
+        thumbs.delete(chip.id);
         post('composer.unattach', { id: chip.id });
-        renderAll();
-        el.text.focus();
-      });
-      return h('span', { cls: 'cmp-chip-item' }, [icon(chip.kind === 'image' ? 'file-media' : 'file'), h('span', { cls: 'cmp-chip-name', text: chip.name }), remove]);
-    }));
+      }));
+    }
+    el.chips.hidden = nodes.length === 0;
+    el.chips.replaceChildren(...nodes);
+  }
+
+  /** A thumbnail for image chip `id` from the picture's bytes; a picture that does not decode leaves the glyph. */
+  function makeThumb(id, mime, data) {
+    const image = new Image();
+    image.addEventListener('load', () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_W;
+      canvas.height = THUMB_H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || !image.width || !image.height) return;
+      // Cover: scale to fill the thumbnail and crop the middle.
+      const scale = Math.max(THUMB_W / image.width, THUMB_H / image.height);
+      const w = image.width * scale;
+      const h2 = image.height * scale;
+      ctx.drawImage(image, (THUMB_W - w) / 2, (THUMB_H - h2) / 2, w, h2);
+      if (chips.some((c) => c.id === id)) {
+        thumbs.set(id, canvas.toDataURL('image/png'));
+        renderChips();
+      }
+    });
+    image.src = `data:${mime};base64,${data}`;
   }
 
   /** Bidi controls and zero-width characters are kept in the message, so the box says that it holds them. There is no size counter: no limit but the context window. */
@@ -131,7 +183,7 @@
 
   function renderRing() {
     const percent = session.tokens ? logic.percentUsed(session.tokens.used, session.tokens.limit) : undefined;
-    el.ring.hidden = !logic.ringVisible(percent);
+    el.ring.hidden = !logic.ringVisible(percent, session.ringAt);
     if (el.ring.hidden) return;
     const tone = logic.ringTone(percent);
     el.ring.dataset.tone = tone;
@@ -151,8 +203,9 @@
     const clock = session.clock;
     el.clock.hidden = !clock.visible;
     el.clock.dataset.state = clock.state;
-    el['clock-text'].textContent = clock.state === 'cold' ? '' : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
-    el.clock.setAttribute('aria-label', clock.state === 'cold' ? t('cmp.clock.cold') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
+    const cold = clock.state === 'cold';
+    el['clock-text'].textContent = cold ? t('cmp.clock.cold') : t('cmp.clock.min', { n: clock.minutes === null ? '' : clock.minutes });
+    el.clock.setAttribute('aria-label', cold ? t('cmp.clock.cold.aria') : t('cmp.clock.aria', { min: clock.minutes === null ? '' : clock.minutes }));
     el.clock.title = el.clock.getAttribute('aria-label');
     // After a Shift+Tab the mode is unknown until the next prompt shows it; the footer says so and never guesses.
     const modeName = session.mode ? t(`mode.${session.mode}`) : t('cmp.mode.unknown');
@@ -164,6 +217,7 @@
     el.mode.setAttribute('aria-label', t('cmp.mode.aria', { mode: modeName }));
     el.box.dataset.mode = session.mode || '';
     el.cmds.dataset.dot = String(session.drift);
+    el.more.dataset.dot = String(session.drift && (el.more.dataset.moved || '').split(' ').includes('commands'));
   }
 
   /** A text that starts with ! runs as a shell command (the CLI's shell mode): the box says so, in monospace, and says when it runs. */
@@ -203,6 +257,7 @@
     for (const [name, node] of Object.entries(movable)) node.style.display = moved.includes(name) ? 'none' : '';
     el.more.hidden = moved.length === 0;
     el.more.dataset.moved = moved.join(' ');
+    el.more.dataset.dot = String(session.drift && moved.includes('commands'));
   }
 
   function renderAll() {
@@ -219,12 +274,31 @@
 
   // ---------- notices ----------
 
-  function notice(text, tone) {
+  /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
+  function notice(text, tone, action) {
     clearTimeout(noticeTimer);
     el.notice.hidden = !text;
-    el.notice.textContent = text;
     el.notice.dataset.tone = tone || 'info';
+    if (tone === 'wait' && text) {
+      const open = h('button', { cls: 'link-button', text: t('cmp.note.waiting.open'), attrs: { type: 'button' } });
+      open.addEventListener('click', () => post('composer.terminal'));
+      el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
+    } else el.notice.textContent = text;
     if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
+  }
+
+  // ---------- edit and resend (FC-TRN-20) ----------
+
+  // What the box held before an Edit and resend put a message in it. Armed until the user types or the host refuses the rewind (an error notice):
+  // the refusal gives the box back as it was ("the composer is left as it was"), a later keystroke makes the new text the user's own.
+  let edit = null;
+
+  function undoEdit() {
+    if (!edit) return;
+    el.text.value = edit.before;
+    edit = null;
+    renderAll();
+    saveDraft();
   }
 
   // ---------- popovers ----------
@@ -360,7 +434,7 @@
   }
 
   function showDrift() {
-    const body = h('p', { cls: 'cmp-note-row', text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
+    const body = h('p', { cls: 'cmp-note-row', attrs: { 'data-drift': '' }, text: t('menu.drift.text', { agentVersion: session.agentVersion || '', testedVersion: session.testedVersion }) });
     const open = h('button', { cls: 'cmp-pop-button', text: t('menu.drift.terminal'), attrs: { type: 'button' } });
     open.addEventListener('click', () => {
       post('composer.terminal');
@@ -470,12 +544,12 @@
     setActive(0);
   }
 
-  /** Keys inside a popover: arrows move, Enter runs, Tab and Escape leave. */
+  /** Keys inside a popover: arrows move, Enter (or Space off a text field) runs, Tab and Escape leave. */
   function popKey(event) {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       setActive(active + (event.key === 'ArrowDown' ? 1 : -1));
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement))) {
       const node = options()[active];
       if (node && node.run) {
         event.preventDefault();
@@ -560,25 +634,79 @@
     return `c${Date.now().toString(36)}${counter}`;
   }
 
+  /** The context chips still shown, for the send message: `{ context: { key, file, selection } }`, or nothing when there is no context. */
+  function contextKept() {
+    if (!context) return {};
+    return { context: { key: context.key, file: Boolean(context.file) && !dropped.has('file'), selection: Boolean(context.selection) && !dropped.has('selection') } };
+  }
+
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   function send() {
     const text = el.text.value;
     if ((!text.trim() && !chips.length) || !session.live || session.readOnly) return;
+    edit = null;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
     const bubble = !(side && side.name === 'btw');
     if (bubble) {
       pending.set(clientId, text);
+      if (session.working) queued.add(clientId);
       if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
     }
-    post('composer.send', { text, clientId, attachments: chips.map((c) => c.id) });
+    post('composer.send', { text, clientId, attachments: chips.map((c) => c.id), ...contextKept() });
     el.text.value = '';
     chips = [];
     closePop(false);
     renderAll();
     saveDraft();
     el.text.focus();
+    return true;
   }
+
+  /** Overlays that own Escape themselves: a dialog (history, side question), an approval card, the Bookmarks pane. */
+  const OVERLAY = '[role="dialog"], .crd-card, #pane';
+
+  /** Ctrl or Cmd+K toggles the Command menu from anywhere on the page; Escape anywhere on the page closes the box's popover first, then stops the turn (FC-SND-05). */
+  function onPageKey(event) {
+    if (logic.isCommandChord(event)) {
+      event.preventDefault();
+      if (popKind === 'menu') closePop(true);
+      else openMenu();
+      return;
+    }
+    if (event.key !== 'Escape' || event.target === el.text) return;
+    const action = logic.escapeAction({
+      popOpen: Boolean(popKind), working: session.working, canStop: session.live && !session.readOnly, repeat: event.repeat,
+      composing: event.isComposing, overlay: Boolean(event.target && event.target.closest && event.target.closest(OVERLAY)), handled: event.defaultPrevented,
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action === 'close') closePop(true);
+    else post('composer.stop');
+  }
+
+  /** Send what is queued now; the host holds this until a send in flight reached the channel. */
+  function flushQueue() {
+    if (queued.size && session.working) post('composer.sendNow');
+  }
+
+  /**
+   * Ctrl or Cmd+Enter: the typed text is queued first, then the queue goes out at once. Idle, or in Shell state, the key is a plain send (the CLI
+   * only queues a command there).
+   */
+  function sendNowKey() {
+    const shell = isShell();
+    send();
+    if (!shell) flushQueue();
+  }
+
+  /** Take the queued messages back into the box (Up from the first line, or the button of the queue). */
+  function takeBack() {
+    if (queued.size && session.working) post('composer.takeBack');
+  }
+
+  /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
+  const plain = (text) => (text.trimStart().startsWith('!') ? ` ${text}` : text);
 
   function onKeydown(event) {
     if (popKind && ['ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
@@ -595,7 +723,14 @@
         }
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+      event.preventDefault();
+      sendNowKey();
+    } else if (event.key === 'ArrowUp' && !event.shiftKey && !event.isComposing && queued.size && el.text.selectionStart === 0 && el.text.selectionEnd === 0) {
+      // Up from the first line, as in the CLI: a box with its caret on the first row has nowhere to go, so the key takes the queue back.
+      event.preventDefault();
+      takeBack();
+    } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {
@@ -605,7 +740,7 @@
       onInput();
     } else if (event.key === 'Escape' && session.working) {
       event.preventDefault();
-      post('composer.stop');
+      if (!event.repeat && !event.isComposing) post('composer.stop');
     } else if (event.key === 'Tab' && event.shiftKey && session.modeNext && !session.modePending) {
       // Only when one step is possible: otherwise the key keeps its usual job of moving focus back.
       event.preventDefault();
@@ -613,19 +748,67 @@
     }
   }
 
-  /** Pasting a picture attaches it (FC-CMP-01): read as base64, sent as it is. */
+  /** `file` as base64, or undefined when the page cannot hold it. */
+  function readBase64(file) {
+    return new Promise((resolve) => {
+      if (file.size > MAX_FILE_BYTES) {
+        resolve(undefined);
+        return;
+      }
+      const reader = new FileReader();
+      reader.addEventListener('load', () => resolve(String(reader.result).split(',')[1] || undefined));
+      reader.addEventListener('error', () => resolve(undefined));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /** Attach each file of a paste or a drop: a picture of a type the host knows as an image, anything else as the file itself. O(files). */
+  async function attachFiles(files) {
+    for (const file of files) {
+      const data = await readBase64(file);
+      if (!data) {
+        notice(t('cmp.note.attach.bad'), 'error');
+      } else if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
+        post('composer.pasteImage', { mime: file.type, data });
+      } else {
+        post('composer.dropFile', { name: file.name || 'file', data });
+      }
+    }
+  }
+
+  /** Pasting pictures attaches them (FC-CMP-01); copied files attach too when the paste holds no text (a file manager also puts the file's name there). */
   function onPaste(event) {
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
-    const file = [...((event.clipboardData && event.clipboardData.files) || [])].find((f) => f.type.startsWith('image/'));
-    if (!file) return;
+    const files = [...((event.clipboardData && event.clipboardData.files) || [])];
+    const pictures = files.filter((f) => f.type.startsWith('image/'));
+    const take = pictures.length ? pictures : (pasted ? [] : files);
+    if (!take.length) return;
     event.preventDefault();
-    const reader = new FileReader();
-    reader.addEventListener('load', () => {
-      const data = String(reader.result).split(',')[1] || '';
-      if (data) post('composer.pasteImage', { mime: file.type, data });
-    });
-    reader.readAsDataURL(file);
+    attachFiles(take);
+  }
+
+  // ---------- drag and drop ----------
+
+  const carriesFiles = (event) => Boolean(event.dataTransfer) && [...(event.dataTransfer.types || [])].some((type) => type === 'Files' || type === 'text/uri-list');
+
+  /** The `file:` URIs of a drop from the editor or the explorer, in order. */
+  function droppedUris(transfer) {
+    return String(transfer.getData('text/uri-list') || '').split(/\r?\n/).filter((line) => line.startsWith('file:'));
+  }
+
+  function setDropTarget(on) {
+    el.box.dataset.drop = on ? 'true' : 'false';
+  }
+
+  function onDrop(event) {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    setDropTarget(false);
+    const uris = droppedUris(event.dataTransfer);
+    if (uris.length) post('composer.dropUris', { uris });
+    else attachFiles([...event.dataTransfer.files]);
+    el.text.focus();
   }
 
   // ---------- host messages ----------
@@ -637,6 +820,8 @@
   /** One delivery state to the transcript's bubble, and the draft's record of what is not Sent. */
   function showDelivery(clientId, state, text) {
     if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, state, text);
+    if (state === 'queued') queued.add(clientId);
+    else queued.delete(clientId);
     if (state === 'sent') {
       pending.delete(clientId);
       unsent = unsent.filter((u) => u.clientId !== clientId);
@@ -672,10 +857,22 @@
       renderAll();
       saveDraft();
     },
+    'composer.context': (msg) => {
+      const next = isObject(msg.context) ? msg.context : null;
+      if (!next || !context || next.key !== context.key) dropped.clear();
+      context = next;
+      renderChips();
+    },
+    'composer.thumb': (msg) => {
+      if (typeof msg.id === 'string' && typeof msg.mime === 'string' && typeof msg.data === 'string') makeThumb(msg.id, msg.mime, msg.data);
+    },
     'composer.mentions': (msg) => {
       if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
     },
-    'composer.notice': (msg) => notice(String(msg.text || ''), msg.tone),
+    'composer.notice': (msg) => {
+      if (msg.tone === 'error') undoEdit();
+      notice(String(msg.text || ''), msg.tone, msg.action);
+    },
     'composer.focus': () => el.text.focus(),
     'input.delivery': (msg) => {
       const text = pending.get(msg.clientId);
@@ -699,11 +896,29 @@
       }
       saveDraft();
     },
+    // The CLI gave the queued entries back: their bubbles go and their text goes into the box ahead of what is typed there, one entry per line.
+    'composer.takenBack': (msg) => {
+      const items = Array.isArray(msg.items) ? msg.items.filter((i) => isObject(i) && typeof i.clientId === 'string' && typeof i.text === 'string') : [];
+      if (!items.length) return;
+      for (const item of items) {
+        pending.delete(item.clientId);
+        queued.delete(item.clientId);
+        unsent = unsent.filter((u) => u.clientId !== item.clientId);
+        if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(item.clientId);
+      }
+      const back = plain(items.map((i) => i.text).join('\n'));
+      el.text.value = el.text.value ? `${back}\n${el.text.value}` : back;
+      el.text.setSelectionRange(back.length, back.length);
+      renderAll();
+      saveDraft();
+      el.text.focus();
+    },
     // Nothing was written (a refusal): the bubble goes and the text returns to the box.
     'input.refused': (msg) => {
       const text = pending.get(msg.clientId);
       if (text === undefined) return;
       pending.delete(msg.clientId);
+      queued.delete(msg.clientId);
       unsent = unsent.filter((u) => u.clientId !== msg.clientId);
       if (window.familiarTranscript && window.familiarTranscript.removeDelivery) window.familiarTranscript.removeDelivery(msg.clientId);
       el.text.value = el.text.value ? `${text}\n${el.text.value}` : text;
@@ -720,9 +935,20 @@
 
   // ---------- wiring ----------
 
-  el.text.addEventListener('input', onInput);
+  el.text.addEventListener('input', () => {
+    edit = null;
+    onInput();
+  });
   el.text.addEventListener('keydown', onKeydown);
   el.text.addEventListener('paste', onPaste);
+  el.box.addEventListener('dragenter', (event) => carriesFiles(event) && (event.preventDefault(), setDropTarget(true)));
+  el.box.addEventListener('dragover', (event) => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  });
+  el.box.addEventListener('dragleave', (event) => !el.box.contains(event.relatedTarget) && setDropTarget(false));
+  el.box.addEventListener('drop', onDrop);
   el.text.addEventListener('focus', () => {
     focused = true;
     renderBorder();
@@ -743,22 +969,65 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.pop.addEventListener('keydown', popKey);
+  document.addEventListener('keydown', onPageKey);
   document.addEventListener('pointerdown', (event) => {
     if (popKind && !el.pop.contains(event.target) && !el.footer.contains(event.target) && event.target !== el.text) closePop(false);
   });
   window.addEventListener('familiar:retry', (event) => {
     if (isObject(event.detail) && typeof event.detail.clientId === 'string') post('composer.retry', { clientId: event.detail.clientId });
   });
+  window.addEventListener('familiar:sendNow', () => flushQueue());
+  window.addEventListener('familiar:takeBack', () => takeBack());
   window.addEventListener('resize', () => renderAll());
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => layoutFooter()).observe(el.footer);
 
   // Copy on select (pain point 6): letting go of the mouse over selected page text copies it; text in a field is left alone.
-  document.addEventListener('mouseup', () => {
+  // The same selection gets a Quote offer (FC-CMP-13).
+  let quoteButton;
+
+  function hideQuote() {
+    if (quoteButton) quoteButton.remove();
+    quoteButton = undefined;
+  }
+
+  /** The selected transcript text, or '' when the selection is empty, inside a field or inside the composer. */
+  function selectedText() {
     const selection = window.getSelection();
     const inField = document.activeElement && ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName);
-    if (!selection || inField || selection.isCollapsed || !selection.toString().trim()) return;
-    if (document.execCommand('copy')) notice(t('cmp.copied'), 'info');
+    if (!selection || inField || selection.isCollapsed || !selection.toString().trim()) return '';
+    if (!selection.rangeCount) return selection.toString();
+    const region = document.getElementById('composer-region');
+    return region && region.contains(selection.anchorNode) ? '' : selection.toString();
+  }
+
+  /** Offer to quote the selection from a button at the end of it, kept inside the page. */
+  function offerQuote() {
+    hideQuote();
+    const text = selectedText();
+    if (!text || !window.getSelection().rangeCount) return;
+    const box = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    quoteButton = h('button', { cls: 'cmp-quote', attrs: { type: 'button' } }, [h('span', { text: t('cmp.quote') })]);
+    quoteButton.addEventListener('pointerdown', (event) => event.preventDefault());
+    quoteButton.addEventListener('click', () => {
+      window.familiarComposer.insertQuote(text);
+      window.getSelection().removeAllRanges();
+      hideQuote();
+    });
+    document.body.append(quoteButton);
+    const size = quoteButton.getBoundingClientRect();
+    const gap = parseFloat(getComputedStyle(quoteButton).gap) || 0;
+    quoteButton.style.left = `${Math.max(0, Math.min(box.right, window.innerWidth - size.width - gap))}px`;
+    quoteButton.style.top = `${Math.max(0, Math.min(box.bottom + gap, window.innerHeight - size.height))}px`;
+  }
+
+  document.addEventListener('mouseup', () => {
+    if (selectedText() && document.execCommand('copy')) notice(t('cmp.copied'), 'info');
+    offerQuote();
   });
+  document.addEventListener('keyup', (event) => (event.shiftKey || event.key.startsWith('Arrow') ? offerQuote() : undefined));
+  document.addEventListener('keydown', (event) => event.key === 'Escape' && hideQuote());
+  document.addEventListener('scroll', hideQuote, true);
+  document.addEventListener('pointerdown', (event) => !(quoteButton && quoteButton.contains(event.target)) && hideQuote());
 
   /** For the transcript: quote selected lines into the box (FC-CMP-13) and focus it. */
   window.familiarComposer = Object.freeze({
@@ -766,6 +1035,13 @@
       const quoted = String(text).split('\n').map((line) => `> ${line}`).join('\n');
       const { value } = el.text;
       el.text.value = `${value}${value && !value.endsWith('\n') ? '\n' : ''}${quoted}\n\n`;
+      el.text.setSelectionRange(el.text.value.length, el.text.value.length);
+      el.text.focus();
+      onInput();
+    },
+    beginEdit(text) {
+      edit = { before: el.text.value };
+      el.text.value = String(text);
       el.text.setSelectionRange(el.text.value.length, el.text.value.length);
       el.text.focus();
       onInput();

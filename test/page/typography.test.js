@@ -202,7 +202,7 @@ test('LC-033, 045: the user bubble hugs its text on the right edge of the column
     near(short.right, m.item.right, 'right edge on the column edge');
     assert.ok(short.width < 100, `a short answer hugs its text: ${short.width}`);
     near(short.height, 35, 'one-line height');
-    near(px(short.radius), 11, 'radius', 1);
+    near(px(short.radius), 12, 'radius', 0.5);
     near(px(short.padX), 12, 'horizontal padding', 1);
     assert.notEqual(short.bg, 'rgba(0, 0, 0, 0)');
     assert.equal(short.chev, false);

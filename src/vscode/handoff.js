@@ -133,10 +133,11 @@ class Handoff {
 
   /**
    * Open `sessionId` in the chat panel by its documented URL, with `prompt` pre-filled when given, and check the panel really
-   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL.
+   * resumed it: true, UNCONFIRMED (nothing showed it) or false. The check reads tabs and processes, not the URL. With the hand-off
+   * switch off nothing is opened, so no caller (nor a stale one) can pre-fill a prompt in the Claude Code panel.
    */
   async panelOpen(s, prompt) {
-    if (!ids.isSessionId(s.sessionId)) return false;
+    if (!switches.isOfficialPanelOn() || !ids.isSessionId(s.sessionId)) return false;
     const beforePids = this.panelPids();
     const beforeTabs = chatTabs();
     const opened = await vscode.env.openExternal(vscode.Uri.parse(model.panelUri(vscode.env.uriScheme, s.sessionId, prompt)));

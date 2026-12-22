@@ -12,6 +12,12 @@ const LARGE_CONTEXT_LIMIT_TOKENS = 1000000;
 const LARGE_CONTEXT_MARK = '[1m]';
 const MAX_CHARS = 120;
 const BYPASS = 'bypassPermissions';
+/** FC-CMP-07: the share of the context window from which the ring shows, when the setting is absent or not a number. */
+const RING_AT_DEFAULT = 50;
+const PERCENT_MAX = 100;
+
+/** The ring threshold of the setting: a whole percent from 0 to 100, else the default. O(1). */
+const ringThreshold = (value) => (typeof value === 'number' && Number.isFinite(value) ? Math.min(PERCENT_MAX, Math.max(0, Math.round(value))) : RING_AT_DEFAULT);
 
 /** A model id for the footer: `claude-haiku-5-5` reads `haiku-5-5`; at most 120 characters. */
 const modelLabel = (id) => (typeof id === 'string' && id ? id.replace(/^claude-/, '').slice(0, MAX_CHARS) : null);
@@ -53,9 +59,9 @@ function modeOffer(modes, current) {
 
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
- * `nowMs` the time; `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
+ * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
@@ -67,8 +73,8 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   return {
     live,
     working: live && state === 'working',
-    readOnly: false,
-    holder: null,
+    readOnly: Boolean(holder) && !takeover,
+    holder: holder ? String(holder).slice(0, MAX_CHARS / 2) : null,
     mode,
     modes: modesOf(mode || info.mode),
     modePending: pending,
@@ -76,6 +82,7 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     model: modelLabel(info.model),
     effort: info.effort ? info.effort.slice(0, 20) : null,
     tokens: info.contextTokens ? { used: info.contextTokens, limit: contextLimit(info.model, info.contextTokens) } : null,
+    ringAt: ringThreshold(ringAt),
     agents,
     clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes },
     drift: Boolean(version) && cliversion.isDrift(version),
@@ -85,4 +92,4 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   };
 }
 
-module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, sessionPayload };
+module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, sessionPayload };

@@ -7,15 +7,18 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
+const editorContext = require('../core/composer-context');
 const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
 const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const probes = require('../core/input-probe');
+const { HOLDER_POLL_MS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
+const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
 
 const REFRESH_MS = 20000;
@@ -26,6 +29,9 @@ const EXCLUDE = '**/{node_modules,.git,dist,out,build,.cache,.venv,__pycache__}/
 const HELP_URL = 'https://code.claude.com/docs';
 const REPORT_URL = 'https://github.com/vibeskoding/familiar-vscode/issues/new';
 const IMAGE_FILE_MODE = 0o600;
+/** An image above this is attached as it is but gets an icon, not a thumbnail: the picture would have to cross the page boundary only to be shrunk. */
+const THUMB_MAX_BYTES = 16 * 1024 * 1024;
+const DROP_DIR = /^drop-[0-9a-f]{16}$/;
 const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
 /** The copy key that says why a send was refused, by the reason the input channel gives. */
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
@@ -44,7 +50,13 @@ class ComposerState {
     this.lastMenu = '';
     this.lastCommands = '';
     this.facts = undefined;
+    /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
+    this.takeover = false;
+    /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
+    this.fast = false;
     this.timer = undefined;
+    /** The hidden-panel notification of this wait was raised (G-12: once per wait). */
+    this.waitNotified = false;
     this.commandsAt = 0;
     this.loadingCommands = false;
     this.registry = undefined;
@@ -61,20 +73,23 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], clock = Date.now, memento, life }) {
+  constructor({ panels, input, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
     this.life = life;
     this.input = input;
+    this.agentsCount = agentsCount;
     this.cli = cli;
     this.extensionVersion = extensionVersion;
     this.storageDir = storageDir;
     this.folders = folders;
+    this.ringAt = ringAt;
     this.clock = clock;
     this.handled = new Set();
     this.indexes = new Map();
     this.tracker = undefined;
     this.disposed = false;
+    this.editor = new EditorContext(() => this.pushContext());
   }
 
   get active() {
@@ -84,19 +99,24 @@ class PanelComposer {
   /** Register the handlers of every `composer.*` message on `router`. */
   register(router) {
     router
-      .on('composer.send', (e, m) => this.send(e, m))
+      .on('composer.send', (e, m) => this.trackSend(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
+      .on('composer.sendNow', (e) => this.sendNow(e))
+      .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
       .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
+      .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
+      .on('composer.dropFile', (e, m) => this.dropFile(e, m))
       .on('composer.unattach', (e, m) => this.unattach(e, m.id))
       .on('composer.mention', (e, m) => this.mention(e, m))
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.terminal', (e) => this.terminal(e))
+      .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
@@ -112,7 +132,7 @@ class PanelComposer {
   }
 
   note(entry, key, tone = 'error', vars) {
-    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone }));
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: copy(key, vars), tone, ...(tone === 'wait' ? { action: 'terminal' } : {}) }));
   }
 
   // ---------- keeping the footer current ----------
@@ -124,6 +144,8 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.postContext(entry);
+    for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
     // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
     this.panels.post(entry, panelProtocol.message('input.pending', { items }));
@@ -135,7 +157,23 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     if (this.disposed || entry.disposed) return;
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: REFRESH_MS * 3 }).catch(NOOP), REFRESH_MS);
+    const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
+  }
+
+  /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */
+  pace(entry, fast) {
+    const composer = this.state(entry);
+    if (composer.fast === fast) return;
+    composer.fast = fast;
+    if (composer.timer !== undefined) this.startTimer(entry);
+  }
+
+  /** Continue here on the read-only line: the box comes back for as long as the holder stays (the user's own choice). */
+  async takeover(entry) {
+    const composer = this.state(entry);
+    composer.takeover = true;
+    await this.refresh(entry);
   }
 
   stopTimer(entry) {
@@ -146,8 +184,10 @@ class PanelComposer {
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
   onVisible(entry, visible) {
-    if (visible) this.startTimer(entry);
-    else this.stopTimer(entry);
+    if (visible) {
+      this.state(entry).waitNotified = false;
+      this.startTimer(entry);
+    } else this.stopTimer(entry);
   }
 
   /** A panel closed: stop its timer and delete the images the host wrote for it. */
@@ -166,10 +206,12 @@ class PanelComposer {
     const sessionId = entry.state.sessionId;
     let row;
     let records = [];
+    let holder = null;
     if (sessionId && typeof this.input.agentRow === 'function') {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
       records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
+    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs }).catch(() => null);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -177,7 +219,11 @@ class PanelComposer {
       await this.setPress(sessionId, undefined);
       pressAt = undefined;
     }
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt });
+    const agents = await this.agentsCount(entry).catch(() => 0);
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
+    if (!holder) composer.takeover = false;
+    this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;
@@ -275,7 +321,7 @@ class PanelComposer {
    */
   report(entry, clientId, result) {
     const refusal = result.status === 'refused' || result.status === 'noLive';
-    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed');
+    if (result.status === 'refused') this.note(entry, REFUSED_NOTE[result.reason] || 'cmp.note.failed', result.reason === 'waiting' ? 'wait' : 'error');
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result.status === 'failed') this.note(entry, 'cmp.note.failed');
     else return;
@@ -283,8 +329,14 @@ class PanelComposer {
     if (clientId && refusal) this.panels.post(entry, panelProtocol.message('input.refused', { clientId, reason: String(result.reason || result.status).slice(0, 20) }));
   }
 
-  /** The session waits for an answer: say so, and offer the terminal step. */
+  /**
+   * The session waits for an answer. The panel's own strip says so and offers the terminal step (FC-SND-10); a host notification is raised only
+   * when the panel is hidden, so the user is told, and at most once per wait (cleared when the panel is shown again).
+   */
   offerTerminal(entry) {
+    const composer = this.state(entry);
+    if (entry.panel.visible || composer.waitNotified) return;
+    composer.waitNotified = true;
     notify.choose(copy('cmp.note.waiting'), [copy('cmp.note.waiting.open')], { severity: 'info', life: this.life })
       .then((choice) => (choice === copy('cmp.note.waiting.open') && !entry.disposed ? this.terminal(entry) : undefined)).catch(NOOP);
   }
@@ -303,7 +355,8 @@ class PanelComposer {
       return;
     }
     const composer = this.state(entry);
-    const full = attachments.withMentions(text, composer.attachments.paths(msg.attachments));
+    const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
+    const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending', files: [] };
     composer.pending.set(msg.clientId, record);
     const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
@@ -325,6 +378,49 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
+  }
+
+  /** `send`, with the run kept: the page posts a send and then send now in that order, and the second must reach the channel after the first. */
+  trackSend(entry, msg) {
+    const run = this.send(entry, msg);
+    this.state(entry).sending = run.catch(NOOP);
+    return run;
+  }
+
+  /** The queue's two keys share one route: wait for a send in flight, ask the channel, and say only what went wrong. Resolves the channel's result, or undefined. */
+  async queueKey(entry, method, failedNote) {
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !this.active) return undefined;
+    await this.state(entry).sending;
+    const result = await this.input[method](sessionId);
+    if (result.status === 'refused') {
+      this.note(entry, REFUSED_NOTE[result.reason] || failedNote);
+      if (result.reason === 'waiting') this.offerTerminal(entry);
+    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
+    else if (result.status === 'failed') this.note(entry, failedNote);
+    this.track();
+    return result;
+  }
+
+  /** Send what is queued now (Ctrl+X Ctrl+S in the session). The entries turn Sent when the transcript shows them. */
+  async sendNow(entry) {
+    await this.queueKey(entry, 'sendNow', 'cmp.note.sendNow');
+  }
+
+  /** Take the queued messages back: their bubbles go, their text and attachments go back into the page's box. */
+  async takeBack(entry) {
+    const result = await this.queueKey(entry, 'takeBack', 'cmp.note.takeBack');
+    if (!result || result.status !== 'taken') return;
+    const composer = this.state(entry);
+    const items = [];
+    for (const { clientId, text } of result.items) {
+      const record = composer.pending.get(clientId);
+      composer.pending.delete(clientId);
+      for (const file of (record && record.files) || []) composer.attachments.add(file.path, { kind: file.kind, name: file.name, own: file.own });
+      items.push({ clientId, text: (record ? record.text : text).slice(0, protocol.MAX_SEND_CHARS) });
+    }
+    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.panels.post(entry, panelProtocol.message('composer.takenBack', { items }));
   }
 
   async retry(entry, msg) {
@@ -389,7 +485,7 @@ class PanelComposer {
       if (result !== 'sent') {
         await this.setPress(sessionId, undefined);
         if (result === 'waiting') {
-          this.note(entry, 'cmp.note.waiting');
+          this.note(entry, 'cmp.note.waiting', 'wait');
           return this.offerTerminal(entry);
         }
         return this.note(entry, result === 'noLive' ? 'cmp.note.noLive' : 'cmp.note.mode');
@@ -409,7 +505,10 @@ class PanelComposer {
       return;
     }
     const result = await this.input.send(sessionId, `/${line}`);
-    if (result.status === 'refused' || result.status === 'failed') this.note(entry, result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey);
+    if (result.status === 'refused' || result.status === 'failed') {
+      const key = result.status === 'refused' ? REFUSED_NOTE[result.reason] || failKey : failKey;
+      this.note(entry, key, key === 'cmp.note.waiting' ? 'wait' : 'error');
+    }
     else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
     this.refresh(entry).catch(NOOP);
   }
@@ -435,7 +534,7 @@ class PanelComposer {
     const result = await this.input.rewind(sessionId);
     if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
     else if (result === 'waiting') {
-      this.note(entry, 'cmp.note.waiting');
+      this.note(entry, 'cmp.note.waiting', 'wait');
       this.offerTerminal(entry);
     } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
     else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');
@@ -487,8 +586,37 @@ class PanelComposer {
 
   // ---------- attachments ----------
 
+  /** Delete the files the host wrote: a dropped file lives alone in its own `drop-<hex>` folder, which goes with it. */
   removeFiles(items) {
-    for (const item of items) if (item.own) fs.promises.unlink(item.path).catch(NOOP);
+    for (const item of items) {
+      if (!item.own) continue;
+      const folder = path.dirname(item.path);
+      if (DROP_DIR.test(path.basename(folder)) && path.dirname(folder) === this.storageDir) fs.promises.rm(folder, { recursive: true, force: true }).catch(NOOP);
+      else fs.promises.unlink(item.path).catch(NOOP);
+    }
+  }
+
+  // ---------- editor context chips ----------
+
+  /** The context chips for `entry`: the open file and the selection, by name and line count only (FC-CMP-05). */
+  postContext(entry) {
+    if (entry.disposed) return;
+    this.panels.post(entry, panelProtocol.message('composer.context', { context: editorContext.describe(this.editor.current(), this.editor.allowed()) }));
+  }
+
+  pushContext() {
+    if (this.disposed) return;
+    for (const entry of this.panels.entries.values()) if (entry.ready) this.postContext(entry);
+  }
+
+  /** The picture of image chip `id` for the page to shrink to a thumbnail; larger than THUMB_MAX_BYTES, unreadable or not an image: no thumbnail, the icon stays. */
+  async sendThumb(entry, id, file) {
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || stat.size > THUMB_MAX_BYTES) return;
+    const bytes = await fs.promises.readFile(file);
+    const extension = attachments.imageExtension(bytes);
+    const mime = Object.keys(MIME_EXTENSION).find((m) => MIME_EXTENSION[m] === extension);
+    if (mime && !entry.disposed) this.panels.post(entry, panelProtocol.message('composer.thumb', { id, mime, data: bytes.toString('base64') }));
   }
 
   /** `+`: the file picker. Each pick must be a regular file within the size limit; the host keeps the path, the page gets an id and a name. */
@@ -509,7 +637,44 @@ class PanelComposer {
 
   added(entry, added) {
     if (added.error) this.note(entry, 'cmp.note.attach.bad');
-    else this.panels.post(entry, panelProtocol.message('composer.attached', added));
+    else {
+      this.panels.post(entry, panelProtocol.message('composer.attached', added));
+      if (added.kind === 'image') this.sendThumb(entry, added.id, this.state(entry).attachments.items.get(added.id).path).catch(NOOP);
+    }
+  }
+
+  /** Files dropped from the editor or the explorer: `file:` URIs, each checked like a picked file. Nothing else is read. */
+  async dropUris(entry, uris) {
+    for (const text of uris) {
+      let uri;
+      try {
+        uri = vscode.Uri.parse(text, true);
+      } catch {
+        this.note(entry, 'cmp.note.attach.bad');
+        continue;
+      }
+      const stat = uri.scheme === 'file' ? await fs.promises.stat(uri.fsPath).catch(() => undefined) : undefined;
+      if (entry.disposed) return;
+      if (!stat || !stat.isFile()) this.note(entry, 'cmp.note.attach.bad');
+      else this.added(entry, this.state(entry).attachments.add(uri.fsPath));
+    }
+  }
+
+  /** A file dropped from outside the editor, whose path the page cannot know: its bytes are saved under its own name, in a folder of its own, mode 0600. */
+  async dropFile(entry, msg) {
+    const name = attachments.nameOf(msg.name).replace(/[\\/:*?"<>|]/g, '_');
+    const folder = path.join(this.storageDir, `drop-${crypto.randomBytes(8).toString('hex')}`);
+    const file = path.join(folder, name);
+    try {
+      await fs.promises.mkdir(folder, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(file, Buffer.from(msg.data, 'base64'), { mode: IMAGE_FILE_MODE, flag: 'wx' });
+      const added = this.state(entry).attachments.add(file, { name, own: true });
+      if (added.error) this.removeFiles([{ own: true, path: file }]);
+      this.added(entry, added);
+    } catch {
+      this.removeFiles([{ own: true, path: file }]);
+      this.note(entry, 'cmp.note.attach.bad');
+    }
   }
 
   /**
@@ -565,6 +730,7 @@ class PanelComposer {
 
   dispose() {
     this.disposed = true;
+    this.editor.dispose();
     this.stopTracking();
     for (const entry of this.panels.entries.values()) this.stopTimer(entry);
   }
@@ -574,7 +740,7 @@ class PanelComposer {
 async function sweepAttachments(dir) {
   if (!dir) return;
   const names = await fs.promises.readdir(dir).catch(() => []);
-  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n)).map((n) => fs.promises.unlink(path.join(dir, n)).catch(NOOP)));
+  await Promise.all(names.filter((n) => /^paste-[0-9a-f]{16}\.(png|jpg|gif|webp)$/.test(n) || DROP_DIR.test(n)).map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(NOOP)));
 }
 
 module.exports = { PanelComposer, ComposerState, REFUSED_NOTE, sweepAttachments };

@@ -30,7 +30,9 @@
     button.title = text;
   }
 
-  function showPane(open) {
+  /** `slide` is true only when the user just opened the pane (motion.css), so a pane restored on load does not move. */
+  function showPane(open, slide = false) {
+    el.pane.classList.toggle('mo-slide', open && slide);
     el.panel.dataset.pane = open ? 'open' : 'closed';
     el.pane.hidden = !open;
     el.bookmark.setAttribute('aria-pressed', String(open));
@@ -40,7 +42,7 @@
   }
 
   function togglePane(open) {
-    showPane(open);
+    showPane(open, true);
     remember({ bookmarksOpen: open });
     post('bookmarks.toggle', { open });
   }
@@ -104,7 +106,8 @@
 
   const enabled = (button) => button.getAttribute('aria-disabled') !== 'true';
   el.pill.addEventListener('click', () => post('diff.open'));
-  el.bookmark.addEventListener('click', () => togglePane(el.panel.dataset.pane !== 'open'));
+  // The slot is shared with the Agents pane (agents.js), so the Bookmarks pane's own state decides, not the slot's mark.
+  el.bookmark.addEventListener('click', () => togglePane(el.pane.hidden));
   el.addDir.addEventListener('click', () => {
     if (enabled(el.addDir)) post('addDir.pick');
   });

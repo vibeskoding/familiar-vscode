@@ -6,21 +6,26 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
+const { mountSideQuestion } = require('./sidequestion');
+const { mountAgents } = require('./agents');
+const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
+const { createTodoDock } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
+const { jump: footnoteJump } = require('./footnotes');
 const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
+const { createSessionStates } = require('./session-states');
 /** Records of a long group asked for in one page (about 100 calls). */
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
-const FLASH_MS = 1500;
 const VERB_MS = 9000;
 const ANNOUNCE_CHARS = 200;
 const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
@@ -34,6 +39,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
+  // The pinned task list sits under the scrolling list and above the composer; the jump button rises with it.
+  const todoDock = createTodoDock({
+    root: byId('tx-todo'),
+    t: (key, vars) => t(key, vars),
+    onResize: () => root.style.setProperty('--familiar-tx-todo-height', `${byId('tx-todo').hidden ? 0 : byId('tx-todo').offsetHeight}px`),
+  });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -44,7 +55,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -68,6 +79,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let colourer;
   let diagrams;
   let itemRenderer;
+  let agentSub;
   let tick;
   let verbTimer;
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
@@ -79,7 +91,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     colourer = createColourer({ assets, nonce });
     diagrams = createDiagrams({ assets, nonce, t });
-    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined });
+    agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
+    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
@@ -124,15 +137,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // ---------- status, pinned prompt, working line ----------
 
-  function showStatus(status, count) {
-    el.status.replaceChildren();
-    el.status.hidden = status === 'ready' && count > 0;
-    if (status === 'empty') el.status.append(h('div', { class: 'status-title', text: t('st.empty.title') }), h('div', { class: 'status-body', text: t('st.empty.body') }));
-    else if (status === 'loading') el.status.append(h('div', { class: 'status-body', text: t('st.loading') }));
-    else if (status === 'missing') el.status.append(h('div', { class: 'status-body', text: t('st.missing') }));
-    else if (status === 'error') el.status.append(h('div', { class: 'status-body', text: t('st.error') }));
-    else if (count === 0) el.status.hidden = true;
-  }
+  // The welcome, the starting and loading lines and the deleted state; the read-only line above the composer (src/webview/session-states.js).
+  const sessionStates = createSessionStates({
+    status: el.status, region: byId('composer-region'), box: byId('cmp-box'), t, post,
+    focusComposer: () => {
+      const box = byId('cmp-text');
+      if (box && (document.activeElement === document.body || !document.activeElement)) box.focus();
+    },
+  });
+  const showStatus = (status, count) => sessionStates.show(status, count);
+  // A composer.session that arrives before the copy (transcript.init) waits for it: a raw key must never reach the page.
+  let earlySession;
 
   function showPinned(item) {
     if (!item) {
@@ -190,36 +205,72 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
+  let editWaiting = -1;
+
+  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
+  function startEdit(item) {
+    editWaiting = -1;
+    const composer = window.familiarComposer;
+    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
+    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
+    composer.beginEdit(text);
+    post('transcript.rewind', { epoch, item });
+  }
+
+  /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
+  function placePending(bubble) {
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
+    if (last) last.after(bubble);
+    else tail.prepend(bubble);
+  }
+
+  /**
+   * The queued entries list (interactive-mode docs, "Queue messages while Claude works"): the Queued bubbles stay grey until Claude starts on them, and
+   * one bar after the last of them carries the two actions that work on the whole queue, Send now and Edit (take back). The CLI offers no
+   * single-entry remove, so the bar is one for the list, not a pair on each entry.
+   */
+  function renderQueueBar() {
+    tail.querySelector('.queue-bar')?.remove();
+    const queued = [...ui.delivery.values()].filter((bubble) => bubble.dataset.state === 'queued');
+    if (!queued.length) return;
+    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending'));
+    const action = (act, key) => h('button', { type: 'button', class: 'link-button', 'data-act': act, title: t(`${key}.tip`), 'aria-label': t(`${key}.tip`), text: t(key) });
+    last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
+  }
+
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
   function setDelivery(clientId, state, text) {
     let bubble = ui.delivery.get(clientId);
     if (state === 'sent' || state === 'gone') {
-      if (bubble) bubble.remove();
-      ui.delivery.delete(clientId);
+      removeDelivery(clientId);
       return;
     }
     if (!bubble) {
       bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
       ui.delivery.set(clientId, bubble);
-      tail.prepend(bubble);
+      placePending(bubble);
     }
+    bubble.dataset.state = state;
     if (typeof text === 'string') bubble.querySelector('.bubble-text').textContent = text;
     const line = bubble.querySelector('.delivery');
     line.replaceChildren();
     line.dataset.state = state;
+    bubble.dataset.state = state;
     if (state === 'sending') line.textContent = t('trn.send.sending');
     else if (state === 'queued') line.textContent = t('trn.send.queued');
     else if (state === 'failed') {
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
     }
+    renderQueueBar();
     if (list.stick) list.scrollToEnd();
   }
 
-  /** Remove the pending bubble of `clientId` (a send that was refused and whose text went back into the box). */
+  /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */
   function removeDelivery(clientId) {
     const bubble = ui.delivery.get(clientId);
     if (bubble) bubble.remove();
     ui.delivery.delete(clientId);
+    renderQueueBar();
   }
 
   /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
@@ -230,7 +281,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const node = list.elementAt(index);
       if (node && node.dataset.filled) {
         node.classList.add('tx-flash');
-        setTimeout(() => node.classList.remove('tx-flash'), FLASH_MS);
+        node.addEventListener('animationend', () => node.classList.remove('tx-flash'), { once: true });
       } else if ((frames += 1) < 60) {
         requestAnimationFrame(flash);
       }
@@ -241,6 +292,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    'agents.subItems': (msg) => agentSub.onItems(msg),
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
@@ -254,8 +306,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.live = msg.live === true;
       ui.lastIndex = msg.n - 1;
       showStatus(msg.status, msg.n);
+      if (earlySession) sessionStates.session(earlySession);
+      earlySession = undefined;
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
       renderWorking();
+      todoDock.set(msg.todos);
+    },
+    'transcript.todos'(msg) {
+      todoDock.set(msg.todos);
     },
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;
@@ -282,6 +340,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
+      if (editWaiting === msg.item) startEdit(msg.item);
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;
@@ -292,6 +351,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.more.set(msg.item, fetched);
       list.refresh(msg.item);
     },
+    'composer.session'(msg) {
+      if (copy === FALLBACK_COPY) earlySession = msg;
+      else sessionStates.session(msg);
+    },
     'transcript.status'(msg) {
       if (msg.epoch === epoch) showStatus(msg.status, list.n);
     },
@@ -299,6 +362,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
+      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+        const off = Boolean(ui.working);
+        const label = node.getAttribute('aria-label');
+        if (off) node.setAttribute('aria-disabled', 'true');
+        else node.removeAttribute('aria-disabled');
+        node.title = off ? t('trn.act.off') : label;
+      });
       renderWorking();
     },
     'transcript.reveal'(msg) {
@@ -335,10 +405,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return item && item.dataset.i !== undefined ? Number(item.dataset.i) : -1;
   };
 
-  function toggleGroup(index) {
-    if (ui.openGroups.has(index)) ui.openGroups.delete(index);
-    else ui.openGroups.add(index);
-    list.refresh(index);
+  /** `wasOpen`: the header said it was expanded. A group that runs is open by itself, so closing it is remembered apart (FC-CGP-01). */
+  function toggleGroup(index, wasOpen) {
+    if (wasOpen) {
+      ui.openGroups.delete(index);
+      ui.closedGroups.add(index);
+    } else {
+      ui.openGroups.add(index);
+      ui.closedGroups.delete(index);
+    }
+    list.refresh(index, { kind: 'group', open: ui.openGroups.has(index) });
   }
 
   function toggleRow(index, row) {
@@ -348,7 +424,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const key = `${index}:${row}`;
     const open = ui.openRows.has(key) ? ui.openRows.get(key) : found.open === true;
     ui.openRows.set(key, !open);
-    list.refresh(index);
+    list.refresh(index, { kind: 'row', row, open: !open });
   }
 
   function flash(button, key) {
@@ -363,7 +439,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   }
 
   const actions = {
-    group: (target) => toggleGroup(itemOf(target)),
+    group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
     compact: (target) => {
       const key = `c${itemOf(target)}`;
@@ -394,10 +470,26 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       post('transcript.copy', { epoch, item: itemOf(target) });
       flash(target, 'trn.copied');
     },
-    rewind: (target) => post('transcript.rewind', { epoch, item: itemOf(target) }),
+    rewind: (target) => {
+      if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
+    },
+    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
+    // A message the window cut is read whole first, so the box never gets half of it.
+    edit: (target) => {
+      if (target.getAttribute('aria-disabled') === 'true') return;
+      const item = itemOf(target);
+      const entry = list.itemAt(item);
+      if (!entry) return;
+      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
+      else {
+        editWaiting = item;
+        post('transcript.full', { epoch, item, row: 0 });
+      }
+    },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
+    plan: (target) => post('transcript.plan', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     'full-msg': (target) => post('transcript.full', { epoch, item: itemOf(target), row: 0 }),
     'more-rows': (target) => {
       const index = itemOf(target);
@@ -443,11 +535,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
+    'agent-open': (target) => post('agents.transcript', { ref: target.dataset.id }),
+    'agent-earlier': (target) => agentSub.earlier(target.dataset.id),
     'diagram-copy': (target) => {
       post('transcript.clip', { text: target.closest('figure').source || '' });
       flash(target, 'trn.copied');
     },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
+    sendNow: () => window.dispatchEvent(new CustomEvent('familiar:sendNow')),
+    takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
   el.scroller.addEventListener('click', (event) => {
@@ -456,6 +552,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       event.preventDefault();
       const url = safeUrl(link.dataset.url);
       if (url) post('transcript.link', { url });
+      return;
+    }
+    const note = event.target.closest('a[data-fn], a[data-fn-back]');
+    if (note) {
+      event.preventDefault();
+      footnoteJump(note);
       return;
     }
     const target = event.target.closest('[data-act]');
@@ -537,10 +639,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     themeWatcher.disconnect();
     fontWatcher.disconnect();
     list.dispose();
+    agentSub.dispose();
     colourer.clear();
   });
 
   window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  // The side question popup (/btw): its answers use the same renderer and highlighter.
+  mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
+  mountAgents({ panel, t });
 }());

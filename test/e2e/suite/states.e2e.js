@@ -7,6 +7,11 @@ const vscode = require('vscode');
 const { FAILED, FORK, INTERRUPTED, MINUTE_MS, REWOUND, SAVED } = require('../fixtures/data');
 const session = require('../lib/session');
 const { waitFor } = require('../lib/wait');
+const { status } = require('../lib/features');
+
+// The hand-off to the Claude Code panel (a URI to its stand-in, stopping a background job for it) is behind familiar.officialPanel.enabled
+// since epic E8 (default off); these groups test that hand-off, so they switch it on once the build has the switch.
+const officialPanelOn = () => (status('e8').on ? session.familiar().update('officialPanel.enabled', true, vscode.ConfigurationTarget.Global) : undefined);
 
 const rowOf = async (title, text) => (await session.rows(title)).find((r) => r.text.includes(text));
 
@@ -37,6 +42,7 @@ describe('Session states', () => {
   });
 
   describe('Open on a background session whose background tasks are from an earlier process', () => {
+    beforeEach(officialPanelOn);
     const OPENED_MS = 10 * MINUTE_MS;
     // `done` with a live process is an idle job (a live job of any other state counts as working).
     const base = { folder: 'alpha', state: 'done', status: 'idle', alive: true, ageMs: OPENED_MS, detail: 'Waiting for a prompt', reply: 'Done.' };
@@ -80,6 +86,7 @@ describe('Session states', () => {
   });
 
   describe('Stop and open in panel on a working background session', () => {
+    beforeEach(officialPanelOn);
     const WORKING = {
       id: 'b8c9d0e1', sessionId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Working when opened', folder: 'alpha',
       state: 'working', alive: true, ageMs: MINUTE_MS, detail: 'Working', reply: 'Working on it.',
@@ -118,7 +125,7 @@ describe('Session states', () => {
       }]);
       await vscode.commands.executeCommand('familiar.refresh');
       const inBackground = await waitFor('the chat panel session in Background', () => rowOf('Background', PANEL.title));
-      assert.match(inBackground.label, /in chat panel/i, inBackground.label);
+      assert.match(inBackground.label, /in Claude Code panel/i, inBackground.label);
     });
   });
 });

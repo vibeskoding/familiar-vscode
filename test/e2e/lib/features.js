@@ -30,16 +30,18 @@ const FEATURES = {
   e2: { what: 'the panel shell (header, pill, history, changes view)', probe: () => exists('src', 'vscode', 'panel.js') },
   e3: { what: 'the transcript', probe: () => exists('src', 'vscode', 'panel-transcript.js') },
   e4: { what: 'the composer and the input channel', probe: () => exists('src', 'vscode', 'panel-composer.js') && exists('src', 'vscode', 'input.js') },
+  e5: { what: 'the approval, question and plan cards', probe: () => exists('src', 'vscode', 'panel-cards.js') },
+  e6: { what: 'the diffs of edited files', probe: () => exists('src', 'vscode', 'panel-diffs.js') },
   e7: { what: 'new chat starts a session (the session starter is wired)', probe: () => /new ChatPanels\(\{[^}]*\bstarter\b/.test(read('src', 'vscode', 'extension.js')) },
   e7b: {
     what: 'the bookmarks pane',
     probe: () => ['src/vscode', 'media/panel', 'src/webview'].some((dir) => listing(...dir.split('/')).some((f) => /bookmark/i.test(f))),
   },
   e8: {
-    what: 'the flags familiar.attachInTerminal.enabled and familiar.claudePanel.enabled',
+    what: 'Open in the Familiar panel and the flags familiar.attachInTerminal.enabled and familiar.officialPanel.enabled',
     probe: () => {
       const props = JSON.parse(read('package.json') || '{}').contributes?.configuration?.properties || {};
-      return 'familiar.attachInTerminal.enabled' in props && 'familiar.claudePanel.enabled' in props;
+      return 'familiar.attachInTerminal.enabled' in props && 'familiar.officialPanel.enabled' in props;
     },
   },
 };

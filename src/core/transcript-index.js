@@ -42,6 +42,8 @@ const TIME_RE = /"timestamp":"([0-9TZ:.+-]{10,40})"/;
 const FIRST_BLOCK_RE = /"content":\[\{"type":"([a-z_]{1,40})"/;
 const TOOL_RESULT = '"type":"tool_result"';
 const SIDECHAIN = '"isSidechain":true';
+/** `type` values of content blocks and messages: a head whose first `"type"` is one of these did not start with the record's own type. */
+const NESTED_TYPES = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use', 'server_tool_use', 'mcp_tool_use', 'tool_result', 'image', 'message']);
 const FLAG_META = Buffer.from('"isMeta":true');
 const FLAG_SUMMARY = Buffer.from('"isCompactSummary":true');
 const FLAG_ERROR = Buffer.from('"isApiErrorMessage":true');
@@ -54,9 +56,11 @@ const MAX_NAME = 40;
  */
 function classify(head, view, big) {
   if (head.length < 2 || head[0] !== 0x7b) return undefined;
+  if (view && view[view.length - 1] !== 0x7d && !/}\s*$/.test(view.subarray(Math.max(0, view.length - 4)).toString('latin1'))) return undefined;
   const text = head.toString('utf8');
   if (text.includes(SIDECHAIN)) return undefined;
   let type = TYPE_RE.exec(text);
+  if (type && NESTED_TYPES.has(type[1])) type = null;
   let doc;
   if (!type && view) {
     try {
@@ -300,17 +304,15 @@ class TranscriptIndex {
       } else if (k === K.UNSUPPORTED) {
         type = E.UNSUPPORTED;
       }
-      if (type) {
-        this.entries.push({ kind: type, a: i, b, last: 0 });
-        for (let p = i; p <= b; p += 1) this.addExtras(chain[p], b);
-      }
+      if (type) this.entries.push({ kind: type, a: i, b, r0: chain[i], r1: chain[b], last: 0 });
+      for (let p = i; p <= b; p += 1) this.addExtras(chain[p], b);
       i = b + 1;
     }
   }
 
   /** The records without a uuid that were read right after record `rec` become unsupported entries after it. */
   addExtras(rec, pos) {
-    for (const extra of this.anchored.get(rec) || []) this.entries.push({ kind: E.UNSUPPORTED, a: pos, b: pos, record: extra, last: 0 });
+    for (const extra of this.anchored.get(rec) || []) this.entries.push({ kind: E.UNSUPPORTED, a: pos, b: pos, r0: extra, r1: extra, record: extra, last: 0 });
   }
 
   /**
@@ -380,7 +382,7 @@ function firstDifference(before, after, from) {
   for (let i = from; i < before.length; i += 1) {
     const x = before[i];
     const y = after[i];
-    if (!y || x.kind !== y.kind || x.a !== y.a || x.b !== y.b || x.last !== y.last || x.record !== y.record) return i;
+    if (!y || x.kind !== y.kind || x.r0 !== y.r0 || x.r1 !== y.r1 || x.a !== y.a || x.b !== y.b || x.last !== y.last || x.record !== y.record) return i;
   }
   return before.length;
 }

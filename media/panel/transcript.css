@@ -486,6 +486,7 @@ figure.diagram {
   min-height: var(--familiar-tx-group-height);
   padding: 0;
   border: 0;
+  padding-inline-start: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   border-radius: var(--familiar-tx-block-radius);
   background: none;
   color: var(--familiar-fg);
@@ -505,7 +506,7 @@ figure.diagram {
 .mark {
   width: var(--familiar-tx-group-mark);
   height: var(--familiar-tx-group-mark);
-  margin-inline-end: calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark));
+  margin-inline-end: calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
   background: var(--familiar-muted);
 }
 
@@ -544,7 +545,7 @@ figure.diagram {
 }
 
 .group-chev {
-  margin-inline-start: 6px;
+  margin-inline-start: var(--familiar-tx-chevron-gap);
 }
 
 .group-chev svg {
@@ -560,7 +561,7 @@ figure.diagram {
   content: "";
   position: absolute;
   inset-block: 0;
-  inset-inline-start: calc(var(--familiar-tx-group-mark) / 2);
+  inset-inline-start: var(--familiar-tx-group-mark-center);
   border-inline-start: var(--familiar-divider-width) solid var(--familiar-widget-border);
 }
 
@@ -651,7 +652,7 @@ figure.diagram {
   height: var(--familiar-tx-badge-height);
   padding-inline: var(--familiar-tx-badge-pad);
   border-radius: var(--familiar-tx-block-radius-lg);
-  background: var(--familiar-warning-fill);
+  background: color-mix(in srgb, var(--familiar-warning) 20%, transparent);
   color: var(--familiar-warning);
   line-height: var(--familiar-tx-badge-height);
 }

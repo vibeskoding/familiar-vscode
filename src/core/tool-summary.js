@@ -41,7 +41,7 @@ function summarize(rows, t) {
   for (const row of rows) {
     if (row.kind === 'think') continue;
     count += 1;
-    const part = PART_OF_KIND[row.kind] || 'other';
+    const part = Object.prototype.hasOwnProperty.call(PART_OF_KIND, row.kind) ? PART_OF_KIND[row.kind] : 'other';
     if (DISTINCT.has(part)) {
       if (!files.has(part)) files.set(part, new Set());
       files.get(part).add(row.file ? row.file.path : `#${count}`);

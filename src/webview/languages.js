@@ -18,7 +18,7 @@ const ALIASES = Object.freeze({
 /** The language file for a fence word, or undefined (plain text). */
 function languageFor(word) {
   const name = String(word || '').toLowerCase();
-  const language = ALIASES[name] || name;
+  const language = Object.prototype.hasOwnProperty.call(ALIASES, name) ? ALIASES[name] : name;
   return LANGUAGES.includes(language) ? language : undefined;
 }
 

@@ -94,7 +94,7 @@ class Transcripts {
     const { sessionId, cwd } = entry.state;
     const hint = (this.rowsOf(entry).find((r) => r.file) || {}).file;
     const session = new TranscriptSession({ file: hint, cwd });
-    const tx = { session, tail: undefined, seq: 0, inited: false, working: null, missing: false };
+    const tx = { session, tail: undefined, seq: 0, epoch: 0, inited: false, working: null, missing: false };
     tx.tail = new Tail({
       session,
       resolve: () => resolveTranscript(sessionId, { configDir: this.configDir, hint: session.file }),
@@ -139,6 +139,7 @@ class Transcripts {
     const { from: start, items } = await session.window(from, Math.min(to, from + MAX_WINDOW));
     if (entry.disposed || !entry.ready) return;
     tx.inited = true;
+    tx.epoch = session.epoch;
     tx.working = this.workingOf(entry, tx);
     const status = n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
@@ -151,7 +152,7 @@ class Transcripts {
   async pushUpdate(entry, tx, result) {
     if (entry.disposed || !entry.ready || !tx.inited) return;
     const { session } = tx;
-    if (result.reset) {
+    if (result.reset || session.epoch !== tx.epoch) {
       await this.sendInit(entry, tx);
       return;
     }

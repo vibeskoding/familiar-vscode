@@ -135,19 +135,30 @@ test('both header buttons whose backend is a later epic start disabled, with the
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {
-  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close']) {
+  for (const name of Object.keys(icons.ICONS)) {
     const markup = icons.svg(name);
     assert.match(markup, /fill="currentColor"/);
     assert.match(markup, / d="M[^"]+"/);
   }
   assert.throws(() => icons.svg('sparkle'), /unknown icon/);
-  assert.equal(Object.keys(icons.ICONS).length, 5);
+  assert.equal(Object.keys(icons.ICONS).length, 23, 'five header icons and eighteen of the transcript');
+  for (const name of ['bookmark', 'history', 'add', 'root-folder', 'close', 'arrow-down', 'chevron-right', 'chevron-down', 'copy', 'error', 'info', 'check', 'file', 'edit', 'new-file', 'terminal', 'search', 'globe', 'hubot', 'tools', 'lightbulb', 'go-to-file', 'warning']) assert.ok(icons.ICONS[name], name);
 });
 
-test('the webview script reads the version from the page, builds no markup from messages and uses no eval', () => {
-  const js = fs.readFileSync(path.resolve(__dirname, '..', '..', 'media', 'panel', 'panel.js'), 'utf8');
-  assert.match(js, /document\.body\.dataset\.protocol/);
-  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
-  for (const type of Object.keys(protocol.INBOUND)) assert.ok(js.includes(`'${type}'`), `the script sends ${type}`);
-  for (const type of Object.keys(protocol.OUTBOUND)) assert.match(js, new RegExp(`\\b${type}\\b`), `the script handles ${type}`);
+test('the webview scripts read the version from the page, build no markup from messages and use no eval; every message type has a sender or a handler', () => {
+  const read = (...parts) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
+  const header = read('media', 'panel', 'panel.js');
+  const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
+  const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
+  const page = files.map((f) => read('src', 'webview', f)).join('\n');
+  assert.match(header, /document\.body\.dataset\.protocol/);
+  assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
+  assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
+  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output (dom.js), a fixed icon (diagram.js),
+  // the highlighter's output (colour.js); markdown.js only mentions it in a comment.
+  const withInner = files.filter((f) => /innerHTML/.test(read('src', 'webview', f))).sort();
+  assert.deepEqual(withInner, ['colour.js', 'diagram.js', 'dom.js', 'markdown.js']);
+  const all = `${header}\n${page}`;
+  for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
+  for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);
 });

@@ -27,7 +27,7 @@ function createRenderer(t) {
   const codeBlock = ({ text, lang }) => {
     const language = langOf(lang);
     if (language === 'mermaid') {
-      return `<figure class="diagram" data-source-length="${text.length}"><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+      return `<figure class="diagram"><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
     }
     const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
     return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}><figcaption class="code-head">${label}`

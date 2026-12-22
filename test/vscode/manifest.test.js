@@ -28,10 +28,17 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 54 commands and 16 settings', () => {
-  assert.equal(commandIds.length, 54);
-  assert.equal(new Set(commandIds).size, 54, 'command ids are unique');
+test('the manifest has 56 commands and 16 settings', () => {
+  assert.equal(commandIds.length, 56);
+  assert.equal(new Set(commandIds).size, 56, 'command ids are unique');
   assert.equal(settingKeys.length, 16);
+});
+
+test('no default keybindings (the contract has none; users bind the commands themselves), and the panel commands show in the palette only while a Familiar tab is active', () => {
+  assert.equal(contributes.keybindings, undefined);
+  for (const id of ['familiar.panel.focusComposer', 'familiar.panel.history']) {
+    assert.equal(contributes.menus.commandPalette.find((e) => e.command === id).when, "activeWebviewPanelId == 'familiar.panel'");
+  }
 });
 
 test('contributed commands equal the commands the extension registers', async () => {

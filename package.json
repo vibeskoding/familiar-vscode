@@ -173,6 +173,17 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "familiar.panel.focusComposer",
+        "title": "Focus the Message Box",
+        "category": "Familiar"
+      },
+      {
+        "command": "familiar.panel.history",
+        "title": "Show History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
         "command": "familiar.bookmarks",
         "title": "Bookmarks",
         "category": "Familiar",
@@ -835,6 +846,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "familiar.panel.focusComposer",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
+        {
+          "command": "familiar.panel.history",
+          "when": "activeWebviewPanelId == 'familiar.panel'"
+        },
         {
           "command": "familiar.expandAll.projects",
           "when": "false"

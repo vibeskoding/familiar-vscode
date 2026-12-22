@@ -321,6 +321,17 @@ class ChatPanels {
     Promise.resolve(entry.panel.webview.postMessage(message)).catch(NOOP);
   }
 
+  /**
+   * The keybinding commands: the focused Familiar tab gets `target` (`composer`: focus the box; `history`: open or close the History popover).
+   * Returns false when no Familiar tab is the active one. O(open tabs).
+   */
+  focusActive(target) {
+    const entry = [...this.entries.values()].find((e) => !e.disposed && e.panel.active);
+    if (!entry) return false;
+    this.post(entry, panelProtocol.message(target === 'history' ? 'history.toggle' : 'composer.focus'));
+    return true;
+  }
+
   /** A message from the webview: the Router validates it and runs its handler. A refused one is dropped; a failing handler shows one fixed notice. */
   onMessage(entry, raw) {
     if (entry.disposed) return;

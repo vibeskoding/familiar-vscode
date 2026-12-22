@@ -799,6 +799,8 @@ function activate(context) {
       if (s) await panels.open(s);
     },
     'familiar.bookmarks': () => panels.showBookmarks(),
+    'familiar.panel.focusComposer': () => panels.focusActive('composer'),
+    'familiar.panel.history': () => panels.focusActive('history'),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);

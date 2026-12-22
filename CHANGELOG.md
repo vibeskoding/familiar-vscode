@@ -15,9 +15,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **New Session** and **New Session in Folder…** (and a new-session request from another window) open a new chat tab in the Familiar panel of this window while `familiar.officialPanel.enabled` is off; with it on they behave as before.
 - The command ids do not change; only where they show does.
 
-54 commands and 15 settings in total (1 command and 2 settings added).
+56 commands and 16 settings in total (4 commands and 3 settings added).
 
 ### Added
+- Keyboard in the chat panel: **Ctrl+K** (Cmd+K on a Mac) opens and closes the Command menu from anywhere on the page; **Esc** anywhere on the page closes an open popover first and then stops the turn (a held key and an input method composing do nothing); the commands **Focus the Message Box** (`familiar.panel.focusComposer`) and **Show History** (`familiar.panel.history`) show in the Command Palette while a Familiar tab is active; they have no default keybinding, bind them in Keyboard Shortcuts.
 - The Bookmarks pane of Familiar's panel: the bookmarked replies of this session (oldest first, the first words and the time), the whole reply of the selected one in the transcript's own styles, **Show in session** to scroll to it and highlight it, and a solid bookmark button that removes it. A removal can be undone for 8 seconds. An **All sessions** switch lists every bookmark, newest first, with the session's title; opening a bookmark of another session opens that session's tab and scrolls to the reply. A reply or a session that no longer exists says so and can still be removed.
 - **Bookmarks** (`familiar.bookmarks`): a picker of the bookmarks of every session, from the Command Palette and the `…` menu of Projects.
 

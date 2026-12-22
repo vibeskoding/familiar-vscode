@@ -42,6 +42,8 @@ const SIZES = Object.freeze({
   'cmp-filter-height': '36px',
   'cmp-section-height': '26px',
   'cmp-row-inset': '6px',
+  // Rows within this distance of a list's scroll edge fade (LC-262): a focused row is scrolled clear of it.
+  'cmp-edge-fade': '20px',
   'cmp-hint-column': '143px',
   'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',

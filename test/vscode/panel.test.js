@@ -459,3 +459,24 @@ test('plainLabel: a title cannot ask for an icon in a quick pick', () => {
     hook.uninstall();
   }
 });
+
+// ---------- keybinding commands ----------
+
+test('focusActive: the active Familiar tab gets the focus message or the History toggle; no active tab gets nothing', async () => {
+  const t = setup();
+  try {
+    const first = await t.open(1);
+    const second = await t.open(2);
+    first.active = false;
+    assert.equal(t.panels.focusActive('composer'), true);
+    assert.equal(t.panels.focusActive('history'), true);
+    assert.deepEqual(second.got('composer.focus').map((m) => m.v), [protocol.PROTOCOL_VERSION]);
+    assert.equal(second.got('history.toggle').length, 1);
+    assert.equal(first.got('composer.focus').length + first.got('history.toggle').length, 0, 'the other tab is left alone');
+    second.active = false;
+    assert.equal(t.panels.focusActive('composer'), false);
+    assert.equal(second.got('composer.focus').length, 1);
+  } finally {
+    t.cleanup();
+  }
+});

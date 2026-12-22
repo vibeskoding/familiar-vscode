@@ -37,6 +37,7 @@ const FEATURES = {
     what: 'the bookmarks pane',
     probe: () => ['src/vscode', 'media/panel', 'src/webview'].some((dir) => listing(...dir.split('/')).some((f) => /bookmark/i.test(f))),
   },
+  polish: { what: 'the visual polish of the panel', probe: () => exists('src', 'vscode', 'panel-polish.js') },
   e8: {
     what: 'Open in the Familiar panel and the flags familiar.attachInTerminal.enabled and familiar.officialPanel.enabled',
     probe: () => {

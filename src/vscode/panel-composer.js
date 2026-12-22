@@ -960,7 +960,9 @@ class PanelComposer {
     const facts = this.state(entry).facts || {};
     if (!facts.ttlSupported || facts.ttlLocked) return;
     const result = await claudeSettings.write({ configDir: this.configDir, key: 'promptCacheTtl', value: ttl });
-    if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    const failure = result.ok ? '' : SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write';
+    if (failure) this.note(entry, failure);
+    this.panels.post(entry, panelProtocol.message('composer.cacheTtlResult', { ttl, ok: result.ok, text: failure ? copy(failure) : '' }));
     this.refresh(entry).catch(NOOP);
   }
 

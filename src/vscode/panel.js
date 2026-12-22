@@ -34,6 +34,7 @@ const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
+const { PanelChat } = require('./panel-chat');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
@@ -85,7 +86,6 @@ class Entry {
     /** The user just opened this tab: its first page focuses the message box (a restored or reshown tab keeps the focus where it is). */
     this.focusBox = false;
     this.picking = false;
-    this.history = undefined;
     this.unnamed = false;
     this.poller = undefined;
     this.listeners = [];
@@ -128,7 +128,9 @@ class ChatPanels {
         this.followFolder(entry).catch(NOOP);
         this.bookmarkPanes.flushReveal(entry);
         this.digest.onInit(entry);
+        this.chat.onInit(entry);
       },
+      onText: (entry, result) => this.chat.onText(entry, result),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);
@@ -161,10 +163,6 @@ class ChatPanels {
         this.update(entry, { bookmarksOpen: msg.open });
         this.bookmarkPanes.onPane(entry, msg.open);
       })
-      .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
-      .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
-      .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
       .on('transcript.retry', (entry) => (entry.startError ? this.sessions.retryStart(entry) : this.transcripts.retry(entry)))
       .on('chat.new', (entry) => this.sessions.newSession(entry));
@@ -212,6 +210,8 @@ class ChatPanels {
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
     }).register(this.router);
+    // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
+    this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({
       panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, update: (entry, patch) => this.update(entry, patch), mark: (entry, source, on) => this.badge.mark(entry, source, on), onEmit: (listener) => this.onDidEmit(listener) },
@@ -485,7 +485,7 @@ class ChatPanels {
       cspSource: panel.webview.cspSource, nonce: crypto.randomBytes(NONCE_BYTES).toString('hex'), scriptUri: uri(MEDIA_DIR, 'panel.js'), historyUri: uri(MEDIA_DIR, 'history.js'), styleUri: uri(MEDIA_DIR, 'panel.css'), motionUri: uri(MEDIA_DIR, 'motion.css'), agentsStyleUri: uri(MEDIA_DIR, 'agents.css'), title,
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
-      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
+      composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
       // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
@@ -547,7 +547,7 @@ class ChatPanels {
     if (!visible) {
       entry.ready = false;
       entry.dirs = undefined;
-      this.sessions.closeHistory(entry);
+      this.chat.closeHistory(entry);
       entry.poller.pause();
       this.transcripts.onVisible(entry, false);
       return;
@@ -558,6 +558,7 @@ class ChatPanels {
   drop(entry) {
     this.composer.drop(entry);
     this.digest.drop(entry);
+    this.chat.drop(entry);
     this.agentsPanes.drop(entry);
     this.cards.drop(entry);
     this.detach(entry);

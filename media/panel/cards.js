@@ -549,6 +549,7 @@
     isOpen = true;
     fillPop();
     pop.hidden = false;
+    window.familiarPanel.placePopover(pop, apprBtn);
     apprBtn.setAttribute('aria-expanded', 'true');
     focusPop();
   }

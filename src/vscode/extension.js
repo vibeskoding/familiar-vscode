@@ -32,6 +32,7 @@ const switches = require('./switches');
 const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { ChatPanels } = require('./panel');
+const { SessionPicker } = require('./session-picker');
 const terminalCards = require('./terminal-cards');
 const { PanelInput } = require('./input');
 const panelNewchat = require('../core/panel-newchat');
@@ -199,6 +200,13 @@ function activate(context) {
     context, life, data, folders, onChange: () => redraw(), input: panelInput, cli: () => probe.result, starter, allSessions: historySource, configDir: host.configDir(),
     jobs: { run: runJob, claim: (s) => removals.cancel(s), refresh: () => { forceFresh = true; tick(); } },
     index: { has: (file) => searchIndex.has(file), messages: (file) => searchIndex.messages(file) },
+  });
+  // Switch Session: the header's History popover lists this chat's messages, so sessions are switched, renamed, archived and deleted here and in the sidebar.
+  const sessionPicker = new SessionPicker({
+    list: () => panels.sessions.historyList(),
+    rowOf: (entry) => [...data.visible(), ...data.projects].find((s) => s.sessionId === entry.sessionId) || { sessionId: entry.sessionId, cwd: entry.cwd, name: entry.label },
+    open: (entry) => panels.open({ sessionId: entry.sessionId, name: entry.label, cwd: entry.cwd }),
+    run: (command, row) => vscode.commands.executeCommand(command, { session: row }),
   });
   const terminal = terminalCards.register({ context, cfg, panels, life, cliVersion: () => (probe.result && probe.result.ok ? probe.result.version : undefined) });
   const providers = {
@@ -822,6 +830,7 @@ function activate(context) {
       if (s) await panels.manageDirectory(s);
     },
     'familiar.bookmarks': () => panels.showBookmarks(),
+    'familiar.switchSession': () => sessionPicker.show(),
     'familiar.panel.focusComposer': () => panels.focusActive('composer'),
     'familiar.panel.history': () => panels.focusActive('history'),
     'familiar.openInChatPanel': gated(switches.OFFICIAL_PANEL, async (arg) => {

@@ -179,7 +179,13 @@
       },
       {
         "command": "familiar.panel.history",
-        "title": "Show History",
+        "title": "Show Chat History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
+        "command": "familiar.switchSession",
+        "title": "Switch Session…",
         "category": "Familiar",
         "icon": "$(history)"
       },
@@ -196,17 +202,17 @@
       },
       {
         "command": "familiar.moveToFolder",
-        "title": "Change Directory…",
+        "title": "Change Directory",
         "category": "Familiar"
       },
       {
         "command": "familiar.addDirectory",
-        "title": "Add Directory…",
+        "title": "Add Directory",
         "category": "Familiar"
       },
       {
         "command": "familiar.manageDirectory",
-        "title": "Manage Directory…",
+        "title": "Manage Directory",
         "category": "Familiar"
       },
       {
@@ -223,12 +229,12 @@
       },
       {
         "command": "familiar.rename",
-        "title": "Rename Session…",
+        "title": "Rename Session",
         "category": "Familiar"
       },
       {
         "command": "familiar.moveToGroup",
-        "title": "Move to Group…",
+        "title": "Move to Group",
         "category": "Familiar"
       },
       {
@@ -298,7 +304,7 @@
       },
       {
         "command": "familiar.deletePermanently",
-        "title": "Delete Session…",
+        "title": "Delete Session",
         "category": "Familiar",
         "icon": "$(trash)"
       },

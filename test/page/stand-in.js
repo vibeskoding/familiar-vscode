@@ -5,6 +5,7 @@
 const panelCopy = require('../../src/core/panel-copy');
 const protocol = require('../../src/core/panel-protocol');
 const { TranscriptSession } = require('../../src/core/transcript-session');
+const { PanelChat } = require('../../src/vscode/panel-chat');
 
 class StandIn {
   constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [] }) {
@@ -22,6 +23,12 @@ class StandIn {
     this.calls = { links: [], clips: [], copies: [], files: [], opens: [] };
     this.page = undefined;
     this.queue = Promise.resolve();
+    // The History popover and the Up-arrow recall are answered by the real host class over the same session.
+    this.chatEntry = { tx: { session: this.session, inited: false }, disposed: false, state: {} };
+    this.chatHandlers = {};
+    this.chat = new PanelChat({ post: (entry, message) => this.page.post(message).catch(() => undefined) });
+    const router = { on: (type, fn) => { this.chatHandlers[type] = fn; return router; } };
+    this.chat.register(router);
   }
 
   /** Attach to `page` and answer what it posts. */
@@ -73,6 +80,9 @@ class StandIn {
       await this.page.post(protocol.message('file.stat', { path: msg.path, state: this.states[msg.path] || 'exists' }));
     } else if (msg.type === 'transcript.open') {
       this.calls.opens.push(msg.item);
+    } else if (this.chatHandlers[msg.type]) {
+      this.chatEntry.tx.inited = true;
+      await this.chatHandlers[msg.type](this.chatEntry, msg);
     } else if (msg.type === 'transcript.bookmark') {
       if (session.index.entryOfUuid(msg.id) < 0) return;
       if (this.bookmarks.has(msg.id)) this.bookmarks.delete(msg.id);
@@ -95,10 +105,12 @@ class StandIn {
     const result = await this.session.refresh();
     if (result.reset) {
       await this.sendInit();
+      this.chat.onInit(this.chatEntry);
       return result;
     }
     this.seq += 1;
     await this.page.post(protocol.message('transcript.append', await this.session.appendPayload(result.from, this.seq)));
+    this.chat.onText(this.chatEntry, result);
     return result;
   }
 

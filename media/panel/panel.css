@@ -340,13 +340,11 @@ textarea {
 /* The approvals popover: the History popover's surface, under the header, at its end side. */
 .appr-pop {
   position: absolute;
-  top: 100%;
-  inset-inline-end: var(--familiar-history-margin);
   display: flex;
   flex-direction: column;
   gap: var(--familiar-appr-pop-gap);
   box-sizing: border-box;
-  width: min(var(--familiar-appr-pop-width), calc(100% - 2 * var(--familiar-history-margin)));
+  overflow-y: auto;
   padding: var(--familiar-appr-pop-gap);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
@@ -458,21 +456,22 @@ textarea {
   padding: var(--familiar-pane-body-pad) var(--familiar-pane-icon-inset);
 }
 
-/* History popover (FC-HDR-10, LC-105 to LC-107): under the title row, about 92 % of the panel wide, overlapping the transcript. */
+/* History popover (FC-HDR-10, LC-106, LC-107): overlapping the transcript under its button, with the size and anchor of every header popover
+   (panel.js `placePopover`) and the row density and type of the Decisions popover (owner, 2026-12-22). */
 .history {
   position: absolute;
-  top: 100%;
-  inset-inline: var(--familiar-history-margin);
+  z-index: 2;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  max-height: calc(var(--familiar-history-max-height) + var(--familiar-history-search-height));
-  padding: 0 var(--familiar-history-pad) var(--familiar-history-pad);
+  padding-block-end: var(--familiar-dgs-row-pad-y);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
   background: var(--familiar-widget-bg);
   color: var(--familiar-widget-fg, var(--familiar-fg));
   box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
 }
 
 .history-search-row {
@@ -482,7 +481,7 @@ textarea {
   gap: var(--familiar-history-gap);
   box-sizing: border-box;
   height: var(--familiar-history-search-height);
-  padding: 0 var(--familiar-history-gap);
+  padding: 0 var(--familiar-agt-pad);
   border-block-end: var(--familiar-divider-width) solid var(--familiar-pill-border);
   color: var(--familiar-muted);
 }
@@ -511,8 +510,7 @@ textarea {
 .history-list {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: var(--familiar-history-max-height);
-  margin: var(--familiar-history-pad) 0 0;
+  margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -523,10 +521,12 @@ textarea {
   align-items: center;
   gap: var(--familiar-history-gap);
   box-sizing: border-box;
-  min-height: var(--familiar-history-row-height);
-  padding: 0 var(--familiar-history-gap);
-  border-radius: var(--familiar-history-row-radius);
+  padding: var(--familiar-dgs-row-pad-y) var(--familiar-agt-pad);
   cursor: pointer;
+}
+
+.history-option + .history-option {
+  border-block-start: var(--familiar-divider-width) solid var(--familiar-dgs-divider);
 }
 
 .history-option:hover {
@@ -545,55 +545,47 @@ textarea {
   text-overflow: ellipsis;
 }
 
-.history-folder {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.history-role {
+  flex: none;
+  min-width: 2.4em;
   color: var(--familiar-muted);
-  font-size: var(--familiar-header-pill-size);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+.history-option[data-role="ai"] .history-role {
+  color: var(--familiar-link);
+}
+
+.history-pics {
+  flex: none;
+  display: inline-flex;
+  color: var(--familiar-muted);
+}
+
+.history-label mark {
+  padding: 0;
+  border-radius: var(--familiar-history-row-radius);
+  background: var(--familiar-hit-bg);
+  color: inherit;
 }
 
 .history-time {
   flex: none;
   text-align: end;
   color: var(--familiar-muted);
-  font-size: var(--familiar-header-pill-size);
+  font-size: var(--familiar-dgs-small-size);
 }
 
 .history-status {
   flex: none;
-  margin: var(--familiar-history-pad) 0 0;
-  padding: 0 var(--familiar-history-gap);
+  margin: var(--familiar-dgs-row-pad-y) 0 0;
+  padding: 0 var(--familiar-agt-pad);
   color: var(--familiar-muted);
-  font-size: var(--familiar-header-pill-size);
+  font-size: var(--familiar-dgs-small-size);
 }
 
 .history-status:empty {
   display: none;
-}
-
-.history-more {
-  flex: none;
-  margin: var(--familiar-history-pad) var(--familiar-history-gap) var(--familiar-history-gap);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--familiar-link);
-  font: inherit;
-  font-size: var(--familiar-header-pill-size);
-  text-align: start;
-  cursor: pointer;
-}
-
-.history-more[hidden] {
-  display: none;
-}
-
-.history-more:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
 @media (forced-colors: active) {
@@ -605,6 +597,11 @@ textarea {
 
   .history-option[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
+  }
+
+  .history-label mark {
+    background: Highlight;
+    color: HighlightText;
   }
 
   .appr-dot {
@@ -1038,13 +1035,11 @@ textarea {
 /* Session menu (the three dots, last of the header actions): the History popover's look, anchored to the right edge under the title row. */
 .session-menu {
   position: absolute;
-  top: 100%;
-  inset-inline-end: var(--familiar-history-margin);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  overflow-y: auto;
   width: max-content;
-  max-width: calc(100% - 2 * var(--familiar-history-margin));
   padding: var(--familiar-history-pad);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
@@ -1075,8 +1070,7 @@ textarea {
   background: var(--familiar-hover);
 }
 
-.smn-item:focus-visible,
-.dirs-btn:focus-visible {
+.smn-item:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
@@ -1129,7 +1123,7 @@ textarea {
   flex-direction: column;
   gap: var(--familiar-history-gap);
   box-sizing: border-box;
-  width: min(100%, var(--familiar-history-max-height));
+  width: min(100%, var(--familiar-pop-width));
   max-height: 100%;
   padding: var(--familiar-history-gap);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
@@ -1159,40 +1153,39 @@ textarea {
 }
 
 .dirs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-history-gap);
   padding: var(--familiar-history-pad) 0;
-  overflow-wrap: anywhere;
+}
+
+.dirs-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dirs-note,
 .dirs-hint {
   margin: 0;
   color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
 }
 
 .dirs-note {
-  display: block;
+  flex: none;
+  padding-inline: var(--familiar-history-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-row-radius);
 }
 
 .dirs-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--familiar-history-gap);
-}
-
-.dirs-btn {
-  padding: var(--familiar-history-pad) var(--familiar-history-gap);
-  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
-  border-radius: var(--familiar-history-radius);
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-
-.dirs-btn[aria-disabled="true"] {
-  opacity: var(--familiar-disabled-opacity);
-  cursor: default;
 }
 
 .dirs-dialog:focus {

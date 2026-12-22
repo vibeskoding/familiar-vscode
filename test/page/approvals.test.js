@@ -155,7 +155,7 @@ for (const [name, words] of Object.entries(WORDS)) {
       assert.equal(await page.evaluate("document.getElementById('approvals').getAttribute('aria-controls')"), 'approvals-pop');
       const geometry = await page.evaluate("(() => { const p = document.getElementById('approvals-pop').getBoundingClientRect(); const h = document.getElementById('header').getBoundingClientRect(); return { top: p.top - h.bottom, right: p.right, width: p.width, left: p.left, viewport: window.innerWidth }; })()");
       assert.ok(Math.abs(geometry.top) <= 1, `under the header: ${geometry.top}`);
-      assert.ok(geometry.width <= 320 && geometry.left >= 0 && geometry.right <= geometry.viewport, `inside the panel: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.width <= 520 && geometry.left >= 0 && geometry.right <= geometry.viewport, `inside the panel: ${JSON.stringify(geometry)}`);
       await shot(page, `popover-${name}-600`);
     } finally {
       await page.close();

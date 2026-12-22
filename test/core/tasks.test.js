@@ -424,3 +424,12 @@ test('B1: pendingFor and PendingTracker pass the row startedAt on, and a changed
   assert.deepEqual(calls, [10, 20], 'a new process rereads at once, without the 15 s wait');
   assert.equal(tracker.count('a'), 2);
 });
+
+const longDelivered = (id, status, report = 'r'.repeat(9000)) => ({ type: 'user', message: { role: 'user', content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>s</summary>\n<result>${report}</result>\n</task-notification>` } });
+const batchDelivered = (ids, status) => ({ type: 'user', message: { role: 'user', content: `<task-notification>\n${ids.map((i) => `<task-id>${i}</task-id>\n`).join('')}<status>${status}</status>\n<summary>background agents didn't finish before the previous session ended</summary>\n</task-notification>` } });
+
+test('the guard counts a task whose notification carries a long report as finished, and every task of a batch notification', async () => {
+  const file = transcript([shellLaunch('b1'), agentLaunch('a2'), agentLaunch('a3'), agentLaunch('a4'), longDelivered('a2', 'completed'), batchDelivered(['a3', 'a4'], 'failed')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 1, 'only the shell is still pending');
+  assert.equal(await tasks.pendingBackgroundWork(transcript([agentLaunch('a1'), longDelivered('a1', 'running')])), 1, 'a non-terminal status still does not finish it');
+});

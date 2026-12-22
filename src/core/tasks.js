@@ -6,6 +6,7 @@ const nodeFs = require('fs');
 const model = require('./model');
 const sources = require('./sources');
 const { openRegular } = require('./util');
+const { notificationsOf } = require('./task-notes');
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
@@ -16,9 +17,6 @@ const MIN_REREAD_MS = 15000;
 const START_SLACK_MS = 2000;
 const NON_TERMINAL = new Set(['running', 'pending', 'in_progress', 'started']);
 const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
-// Raw JSON text of a user record: the tags sit at the start of the notification, so a bounded lazy gap is enough and
-// the work per occurrence is bounded too. The two newlines inside the text are the two characters `\n` in the file.
-const NOTIFICATION = /<task-notification>[\s\S]{0,40}?<task-id>([^<]{1,128})<\/task-id>[\s\S]{0,1200}?<status>([^<]{1,32})<\/status>/g;
 const RECORD_START = /^\{"[A-Za-z_]+":/;
 // Why a guard says "not safe" when no count could be read (an idle session whose background work is unknown).
 const UNKNOWN_REASON = 'Familiar cannot read its background tasks';
@@ -160,7 +158,7 @@ async function pendingBackgroundWork(transcriptPath, fsApi = nodeFs, { tailBytes
       const text = line.trim();
       if (!recognised && !truncated && RECORD_START.test(text) && text.endsWith('}') && text.includes('"type":"')) recognised = true;
       if (text.includes('<task-notification>')) {
-        for (const m of text.matchAll(NOTIFICATION)) if (!NON_TERMINAL.has(m[2])) finished.add(m[1]);
+        for (const note of notificationsOf(text, { unclosed: true })) if (!NON_TERMINAL.has(note.status)) finished.add(note.id);
       }
       if (truncated) return;
       let record;

@@ -4,6 +4,8 @@
 // button for a newer version, the live announcement fires only when the waiting count rises) are unit tests, and so the mobile app can
 // port them. Rows are the host's ROW objects (docs/chat-panel/design/decision-digest.md, plan section 4); the page never builds sent text.
 
+const { UNSAFE_RE } = require('./digest-schema');
+
 const SECTIONS = Object.freeze(['waiting', 'decided', 'earlier']);
 /** Rows drawn per section until "Show more" adds a page: render cost only, nothing is dropped (spec 5.3). */
 const SECTION_PAGE = 50;
@@ -48,9 +50,10 @@ function absoluteTime(at, locale) {
   return new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'longOffset' }).format(at);
 }
 
-// C0 and C1 controls except tab and line feed, DEL, bidi controls (200E, 200F, 061C, 202A to 202E, 2066 to 2069), zero-width characters (200B to
-// 200D, 2060, FEFF) and the Unicode tag characters (spec 9.2).
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu;
+// The class of characters the host marks unsafe (`UNSAFE_RE` of digest-schema.js: controls, DEL, soft hyphen, bidi and zero-width characters, line and
+// paragraph separators, tag characters, lone surrogates), so an option the host refuses always shows with a chip. Body text may hold a line feed and a tab,
+// which stay text: they are taken out of the class.
+const HIDDEN = new RegExp(UNSAFE_RE.source.replace('\\u0000-\\u001f', '\\u0000-\\u0008\\u000b-\\u001f'), 'gu');
 
 /**
  * `text` as parts for `textContent` and chips: `{ text }` for plain runs and `{ hex }` (for example `202E`) for each hidden character, so the
@@ -59,7 +62,7 @@ const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202
 function splitHidden(text) {
   const parts = [];
   let last = 0;
-  const source = String(text === undefined || text === null ? '' : text);
+  const source = String(text === undefined || text === null ? '' : text).replace(/\r\n/g, '\n');
   for (const match of source.matchAll(HIDDEN)) {
     if (match.index > last) parts.push({ text: source.slice(last, match.index) });
     parts.push({ hex: match[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0') });

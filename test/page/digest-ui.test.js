@@ -9,6 +9,7 @@ const path = require('path');
 const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const { composerSession } = require('../support/composer-session');
+const protocol = require('../../src/core/panel-protocol');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
 const { StandIn } = require('./stand-in');
@@ -66,8 +67,9 @@ const decision = (n, extra = {}) => ({
   key: `d:${n}`, kind: 'decision', n, text: `Use Mermaid ${n}`, choice: 'Mermaid', evidence: 'CLAUDE.md:42', undoable: true, section: 'decided', state: 'open',
   at: Date.now() - 5 * AGO, rev: 'r1', canSend: true, ...extra,
 });
-const counts = (page, waiting, decided) => page.post({ type: 'digest.counts', waiting, decided });
-const items = (page, rows, rev = 1) => page.post({ type: 'digest.items', rev, rows });
+// The host's messages are built with the real protocol, so a shape the page would never receive fails here.
+const counts = (page, waiting, decided, scanning = false) => page.post(protocol.message('digest.counts', { waiting, decided, scanning }));
+const items = (page, rows, scanning = false) => page.post(protocol.message('digest.items', { rows, scanning }));
 const q = (page, selector) => page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); return n ? { text: n.textContent, hidden: n.hidden, label: n.getAttribute('aria-label') } : null; })()`);
 const count = (page, selector) => page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 /** Run `expression` in the page, then let two frames pass so the page's posts have reached the test. */
@@ -239,14 +241,14 @@ test('rows never move under the pointer: an arrival waits behind "N new", a stat
     await openDialog(page, rows);
     const tops = () => page.evaluate("[...document.querySelectorAll('.dgs-item')].map((n) => Math.round(n.getBoundingClientRect().top))");
     const before = await tops();
-    await items(page, [question('O-3'), ...rows], 2);
+    await items(page, [question('O-3'), ...rows]);
     await page.frames();
     assert.deepEqual(await tops(), before, 'no row moved');
     const bar = await q(page, '.dgs-new');
     assert.equal(bar.hidden, false);
     assert.equal(bar.text, '1 new. Show');
     assert.equal(await count(page, '.dgs-item'), 2);
-    await items(page, [question('O-3'), question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')], 3);
+    await items(page, [question('O-3'), question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')]);
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:O-2\"] .dgs-summary-text').textContent"), 'Answered: O-2: yes');
     assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:O-2\"]').parentElement.parentElement.dataset.section"), 'waiting', 'the answered row keeps its place');
     assert.equal(await page.evaluate("document.querySelector('.dgs-summary-line').textContent"), '2 decisions waiting · 0 decided');
@@ -265,8 +267,8 @@ test('a keyboard answer moves the focus to the next open question; an answered r
     await openDialog(page, [question('O-2'), question('O-1')]);
     assert.equal(await active(page), 'dgs-btn dgs-rec:opt0');
     await act(page, "document.querySelector('[data-key=\"q:O-2\"] [data-act=opt]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))");
-    await items(page, [question('O-2', { state: 'sending' }), question('O-1')], 2);
-    await items(page, [question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')], 3);
+    await items(page, [question('O-2', { state: 'sending' }), question('O-1')]);
+    await items(page, [question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')]);
     assert.equal(await page.evaluate("document.activeElement.closest('.dgs-item').dataset.key"), 'q:O-1', 'the next open question');
     await page.evaluate("document.querySelector('[data-key=\"q:O-2\"] .dgs-summary').focus(), true");
     await click(page, '[data-key="q:O-2"] .dgs-summary');
@@ -305,24 +307,68 @@ test('Esc, the close cross and the backdrop close the dialog and the focus retur
   }
 });
 
-test('armed undo: Send and Cancel with the exact text, focus on Send, Esc cancels without closing and returns to Undo (AC-4)', { skip }, async () => {
+test('Undo puts the text in the composer in two steps: one digest.undo message, no send; the host\'s composer.insert closes the dialog and the box takes the focus; Seen posts its own (AC-4, Q-D2)', { skip }, async () => {
   const { page, sent, done } = await open();
   try {
+    await openDialog(page, [decision(3, { undoText: 'undo #3' })]);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-dialog [data-act=undo]').title"), 'Sends: undo #3');
+    await click(page, '.dgs-dialog [data-act=undo]');
+    assert.deepEqual(sent.map((m) => [m.type, m.key]).filter(([type]) => type !== 'digest.open'), [['digest.undo', 'd:3']], 'Undo posts the key only');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false, 'the dialog stays until the host has put the text in the box');
+    await page.post({ type: 'composer.insert', text: 'undo #3', focus: true });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true, 'the dialog closes so the box can take focus');
+    assert.equal(await page.evaluate("document.getElementById('cmp-text').value"), 'undo #3');
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
     await openDialog(page, [decision(3)]);
-    await page.evaluate("document.querySelector('.dgs-dialog [data-act=undo]').focus(), true");
-    await act(page, "document.querySelector('.dgs-dialog [data-act=undo]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))");
-        assert.deepEqual(sent.filter((m) => m.type === 'digest.undo.arm').map((m) => m.key), ['d:3']);
-    assert.equal(sent.filter((m) => m.type === 'digest.answer').length, 0, 'nothing is sent by Undo');
-    await items(page, [decision(3, { state: 'armed' })], 2);
-    assert.equal(await page.evaluate("document.querySelector('.dgs-sends-inline').textContent"), 'Send "undo #3"');
-    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'undo-send');
-    await key(page, '.dgs-dialog [data-act=undo-send]', 'Escape');
-    assert.deepEqual(sent.filter((m) => m.type === 'digest.undo.cancel').map((m) => m.key), ['d:3']);
-    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false, 'the dialog stays open');
-    await items(page, [decision(3)], 3);
-    assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'undo');
     await click(page, '.dgs-dialog [data-act=seen]');
     assert.deepEqual(sent.filter((m) => m.type === 'digest.seen').map((m) => m.key), ['d:3']);
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('Something else... posts the key, closes the dialog and focuses the composer (spec 5.4)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await openDialog(page, [question('O-4')]);
+    await click(page, '.dgs-dialog [data-act=other]');
+    assert.deepEqual(sent.filter((m) => m.type === 'digest.other').map((m) => m.key), ['q:O-4']);
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), true);
+    assert.equal(await page.evaluate("document.activeElement.id"), 'cmp-text');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('scanning: Reading the session in the summary while the first scan runs, rows fill in, the empty text only after the scan (spec 7)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await click(page, '#cmp-digest');
+    await page.waitFor("document.querySelector('.dgs-layer') && !document.querySelector('.dgs-layer').hidden", { what: 'the dialog' });
+    await items(page, [], true);
+    assert.equal((await q(page, '.dgs-loading')).hidden, false);
+    assert.equal((await q(page, '.dgs-empty')).hidden, true, 'not empty while scanning');
+    assert.equal((await q(page, '.dgs-summary-line')).text, 'Reading the session');
+    await items(page, [question('O-4')]);
+    await items(page, [question('O-4')], true);
+    assert.equal((await q(page, '.dgs-loading')).hidden, true, 'the rows are there');
+    await items(page, [question('O-4')], false);
+    assert.equal((await q(page, '.dgs-summary-line')).text, '1 decision waiting · 0 decided');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('window.familiarDigest.open() opens the dialog for the inline card\'s Open all', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    await act(page, 'window.familiarDigest.open()');
+    assert.equal(await page.evaluate("document.querySelector('.dgs-layer').hidden"), false);
+    assert.deepEqual(sent.map((m) => m.type), ['digest.open']);
     await clean(page);
   } finally {
     await done();
@@ -404,10 +450,10 @@ test('empty and failed: the empty text; a failed send reads Not sent with Retry 
     await openDialog(page, []);
     assert.equal((await q(page, '.dgs-empty')).hidden, false);
     assert.match((await q(page, '.dgs-empty')).text, /No decisions yet.*When the agent asks you something/);
-    await items(page, [question('O-4', { state: 'failed' })], 2);
+    await items(page, [question('O-4', { state: 'failed' })]);
     await page.waitFor("document.querySelector('.dgs-item')", { what: 'a row' });
-    await items(page, [question('O-4', { state: 'open' })], 3);
-    await items(page, [question('O-4', { state: 'failed' })], 4);
+    await items(page, [question('O-4', { state: 'open' })]);
+    await items(page, [question('O-4', { state: 'failed' })]);
     assert.equal(await page.evaluate("document.querySelector('.dgs-failed').textContent.trim()"), 'Not sent Retry');
     assert.equal(await page.evaluate("[...document.querySelectorAll('body > [aria-live=\"assertive\"]')].map((n) => n.textContent).join()"), 'Not sent');
     await click(page, '.dgs-dialog [data-act=retry]');
@@ -422,7 +468,7 @@ test('a newer revision freezes the shown row: no buttons act, the text stays, an
   const { page, sent, done } = await open();
   try {
     await openDialog(page, [question('O-4')]);
-    await items(page, [question('O-4', { rev: 'r2', text: 'A different question?' })], 2);
+    await items(page, [question('O-4', { rev: 'r2', text: 'A different question?' })]);
     assert.equal(await page.evaluate("document.querySelector('.dgs-summary-text').textContent"), 'Replaced by a newer version');
     assert.equal((await q(page, '.dgs-new')).text, '1 new. Show');
     assert.equal(await count(page, '[data-act=opt]'), 0);
@@ -553,7 +599,7 @@ for (const [kind, theme, body] of [['dark', THEME, 'vscode-dark'], ['light', LIG
       const rows = [question('O-4'), question('O-5', { options: [{ label: 'x', rec: false, safe: true }], sends: ['O-5: x'] }), decision(3, { tag: 'text' }), question('O-0', { state: 'answered', section: 'earlier', answer: 'O-0: yes' }), question('O-6', { text: 'hidden \u202E char' })];
       await openDialog(page, rows);
       await page.evaluate("document.querySelector('[data-key=\"q:O-4\"] [data-act=opt]').focus(), true");
-      await items(page, [question('O-3'), ...rows], 2);
+      await items(page, [question('O-3'), ...rows]);
       const ratios = await page.evaluate(CONTRAST);
       assert.ok(Object.keys(ratios).length >= 10, JSON.stringify(ratios));
       for (const [name, ratio] of Object.entries(ratios)) assert.ok(ratio >= 4.5, `${kind}: ${name} ${ratio}:1`);
@@ -579,6 +625,47 @@ test('high contrast: the recommended button keeps an outline and the tag names i
     const outline = await page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineWidth");
     assert.equal(outline, 'solid 1px');
     await shot(page, 'dialog-high-contrast');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('the settled states read as one muted line each, and expand to the full question: answered, answered in the session, undo requested, Seen, replaced (spec 7)', { skip }, async () => {
+  const { page, sent, done } = await open();
+  try {
+    const rows = [
+      question('A', { state: 'answered', section: 'earlier', answer: 'A: yes', canSend: false }),
+      question('B', { state: 'elsewhere', section: 'earlier', answer: 'custom words', canSend: false }),
+      decision(3, { state: 'undone', section: 'earlier', answer: 'undo #3' }),
+      decision(4, { state: 'seen', section: 'earlier' }),
+      question('C', { state: 'superseded', section: 'earlier', canSend: false }),
+    ];
+    await openDialog(page, rows);
+    const lines = await page.evaluate("[...document.querySelectorAll('.dgs-summary-text')].map((n) => n.textContent)");
+    assert.deepEqual(lines, ['Answered: A: yes', 'Answered in the session: custom words', 'Undo requested', 'Seen', 'Replaced by a newer version']);
+    assert.equal(await count(page, '.dgs-dialog [data-act=opt], .dgs-dialog [data-act=undo], .dgs-dialog [data-act=seen]'), 0, 'a settled row offers no action');
+    await click(page, '[data-key="q:B"] .dgs-summary');
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:B\"] .dgs-expanded .dgs-text').textContent"), 'Allow B?');
+    assert.equal(await count(page, '[data-key="q:B"] [data-act=opt]'), 0, 'expanded, still no buttons');
+    await click(page, '[data-key="q:B"] .dgs-summary');
+    assert.equal(await count(page, '[data-key="q:B"] .dgs-expanded'), 0);
+    assert.equal(sent.filter((m) => m.type !== 'digest.open').length, 0);
+    await shot(page, 'dialog-settled');
+    await clean(page);
+  } finally {
+    await done();
+  }
+});
+
+test('a queued row says so and offers nothing; a decision whose undo is on its way reads Sending (spec 7)', { skip }, async () => {
+  const { page, done } = await open();
+  try {
+    await openDialog(page, [question('A', { state: 'queued', canSend: false }), question('B', { state: 'sending', canSend: false }), decision(3, { state: 'sending' })]);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"q:A\"] .dgs-state').textContent"), 'Queued until the agent is free');
+    assert.equal(await count(page, '[data-key="q:A"] [data-act=opt]'), 0);
+    assert.equal(await page.evaluate("document.querySelector('[data-key=\"d:3\"] .dgs-state').textContent"), 'Sending…');
+    await click(page, '[data-key="q:A"]  .dgs-state');
     await clean(page);
   } finally {
     await done();

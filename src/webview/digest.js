@@ -10,14 +10,13 @@
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { createModal } = require('./modal');
-const { createRowKit, DOUBLE_CLICK_MS } = require('./digest-row');
+const { createRowKit, newRowUi } = require('./digest-row');
 const view = require('../core/digest-view');
 const { pluralKey } = require('../core/digest-copy');
 
 const AGE_TICK_MS = 30000;
 /** The polite announcement of a rising count waits this long and is sent at most once in this time. */
 const ANNOUNCE_MS = 1000;
-const ARROWS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 /** `{ open(), close(), isOpen() }`; `t` is the page's copy lookup (an unknown key gives nothing, never the raw key). */
 function mountDigest({ panel, t: lookup }) {
@@ -32,8 +31,7 @@ function mountDigest({ panel, t: lookup }) {
 
   const chip = document.getElementById('cmp-digest');
   const ui = {
-    open: false, loaded: false, counts: { waiting: 0, decided: 0 }, announced: undefined, announceTimer: undefined, ageTimer: undefined,
-    picks: new Map(), expanded: new Set(), limits: new Map(), rove: new Map(), clicked: new Map(), advance: undefined, armed: undefined,
+    ...newRowUi(), open: false, loaded: false, scanning: false, counts: { waiting: 0, decided: 0 }, announced: undefined, announceTimer: undefined, ageTimer: undefined,
     sections: { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE }, wantFocus: false,
   };
   const model = new view.DialogModel();
@@ -131,10 +129,8 @@ function mountDigest({ panel, t: lookup }) {
       },
     });
     close.addEventListener('click', () => modal.hide());
-    dialog.addEventListener('click', onClick);
-    scroll.addEventListener('keydown', onKey);
-    scroll.addEventListener('focusin', onFocusIn);
-    scroll.addEventListener('pointerover', onPointerOver);
+    dialog.addEventListener('click', onDialogClick);
+    kit.bind(scroll, { post, resolve, rerender: (row) => kit.patch(entries.get(row.key), row, Date.now()), onOther: closeToComposer });
   }
 
   // ---------- drawing ----------
@@ -155,7 +151,7 @@ function mountDigest({ panel, t: lookup }) {
 
   function renderSummary() {
     const { waiting, decided } = model.summary();
-    const text = waiting === 0 ? t('digest.summary.none', { decided }) : t(pluralKey('digest.summary', waiting, locale), { waiting, decided });
+    const text = ui.scanning ? t('digest.loading') : waiting === 0 ? t('digest.summary.none', { decided }) : t(pluralKey('digest.summary', waiting, locale), { waiting, decided });
     if (dom.summary.textContent !== text) dom.summary.textContent = text;
   }
 
@@ -189,10 +185,16 @@ function mountDigest({ panel, t: lookup }) {
       if (more > 0) part.more.textContent = t('digest.more.items', { n: Math.min(view.SECTION_PAGE, more) });
     }
     for (const key of [...entries.keys()]) if (!keep.has(key)) entries.delete(key);
-    dom.loading.hidden = ui.loaded;
-    dom.empty.hidden = !ui.loaded || model.shown.length > 0;
+    renderStatus();
     renderSummary();
     renderBar();
+  }
+
+  /** "Reading the session" while the first scan runs and nothing is shown yet; the empty text only once the scan is over. */
+  function renderStatus() {
+    const empty = model.shown.length === 0;
+    dom.loading.hidden = !(empty && (!ui.loaded || ui.scanning));
+    dom.empty.hidden = !(empty && ui.loaded && !ui.scanning);
   }
 
   function patchRows(rows) {
@@ -246,135 +248,38 @@ function mountDigest({ panel, t: lookup }) {
 
   // ---------- events ----------
 
-  const rowOf = (node) => {
+  /** The row and entry of the `.dgs-item` that holds `node`. */
+  const resolve = (node) => {
     const item = node.closest && node.closest('.dgs-item');
-    return item ? { item, row: model.index.get(item.dataset.key) } : {};
+    const row = item ? model.index.get(item.dataset.key) : undefined;
+    return row ? { row, entry: entries.get(row.key) } : {};
   };
 
-  function sendAnswer(row, index, event) {
-    const now = Date.now();
-    if (now - (ui.clicked.get(row.key) || 0) < DOUBLE_CLICK_MS) return;
-    ui.clicked.set(row.key, now);
-    ui.picks.set(row.key, index);
-    ui.rove.set(row.key, index);
-    if (event.detail === 0) ui.advance = row.key;
-    post('digest.answer', { key: row.key, option: index, ...(event.shiftKey ? { mode: 'draft' } : {}) });
-  }
-
-  function onClick(event) {
-    const target = event.target.closest('[data-act]');
+  /** Dialog-only actions: the "N new" bar and the section pages. Row actions are the row kit's (digest-row.js `bind`). */
+  function onDialogClick(event) {
+    const target = event.target.closest('[data-act="show-new"], [data-act="more-items"]');
     if (!target) return;
-    const act = target.dataset.act;
-    if (act === 'show-new') {
+    if (target.dataset.act === 'show-new') {
       model.reset(model.latest);
       renderAll();
       focusFirst();
       return;
     }
-    if (act === 'more-items') {
-      const name = target.dataset.section;
-      ui.sections[name] = view.nextLimit(ui.sections[name], view.SECTION_PAGE, model.shown.length);
-      renderAll();
-      return;
-    }
-    const { row } = rowOf(target);
-    if (!row) return;
-    if (act === 'expand') {
-      ui.expanded.has(row.key) ? ui.expanded.delete(row.key) : ui.expanded.add(row.key);
-      kit.patch(entries.get(row.key), row, Date.now());
-      return;
-    }
-    if (act === 'text-toggle') {
-      const id = `${row.key}:text`;
-      ui.expanded.has(id) ? ui.expanded.delete(id) : ui.expanded.add(id);
-      kit.patch(entries.get(row.key), row, Date.now());
-      return;
-    }
-    if (act === 'more-options') {
-      ui.limits.set(row.key, (ui.limits.get(row.key) || view.OPTION_PAGE) + view.OPTION_PAGE);
-      kit.patch(entries.get(row.key), row, Date.now());
-      return;
-    }
-    if (row.frozen) return;
-    onAction(act, target, row, event);
+    const name = target.dataset.section;
+    ui.sections[name] = view.nextLimit(ui.sections[name], view.SECTION_PAGE, model.shown.length);
+    renderAll();
   }
 
-  function onAction(act, target, row, event) {
-    if (act === 'opt') {
-      // A disabled option still takes Shift+Click: putting the text in the composer never sends.
-      if (row.state === 'sending' || (!row.canSend && !event.shiftKey)) return;
-      sendAnswer(row, Number(target.dataset.i), event);
-    } else if (act === 'draft') {
-      const option = view.draftOption(row);
-      if (option !== undefined) post('digest.answer', { key: row.key, option, mode: 'draft' });
-    } else if (act === 'other') {
-      post('digest.other', { key: row.key });
-      closeToComposer();
-    } else if (act === 'undo') {
-      ui.armed = row.key;
-      post('digest.undo.arm', { key: row.key });
-    } else if (act === 'undo-cancel') {
-      post('digest.undo.cancel', { key: row.key });
-      ui.armed = `${row.key}:back`;
-    } else if (act === 'undo-send') {
-      post('digest.undo.send', { key: row.key });
-    } else if (act === 'seen') {
-      post('digest.seen', { key: row.key });
-    } else if (act === 'retry') {
-      post('digest.retry', { key: row.key });
-    }
-  }
-
-  function onKey(event) {
-    const { row } = rowOf(event.target);
-    if (!row) return;
-    // Esc on an armed undo cancels the arming (and keeps the dialog open); the focus goes back to Undo.
-    if (event.key === 'Escape' && row.state === 'armed') {
-      event.preventDefault();
-      event.stopPropagation();
-      post('digest.undo.cancel', { key: row.key });
-      ui.armed = `${row.key}:back`;
-      return;
-    }
-    if (!ARROWS.has(event.key) || !event.target.closest('.dgs-options')) return;
-    const group = event.target.closest('.dgs-options');
-    const buttons = [...group.querySelectorAll('[data-act="opt"], [data-act="other"]')];
-    const at = buttons.indexOf(event.target);
-    if (at === -1) return;
-    const last = buttons.length - 1;
-    const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? last : Math.max(0, Math.min(last, at + (forward ? 1 : -1)));
-    event.preventDefault();
-    for (const button of buttons) button.tabIndex = button === buttons[next] ? 0 : -1;
-    ui.rove.set(row.key, buttons[next].dataset.act === 'other' ? view.optionsPage(row, ui.limits.get(row.key) || view.OPTION_PAGE).shown.length : Number(buttons[next].dataset.i));
-    buttons[next].focus();
-    kit.showSends(entries.get(row.key), row, buttons[next].dataset.act === 'opt' ? Number(buttons[next].dataset.i) : undefined);
-  }
-
-  function onFocusIn(event) {
-    const { row } = rowOf(event.target);
-    if (!row) return;
-    const target = event.target.closest('[data-act="opt"]');
-    kit.showSends(entries.get(row.key), row, target ? Number(target.dataset.i) : undefined);
-  }
-
-  function onPointerOver(event) {
-    const target = event.target.closest && event.target.closest('[data-act="opt"]');
-    if (!target) return;
-    const { row } = rowOf(target);
-    if (row) kit.showSends(entries.get(row.key), row, Number(target.dataset.i));
-  }
-
-  /** "Something else...": close the dialog and put the user in the composer (the host inserts the quote and leaves the draft's text above it). */
+  /** "Something else..." and every put-in-the-composer: the dialog closes (it makes the composer inert) and the box takes the focus. */
   function closeToComposer() {
-    modal.hide();
+    if (ui.open) modal.hide();
     const box = document.getElementById('cmp-text');
     if (box) box.focus();
   }
 
   // ---------- messages ----------
 
-  /** After a state change: the focus the user's last action asked for (the next question, Send of an armed undo, Undo after Cancel). */
+  /** After a state change: a keyboard answer moves the focus to the next open question; a send that failed is announced once, assertively. */
   function followFocus(changedRows) {
     if (ui.advance) {
       const row = model.index.get(ui.advance);
@@ -384,22 +289,12 @@ function mountDigest({ panel, t: lookup }) {
         advanceFrom(key);
       }
     }
-    if (ui.armed) {
-      const back = ui.armed.endsWith(':back');
-      const key = back ? ui.armed.slice(0, -5) : ui.armed;
-      const row = model.index.get(key);
-      const entry = entries.get(key);
-      if (row && entry && ((!back && row.state === 'armed') || (back && row.state !== 'armed'))) {
-        ui.armed = undefined;
-        const control = entry.item.querySelector(back ? '[data-fid="undo"]' : '[data-fid="undo-send"]');
-        if (control) control.focus();
-      }
-    }
     if (changedRows.some((row) => row.state === 'failed')) announceFailed();
   }
 
   function onItems(msg) {
     if (!dom || !ui.open) return;
+    ui.scanning = msg.scanning === true;
     if (!ui.loaded) {
       ui.loaded = true;
       model.reset(msg.rows);
@@ -419,17 +314,24 @@ function mountDigest({ panel, t: lookup }) {
     const changed = model.update(msg.rows);
     patchRows(changed);
     followFocus(changed);
+    renderStatus();
   }
 
   function onCounts(msg) {
     const previous = ui.announced;
     ui.counts = { waiting: msg.waiting, decided: msg.decided };
     ui.announced = msg.waiting;
+    if (ui.open && dom) {
+      ui.scanning = msg.scanning === true;
+      renderSummary();
+      renderStatus();
+    }
     renderChip();
     if (view.shouldAnnounce(previous, msg.waiting)) scheduleAnnounce();
   }
 
-  const handlers = { 'digest.counts': onCounts, 'digest.items': onItems, 'digest.show': () => openDialog() };
+  // The host inserts text into the composer for a Shift answer, an Undo and "Something else...": the dialog must be closed for the box to take the focus.
+  const handlers = { 'digest.counts': onCounts, 'digest.items': onItems, 'digest.show': () => openDialog(), 'composer.insert': () => { if (ui.open) closeToComposer(); } };
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
@@ -446,6 +348,7 @@ function mountDigest({ panel, t: lookup }) {
     ui.loaded = false;
     ui.wantFocus = true;
     ui.sections = { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE };
+    ui.scanning = false;
     model.reset([]);
     renderAll();
     modal.show();
@@ -468,7 +371,10 @@ function mountDigest({ panel, t: lookup }) {
     clearTimeout(ui.announceTimer);
   });
 
-  return { open: openDialog, close: closeDialog, isOpen: () => ui.open };
+  const api = { open: openDialog, close: closeDialog, isOpen: () => ui.open };
+  // The inline card's "Open all" opens the dialog on the first waiting item.
+  window.familiarDigest = Object.freeze({ open: openDialog });
+  return api;
 }
 
 module.exports = { mountDigest };

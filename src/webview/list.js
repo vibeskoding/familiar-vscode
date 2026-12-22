@@ -261,18 +261,41 @@ class VirtualList {
     this.want(from, to);
   }
 
-  /** The prompt to pin at the top while its bubble is above the view (FC-TRN-16): the nearest user item at or above the first visible one. */
+  /**
+   * The prompt to pin at the top while its bubble is above the view (FC-TRN-16): the nearest user item at or above the first visible one.
+   * `onPin(item, next)`: `next` is the distance from the view top to the following prompt when that one starts inside the view, so the pin
+   * can give way to it. Scans only the drawn items below the pin, so the cost is the number of items in view.
+   */
   pin(firstVisible) {
     const top = this.scroller.scrollTop;
+    let next;
     for (let i = firstVisible; i >= 0 && i > firstVisible - PIN_SEARCH; i -= 1) {
       const entry = this.cache.get(i);
       // An item that has not arrived may be the prompt itself: the pin stays as it was until it does (never an older prompt).
       if (!entry) return;
       if (entry.item.k !== 'user') continue;
-      this.onPin(this.fen.prefix(i) + this.fen.heights[i] <= top ? entry.item : undefined);
+      if (this.fen.prefix(i) + this.fen.heights[i] > top) {
+        // This prompt is still on screen: the one before it stays pinned until this one has taken its place.
+        next ??= this.fen.prefix(i) - top;
+        continue;
+      }
+      this.onPin(entry.item, next ?? this.nextPromptDistance(i, top));
       return;
     }
     this.onPin(undefined);
+  }
+
+  /** Distance from the view top to the first user item after `index`, or undefined when it is not in the view. */
+  nextPromptDistance(index, top) {
+    const bottom = top + this.scroller.clientHeight;
+    for (let j = index + 1; j < this.n; j += 1) {
+      const start = this.fen.prefix(j);
+      if (start >= bottom) return undefined;
+      const entry = this.cache.get(j);
+      if (!entry) return undefined;
+      if (entry.item.k === 'user') return start - top;
+    }
+    return undefined;
   }
 
   /** The cached item of `index`, if it is loaded. */

@@ -174,7 +174,10 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  'tx-pinned-height': '28px',
+  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  'tx-pinned-lines': '2',
+  'tx-pinned-top': '8px',
+  'tx-pinned-fade': '10px',
   // Task list dock above the composer (ours: the contract has the heading `tool.todo` only): header 28, rows 22 with a 14 mark, at most 30 % of the viewport.
   'tx-todo-head': '28px',
   'tx-todo-row': '22px',

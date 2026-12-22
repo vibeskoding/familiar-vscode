@@ -451,6 +451,29 @@ test('a turn that lands right after a programmatic scroll to the end is followed
   }
 });
 
+test('FC-TRN-21: the composer can draw a message that is not in the transcript yet with its delivery line; Not sent offers Retry, which raises an event; Sent removes it', { skip }, async () => {
+  const { t } = sample();
+  const { page, done } = await open(t);
+  try {
+    await page.evaluate("window.__retries = []; window.addEventListener('familiar:retry', (e) => window.__retries.push(e.detail.clientId)), true");
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sending', 'Hello there'), true");
+    assert.deepEqual(await text(page, '.pending .bubble-text'), ['Hello there']);
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Sending\u2026']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued'), true");
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Queued']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'failed'), true");
+    assert.deepEqual(await text(page, '.pending .delivery'), ['Not sent Retry']);
+    assert.equal(await page.evaluate("document.querySelector('.pending .delivery').dataset.state"), 'failed');
+    await click(page, '.pending [data-act="retry"]');
+    assert.deepEqual(await page.evaluate('window.__retries'), ['c1']);
+    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
+    assert.equal(await count(page, '.pending'), 0);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
 test('the pinned prompt shows while its bubble is above the view and hides at the top', { skip }, async () => {
   const t = new Transcript();
   t.user('Pinned question about the parser');

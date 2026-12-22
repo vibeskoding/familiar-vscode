@@ -987,6 +987,24 @@ test('gaps at rest (LC-038): the hidden time and the hidden action row take no h
   }
 });
 
+test('action row colours (F5): the glyphs and the time are #989899 in the dark kind, the placeholder variable otherwise, in every state', { skip }, async () => {
+  const colours = (page) => page.evaluate("(() => { const q = (s) => getComputedStyle(document.querySelector(s)).color; return [q('.actions-row [data-act=copy]'), q('.actions-row [data-act=bookmark]'), q('.actions-row .msg-time')]; })()");
+  const dark = await open(twoReplies(), { width: 600, height: 500 });
+  try {
+    await dark.page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(1, 2, 3)'), document.body.className = 'vscode-dark', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)']);
+    await click(dark.page, '.actions-row [data-act="bookmark"]');
+    await dark.page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
+    assert.deepEqual(await colours(dark.page), ['rgb(152, 152, 153)', 'rgb(152, 152, 153)', 'rgb(152, 152, 153)'], 'solid bookmark keeps the colour');
+    await dark.page.evaluate("document.body.className = 'vscode-dark vscode-high-contrast', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'high contrast keeps the theme variable');
+    await dark.page.evaluate("document.body.className = 'vscode-light', true");
+    assert.deepEqual(await colours(dark.page), ['rgb(1, 2, 3)', 'rgb(1, 2, 3)', 'rgb(1, 2, 3)'], 'light keeps the theme variable');
+  } finally {
+    await dark.done();
+  }
+});
+
 test('action row: always on the last reply, on an earlier one only with a pointer over it', { skip }, async () => {
   const { page, done } = await open(twoReplies(), { width: 600, height: 500 });
   try {
@@ -1008,13 +1026,13 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   const { t } = sample();
   const { page, done } = await open(t, { width: 600, height: 500, bookmarks: [] });
   try {
-    await page.evaluate("document.documentElement.style.setProperty('--vscode-icon-foreground', 'rgb(204, 204, 204)'), true");
+    await page.evaluate("document.documentElement.style.setProperty('--vscode-input-placeholderForeground', 'rgb(204, 204, 204)'), true");
     const shown = () => page.evaluate("[...document.querySelectorAll('.actions-row .bookmark .glyph')].filter((g) => getComputedStyle(g).display !== 'none').map((g) => g.className)");
     assert.deepEqual(await shown(), ['glyph outline']);
     await click(page, '[data-act="bookmark"]');
     await page.waitFor("document.querySelector('.actions-row .bookmark').classList.contains('on')", { what: 'the bookmark set' });
     assert.deepEqual(await shown(), ['glyph solid']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the icon colour (LC-048), not the accent');
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.actions-row .bookmark .solid svg')).fill"), 'rgb(204, 204, 204)', 'solid in the colour of the action glyphs (LC-048), not the accent');
     await shot(page, 'bookmark-on');
   } finally {
     await done();

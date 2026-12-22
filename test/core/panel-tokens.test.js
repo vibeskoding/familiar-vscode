@@ -36,8 +36,8 @@ test('every colour is a Visual Studio Code theme variable, none a value', () => 
   for (const [name, value] of Object.entries(tokens.ALL)) assert.deepEqual(tokens.literalColours(value), [], name);
 });
 
-test('toCss: one --familiar- property per token, in a :root rule, and nothing else', () => {
-  const out = tokens.toCss();
+test('toCss: one --familiar- property per token, in a :root rule, then only the fixed colours of the theme kinds', () => {
+  const out = tokens.toCss().replace(tokens.toFixedCss(), '');
   assert.match(out, /^:root \{\n[\s\S]*\n\}\n$/);
   const names = [...out.matchAll(/^ {2}(--familiar-[a-z-]+): /gm)].map((m) => m[1]);
   assert.deepEqual(names, Object.keys(tokens.ALL).map(tokens.prop));
@@ -95,4 +95,16 @@ test('E3 tokens: the contract values of the transcript are the token values (LC 
 test('E3 tokens: syntax and diff colours are theme variables, and no token names a spark, a star or the reference palette', () => {
   for (const name of Object.keys(tokens.COLOURS).filter((n) => n.startsWith('hl-') || n.startsWith('diff-'))) assert.match(tokens.COLOURS[name], /^var\(--vscode-[A-Za-z0-9-]+\)$/, name);
   assert.doesNotMatch(JSON.stringify(tokens.ALL), /sparkle|starburst|d97757|terracotta|cream/i);
+});
+
+test('fixed colours (option C): each is a hex value for a token that has a theme-variable fallback, applied to the dark kind only, never to high contrast', () => {
+  for (const [kind, values] of Object.entries(tokens.FIXED)) {
+    for (const [name, value] of Object.entries(values)) {
+      assert.match(value, /^#[0-9a-f]{6}$/i, `${kind} ${name}`);
+      assert.ok(tokens.COLOURS[name], `${name} has its variable as the fallback`);
+    }
+  }
+  const css = tokens.toFixedCss();
+  assert.match(css, /^body\.vscode-dark:not\(\.vscode-high-contrast\) \{\n  --familiar-ref-muted: #989899;\n\}\n$/);
+  assert.ok(tokens.toCss().endsWith(css), 'the page carries it after the :root rule');
 });

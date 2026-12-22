@@ -103,6 +103,8 @@ class PanelPage {
    * whether the element (or a child) was on top at that point.
    */
   async pointer(selector) {
+    // Until the boot layer is gone the page takes no pointer (core/panel-boot.js), although its scripts already answer: a person cannot click yet either.
+    await this.wait('the page to be revealed', (d) => d.documentElement.hasAttribute('data-ready'));
     const centre = () => this.inner((d, w, sel) => {
       const el = d.querySelector(sel);
       if (!el) return null;

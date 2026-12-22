@@ -9,15 +9,17 @@ const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
-const probes = require('../core/input-probe');
 const { attachLaunch } = require('../core/attach-plan');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
+const { RecordTail } = require('../core/record-tail');
 const { isTrusted, requireTrust } = require('./cli');
 
 const TERMINAL_NAME = 'Familiar input';
 const TAIL_BYTES = 262144;
+/** How many transcripts keep a reader (each holds at most the window): enough for every open panel. */
+const TAILS_KEPT = 16;
 /** A session folder that does not answer a `stat` in this time (a dead share) is treated as gone: the terminal starts in the default folder. */
 const FOLDER_CHECK_MS = 500;
 /** `claude agents --json` is read fresh for a dialog or a stop, but not more often than this for the footer. */
@@ -55,6 +57,7 @@ class PanelInput {
     this.available = true;
     this.registry = new CommandRegistry(claudePath, { runner });
     this.closed = new WeakSet();
+    this.tails = new Map();
     this.subscription = vscode.window.onDidCloseTerminal((terminal) => this.closed.add(terminal));
     this.channel = new InputChannel({
       openTerminal: openTerminal || ((target) => this.open(target)),
@@ -117,13 +120,23 @@ class PanelInput {
     return sessionState.holderOf(rows, sessionId);
   }
 
+  /** The incremental reader of a transcript's end (one per file, the least recently used dropped beyond TAILS_KEPT so memory stays bounded). */
+  tailOf(file) {
+    let tail = this.tails.get(file);
+    this.tails.delete(file);
+    if (!tail) tail = new RecordTail(file, { windowBytes: TAIL_BYTES });
+    this.tails.set(file, tail);
+    if (this.tails.size > TAILS_KEPT) this.tails.delete(this.tails.keys().next().value);
+    return tail;
+  }
+
   /** The parsed tail of the session's transcript, found again by session id from the listing's current folder (`/cd` moves the file). */
   async records(sessionId, { cwd, maxAgeMs = FOOTER_MAX_AGE_MS } = {}) {
     const row = await this.agentRow(sessionId, { maxAgeMs });
     const file = sources.transcriptOf(sessionId, (row && row.cwd) || cwd, this.configDir);
     if (!file) return [];
     try {
-      return probes.parseTail(await host.readTailLines(file, TAIL_BYTES));
+      return await this.tailOf(file).read();
     } catch {
       return [];
     }

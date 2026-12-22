@@ -73,6 +73,9 @@ const COPY = Object.freeze({
   'cmp.noLive': 'This session is not running, so there is nothing to type into',
   // E4 additions: one short note for each refusal or failure of the input channel.
   'cmp.note.noLive': 'No live session to send to',
+  'cmp.note.held.close': 'Close the chat in the {client} panel first',
+  'cmp.note.held.stuck': 'The {client} panel did not let go of the chat, so nothing was started',
+  'cmp.note.held.failed': 'Could not continue the chat here',
   'cmp.note.failed': 'The message could not be sent',
   'cmp.note.stop': 'Stop was not confirmed. Try again',
   'cmp.note.sendNow': 'The queue could not be sent now. Try again',

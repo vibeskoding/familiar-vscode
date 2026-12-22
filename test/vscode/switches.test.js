@@ -16,7 +16,6 @@ const ATTACH_SETTING = 'familiar.attachInTerminal.enabled';
 const PANEL_SETTING = 'familiar.officialPanel.enabled';
 const GATED = { 'familiar.attach': ATTACH, 'familiar.sendToBackground': PANEL, 'familiar.openInChatPanel': PANEL };
 const MENUS = ['view/item/context', 'editor/title', 'editor/title/context', 'commandPalette'];
-const HELD = 'Open in the Claude Code panel, or close it there first';
 const OFF = { isWorkspaceTrusted: true };
 const ON = { isWorkspaceTrusted: true, [ATTACH]: true, [PANEL]: true };
 
@@ -313,40 +312,24 @@ test('familiar.open on a running background job does not stop, restart or attach
 // ---------- a session the Claude Code panel holds ----------
 
 for (const [where, mark] of [['this window', { inPanel: true }], ['another window', { inOtherWindow: true }]]) {
-  test(`Open on a session the Claude Code panel holds in ${where} says so in one line and opens nothing while familiar.officialPanel.enabled is off`, async () => {
-    const t = offWindow();
-    try {
-      const outside = t.dir('held-outside');
-      t.write(outside, sid(6));
-      t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: outside, name: 'Held', pid: DEAD_PID, ...mark });
-      await listed(t, sid(6));
-      await t.command('familiar.open', { session: { sessionId: sid(6), cwd: outside, name: 'Held' } });
-      assert.equal(t.run.fake.state.panels.length, 0, 'no second process on the conversation');
-      assert.deepEqual(t.messages('info').map((m) => m.message), [HELD]);
-      assert.deepEqual([t.run.fake.state.terminals, t.started(), t.run.fake.state.opened], [[], [], []]);
-    } finally {
-      t.cleanup();
-    }
-  });
-}
-
-test('with familiar.officialPanel.enabled on, Open on a session the Claude Code panel holds focuses that chat instead of refusing', async () => {
-  const t = offWindow({ settings: { [PANEL_SETTING]: true } });
-  try {
-    const { FakeTabInputWebview } = require('./fake-vscode');
-    const tab = { label: 'Held', input: new FakeTabInputWebview('claudeVSCodePanel') };
-    t.run.fake.state.tabGroups.push({ viewColumn: 1, tabs: [tab] });
-    t.write(FOLDER, sid(7));
-    t.rows.push({ kind: 'interactive', sessionId: sid(7), cwd: FOLDER, name: 'Held', pid: DEAD_PID, inPanel: true });
-    await listed(t, sid(7));
-    await t.command('familiar.open', { session: { sessionId: sid(7), cwd: FOLDER, name: 'Held' } });
-    assert.equal(t.run.fake.state.panels.length, 0, 'no Familiar tab');
-    assert.deepEqual(t.messages('info').map((m) => m.message), [], 'no refusal');
-    assert.ok(t.run.fake.state.executed.some(([id]) => /workbench\.action\.(focus\w+EditorGroup|openEditorAtIndex)/.test(id)), 'the chat tab was focused');
-  } finally {
-    t.cleanup();
+  for (const official of [false, true]) {
+    test(`Open on a session the Claude Code panel holds in ${where} opens the Familiar tab, with familiar.officialPanel.enabled ${official ? 'on' : 'off'}`, async () => {
+      const t = offWindow({ settings: { [PANEL_SETTING]: official } });
+      try {
+        const outside = t.dir('held-outside');
+        t.write(outside, sid(6));
+        t.rows.push({ kind: 'interactive', sessionId: sid(6), cwd: outside, name: 'Held', pid: DEAD_PID, ...mark });
+        await listed(t, sid(6));
+        await t.command('familiar.open', { session: { sessionId: sid(6), cwd: outside, name: 'Held' } });
+        assert.equal(t.run.fake.state.panels.length, 1);
+        assert.deepEqual(t.messages('info').map((m) => m.message), []);
+        assert.deepEqual([t.run.fake.state.terminals, t.started(), t.run.fake.state.opened], [[], [], []]);
+      } finally {
+        t.cleanup();
+      }
+    });
   }
-});
+}
 
 // ---------- the label of a session open in a Familiar tab ----------
 

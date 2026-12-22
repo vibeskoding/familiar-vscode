@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - The status column of the session tree is even: a working session shows a ring of the size and weight of the dot and ring bullets with a turning arc in Familiar's amber (a light and a dark file in `media/`), instead of the larger, thinner blue spinner. The row's description and screen-reader label still say "Working"; the arc stops under reduced motion.
 
 ### Fixed
+- Clicking a session that is open in the Claude Code panel no longer ends in a notice: it opens in the Familiar panel to read, with a banner above the composer. For a chat tab of this window, Continue here (or just Send) closes the tab and continues the session in the background.
 - The chat panel feels instant when you press Send: the working line (verb and dots) and the Stop button show in the same frame as your message instead of up to 5 s later, and they follow the real turn (a listing of the CLI at each change of the transcript) instead of the views' 5 s poll. Typing a slash command or a shell line promises nothing.
 - Sending is faster: the first byte goes to the session about 250 ms after the press instead of 535 ms (the attach reports when the CLI has started, with the fixed 400 ms wait kept as the fallback), and a message turns Sent the moment its record is in the transcript instead of up to 100 ms later.
 - The transcript tail polls every 100 ms instead of 500 ms when the file watcher cannot be trusted (a remote or network file system, an exhausted watch limit).

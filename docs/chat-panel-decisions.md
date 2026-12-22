@@ -220,7 +220,7 @@ A file is read only inside the session folder and its added folders (after `real
 | Diff pill | Counts the session's own edits from its transcript (D-18): no repository is read and there is no dash |
 | Commands the composer may offer | Unchanged: the static list (decision #24) |
 | Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
-| Refused on open | A session the Claude Code panel holds (see D-16) and an empty chat. A session that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
+| Refused on open | An empty chat. A session the Claude Code panel holds (D-16) or one that runs where Familiar cannot identify it (a terminal, a window without Familiar) opens read-only (FC-SES-06, FC-OPN-04, Q-11, E9-B1): the tab shows the transcript and names the holder; the guard that refuses stays on Retry in Chat Panel and Attach to Terminal |
 | `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
 
 ## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)
@@ -234,7 +234,7 @@ A file is read only inside the session folder and its added folders (after `real
 
 While a switch is off its commands are hidden from the Command Palette and from every menu (`when` on `config.familiar.<switch>.enabled`), and the code refuses what still runs it (a keybinding, a task, a `command:` link) with one note naming the setting, before anything is asked. Each use reads the setting again, and only the boolean `true` counts as on. The command ids do not change.
 
-A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) keeps its row, state and actions that can still be shown. Open does not attach it (a second process would fork the conversation): with `familiar.officialPanel.enabled` off it says "Open in the Claude Code panel, or close it there first"; with it on, Open focuses that chat as before.
+A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) keeps its row, state and actions that can still be shown. Amended 2026-12-22 (owner): Open never dead-ends. It opens the session in the Familiar panel to read, starting and attaching nothing, with a banner above a composer that accepts typing. For a tab of this window the banner offers Continue here and Show tab, and Send does Continue here first, then delivers the message once. Continue here closes the tab (asking first while a turn runs) and continues the session in the background, also with `familiar.officialPanel.enabled` off, because the user asked for it.
 
 **New Session.** While `familiar.officialPanel.enabled` is off, `familiar.newSession`, `familiar.newSessionIn` and the `new` request from another window open a new chat tab in the Familiar panel (`ChatPanels.openNew(folder)`, which E7's starter fills), never the official panel URL, a terminal or another window. With it on they keep today's behaviour.
 

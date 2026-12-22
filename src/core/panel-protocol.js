@@ -168,6 +168,7 @@ const INBOUND = Object.freeze({
   'session.tour': {},
   'session.goSessions': {},
   'session.takeover': {},
+  'session.showTab': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...agents.AGENTS_INBOUND,

@@ -80,6 +80,7 @@ const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
 /** Host to webview. The `object` entries are built by the host from its own tables. */
 const OUTBOUND = Object.freeze({
   'composer.session': {
+    claudePanel: { optional: { nullable: { shape: { where: { enum: ['here', 'other'] }, tab: 'boolean' } } } }, sendContinues: { optional: 'boolean' },
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',

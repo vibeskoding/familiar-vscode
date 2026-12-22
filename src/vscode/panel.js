@@ -70,13 +70,14 @@ class Entry {
 class ChatPanels {
   /**
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
-   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
+   * workspace folders). Test seams: `readDiff`, `readBase`, `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {} }) {
+  constructor({ context, life, data, folders, cli, onChange, readDiff = gitdiff.readDiff, readBase = gitdiff.readBase, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {} }) {
     this.context = context;
     this.life = life;
     this.data = data;
     this.folders = folders;
+    this.onChange = onChange;
     this.readDiff = readDiff;
     this.input = input;
     this.starter = starter;
@@ -152,13 +153,18 @@ class ChatPanels {
     const known = this.rowsOf(new Set([session.sessionId])).get(session.sessionId) || [];
     const rows = [session, ...known];
     const state = {
-      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), 'session'), bookmarksOpen: false,
+      v: panelProtocol.STATE_VERSION, sessionId: session.sessionId, title: panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), 'session'), bookmarksOpen: false,
     };
     const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
     if (cwd) state.cwd = cwd;
     const jobId = panelFollow.jobIdOf(rows);
     if (jobId) state.jobId = jobId;
     return this.create(state);
+  }
+
+  /** New session from a command or request: in `folder` (no folder pick when it is an absolute path), else the usual pick. */
+  openNew(folder) {
+    return this.sessions.newSession(undefined, folder);
   }
 
   /** The tab of a new session (a draft): always a new tab, whatever else is open (up to MAX_PANELS). `PanelSessions` starts the session behind it. */
@@ -256,6 +262,7 @@ class ChatPanels {
     );
     this.entries.set(entry.key, entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
+    if (this.onChange) this.onChange();
     return entry;
   }
 
@@ -314,6 +321,17 @@ class ChatPanels {
     this.composer.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
+    if (this.onChange) this.onChange();
+  }
+
+  /** True when a tab of this window shows session `sessionId`: the registry the "open in Familiar panel" mark is derived from. O(1). */
+  has(sessionId) {
+    return this.entries.has(sessionId);
+  }
+
+  /** The ids of the sessions with a tab here, sorted (a stable string for the views' change check). O(n log n), n <= MAX_PANELS. */
+  openIds() {
+    return [...this.entries.values()].map((e) => e.state.sessionId).filter(Boolean).sort();
   }
 
   // ---------- the diff pill ----------
@@ -459,7 +477,7 @@ class ChatPanels {
       if (!rows) continue;
       // A session that was just started keeps the title of a new session until it has a name or a title of its own (FC-HDR-11).
       if (entry.unnamed && panelHistory.isNamed(rows)) entry.unnamed = false;
-      if (!entry.unnamed) this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title));
+      if (!entry.unnamed) this.setTitle(entry, panelProtocol.cleanTitle(panelHistory.tabTitle(rows, this.folders()), entry.state.title));
       const cwd = rows.map((r) => r.cwd).find((c) => ids.isAbsolutePath(c));
       const jobId = entry.state.jobId ? undefined : panelFollow.jobIdOf(rows);
       if ((!entry.state.cwd && cwd) || jobId) {

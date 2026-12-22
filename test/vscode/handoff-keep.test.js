@@ -43,7 +43,7 @@ function windowWith(rows, answers = []) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n');
     },
-    open: (row) => run.fake.vscode.commands.executeCommand('familiar.open', { session: row }),
+    open: (row) => run.fake.vscode.commands.executeCommand('familiar.openInChatPanel', { session: row }),
     /** Dispose the extension (it ends the wait for the chat panel) and let the pending command settle while the claude stub is still in place. */
     async settle(opening) {
       run.dispose();

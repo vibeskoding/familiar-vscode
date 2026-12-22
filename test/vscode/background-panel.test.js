@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { FakeTabInputWebview, MANIFEST } = require('./fake-vscode');
 const { waitFor } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
-const { holds } = require('./when');
+const { holds, SWITCHES } = require('./when');
 
 const BLUE = 'charts.blue';
 const panel = (n, over = {}) => ({ kind: 'interactive', sessionId: sid(n), name: `Panel ${n}`, pid: DEAD_PID, inPanel: true, cwd: FOLDER, ...over });
@@ -28,7 +28,7 @@ async function rowsOf(t, view = 'background') {
 const named = async (t, name, view) => (await rowsOf(t, view)).find((r) => r.item.session.name === name);
 const shownRows = (t, count = 1, view) => waitFor(async () => { const r = await rowsOf(t, view); return r.length >= count && r; }, `${count} row(s)`);
 
-const commandsFor = (viewItem, flags = { isWorkspaceTrusted: true }) => [...new Set(MANIFEST.contributes.menus['view/item/context']
+const commandsFor = (viewItem, flags = { isWorkspaceTrusted: true, ...SWITCHES }) => [...new Set(MANIFEST.contributes.menus['view/item/context']
   .filter((e) => holds(e.when, viewItem, flags)).map((e) => e.command))].sort();
 
 test('sessions open in a chat panel of this or another window are listed in Background, in their folder group, with the blue chat-panel state', async () => {
@@ -43,7 +43,7 @@ test('sessions open in a chat panel of this or another window are listed in Back
       assert.equal(group, undefined, `${name}: this window's folder has no folder row, its sessions come first`);
       assert.equal(item.iconPath.color.id, BLUE, `${name}: the blue chat-panel state`);
       assert.equal(item.iconPath.id, 'circle-filled', `${name}: a process runs`);
-      assert.match(item.accessibilityInformation.label, /in chat panel/i, `${name}: said in words too`);
+      assert.match(item.accessibilityInformation.label, /in Claude Code panel/i, `${name}: said in words too`);
       assert.equal(item.command.command, 'familiar.open', `${name}: a click opens (focuses) it`);
     }
     assert.equal(by('Panel in other folder').group, 'other-project', 'in the group of its own folder');
@@ -66,7 +66,7 @@ test('the context menu of a panel row has the panel menu only: never Attach, Sto
   assert.deepEqual(commandsFor('background.panelOther'), ['familiar.copyId', 'familiar.copyPath', 'familiar.copyTitle', 'familiar.open', 'familiar.openPanel'], 'another window\'s chat cannot be renamed or sent from here');
   const dangerous = ['attach', 'logs', 'stop', 'kill', 'respawn', 'remove', 'deletePermanently', 'archive', 'unarchive', 'moveToFolder', 'moveHere', 'moveToGroup', 'ungroup', 'openInChatPanel'];
   for (const value of ['background.panelHere', 'background.panelOther']) {
-    for (const flags of [{ isWorkspaceTrusted: true }, { isWorkspaceTrusted: true, 'familiar.grouping.custom': true }]) {
+    for (const flags of [{ isWorkspaceTrusted: true, ...SWITCHES }, { isWorkspaceTrusted: true, ...SWITCHES, 'familiar.grouping.custom': true }]) {
       const shown = commandsFor(value, flags);
       for (const d of dangerous) assert.equal(shown.includes(`familiar.${d}`), false, `${d} on ${value}`);
     }

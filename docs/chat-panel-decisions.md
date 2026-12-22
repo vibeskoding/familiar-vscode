@@ -154,7 +154,7 @@ No exit status is carried, and no `isMeta`. The CLI strips exactly the `!` and k
 
 A file is read only inside the session folder and its added folders (after `realpath`, so a link cannot leave them) and only in a trusted window. Rebuilding one diff is O(calls of that file x text length); scanning is O(transcript bytes) in constant memory.
 
-**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") await the wording of the copy owner. The list of edited files (`changes.files`) needs a page button next to the diff pill; the folders added to a session (`addedDirs`) are wired at integration.
+**Open.** The diff tab titles ("this edit", "all edits in this session", "edit text only") await the wording of the copy owner. The list of edited files (`changes.files`) needs a page button next to the diff pill; the folders added to a session (`addedDirs`) stay unwired at integration (2026-12-22): no readable per-session source exists (the transcript record of `/add-dir` is not documented in D-4 and the CLI wrote none that a reader may rely on; `permissions.additionalDirectories` in settings holds only folders saved with "remember", not the session's), so roots stay the session folder alone and files outside it are not read.
 
 ## D-13. No artificial limits: the context window is the limit (2026-12-22, owner rule)
 
@@ -193,6 +193,51 @@ A file is read only inside the session folder and its added folders (after `real
 **Why.** One list source per kind of listing keeps the Projects scan cheap; ids and paths stay on the host because the page is the less trusted side; following the job instead of the session id is what the observed `/clear` and `/cd` behaviour allows.
 
 **Decided by** the build agent of E7 within the brief (2026-12-22); the owner may undo.
+
+## D-15. Open goes to the Familiar panel, in this window, for any folder (2026-12-22)
+
+**Decision.** Open, a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open` open the session in a Familiar panel tab of the current window, whatever its folder: this project, a folder below it (a nested project) or a folder outside every open folder. No other window opens, no "Move to This Project" question and no Attach question is asked. **Move to Folder…** and **Move to This Project** stay separate commands that only move.
+
+**Why.** Owner, 2026-12-22: "familiar tidak akan pakai lagi claude panel. jadi open itu harus ke panel saya, attach on terminal, dan open with claude ext di nonaktifkan dari config, defaultnya nonaktif", and: "nested session pada project yg sama harus bisa di buka di vscode saat ini, begitu juga project diluar project".
+
+**Consequences.**
+
+| Area | Rule |
+|---|---|
+| Tab title | The label of the session. For a folder that is not inside a folder open here (a parent of one, or an unrelated one: `model.relationOf` is not `inside`), the title ends in ` · <folder name>` (`panel-history.js` `tabTitle`), so the tab says which project it belongs to |
+| Diff pill | Unchanged (D-3): a folder outside the open folders shows the muted dash with its reason and no repository is read |
+| Commands the composer may offer | Unchanged: the static list (decision #24) |
+| Input channel | Works for any folder: `claude attach` runs the session in its own cwd |
+| Refused on open | A session the Claude Code panel holds (see D-16), a session that runs where Familiar cannot identify it (a terminal, a window without Familiar), and an empty chat |
+| `familiar.otherFolderOpen` | Kept (a public setting), now used only by Retry in Chat Panel, so only while `familiar.officialPanel.enabled` is on |
+
+## D-16. Two switches, and the Claude Code panel as a held session (2026-12-22)
+
+**Decision.**
+
+| Setting | Default | Gates |
+|---|---|---|
+| `familiar.attachInTerminal.enabled` | `false` | Attach to Terminal: the command, its menu entries, the Attach button of the other-folder question, and every internal fallback that would open a terminal (the question, the refused-panel fallback, the busy-session notice) |
+| `familiar.officialPanel.enabled` | `false` | Retry in Chat Panel, Send to Background, the stop-and-continue flow and its pre-filled continue prompt, the actions on a Claude Code chat tab opening or closing (`keepOnClose`, `continueOnClose`, `autoHandoff`), the recovery after a reload, and the other-folder question (`otherFolderOpen`) |
+
+While a switch is off its commands are hidden from the Command Palette and from every menu (`when` on `config.familiar.<switch>.enabled`), and the code refuses what still runs it (a keybinding, a task, a `command:` link) with one note naming the setting, before anything is asked. Each use reads the setting again, and only the boolean `true` counts as on. The command ids do not change.
+
+A session the Claude Code panel holds (a row with `inPanel` or `inOtherWindow`) keeps its row, state and actions that can still be shown. Open does not attach it (a second process would fork the conversation): with `familiar.officialPanel.enabled` off it says "Open in the Claude Code panel, or close it there first"; with it on, Open focuses that chat as before.
+
+**New Session.** While `familiar.officialPanel.enabled` is off, `familiar.newSession`, `familiar.newSessionIn` and the `new` request from another window open a new chat tab in the Familiar panel (`ChatPanels.openNew(folder)`, which E7's starter fills), never the official panel URL, a terminal or another window. With it on they keep today's behaviour.
+
+**Alternatives declined.** One setting for both features (the owner named two); deleting the code (the owner wants it kept, switched off).
+
+## D-17. Labels for the two panels (2026-12-22)
+
+**Proposal (for familiar-mobile to align wording).**
+
+| What | Label | Where it shows |
+|---|---|---|
+| State of a session held by the official panel | **In Claude Code panel** (was "In chat panel"; state key `panel`, blue bullet) | State label, tooltip, screen reader label, state sort and counts (`in Claude Code panel`) |
+| Session with a tab in a Familiar panel of this window | **Familiar panel: open in this window** (tooltip row), **open in Familiar panel** (screen reader label) | Tooltip and accessible label of the row; no new state, no new bullet colour |
+
+**Why no new state.** A state says what the session is doing (needs input, working, completed, stopped). A session in a Familiar tab still does one of those, and the user must keep seeing it, so replacing the bullet with a "panel" colour would hide the urgent states. "Open in a tab" is a view fact, not a process fact. It is derived from the registry of `ChatPanels` (`has(sessionId)`, `openIds()`), so it is exact for this window and absent for a tab of another window (each window has its own registry). The views rebuild when a tab opens or closes (`onChange`, and `openIds()` in the views' state key).
 
 ## Open items
 

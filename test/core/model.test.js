@@ -197,7 +197,7 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
   assert.equal(full.title, 'acme/research: claude');
   assert.deepEqual(full.rows.map(([k]) => k), ['State', 'Folder', 'Session id', 'Job id', 'Process', 'Last active', 'Started', 'Prompt', 'Summary']);
   const by = Object.fromEntries(full.rows);
-  assert.equal(by.State, 'In chat panel', 'open in another window');
+  assert.equal(by.State, 'In Claude Code panel', 'open in another window');
   assert.equal(by.Folder, P('/w/repo'));
   assert.equal(by.Process, 'pid 7 (another VS Code window)');
   assert.match(by['Last active'], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(0m ago\)$/, 'working = now');
@@ -211,7 +211,7 @@ test('tooltipRows: a title and aligned fields in a fixed order; empty fields are
 test('stateCounts: per state, most urgent first, absent states left out', () => {
   assert.deepEqual(m.stateCounts([]), []);
   const rows = [bg({ state: 'done' }), bg({ state: 'working' }), bg({ state: 'done' }), bg({ state: 'blocked' }), { sessionId: 's' }, { kind: 'interactive', inPanel: true }, bg({ state: 'failed' })];
-  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['stopped', 1], ['working', 1], ['in chat panel', 1], ['done', 2], ['saved', 1]]);
+  assert.deepEqual(m.stateCounts(rows), [['needs input', 1], ['stopped', 1], ['working', 1], ['in Claude Code panel', 1], ['done', 2], ['saved', 1]]);
 });
 
 test('isInside and canOpenInPanel: true and false positives', () => {

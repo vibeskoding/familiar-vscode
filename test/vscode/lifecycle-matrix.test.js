@@ -403,7 +403,7 @@ test('LC-B01 a click on a stopped background session reopens it in the chat pane
   const w = openWindow({ rows: [bgRow({ pid: undefined })] });
   try {
     w.panelAccepts();
-    await w.command('familiar.open', { session: bgRow({ pid: undefined }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ pid: undefined }) });
     assert.deepEqual(w.state.opened, [`vscode://anthropic.claude-code/open?session=${SID_A}`]);
     assert.deepEqual(w.stops(), [], 'nothing runs, so nothing is stopped');
     assert.deepEqual(w.removals(), [['rm', JOB_ID]]);
@@ -417,7 +417,7 @@ test('LC-B02 a click on an idle running background session stops it first, reope
   const w = openWindow({ rows: [bgRow()] });
   try {
     w.panelAccepts();
-    await w.command('familiar.open', { session: bgRow() });
+    await w.command('familiar.openInChatPanel', { session: bgRow() });
     assert.deepEqual(w.events.filter((e) => ['stop', 'open', 'rm'].includes(e)), ['stop', 'open', 'rm']);
   } finally {
     w.cleanup();
@@ -428,7 +428,7 @@ test('LC-B03 a working background session is never stopped by a click: it stays 
   const w = openWindow({ rows: [bgRow({ state: 'working' })] });
   try {
     w.panelAccepts();
-    await w.command('familiar.open', { session: bgRow({ state: 'working' }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ state: 'working' }) });
     const ask = w.messages('warning')[0];
     assert.match(ask.message, /is running in the background: it is working right now/);
     assert.deepEqual(ask.items, [STOP_AND_OPEN]);
@@ -438,7 +438,7 @@ test('LC-B03 a working background session is never stopped by a click: it stays 
     assert.deepEqual(w.state.opened, [], 'not handed to the chat panel');
     await waitFor(() => w.state.terminals.length === 1, 'the session attached in a terminal, still alive');
     w.state.answers.push(STOP_AND_OPEN);
-    await w.command('familiar.open', { session: bgRow({ state: 'working' }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ state: 'working' }) });
     assert.deepEqual(w.stops(), [['stop', JOB_ID]]);
     assert.deepEqual(w.removals(), [['rm', JOB_ID]]);
   } finally {
@@ -450,7 +450,7 @@ test('LC-B04 when the chat panel refuses the session, it stays in Background and
   const w = openWindow({ rows: [bgRow({ pid: undefined })] });
   try {
     w.vscode.env.openExternal = async () => false;
-    await w.command('familiar.open', { session: bgRow({ pid: undefined }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ pid: undefined }) });
     await waitFor(() => w.state.terminals.length === 1, 'the attach terminal');
     assert.deepEqual(w.state.terminals[0].options.shellArgs, ['attach', JOB_ID]);
     assert.deepEqual(w.removals(), [], 'the row is kept: nothing else shows this session');
@@ -550,7 +550,7 @@ test('LC-B10 reopening a background session never closes the open tab of another
     await w.listed();
     await w.inChat();
     w.panelAccepts('Same title');
-    await w.command('familiar.open', { session: bgRow({ name: 'Same title' }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ name: 'Same title' }) });
     assert.deepEqual(w.state.closedTabs, [], 'closing it would end conversation B and, closed by Familiar, not continue it in Background');
   } finally {
     w.cleanup();
@@ -561,7 +561,7 @@ test('LC-B11 two clicks on one background session stop and reopen it once', asyn
   const w = openWindow({ rows: [bgRow()] });
   try {
     w.panelAccepts();
-    await Promise.all([w.command('familiar.open', { session: bgRow() }), w.command('familiar.open', { session: bgRow() })]);
+    await Promise.all([w.command('familiar.openInChatPanel', { session: bgRow() }), w.command('familiar.openInChatPanel', { session: bgRow() })]);
     assert.equal(w.stops().length, 1);
     assert.equal(w.state.opened.length, 1);
   } finally {
@@ -597,7 +597,7 @@ test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of anothe
   try {
     const other = path.join(w.run.scratch, 'other-project');
     fs.mkdirSync(other, { recursive: true });
-    await w.command('familiar.open', { session: savedRow(other) });
+    await w.command('familiar.openInChatPanel', { session: savedRow(other) });
     await waitFor(() => w.state.terminals.length === 1, 'the terminal');
     assert.equal(w.starts().length, 1);
     assert.deepEqual(w.starts()[0].args, ['--resume', SID_A, '--bg', '--name', 'Saved title']);
@@ -619,7 +619,7 @@ test('LC-C01b familiar.otherFolderOpen = ask (default, or an unknown value): a c
     try {
       const other = path.join(w.run.scratch, 'other-project');
       fs.mkdirSync(other, { recursive: true });
-      await w.command('familiar.open', { session: savedRow(other) });
+      await w.command('familiar.openInChatPanel', { session: savedRow(other) });
       await waitFor(() => otherFolderNotice(w).length === 1, `the notice for ${String(value)}`);
       assert.equal(otherFolderNotice(w)[0].message, `"Saved title" belongs to ${other}, which is not open in this window: open its project, move it here, or attach it to a terminal?`);
       assert.deepEqual(otherFolderNotice(w)[0].items, ['Open Its Project', 'Move to This Project', 'Attach to Terminal']);
@@ -637,7 +637,7 @@ test('LC-C02 a running background session of another folder is attached in a ter
   try {
     const other = path.join(w.run.scratch, 'other-project');
     fs.mkdirSync(other, { recursive: true });
-    await w.command('familiar.open', { session: bgRow({ cwd: other, state: 'working' }) });
+    await w.command('familiar.openInChatPanel', { session: bgRow({ cwd: other, state: 'working' }) });
     await waitFor(() => w.state.terminals.length === 1, 'the terminal');
     assert.deepEqual(w.state.terminals[0].options.shellArgs, ['attach', JOB_ID]);
     assert.deepEqual(w.stops().concat(w.removals(), w.starts().map((c) => c.args)), []);
@@ -651,7 +651,7 @@ test('LC-C03 two quick clicks on a saved session of another folder start one bac
   try {
     const other = path.join(w.run.scratch, 'other-project');
     fs.mkdirSync(other, { recursive: true });
-    await Promise.all([w.command('familiar.open', { session: savedRow(other) }), w.command('familiar.open', { session: savedRow(other) })]);
+    await Promise.all([w.command('familiar.openInChatPanel', { session: savedRow(other) }), w.command('familiar.openInChatPanel', { session: savedRow(other) })]);
     await waitFor(() => w.state.terminals.length >= 1, 'the terminal');
     assert.equal(w.starts().length, 1, 'a second claude --resume --bg would leave two jobs for one conversation');
   } finally {
@@ -664,7 +664,7 @@ test('LC-C04 familiar.otherFolderOpen = folderWindow: asks the window of that fo
   try {
     const other = path.join(w.run.scratch, 'other-project');
     fs.mkdirSync(other, { recursive: true });
-    await w.command('familiar.open', { session: savedRow(other) });
+    await w.command('familiar.openInChatPanel', { session: savedRow(other) });
     const open = w.state.executed.find((e) => e[0] === 'vscode.openFolder');
     assert.ok(open, 'openFolder was run');
     assert.equal(open[1].fsPath, other);
@@ -685,7 +685,7 @@ test('LC-C05 a chat that is open in another window is brought forward in that wi
     try {
       const other = path.join(w.run.scratch, 'other-project');
       fs.mkdirSync(other, { recursive: true });
-      await w.command('familiar.open', { session: panelRow({ cwd: other, inPanel: undefined, inOtherWindow: true }) });
+      await w.command('familiar.openInChatPanel', { session: panelRow({ cwd: other, inPanel: undefined, inOtherWindow: true }) });
       const { pending } = require('../../src/core');
       const requests = await new pending.PendingStore(path.join(w.run.scratch, 'global-storage', 'pending.json')).read();
       assert.deepEqual(requests.map(({ action, folder, name }) => ({ action, folder, name })), [{ action: 'focus', folder: other, name: 'Chat' }], value);
@@ -709,7 +709,7 @@ test('LC-C06 familiar.otherFolderOpen = move: a session of a subfolder of this w
   fs.mkdirSync(sub, { recursive: true });
   try {
     w.panelAccepts('Saved title');
-    await w.command('familiar.open', { session: savedRow(sub) });
+    await w.command('familiar.openInChatPanel', { session: savedRow(sub) });
     assert.deepEqual(w.starts().map((c) => [c.args, c.cwd]), [[['--resume', SID_A, '--bg', '--', `/cd ${FOLDER}`], sub]], 'one /cd, run in the session\'s own folder');
     assert.deepEqual(w.removals(), [['rm', JOB_B]], 'the job /cd created is dropped: a saved session stays saved');
     assert.deepEqual(w.state.opened, [`vscode://anthropic.claude-code/open?session=${SID_A}`]);
@@ -720,11 +720,13 @@ test('LC-C06 familiar.otherFolderOpen = move: a session of a subfolder of this w
   }
 });
 
-test('LC-C07 without the Claude Code extension a session of this folder opens in a terminal, not in the chat panel', async () => {
+test('LC-C07 without the Claude Code extension a session of this folder opens in the Familiar panel: no terminal, no chat panel', async () => {
   const w = openWindow({ claudeInstalled: false, output: (args) => (args[0] === '--resume' ? 'claude attach cafe0123' : '') });
   try {
     await w.command('familiar.open', { session: savedRow(FOLDER) });
-    await waitFor(() => w.state.terminals.length === 1, 'the terminal');
+    assert.equal(w.state.panels.length, 1);
+    assert.equal(w.state.panels[0].viewType, 'familiar.panel');
+    assert.deepEqual(w.state.terminals, []);
     assert.deepEqual(w.state.opened, []);
   } finally {
     w.cleanup();

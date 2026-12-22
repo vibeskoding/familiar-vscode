@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 53 commands and 13 settings', () => {
+test('the manifest has 53 commands and 15 settings', () => {
   assert.equal(commandIds.length, 53);
   assert.equal(new Set(commandIds).size, 53, 'command ids are unique');
-  assert.equal(settingKeys.length, 13);
+  assert.equal(settingKeys.length, 15);
 });
 
 test('contributed commands equal the commands the extension registers', async () => {
@@ -189,8 +189,8 @@ test('Retry in Chat Panel is offered only on a row the chat panel refused (the .
   const command = contributes.commands.find((c) => c.command === 'familiar.openInChatPanel');
   assert.equal(command.title, 'Retry in Chat Panel');
   const entry = contributes.menus['view/item/context'].find((e) => e.command === 'familiar.openInChatPanel');
-  assert.equal(entry.when, 'viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/');
-  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/$/)[1]).test(value);
+  assert.equal(entry.when, '(viewItem =~ /^(projects|background|search)\\.(bg\\.|saved).*\\.retry$/) && config.familiar.officialPanel.enabled');
+  const shown = (value) => new RegExp(entry.when.match(/viewItem =~ \/(.*)\/\)/)[1]).test(value);
   for (const yes of ['projects.saved.retry', 'projects.saved.elsewhere.retry', 'search.saved.retry', 'background.bg.stopped.groupable.retry', 'projects.bg.running.elsewhere.retry']) assert.ok(shown(yes), yes);
   for (const no of ['projects.saved', 'projects.saved.elsewhere', 'background.bg.stopped.groupable', 'archived', 'archived.retry', 'projects.panelHere.retry', 'active.panelHere.retry', 'projects.folder', 'search.hit.retry']) assert.equal(shown(no), false, no);
 });

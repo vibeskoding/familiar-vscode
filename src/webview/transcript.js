@@ -12,6 +12,7 @@ const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
+const { mountQueue } = require('./queue');
 const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
@@ -107,6 +108,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let colourer;
   let diagrams;
   let digestCards;
+  let queueView;
   let itemRenderer;
   let agentSub;
   let tick;
@@ -316,20 +318,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else tail.prepend(bubble);
   }
 
-  /**
-   * The queued entries list (interactive-mode docs, "Queue messages while Claude works"): the Queued bubbles stay grey until Claude starts on them, and
-   * one bar after the last of them carries the two actions that work on the whole queue, Send now and Edit (take back). The CLI offers no
-   * single-entry remove, so the bar is one for the list, not a pair on each entry.
-   */
-  function renderQueueBar() {
-    tail.querySelector('.queue-bar')?.remove();
-    const queued = [...ui.delivery.values()].filter((bubble) => bubble.dataset.state === 'queued');
-    if (!queued.length || !copyReady()) return;
-    const last = [...tail.children].reverse().find((node) => node.classList.contains('pending'));
-    const action = (act, key) => h('button', { type: 'button', class: 'link-button', 'data-act': act, title: t(`${key}.tip`), 'aria-label': t(`${key}.tip`), text: t(key) });
-    last.after(h('div', { class: 'queue-bar', role: 'group', 'aria-label': t('trn.queue.aria') }, action('sendNow', 'trn.queue.sendNow'), action('takeBack', 'trn.queue.edit')));
-  }
-
   /** The thumbnails the box held for each waiting message (picture number to data URL), kept for the later delivery updates that carry no pictures. */
   const pendingPics = new Map();
 
@@ -368,7 +356,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       paintText(bubble, clientId);
       paintLine(bubble, clientId, bubble.dataset.state);
     }
-    renderQueueBar();
   }
 
   /** A message typed in this panel and not yet in the transcript (FC-TRN-21): drawn under the list with its delivery line. */
@@ -389,7 +376,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (typeof text === 'string') pendingText.set(clientId, text);
     paintText(bubble, clientId);
     paintLine(bubble, clientId, state);
-    renderQueueBar();
     // Sending is a request to follow the conversation: a new bubble (or a Send now) snaps the view to the end in this task, instantly and even
     // when the reader had scrolled up, and again once the next frame's layout has settled (a late row height must not leave it under the composer).
     if (created || state === 'sending') snapToEnd();
@@ -410,7 +396,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     ui.delivery.delete(clientId);
     pendingPics.delete(clientId);
     pendingText.delete(clientId);
-    renderQueueBar();
   }
 
   /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
@@ -445,6 +430,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       repaintDeliveries();
+      if (queueView) queueView.refresh();
       // The older history arrived behind a list that shows the latest page: what the reader sees stays where it is, only the numbers move.
       const history = Number.isInteger(msg.history) ? msg.history : undefined;
       const kept = history === undefined ? undefined : list.position();
@@ -772,8 +758,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       flash(target, 'trn.copied');
     },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
-    sendNow: () => window.dispatchEvent(new CustomEvent('familiar:sendNow')),
-    takeBack: () => window.dispatchEvent(new CustomEvent('familiar:takeBack')),
   };
 
   // A line that opens and closes (tool row, notice, compaction line) takes the click anywhere on it, but not the end of a drag, a selection, the later clicks
@@ -902,6 +886,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       return itemRenderer.render({ i: index, k: 'tools', rows, parsed: rows.length, recs: rows.length });
     },
   });
+  // The held queue above the box: the host's `queue.items`, one dashed item per message that waits for the end of the turn.
+  queueView = mountQueue({ panel, t, ready: copyReady });
+  if (queueView) {
+    window.addEventListener('message', (event) => {
+      const msg = event.data;
+      if (msg && typeof msg === 'object' && msg.v === panel.protocol && msg.type === 'queue.items') queueView.onItems(msg);
+    });
+  }
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
   const digest = mountDigest({ panel, t, renderMarkdown });
   if (digest) {

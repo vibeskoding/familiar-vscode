@@ -447,6 +447,8 @@ const FIXED = Object.freeze({
     'cmp-bypass-arrow': '#B64951',
     'cmp-clock-ink': '#989899',
     'cmp-placeholder': '#989899',
+    'qi-dash-colour': '#585959', // LC-391: the dashes of a queued item (their ends antialias to #3B3C3C)
+    'qi-hover': '#2A2B2C', // LC-393: the button under the pointer
     'cmp-stop-fill': '#F75C66', // LC-261: the stop button's solid fill, the bypass border hue
     'cmp-stop-ink': '#121314', // LC-261: its square glyph, the panel colour
     // LC-352 to LC-361 (spec-diff3 2026-12-22): the menu switch and the effort slider.

@@ -497,7 +497,6 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
     await browser.load(page);
     await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', '[Image #1] berkali2 saya bilang'), window.familiarTranscript.setDelivery('c2', 'failed', 'plain'), true");
     assert.deepEqual(await text(page, '.pending .delivery'), ['', ''], 'no string yet: nothing is drawn, least of all a key');
-    assert.equal(await count(page, '.queue-bar'), 0);
     assert.deepEqual(await text(page, '.pending .bubble-text'), ['', ''], 'the text waits for the strings too: a chip label is a string');
     page.onMessage = handler;
     early.forEach(handler);
@@ -507,34 +506,9 @@ test('a waiting bubble drawn before the strings arrive shows no raw copy key, is
     assert.equal(await count(page, '.pending .bubble-text .chip'), 1, 'the token is a chip without a thumbnail');
     assert.equal(await count(page, '.pending .bubble-text .thumb.has-img'), 0);
     assert.doesNotMatch((await text(page, '.pending .bubble-text'))[0], /\[Image #1\]/);
-    assert.equal(await count(page, '.queue-bar'), 1);
-    assert.equal(await page.evaluate("[...document.querySelectorAll('.pending, .queue-bar, .tx-tail')].map((e) => e.textContent).join(' ').match(/\\b(trn|tool|work|cmp)\\.[a-z]/g)"), null, 'no copy key on a waiting bubble or the queue bar');
+    assert.equal(await page.evaluate("[...document.querySelectorAll('.pending, .tx-tail')].map((e) => e.textContent).join(' ').match(/\\b(trn|tool|work|cmp)\\.[a-z]/g)"), null, 'no copy key on a waiting bubble');
   } finally {
     await page.close();
-  }
-});
-
-test('the queued entries list: bubbles stay in the order sent and grey, one bar offers Send now and Edit (take back), and the bar goes with the last queued entry', { skip }, async () => {
-  const { t } = sample();
-  const { page, done } = await open(t);
-  try {
-    await page.evaluate("window.__keys = []; for (const k of ['sendNow', 'takeBack']) window.addEventListener('familiar:' + k, () => window.__keys.push(k)), true");
-    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'queued', 'first'), window.familiarTranscript.setDelivery('c2', 'queued', 'second'), true");
-    assert.deepEqual(await text(page, '.pending .bubble-text'), ['first', 'second']);
-    assert.equal(await count(page, '.queue-bar'), 1);
-    assert.equal(await page.evaluate("document.querySelector('.queue-bar').previousElementSibling.dataset.client"), 'c2', 'the bar follows the last queued bubble');
-    assert.deepEqual(await text(page, '.queue-bar button'), ['Send now', 'Edit']);
-    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.pending .bubble-text')).color === getComputedStyle(document.querySelector('.delivery')).color"), true, 'queued text is muted');
-    await click(page, '.queue-bar [data-act="sendNow"]');
-    await click(page, '.queue-bar [data-act="takeBack"]');
-    assert.deepEqual(await page.evaluate('window.__keys'), ['sendNow', 'takeBack']);
-    await page.evaluate("window.familiarTranscript.setDelivery('c1', 'sent'), true");
-    assert.equal(await count(page, '.queue-bar'), 1);
-    await page.evaluate("window.familiarTranscript.removeDelivery('c2'), true");
-    assert.equal(await count(page, '.queue-bar'), 0);
-    assert.deepEqual(await page.evaluate('window.__errors'), []);
-  } finally {
-    await done();
   }
 });
 

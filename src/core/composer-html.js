@@ -18,6 +18,7 @@ function button({ id, icon, label, cls = 'cmp-btn', extra = '', text = '' }) {
  */
 function composerHtml(t, { reserveStatus = false } = {}) {
   return `<footer class="composer-region" id="composer-region">
+  <div class="qi-list" id="cmp-queue-items" role="list" aria-label="${esc(t('queue.aria'))}" hidden></div>
   <div class="cmp-notice" id="cmp-notice" role="status" aria-live="polite" hidden></div>
   <div class="cmp-box" id="cmp-box" data-border="neutral" data-working="false">
     <div class="cmp-chips" id="cmp-chips" hidden></div>

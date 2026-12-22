@@ -1,0 +1,373 @@
+'use strict';
+// The held queue on the host: a message sent during a turn is held as its own item, sent when the turn ends (one per turn, in order), never into a
+// waiting or read-only session, kept across a reload, and handled per item (send now, edit, remove with undo). Fake editor, fake input channel.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { waitFor } = require('./harness');
+const { cleanup, tempDir } = require('../core/helpers');
+const { setup, sid, DOCS } = require('./panel-fixture');
+const { HOLD_MS, UNDO_KEEP_MS, QUEUE_KEY } = require('../../src/vscode/panel-queue');
+
+test.after(cleanup);
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+/** An input channel on fakes: the row is whatever `world.row` says, every send is recorded. */
+function makeInput() {
+  const world = { state: 'working', waitingFor: undefined, results: [], sends: [], poll: 0 };
+  const rowOf = () => ({ jobId: 'aa000001', cwd: DOCS, state: world.state, waitingFor: world.waitingFor, row: { id: 'aa000001', kind: 'background', pid: 7, state: world.state, sessionId: sid(1), cwd: DOCS, waitingFor: world.waitingFor } });
+  const input = {
+    available: true, world, tracking: false,
+    agentRow: async () => rowOf(),
+    records: async () => [],
+    commands: async () => undefined,
+    send: async (sessionId, text, options) => { world.sends.push([text, options && options.clientId]); return world.results.shift() || { status: 'sent' }; },
+    stop: async () => 'stopped', retry: async () => ({ status: 'sent' }), pressMode: async () => 'sent', reveal: async () => 'shown', rewind: async () => 'shown', addDir: async () => ({ status: 'sent' }),
+    poll: async () => { world.poll += 1; },
+  };
+  return input;
+}
+
+const sendMsg = (panel, text, id, attachments = []) => panel.send({ v: 1, type: 'composer.send', text, clientId: id, attachments });
+const lastItems = (panel) => (panel.got('queue.items').at(-1) || { items: [] }).items;
+const ids = (panel) => lastItems(panel).map((i) => i.id);
+
+async function open(options = {}) {
+  const input = options.input || makeInput();
+  const t = setup({ input });
+  const panel = await t.open(1);
+  await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+  const entry = t.panels.entries.get(sid(1));
+  const queue = t.panels.composer.queue;
+  let now = Date.now();
+  queue.clock = () => now;
+  return { t, input, panel, entry, queue, advance: (ms) => { now += ms; } };
+}
+
+test('a message sent while the session works is held as an item, not written; the page is told, in order', async () => {
+  const { t, panel, input } = await open();
+  try {
+    sendMsg(panel, 'first', 'q1');
+    sendMsg(panel, 'second', 'q2');
+    await waitFor(() => ids(panel).length === 2, 'both items');
+    assert.deepEqual(ids(panel), ['q1', 'q2']);
+    assert.deepEqual(lastItems(panel).map((i) => i.text), ['first', 'second']);
+    assert.deepEqual(input.world.sends, [], 'nothing was written into the CLI');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a command is not held (it runs as typed), and a message behind held ones is held even when the session looks idle', async () => {
+  const { t, panel, input } = await open();
+  try {
+    sendMsg(panel, 'held', 'q1');
+    sendMsg(panel, '/model sonnet', 'c1');
+    await waitFor(() => input.world.sends.length === 1, 'the command');
+    assert.equal(input.world.sends[0][0], '/model sonnet');
+    input.world.state = 'done';
+    await t.panels.composer.refresh(t.panels.entries.get(sid(1)), { maxAgeMs: 0 });
+    sendMsg(panel, 'behind', 'q2');
+    await waitFor(() => ids(panel).length === 2, 'the second item');
+    assert.deepEqual(ids(panel), ['q1', 'q2'], 'the order stays');
+    assert.equal(input.world.sends.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('when the turn ends the first item is sent, then the next one only after the next turn: one per turn, in order', async () => {
+  const { t, panel, input, entry, queue, advance } = await open();
+  try {
+    for (const [text, id] of [['one', 'a'], ['two', 'b'], ['three', 'c']]) sendMsg(panel, text, id);
+    await waitFor(() => ids(panel).length === 3, 'three items');
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends, [], 'the turn still runs: nothing is written');
+    input.world.state = 'done';
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['one']);
+    assert.deepEqual(ids(panel), ['b', 'c'], 'the sent item left the queue');
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'the hold: the turn that item starts may not show yet');
+    advance(HOLD_MS + 1);
+    input.world.state = 'working';
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1, 'the next turn runs: the next item waits');
+    input.world.state = 'done';
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['one', 'two']);
+    assert.deepEqual(ids(panel), ['c']);
+    advance(HOLD_MS + 1);
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['one', 'two', 'three']);
+    assert.deepEqual(ids(panel), []);
+    assert.deepEqual(panel.got('input.pending').slice(-3).map((m) => m.items[0].clientId), ['a', 'b', 'c'], 'each sent item draws its bubble as it goes');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a session that waits for an answer is never written to: the items wait, and go when the wait ends', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'held', 'q1');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    for (const waitingFor of ['permission prompt', 'input needed', 'dialog open']) {
+      input.world.state = 'waiting';
+      input.world.waitingFor = waitingFor;
+      await queue.pump(entry);
+    }
+    assert.deepEqual(input.world.sends, []);
+    assert.deepEqual(ids(panel), ['q1']);
+    input.world.state = 'done';
+    input.world.waitingFor = undefined;
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['held']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('only the window that holds the session sends: a read-only panel never writes its items', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'held', 'q1');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    input.world.state = 'done';
+    t.panels.composer.state(entry).facts = { ...t.panels.composer.state(entry).facts, readOnly: true };
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends, []);
+    t.panels.composer.state(entry).facts.readOnly = false;
+    await queue.pump(entry);
+    assert.equal(input.world.sends.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('send now sends only that item, as typed, and the others keep their order', async () => {
+  const { t, panel, input } = await open();
+  try {
+    for (const [text, id] of [['one', 'a'], ['two', 'b'], ['three', 'c']]) sendMsg(panel, text, id);
+    await waitFor(() => ids(panel).length === 3, 'three items');
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'b' });
+    await waitFor(() => input.world.sends.length === 1, 'the send');
+    assert.deepEqual(input.world.sends, [['two', 'b']], 'written while the session still works, as a message typed during a turn');
+    assert.deepEqual(ids(panel), ['a', 'c']);
+    assert.deepEqual(panel.got('input.pending').at(-1).items, [{ clientId: 'b', state: 'sending', text: 'two' }]);
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'zzz' });
+    await flush();
+    assert.equal(input.world.sends.length, 1, 'an unknown id does nothing');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('an item the channel refused goes back in its place and no bubble stays', async () => {
+  const { t, panel, input } = await open();
+  try {
+    for (const [text, id] of [['one', 'a'], ['two', 'b']]) sendMsg(panel, text, id);
+    await waitFor(() => ids(panel).length === 2, 'two items');
+    input.world.results.push({ status: 'refused', reason: 'waiting' });
+    panel.send({ v: 1, type: 'queue.sendNow', id: 'b' });
+    await waitFor(() => input.world.sends.length === 1, 'the attempt');
+    await waitFor(() => ids(panel).join() === 'a,b', 'b back in place');
+    assert.equal(t.panels.composer.state(t.panels.entries.get(sid(1))).pending.has('b'), false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('edit changes the text in place and keeps the position; an empty text without files is ignored; the sent text is the edited one', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    for (const [text, id] of [['one', 'a'], ['two', 'b']]) sendMsg(panel, text, id);
+    await waitFor(() => ids(panel).length === 2, 'two items');
+    const long = `${'long line\n'.repeat(5000)}end \u{1F600}`;
+    panel.send({ v: 1, type: 'queue.edit', id: 'a', text: long });
+    await waitFor(() => lastItems(panel)[0].text === long, 'the edit');
+    assert.deepEqual(ids(panel), ['a', 'b']);
+    panel.send({ v: 1, type: 'queue.edit', id: 'b', text: '   ' });
+    await flush();
+    assert.equal(lastItems(panel)[1].text, 'two', 'a blank edit is ignored');
+    input.world.state = 'done';
+    await queue.pump(entry);
+    assert.equal(input.world.sends[0][0].trim(), long.trim());
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('remove takes the item out at once; undo puts it back in place; an undo after the keep time does nothing', async () => {
+  const { t, panel, advance } = await open();
+  try {
+    for (const [text, id] of [['one', 'a'], ['two', 'b'], ['three', 'c']]) sendMsg(panel, text, id);
+    await waitFor(() => ids(panel).length === 3, 'three items');
+    panel.send({ v: 1, type: 'queue.remove', id: 'b' });
+    await waitFor(() => ids(panel).join() === 'a,c', 'removed');
+    panel.send({ v: 1, type: 'queue.undo', id: 'b' });
+    await waitFor(() => ids(panel).join() === 'a,b,c', 'put back in place');
+    panel.send({ v: 1, type: 'queue.remove', id: 'a' });
+    await waitFor(() => ids(panel).join() === 'b,c', 'removed again');
+    advance(UNDO_KEEP_MS + 1);
+    panel.send({ v: 1, type: 'queue.undo', id: 'a' });
+    await flush();
+    await flush();
+    assert.deepEqual(ids(panel), ['b', 'c'], 'too late');
+    panel.send({ v: 1, type: 'queue.undo', id: 'never' });
+    await flush();
+    assert.deepEqual(ids(panel), ['b', 'c']);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the queue is kept in the saved state and comes back when the panel is opened again', async () => {
+  const { t, panel, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'keep me \u{1F600}', 'k1');
+    sendMsg(panel, 'and me', 'k2');
+    await waitFor(() => ids(panel).length === 2, 'two items');
+    const memento = queue.memento;
+    await waitFor(() => Boolean((memento.get(QUEUE_KEY) || {})[sid(1)]), 'saved');
+    assert.deepEqual(memento.get(QUEUE_KEY)[sid(1)].map((i) => i.id), ['k1', 'k2']);
+    queue.entries = new WeakMap();
+    queue.live.clear();
+    queue.onReady(entry);
+    assert.deepEqual(ids(panel), ['k1', 'k2']);
+    assert.equal(lastItems(panel)[0].text, 'keep me \u{1F600}');
+    panel.send({ v: 1, type: 'queue.remove', id: 'k1' });
+    panel.send({ v: 1, type: 'queue.remove', id: 'k2' });
+    await waitFor(() => ids(panel).length === 0, 'both removed');
+    await waitFor(() => !(memento.get(QUEUE_KEY) || {})[sid(1)], 'the saved entry goes with the last item');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a held message keeps its files and mentions them when it is sent; the box is told the chips left', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    const file = path.join(tempDir('queue-file-'), 'notes.txt');
+    fs.writeFileSync(file, 'x');
+    const composer = t.panels.composer.state(entry);
+    const added = composer.attachments.add(file);
+    sendMsg(panel, 'see this', 'f1', [added.id]);
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    assert.deepEqual(lastItems(panel)[0].files, [{ kind: 'file', name: 'notes.txt' }]);
+    assert.deepEqual(panel.got('composer.attachments').at(-1).items, [], 'the chip is in the item now');
+    input.world.state = 'done';
+    await queue.pump(entry);
+    assert.match(input.world.sends[0][0], /see this/);
+    assert.match(input.world.sends[0][0], /notes\.txt/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('two held messages never reach the CLI as one write, and an empty queue stops its timer', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    sendMsg(panel, 'one', 'a');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    assert.notEqual(queue.of(entry).timer, undefined, 'the poll runs while something is held');
+    panel.send({ v: 1, type: 'queue.remove', id: 'a' });
+    await waitFor(() => ids(panel).length === 0, 'removed');
+    assert.deepEqual(input.world.sends, []);
+    queue.dispose();
+    assert.equal(queue.live.size, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('with the real input channel and a fake terminal: each held message is written once, in order, one per turn, and shows as one bubble that turns Sent (no duplicate)', async () => {
+  const { InputChannel } = require('../../src/core/input-channel');
+  const cmd = require('../../src/core/input-commands');
+  const ESC = '\u001b';
+  const world = { state: 'working', records: [], pastes: [] };
+  let t;
+  const row = () => ({ jobId: 'aa000001', cwd: DOCS, state: world.state, waitingFor: undefined, row: { id: 'aa000001', kind: 'background', pid: 7, state: world.state, sessionId: sid(1), cwd: DOCS } });
+  const terminal = {
+    write(bytes) {
+      if (!bytes.startsWith(`${ESC}[200~`)) return;
+      const text = bytes.slice(6, -7);
+      world.pastes.push(text);
+      world.records.push({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: text } });
+      world.state = 'working';
+    },
+    show() {}, hide() {}, dispose() {}, isClosed: () => false,
+  };
+  const channel = new InputChannel({
+    openTerminal: async () => terminal,
+    probe: async () => world.records,
+    agentRow: async () => row(),
+    checkText: async (_id, text) => cmd.check(text, new Set(['model'])),
+    onDelivery: (sessionId, clientId, state) => t.panels.composer.onDelivery(sessionId, clientId, state),
+    sleep: async () => {},
+  });
+  const input = {
+    available: true,
+    get tracking() { return channel.tracking; },
+    agentRow: async () => row(),
+    records: async () => world.records,
+    commands: async () => undefined,
+    send: (sessionId, text, options) => channel.send(sessionId, text, options),
+    poll: () => channel.poll(),
+    stop: async () => 'stopped', retry: (id) => channel.retry(id), pressMode: async () => 'sent', reveal: async () => 'shown', rewind: async () => 'shown', addDir: async () => ({ status: 'sent' }),
+  };
+  t = setup({ input });
+  try {
+    const panel = await t.open(1);
+    await waitFor(() => panel.got('composer.session').length > 0, 'the footer facts');
+    const entry = t.panels.entries.get(sid(1));
+    const queue = t.panels.composer.queue;
+    let now = Date.now();
+    queue.clock = () => now;
+    sendMsg(panel, 'alpha', 'a');
+    sendMsg(panel, 'beta', 'b');
+    await waitFor(() => ids(panel).length === 2, 'two items');
+    assert.deepEqual(world.pastes, [], 'nothing is written during the turn');
+    world.state = 'done';
+    await queue.pump(entry);
+    assert.equal(world.pastes.length, 1);
+    assert.match(world.pastes[0], /alpha/);
+    now += HOLD_MS + 1;
+    await queue.pump(entry);
+    assert.equal(world.pastes.length, 1, 'the new turn runs: beta waits');
+    world.state = 'done';
+    await queue.pump(entry);
+    assert.deepEqual(world.pastes.map((p) => p.trim()), ['alpha', 'beta']);
+    await t.panels.composer.input.poll();
+    const sent = panel.got('input.delivery').filter((m) => m.state === 'sent').map((m) => m.clientId);
+    assert.deepEqual(sent.sort(), ['a', 'b'], 'each message turns Sent once');
+    assert.equal(t.panels.composer.state(entry).pending.size, 0, 'no bubble is left waiting');
+    assert.equal(channel.tracking, false);
+  } finally {
+    channel.dispose();
+    t.cleanup();
+  }
+});
+
+test('a part that says the panel is not ready makes every message held, and they go out in order once it is', async () => {
+  const { t, panel, input, entry, queue } = await open();
+  try {
+    input.world.state = 'done';
+    await t.panels.composer.refresh(entry, { maxAgeMs: 0 });
+    let ready = false;
+    queue.notReady = () => !ready;
+    sendMsg(panel, 'early one', 'e1');
+    sendMsg(panel, 'early two', 'e2');
+    await waitFor(() => ids(panel).length === 2, 'both held');
+    assert.deepEqual(input.world.sends, []);
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends, [], 'not ready: the poll writes nothing');
+    ready = true;
+    await queue.pump(entry);
+    assert.deepEqual(input.world.sends.map((s) => s[0]), ['early one'], 'exactly once, in order, one per turn');
+  } finally {
+    t.cleanup();
+  }
+});

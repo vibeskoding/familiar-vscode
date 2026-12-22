@@ -232,7 +232,7 @@ test('there is no size limit: a very long message is sent whole, with no counter
   assert.equal(t.posted('composer.send')[0].text.length, 200000);
 });
 
-test('working: an empty box shows Stop; text shows Stop and Queue with the queue placeholder; Esc stops; Enter queues and the bubble says Queued', () => {
+test('working: an empty box shows Stop; text shows Stop and Queue with the queue placeholder; Esc stops; Queue sends the message to the host, which holds it and draws its item (no bubble from the page)', () => {
   const t = load();
   live(t, { working: true });
   assert.deepEqual([t.el('send').hidden, t.el('stop').hidden, t.el('queue').hidden], [true, false, true]);
@@ -245,7 +245,7 @@ test('working: an empty box shows Stop; text shows Stop and Queue with the queue
   t.type('more');
   t.el('queue').emit('click');
   assert.equal(t.posted('composer.send').length, 1);
-  assert.equal(t.transcriptCalls[0][1], 'queued');
+  assert.deepEqual(t.transcriptCalls, [], 'the host holds it: the item is drawn by the queue, not a bubble by the page');
   t.el('stop').emit('click');
   assert.equal(t.posted('composer.stop').length, 2);
 });
@@ -1217,7 +1217,7 @@ test('Shell state while the agent works says the command runs when the turn ends
   assert.equal(t.el('text').value, '!make test');
 });
 
-test('Send posts a shell command as one message with its bubble like any other; Queue says Queued while working', () => {
+test('Send posts a shell command as one message with its bubble like any other; while working the host holds it and the page draws no bubble', () => {
   const t = load();
   live(t);
   t.type('! echo famspike');
@@ -1228,7 +1228,8 @@ test('Send posts a shell command as one message with its bubble like any other; 
   live(w, { working: true });
   w.type('!ls');
   w.el('queue').emit('click');
-  assert.equal(w.transcriptCalls[0][1], 'queued');
+  assert.equal(w.posted('composer.send').length, 1);
+  assert.deepEqual(w.transcriptCalls, []);
 });
 
 test('the Shell command menu row puts the box in Shell state only when the user chooses it, and nothing sends it', () => {
@@ -1438,102 +1439,6 @@ const queueOne = (t, text = 'later') => {
   return t.posted('composer.send').at(-1).clientId;
 };
 
-test('Ctrl+Enter while working with entries queued posts send now; with typed text the text is queued first', () => {
-  const t = load();
-  live(t, { working: true });
-  queueOne(t);
-  t.clear();
-  assert.equal(t.key('Enter', { ctrlKey: true }).defaultPrevented, true);
-  assert.deepEqual(t.posted('composer.sendNow'), [{ type: 'composer.sendNow' }]);
-  assert.equal(t.posted('composer.send').length, 0, 'an empty box queues nothing');
-  t.clear();
-  t.type('and this');
-  t.key('Enter', { metaKey: true });
-  assert.deepEqual(t.page.posted.map((m) => m.type), ['composer.send', 'composer.sendNow'], 'the draft goes first, the key after it');
-});
-
-test('Ctrl+Enter with nothing queued, idle, or in Shell state does not post send now', () => {
-  const none = load();
-  live(none, { working: true });
-  none.key('Enter', { ctrlKey: true });
-  assert.equal(none.posted('composer.sendNow').length, 0);
-  const idle = load();
-  live(idle);
-  idle.type('hello');
-  idle.key('Enter', { ctrlKey: true });
-  assert.equal(idle.posted('composer.send').length, 1, 'idle: a plain send');
-  assert.equal(idle.posted('composer.sendNow').length, 0);
-  const shell = load();
-  live(shell, { working: true });
-  queueOne(shell);
-  shell.clear();
-  shell.type('!ls');
-  shell.key('Enter', { ctrlKey: true });
-  assert.equal(shell.posted('composer.send').length, 1, 'a shell command is only queued');
-  assert.equal(shell.posted('composer.sendNow').length, 0);
-});
-
-test('Up with the caret at the start takes the queue back; elsewhere, with a popover, selecting, composing or an empty queue it does not', () => {
-  const t = load();
-  live(t, { working: true });
-  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'nothing queued');
-  queueOne(t);
-  t.type('draft', 3);
-  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'caret inside the text: the box moves the caret');
-  t.type('draft', 0);
-  assert.equal(t.key('ArrowUp', { isComposing: true }).defaultPrevented, false);
-  assert.equal(t.key('ArrowUp', { shiftKey: true }).defaultPrevented, false);
-  assert.equal(t.posted('composer.takeBack').length, 0);
-  assert.equal(t.key('ArrowUp').defaultPrevented, true);
-  assert.deepEqual(t.posted('composer.takeBack'), [{ type: 'composer.takeBack' }]);
-  t.type('', 0);
-  t.key('ArrowUp');
-  assert.equal(t.posted('composer.takeBack').length, 2, 'an empty box takes it back too');
-});
-
-test('an entry that turned Sent is no longer taken back', () => {
-  const t = load();
-  live(t, { working: true });
-  const clientId = queueOne(t);
-  t.host({ v: V, type: 'input.delivery', clientId, state: 'sent' });
-  t.type('', 0);
-  assert.equal(t.key('ArrowUp').defaultPrevented, false);
-});
-
-test('taken back: bubbles go, the text goes ahead of the typed text one entry per line, the caret after it; a leading ! gets one space', () => {
-  const t = load();
-  const removed = [];
-  t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
-  live(t, { working: true });
-  const a = queueOne(t, 'first');
-  const b = queueOne(t, 'second');
-  t.type('typed');
-  t.host({ v: V, type: 'composer.takenBack', items: [{ clientId: a, text: 'first' }, { clientId: b, text: 'second' }, { clientId: 5, text: 'x' }] });
-  assert.deepEqual(removed, [a, b]);
-  assert.equal(t.el('text').value, 'first\nsecond\ntyped');
-  assert.equal(t.el('text').selectionStart, 'first\nsecond'.length);
-  t.type('', 0);
-  assert.equal(t.key('ArrowUp').defaultPrevented, false, 'the queue is empty now');
-  const shell = load();
-  shell.window.familiarTranscript.removeDelivery = () => {};
-  live(shell, { working: true });
-  const c = queueOne(shell, '!ls');
-  shell.host({ v: V, type: 'composer.takenBack', items: [{ clientId: c, text: '!ls' }] });
-  assert.equal(shell.el('text').value, ' !ls', 'never enters Shell state by itself');
-});
-
-test('the queue bar events post the same messages; send now from the bar does not queue the typed text', () => {
-  const t = load();
-  live(t, { working: true });
-  queueOne(t);
-  t.clear();
-  t.type('draft');
-  t.windowListeners.filter(([type]) => type === 'familiar:sendNow').forEach(([, fn]) => fn());
-  assert.deepEqual(t.page.posted.map((m) => m.type), ['composer.sendNow']);
-  t.windowListeners.filter(([type]) => type === 'familiar:takeBack').forEach(([, fn]) => fn());
-  assert.equal(t.posted('composer.takeBack').length, 1);
-});
-
 // Latency (owner rule 2026-12-22): the working line and the Stop button show in the frame of the press, before the CLI or the host has said anything.
 function hoping() {
   const t = load();
@@ -1552,7 +1457,8 @@ test('promised work: a message sent to an idle session shows Stop and the workin
   assert.equal(t.el('text').placeholder, 'Type to queue another message…');
   t.type('second');
   t.key('Enter');
-  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending', 'queued']);
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending'], 'the second is the host\'s to hold or to write: the page draws no bubble for it');
+  assert.equal(t.posted('composer.send').length, 2);
   assert.deepEqual(hopes, [true], 'one promise, not one per message');
 });
 
@@ -1600,6 +1506,38 @@ test('promised work: it ends when the message fails, is refused, or is seen with
   assert.equal(seen.t.timers.length, before + 1, 'Sent starts the bound');
   seen.t.timers[seen.t.timers.length - 1]();
   assert.deepEqual([seen.stop(), seen.hopes], [false, [true, false]]);
+});
+
+// ---------- the held queue: no bubble for a held message, and its item is the host's ----------
+
+test('a message sent behind held ones is held too: no bubble from the page even when the session looks idle', () => {
+  const t = load();
+  live(t);
+  t.host({ v: V, type: 'queue.items', items: [{ id: 'q1', text: 'held', files: [] }] });
+  t.type('behind');
+  t.key('Enter');
+  assert.equal(t.posted('composer.send').length, 1);
+  assert.deepEqual(t.transcriptCalls, []);
+  t.host({ v: V, type: 'queue.items', items: [] });
+  t.type('free');
+  t.key('Enter');
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending'], 'the queue is empty again: a normal send');
+});
+
+test('a bubble the page drew for a message the host held after all is taken away, and a message the host sends later comes back with its text', () => {
+  const t = load();
+  const removed = [];
+  t.window.familiarTranscript.removeDelivery = (id) => removed.push(id);
+  live(t);
+  t.type('raced');
+  t.key('Enter');
+  const { clientId } = t.posted('composer.send')[0];
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending']);
+  t.host({ v: V, type: 'queue.items', items: [{ id: clientId, text: 'raced', files: [] }] });
+  assert.deepEqual(removed, [clientId], 'the held message is an item, not a bubble');
+  t.host({ v: V, type: 'queue.items', items: [] });
+  t.host({ v: V, type: 'input.pending', items: [{ clientId, state: 'sending', text: 'raced' }] });
+  assert.deepEqual(t.transcriptCalls.map((c) => [c[0] === clientId, c[1], c[2]]).at(-1), [true, 'sending', 'raced']);
 });
 
 test('the cache lifetime popover (clock): the lifetime now, the two choices with their cost, the scope; a choice posts only "5m" or "1h"; Enter works; Esc closes', () => {

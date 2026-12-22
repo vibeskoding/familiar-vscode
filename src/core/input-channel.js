@@ -117,7 +117,6 @@ class InputChannel {
     this.watching = new Map();
     this.known = new Map();
     this.inflight = new Map();
-    this.flushAfter = new Set();
     this.answering = new Set();
     this.delivery = new DeliveryTracker((clientId, state) => this.report(clientId, state), { now });
   }
@@ -388,10 +387,7 @@ class InputChannel {
     }
     const left = (this.inflight.get(sessionId) || 1) - 1;
     if (left > 0) this.inflight.set(sessionId, left);
-    else {
-      this.inflight.delete(sessionId);
-      this.flushAfter.delete(sessionId);
-    }
+    else this.inflight.delete(sessionId);
     this.settle(clientId, result, resend);
     return result;
   }
@@ -459,11 +455,6 @@ class InputChannel {
       // Written once, never repeated; the terminal is kept until the CLI has taken it (or CONFIRM_MS passes), then disposed by the caller.
       await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS, sessionId);
       entry.expectWorking = true;
-      // A "send now" that came in while this message was still on its way goes out right behind it, through the same attach.
-      if (this.flushAfter.delete(sessionId)) {
-        put(frames.KEYS.sendNow);
-        await this.sleep(FLUSH_MS);
-      }
       return { status: 'queued' };
     }
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -559,82 +550,6 @@ class InputChannel {
   /** True while any message waits to show in the transcript (the panel keeps its poll timer only then). */
   get tracking() {
     return this.delivery.pending().length > 0;
-  }
-
-  // ---------- the queue: send now and take back ----------
-
-  /**
-   * Send what is queued now: the documented chord Ctrl+X Ctrl+S (never Ctrl+Enter, which arrives as plain Enter in some terminals and would queue
-   * instead). Written only for a session that works, that does not wait for an answer, and with a message of this panel Queued: otherwise
-   * `nothing` (the turn ended, so the queue already went out) or `refused`. Resolves `{ status }`: `sent`, `nothing`, `refused`, `noLive`, `failed`.
-   */
-  async sendNow(sessionId) {
-    if (!this.delivery.queuedOf(sessionId).length) {
-      // A message of this session is still on its way (the page posts it and then "send now"): the chord goes out right behind it, in its own
-      // attach. Nothing waits for it here, so a stuck send cannot hold this key back (the flag ends with the last send in flight).
-      if (!this.inflight.get(sessionId)) return { status: 'nothing' };
-      this.flushAfter.add(sessionId);
-      return { status: 'pending' };
-    }
-    return this.using(sessionId, () => this.bounded(async (job) => {
-      const got = await this.ensure(sessionId);
-      if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
-      const row = await this.row(sessionId, { maxAgeMs: 0 });
-      if (isWaiting(row) || isWaiting(got.row)) return refused('waiting');
-      if (!row || row.state !== 'working') return { status: 'nothing' };
-      if (job.cancelled) throw CANCELLED;
-      this.write(got.entry, frames.KEYS.sendNow);
-      await this.sleep(FLUSH_MS);
-      return { status: 'sent' };
-    }, SEND_MAX_MS));
-  }
-
-  /**
-   * The Queued messages the CLI gives back on Up: every message and command, but a `!` shell command only when nothing else is queued
-   * (interactive-mode, "Take back what you queued"). O(queued).
-   */
-  takeable(sessionId) {
-    const queued = this.delivery.queuedOf(sessionId);
-    const others = queued.filter((q) => !q.text.trimStart().startsWith('!'));
-    return others.length ? others : queued;
-  }
-
-  /**
-   * Take the Queued messages back: Up from the first line, then the box of the hidden terminal is cleared (the CLI puts the entries there, one
-   * per line, and the next paste would be glued to them). The text goes back to the panel's box, never to the session. Resolves `{ status, items }`:
-   * `taken` with `items: [{ clientId, text }]` oldest first, `nothing`, `refused` (the session waits: Up there would move a prompt's choice), `noLive`, `failed`.
-   * UNVERIFIED: how the CLI lays out a multi-line entry and where its cursor stands; check in a real terminal (E2E).
-   */
-  async takeBack(sessionId) {
-    await this.reconcile(sessionId);
-    if (!this.takeable(sessionId).length) return { status: 'nothing' };
-    return this.using(sessionId, () => this.bounded(async (job) => {
-      const got = await this.ensure(sessionId);
-      if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
-      const row = await this.row(sessionId, { maxAgeMs: 0 });
-      if (isWaiting(row) || isWaiting(got.row)) return refused('waiting');
-      const items = this.takeable(sessionId);
-      // Up with nothing queued would walk the command history: only while the turn still runs, and only with an entry to take.
-      if (!row || row.state !== 'working' || !items.length) return { status: 'nothing' };
-      if (job.cancelled) throw CANCELLED;
-      this.write(got.entry, frames.KEYS.takeBack);
-      await this.sleep(CLEAR_SETTLE_MS);
-      this.clearBox(got.entry, items.reduce((n, i) => n + i.text.split('\n').length, 0));
-      // An entry the CLI had already started on shows in the transcript by now: it is Sent, not taken.
-      await this.reconcile(sessionId);
-      const taken = items.filter((i) => this.delivery.get(i.clientId));
-      for (const item of taken) this.delivery.take(item.clientId);
-      return { status: 'taken', items: taken.map(({ clientId, text }) => ({ clientId, text })) };
-    }, SEND_MAX_MS));
-  }
-
-  /** Empty the terminal's prompt that holds `lines` lines: Ctrl+U on the last line, then Backspace to join and Ctrl+U for each line above. */
-  clearBox(entry, lines) {
-    this.write(entry, frames.KEYS.clearLine);
-    for (let line = 1; line < lines; line += 1) {
-      this.write(entry, frames.KEYS.eraseBack);
-      this.write(entry, frames.KEYS.clearLine);
-    }
   }
 
   // ---------- answering a prompt (D-9a) ----------

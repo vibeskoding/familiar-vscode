@@ -26,6 +26,7 @@ const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
+const { PanelQueue } = require('./panel-queue');
 const { isTrusted } = require('./cli');
 
 /** A footer state that has not been posted when the CLI reads take this long is posted without them. */
@@ -106,6 +107,7 @@ class PanelComposer {
     this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
+    this.queue = new PanelQueue({ composer: this, memento, clock });
     this.images = images;
     this.life = life;
     this.input = input;
@@ -137,8 +139,6 @@ class PanelComposer {
       .on('composer.send', (e, m) => this.send(e, m))
       .on('composer.stop', (e) => this.stop(e))
       .on('composer.retry', (e, m) => this.retry(e, m))
-      .on('composer.sendNow', (e) => this.sendNow(e))
-      .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
       .on('composer.model', (e, m) => this.setModel(e, m.model))
       .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
@@ -156,6 +156,7 @@ class PanelComposer {
       .on('composer.terminal', (e) => this.terminal(e))
       .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
+    this.queue.register(router);
     return this;
   }
 
@@ -182,6 +183,7 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.queue.onReady(entry);
     this.postCapabilities(entry);
     if (this.caps) this.caps.refresh().catch(NOOP);
     this.postContext(entry);
@@ -499,6 +501,11 @@ class PanelComposer {
     }
     const composer = this.state(entry);
     const named = editorContext.mentionsFor(this.editor.current(), entry.state.cwd, msg.context, this.editor.allowed());
+    // A message sent during a turn, or behind one that is held, waits in the queue instead of being written (the order stays).
+    if (this.queue.shouldHold(entry, text)) {
+      this.queue.hold(entry, msg, named);
+      return;
+    }
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending' };
     composer.pending.set(msg.clientId, record);
@@ -523,41 +530,6 @@ class PanelComposer {
     this.report(entry, msg.clientId, result);
     this.track();
     this.refresh(entry).catch(NOOP);
-  }
-
-  /** The queue's two keys share one route: ask the channel at once (it never waits behind a send; a send now that outruns its message goes out behind it) and say only what went wrong. Resolves the channel's result, or undefined. */
-  async queueKey(entry, method, failedNote) {
-    const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active) return undefined;
-    const result = await this.input[method](sessionId);
-    if (result.status === 'refused') {
-      this.note(entry, REFUSED_NOTE[result.reason] || failedNote);
-      if (result.reason === 'waiting') this.offerTerminal(entry);
-    } else if (result.status === 'noLive') this.note(entry, 'cmp.note.noLive');
-    else if (result.status === 'failed') this.note(entry, failedNote);
-    this.track();
-    return result;
-  }
-
-  /** Send what is queued now (Ctrl+X Ctrl+S in the session). The entries turn Sent when the transcript shows them. */
-  async sendNow(entry) {
-    await this.queueKey(entry, 'sendNow', 'cmp.note.sendNow');
-  }
-
-  /** Take the queued messages back: their bubbles go, their text and attachments go back into the page's box. */
-  async takeBack(entry) {
-    const result = await this.queueKey(entry, 'takeBack', 'cmp.note.takeBack');
-    if (!result || result.status !== 'taken') return;
-    const composer = this.state(entry);
-    const items = [];
-    for (const { clientId, text } of result.items) {
-      const record = composer.pending.get(clientId);
-      composer.pending.delete(clientId);
-      for (const file of (record && record.files) || []) composer.attachments.add(file.path, { kind: file.kind, name: file.name, own: file.own });
-      items.push({ clientId, text: (record ? record.text : text).slice(0, protocol.MAX_SEND_CHARS) });
-    }
-    this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
-    this.panels.post(entry, panelProtocol.message('composer.takenBack', { items }));
   }
 
   async retry(entry, msg) {
@@ -1072,6 +1044,7 @@ class PanelComposer {
     this.stopCaps();
     this.editor.dispose();
     this.stopTracking();
+    this.queue.dispose();
     for (const entry of this.panels.entries.values()) this.stopTimer(entry);
   }
 }

@@ -1,0 +1,76 @@
+'use strict';
+// The messages Familiar holds while a session works (no `vscode` import). A message sent during a turn is not written into the CLI: it waits here,
+// in order, each as its own item that can be sent now, edited or removed, and the host sends the first one when the turn has ended. The queue is plain
+// data: it keeps the text, the files the message carries and the editor mentions taken when it was sent (a queued message keeps the selection it had,
+// FC-SND-04); it never touches a file or a terminal. Items are small objects, the list is an array: every step is O(items).
+const MAX_ITEMS = 100000;
+const MAX_TEXT = 2 ** 26;
+const FILE_KINDS = Object.freeze(['file', 'image']);
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** One item cleaned: `{ id, text, files: [{ kind, name, path, own }], named: [string] }` or undefined. Nothing here is trusted: it may come from saved state. */
+function cleanItem(raw) {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id || raw.id.length > 64 || typeof raw.text !== 'string' || raw.text.length > MAX_TEXT) return undefined;
+  const files = (Array.isArray(raw.files) ? raw.files : []).filter((f) => isObject(f) && FILE_KINDS.includes(f.kind) && typeof f.name === 'string' && typeof f.path === 'string' && f.path)
+    .map((f) => ({ kind: f.kind, name: f.name, path: f.path, own: f.own === true }));
+  const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string');
+  return { id: raw.id, text: raw.text, files, named };
+}
+
+class SendQueue {
+  constructor(items = []) {
+    this.items = [];
+    for (const raw of Array.isArray(items) ? items.slice(0, MAX_ITEMS) : []) {
+      const item = cleanItem(raw);
+      if (item && !this.has(item.id)) this.items.push(item);
+    }
+  }
+
+  get length() {
+    return this.items.length;
+  }
+
+  has(id) {
+    return this.items.some((i) => i.id === id);
+  }
+
+  /** The items in order, as copies. */
+  list() {
+    return this.items.map((i) => ({ ...i, files: i.files.map((f) => ({ ...f })), named: [...i.named] }));
+  }
+
+  /** Add at the end (or at `index`); false for an item that does not fit or an id already here. */
+  add(raw, index = this.items.length) {
+    const item = cleanItem(raw);
+    if (!item || this.has(item.id) || this.items.length >= MAX_ITEMS) return false;
+    this.items.splice(Math.min(Math.max(index, 0), this.items.length), 0, item);
+    return true;
+  }
+
+  first() {
+    return this.items[0];
+  }
+
+  /** Take `id` out; resolves `{ item, index }` (so it can go back in place) or undefined. */
+  remove(id) {
+    const index = this.items.findIndex((i) => i.id === id);
+    if (index < 0) return undefined;
+    return { item: this.items.splice(index, 1)[0], index };
+  }
+
+  /** New text for `id`, in place; the files whose picture token left the text stay (the host drops them when it sends). False when the id is unknown. */
+  edit(id, text) {
+    const item = this.items.find((i) => i.id === id);
+    if (!item || typeof text !== 'string' || text.length > MAX_TEXT) return false;
+    item.text = text;
+    return true;
+  }
+
+  /** The plain data to keep in saved state. */
+  toJSON() {
+    return this.list();
+  }
+}
+
+module.exports = { SendQueue, cleanItem, MAX_ITEMS };

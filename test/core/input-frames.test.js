@@ -34,11 +34,9 @@ test('a long paste is written in pieces inside the one bracketed paste: start ma
   assert.equal(frames.pasteParts('   '), undefined);
 });
 
-test('the fixed keys are Esc, Ctrl+U, Enter, Shift+Tab and the queue keys; there is no Ctrl+C, Ctrl+D, Ctrl+Z or Left', () => {
-  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z', '\u0018\u0013', '\u001b[A', '\u007f'].sort());
-  assert.equal(frames.KEYS.sendNow, '\u0018\u0013', 'Ctrl+X then Ctrl+S');
-  assert.equal(frames.KEYS.takeBack, '\u001b[A', 'Up');
-  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D']) assert.equal(frames.isKnownFrame(forbidden), false);
+test('the fixed keys are exactly Esc, Ctrl+U, Enter and Shift+Tab; there is no Ctrl+C, Ctrl+D, Ctrl+Z, Left, Up or Backspace', () => {
+  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z'].sort());
+  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[A', '\u0018\u0013']) assert.equal(frames.isKnownFrame(forbidden), false);
 });
 
 test('isKnownFrame accepts the keys and well-formed paste frames only', () => {

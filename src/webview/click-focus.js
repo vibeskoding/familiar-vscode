@@ -1,7 +1,7 @@
 'use strict';
 // A plain click on empty space puts the focus back in the message box, the caret where it was. "Empty" is what has no trigger: not a control,
 // card, popup, scrollbar or text glyph, with no modifier, drag, selection or open popover. What the click landed on is judged at the press,
-// before a popover closes itself or a handler redraws the target. One document listener per event; O(open popups + characters around the point).
+// before a popover closes itself or a handler redraws the target. One listener per event; O(open popups + characters around the point).
 const INTERACTIVE = 'a, button, input, select, textarea, label, summary, video, audio, iframe, [contenteditable], [tabindex], [data-act], [role="button"], [role="option"], [role="menuitem"], [role="separator"], .crd-card, .dgs-card';
 const POPUPS = '[role="dialog"], [role="menu"], [role="listbox"]';
 const PLAIN_CURSORS = new Set(['auto', 'default', 'text']);
@@ -46,7 +46,8 @@ const isPlain = (event) => event.button === 0 && !(event.ctrlKey || event.metaKe
 
 function mountClickFocus({ composerId, scrollerId, signal }) {
   let press;
-  document.addEventListener('pointerdown', (event) => {
+  // On the window, so it runs before the document listeners that close a popover on this very press: the popover is still open when judged.
+  window.addEventListener('pointerdown', (event) => {
     const eligible = isPlain(event) && !hasSelection() && !popupOpen() && isEmptySpace(event.target, event.clientX, event.clientY, scrollerId);
     press = eligible ? { x: event.clientX, y: event.clientY } : undefined;
   }, { capture: true, signal });

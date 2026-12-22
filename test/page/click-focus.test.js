@@ -58,8 +58,8 @@ async function click(page, { x, y }, { count = 1, modifiers = 0, to } = {}) {
   await page.frames();
 }
 
-/** A blank spot of the transcript: its lower left, under the last reply. */
-const background = (page) => page.evaluate("(() => { const r = document.getElementById('tx-scroller').getBoundingClientRect(); return { x: r.left + 6, y: r.bottom - 20 }; })()");
+/** A blank spot of the transcript: at the left, under the last reply and above the composer, which floats over the list. */
+const background = (page) => page.evaluate("(() => { const r = document.getElementById('tx-scroller').getBoundingClientRect(); return { x: r.left + 6, y: document.getElementById('cmp-box').getBoundingClientRect().top - 24 }; })()");
 const centre = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
 for (const width of [320, 1190]) {

@@ -5,9 +5,9 @@ Byte-exact copy of the shared Familiar conformance corpus (data format: `conform
 | | |
 |---|---|
 | Source | `vibeskoding/familiar-mobile`, folder `conformance/` |
-| Commit | `92aad5fe0ddcccba7ad16b2a5ffd6eaebc7fb185` (`main`, 92aad5f, PR #8) |
-| `corpusSha256` | `56c8bf73439788f18576eb9e2ef2562bb58bf142215a2044385ecc84ed5ad7b1` |
-| Content | 292 cases in 10 suites (`cases/`), one fixture (`fixtures/agents/rows-8.json`), `MANIFEST.json` |
+| Commit | `60cfab7fa33378d55b3c541d034ada20ad072c3d` (`main`, 60cfab7, merge of PR #10) |
+| `corpusSha256` | `577362acde8e9d61f85c419318209a81e80f8a0b5507964da37d501acfb65cd5` |
+| Content | 381 cases in 11 suites (`cases/`), one fixture (`fixtures/agents/rows-8.json`), `MANIFEST.json` |
 | Licence | MIT, copyright Vibeskoding (same owner and licence as this repository) |
 
 Only the data and the manifest are copied here. The node runner and the reference implementation stay in the source

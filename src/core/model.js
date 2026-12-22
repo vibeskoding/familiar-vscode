@@ -408,7 +408,8 @@ function withHiddenJobs(all, kept) {
 /** argv for a new `claude --bg`; `--` keeps a prompt that starts with `-` from being read as a flag. */
 function newSessionArgs(prompt, name) {
   const args = ['--bg'];
-  if (cleanName(name)) args.push('--name', flagSafeName(name));
+  const clean = cleanName(name);
+  if (clean) args.push(nameFlag(clean));
   args.push('--', prompt);
   return args;
 }
@@ -417,14 +418,18 @@ function newSessionArgs(prompt, name) {
 function moveToBackgroundArgs(s, prompt) {
   const args = ['--resume', requireSessionId(s.sessionId), '--bg'];
   // A row's `name` of another type than a string is absent (corpus "Wrong types"), not the text "5".
-  if (typeof s.name === 'string' && cleanName(s.name)) args.push('--name', flagSafeName(s.name));
+  const clean = typeof s.name === 'string' ? cleanName(s.name) : '';
+  if (clean) args.push(nameFlag(clean));
   if (prompt) args.push('--', prompt);
   return args;
 }
 
 /** argv that renames a background session in place: it wakes under the same id and runs `/rename`. */
 function renameArgs(sessionId, name) {
-  return ['--resume', requireSessionId(sessionId), '--bg', '--', `/rename ${cleanName(name)}`];
+  const id = requireSessionId(sessionId);
+  const clean = cleanName(name);
+  if (!clean) throw new Error('A session name cannot be empty');
+  return ['--resume', id, '--bg', '--', `/rename ${clean}`];
 }
 
 /** Short id from `claude --bg` output (`claude attach <id>`), else undefined. */
@@ -433,16 +438,14 @@ function attachIdFrom(text) {
   return m ? m[1] : undefined;
 }
 
-/** A session or group name on one line: control characters and bidi overrides removed, trimmed, at most 200 characters. */
+/** A session or group name on one line: whitespace collapsed, control, bidi and invisible characters removed, trimmed. Never cut: the CLI keeps the first 200 characters itself. */
 function cleanName(name) {
-  return text.cleanDisplay(name);
+  return text.cleanDisplay(name, Infinity);
 }
 
-/** A name that is safe as the value of `--name`: a clean line that does not start with `-` (it would read as a flag); throws otherwise. */
-function flagSafeName(name) {
-  const clean = cleanName(name);
-  if (clean.startsWith('-')) throw new Error('A session name cannot start with "-"');
-  return clean;
+/** `--name=<clean name>` as ONE argv element: the CLI splits at the first `=`, so a name that starts with `-` or holds `=` cannot read as another flag. */
+function nameFlag(clean) {
+  return `--name=${clean}`;
 }
 
 /** `sessionId` when it is a valid session UUID; throws otherwise (it ends up in argv). */
@@ -687,6 +690,6 @@ function countSessions(node) {
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
-  renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
+  renameArgs, attachIdFrom, cleanName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

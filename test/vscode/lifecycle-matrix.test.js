@@ -199,7 +199,7 @@ test('LC-A01 closing the tab of an idle chat continues it in Background under th
     await w.idle();
     const [start, ...more] = w.starts();
     assert.deepEqual(more, [], 'one claude --resume --bg');
-    assert.deepEqual(start.args, ['--resume', SID_A, '--bg', '--name', 'Chat'], 'no continue prompt for an idle chat');
+    assert.deepEqual(start.args, ['--resume', SID_A, '--bg', '--name=Chat'], 'no continue prompt for an idle chat');
     assert.equal(start.cwd, FOLDER);
     assert.deepEqual(w.messages('error'), []);
   } finally {
@@ -273,7 +273,7 @@ test('LC-A05 a chat closed with sub-agents still running is resumed by the same 
     w.closeTab('Chat');
     await w.idle();
     assert.equal(w.starts().length, 1);
-    assert.deepEqual(w.starts()[0].args, ['--resume', SID_A, '--bg', '--name', 'Chat']);
+    assert.deepEqual(w.starts()[0].args, ['--resume', SID_A, '--bg', '--name=Chat']);
   } finally {
     w.cleanup();
   }
@@ -600,7 +600,7 @@ test('LC-C01 familiar.otherFolderOpen = currentWindow: a saved session of anothe
     await w.command('familiar.open', { session: savedRow(other) });
     await waitFor(() => w.state.terminals.length === 1, 'the terminal');
     assert.equal(w.starts().length, 1);
-    assert.deepEqual(w.starts()[0].args, ['--resume', SID_A, '--bg', '--name', 'Saved title']);
+    assert.deepEqual(w.starts()[0].args, ['--resume', SID_A, '--bg', '--name=Saved title']);
     assert.equal(w.starts()[0].cwd, other, 'in the session\'s own folder');
     assert.deepEqual(w.state.terminals[0].options.shellArgs, ['attach', 'cafe0123']);
     assert.deepEqual(w.state.opened, [], 'the chat panel is not asked');
@@ -804,7 +804,7 @@ test('LC-E01 after a reload only a chat that is now nowhere moves to Background;
   try {
     await recovered();
     await w.idle();
-    assert.deepEqual(w.starts().map((c) => c.args), [['--resume', SID_A, '--bg', '--name', 'Closed before the reload']]);
+    assert.deepEqual(w.starts().map((c) => c.args), [['--resume', SID_A, '--bg', '--name=Closed before the reload']]);
   } finally {
     COMPRESSED.delete(12000);
     w.cleanup();

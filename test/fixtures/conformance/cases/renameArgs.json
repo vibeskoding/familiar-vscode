@@ -129,6 +129,120 @@
       "expect": {
         "error": "invalid-session-id"
       }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "description": "the prompt is not cut",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-kept",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "a=b=c"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename a=b=c"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "a‮b\u0000c"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--",
+          "/rename abc"
+        ]
+      }
+    },
+    {
+      "id": "empty-name-is-refused",
+      "description": "\"/rename \" with nothing after it is not a rename",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        ""
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "blank-name-is-refused",
+      "description": "spaces only",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "   "
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "whitespace-controls-name-is-refused",
+      "description": "tab and newline only",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "\t\n "
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "hidden-characters-only-name-is-refused",
+      "description": "only bidi and zero-width characters: empty once cleaned",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        "‮​\u0000"
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "null-name-is-refused",
+      "input": [
+        "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+        null
+      ],
+      "expect": {
+        "error": "empty-name"
+      }
+    },
+    {
+      "id": "bad-id-wins-over-empty-name",
+      "description": "the session id is checked first",
+      "input": [
+        "u",
+        ""
+      ],
+      "expect": {
+        "error": "invalid-session-id"
+      }
     }
   ]
 }

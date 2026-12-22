@@ -88,8 +88,8 @@ test('moveToBackgroundArgs: a row name that is not a string is absent, not the t
   for (const name of [5, true, {}, [], null]) {
     assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SESSION, name }), ['--resume', SESSION, '--bg'], JSON.stringify(name));
   }
-  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SESSION, name: 'Fix it' }), ['--resume', SESSION, '--bg', '--name', 'Fix it']);
-  assert.throws(() => m.moveToBackgroundArgs({ sessionId: SESSION, name: '-x' }), /cannot start with/);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SESSION, name: 'Fix it' }), ['--resume', SESSION, '--bg', '--name=Fix it']);
+  assert.deepEqual(m.moveToBackgroundArgs({ sessionId: SESSION, name: '-x' }), ['--resume', SESSION, '--bg', '--name=-x']);
 });
 
 test('cwdForProjectDir: only JSON true folds case', () => {

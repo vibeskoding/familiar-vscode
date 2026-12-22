@@ -8,7 +8,6 @@
   "cases": [
     {
       "id": "name-and-flag-like-prompt",
-      "description": "the name is trimmed; a prompt that looks like a flag goes after `--`",
       "input": [
         "-x",
         " n "
@@ -16,8 +15,7 @@
       "expect": {
         "ok": [
           "--bg",
-          "--name",
-          "n",
+          "--name=n",
           "--",
           "-x"
         ]
@@ -86,8 +84,7 @@
       "expect": {
         "ok": [
           "--bg",
-          "--name",
-          "a bc",
+          "--name=a bc",
           "--",
           "p"
         ]
@@ -108,26 +105,6 @@
       }
     },
     {
-      "id": "name-dash-rejected",
-      "input": [
-        "p",
-        "--dangerously-skip-permissions"
-      ],
-      "expect": {
-        "error": "name-starts-with-dash"
-      }
-    },
-    {
-      "id": "name-dash-after-trim-rejected",
-      "input": [
-        "p",
-        "  -p"
-      ],
-      "expect": {
-        "error": "name-starts-with-dash"
-      }
-    },
-    {
       "id": "name-with-inner-dash-ok",
       "input": [
         "p",
@@ -136,8 +113,115 @@
       "expect": {
         "ok": [
           "--bg",
-          "--name",
-          "a-b",
+          "--name=a-b",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-dash-is-kept",
+      "description": "verified on the real CLI 2.1.348: --name=-x is one argument and sets the name intact",
+      "input": [
+        "p",
+        "--dangerously-skip-permissions"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=--dangerously-skip-permissions",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-dash-after-trim-is-kept",
+      "input": [
+        "p",
+        "  -p"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=-p",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-one-element",
+      "description": "only the first = splits flag from value, so the rest of the name may hold =",
+      "input": [
+        "p",
+        "a=b=c"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=a=b=c",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-starting-with-equals-is-kept",
+      "input": [
+        "p",
+        "=x"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name==x",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "description": "no cap: the CLI itself keeps the first 200",
+      "input": [
+        "p",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        "p",
+        "\u001b[31m‮evil⁩\u0007"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=[31mevil",
+          "--",
+          "p"
+        ]
+      }
+    },
+    {
+      "id": "name-with-spaces-is-one-element",
+      "input": [
+        "p",
+        "my  long   name"
+      ],
+      "expect": {
+        "ok": [
+          "--bg",
+          "--name=my long name",
           "--",
           "p"
         ]

@@ -15,13 +15,13 @@ const DIRECTIVES = new Set(['$file', '$json']);
 const ERROR_CODES = [
   [/did not return valid JSON/, 'invalid-json'],
   [/did not return an array/, 'not-array'],
-  [/cannot start with "-"/, 'name-starts-with-dash'],
   [/Not a valid session id/, 'invalid-session-id'],
+  [/name cannot be empty/, 'empty-name'],
 ];
 
 // What the pinned corpus holds, recounted from its files by the tests. Update all three together with the README of the
 // corpus folder when a new corpus is adopted.
-const PINNED = { corpusSha256: '56c8bf73439788f18576eb9e2ef2562bb58bf142215a2044385ecc84ed5ad7b1', suites: 10, cases: 292 };
+const PINNED = { corpusSha256: '577362acde8e9d61f85c419318209a81e80f8a0b5507964da37d501acfb65cd5', suites: 11, cases: 381 };
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 

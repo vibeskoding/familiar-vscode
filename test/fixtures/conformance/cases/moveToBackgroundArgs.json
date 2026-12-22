@@ -19,8 +19,7 @@
           "--resume",
           "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
           "--bg",
-          "--name",
-          "n"
+          "--name=n"
         ]
       }
     },
@@ -73,8 +72,7 @@
           "--resume",
           "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
           "--bg",
-          "--name",
-          "n",
+          "--name=n",
           "--",
           "go"
         ]
@@ -124,18 +122,6 @@
           "0B3F1C52-8D4E-4A67-9C21-5E7A1D9F3B48",
           "--bg"
         ]
-      }
-    },
-    {
-      "id": "name-dash-rejected",
-      "input": [
-        {
-          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
-          "name": "-x"
-        }
-      ],
-      "expect": {
-        "error": "name-starts-with-dash"
       }
     },
     {
@@ -240,6 +226,78 @@
       ],
       "expect": {
         "error": "invalid-session-id"
+      }
+    },
+    {
+      "id": "name-dash-is-kept",
+      "description": "no refusal: --name=-x is one argument",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "-x"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=-x"
+        ]
+      }
+    },
+    {
+      "id": "name-with-equals-is-one-element",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "a=b=c"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=a=b=c"
+        ]
+      }
+    },
+    {
+      "id": "name-300-characters-is-passed-in-full",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        ]
+      }
+    },
+    {
+      "id": "name-control-and-bidi-are-still-cleaned",
+      "input": [
+        {
+          "sessionId": "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "name": "a‮b\u0000c"
+        },
+        "go"
+      ],
+      "expect": {
+        "ok": [
+          "--resume",
+          "0b3f1c52-8d4e-4a67-9c21-5e7a1d9f3b48",
+          "--bg",
+          "--name=abc",
+          "--",
+          "go"
+        ]
       }
     }
   ]

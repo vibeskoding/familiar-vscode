@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const notify = require('./notify');
 const { host, ids, model, sources, target: folderTarget, tasks, text } = require('../core');
 const { cfg, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, RECENT_LIST_MS, status } = require('./editor');
-const { cliMessage, cliName, isTrusted, requireTrust } = require('./cli');
+const { cliMessage, isTrusted, requireTrust } = require('./cli');
 
 const EXIT_TIMEOUT_MS = 15000;
 const REOPEN_GRACE_MS = 1500;
@@ -32,10 +32,10 @@ function panelRefused(unresolvable, s) {
   return Boolean(s && s.sessionId) && ((unresolvable || {})[s.sessionId] || 0) > (s.lastActivity || 0);
 }
 
-/** argv that continues session `s` as a background session under its id; the name is cleaned, the prompt follows `--`. */
+/** argv that continues session `s` as a background session under its id; the name is cleaned (never cut), the prompt follows `--`. */
 function backgroundArgs(s, name, prompt) {
   if (!ids.isSessionId(s.sessionId)) throw new Error('the session has no valid id');
-  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: cliName(name) }, prompt);
+  return model.moveToBackgroundArgs({ sessionId: s.sessionId, name: model.cleanName(name) }, prompt);
 }
 
 /**

@@ -30,7 +30,7 @@ const { CliProbe, copyDiagnostics } = require('./diagnostics');
 const { Searching } = require('./searching');
 const { handleRequest } = require('./requests');
 const { cfg, claudePath, chatTabs, cwdFor, focusTab, folders, hasClaudeExtension, isChatTab, status, RECENT_LIST_MS } = require('./editor');
-const { CliHealth, cliName, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
+const { CliHealth, cliMessage, failureText, globalCwd, isMissing, isTrusted, jobCwd, requireTrust } = require('./cli');
 
 const MS_PER_SECOND = 1000;
 const MIB = 1024 * 1024;
@@ -586,10 +586,12 @@ function activate(context) {
 
   /** Resolves once agent view lists session `sessionId` under `name`, after RENAME_TIMEOUT_MS, or on dispose. */
   const waitForName = async (sessionId, name) => {
+    // The CLI keeps the first 200 characters of a name and the listing cuts at 200 too, so a longer name is compared by its first 200.
+    const stored = text.cleanDisplay(name);
     const end = Date.now() + RENAME_TIMEOUT_MS;
     while (!life.disposed && Date.now() < end) {
       const now = await handoff.recentSessions().catch(() => []);
-      if (now.some((x) => x.sessionId === sessionId && x.name === name)) return;
+      if (now.some((x) => x.sessionId === sessionId && x.name === stored)) return;
       await life.sleep(WAIT_POLL_MS);
     }
   };
@@ -679,7 +681,7 @@ function activate(context) {
       tick();
       return;
     }
-    const name = cliName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
+    const name = model.cleanName(await vscode.window.showInputBox({ title: 'Rename session', value: model.labelOf(s) }));
     if (!name || name === model.labelOf(s)) return;
     if (model.stateOf(s) === 'working') {
       notify.warn(`"${model.labelOf(s)}" is working; rename it once it is idle.`);

@@ -2,7 +2,8 @@
    Only the custom properties of src/core/panel-tokens.js and src/core/card-tokens.js are used: no literal colour, no literal measure. */
 
 .crd {
-  flex: none;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
   margin-inline: auto;
@@ -69,18 +70,38 @@
 .crd-list {
   position: relative;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--familiar-crd-gap);
+  min-height: 0;
   max-height: var(--familiar-crd-region-max-height);
   overflow-y: auto;
+}
+
+.crd-list:has(.crd-card) {
+  min-height: var(--familiar-crd-min-height);
+}
+
+/* A card taller than the room it has scrolls in the list; its choices and buttons stay at the bottom of the view while the card is in it, so Allow, Deny and the rest are never out of reach. */
+.crd-card > .crd-options,
+.crd-card > .crd-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--familiar-crd-bg);
 }
 
 .crd-card {
   box-sizing: border-box;
   padding: var(--familiar-crd-pad);
-  border: var(--familiar-crd-border-width) solid var(--familiar-crd-border);
+  border: var(--familiar-crd-border-width) solid var(--familiar-crd-bar-border);
   border-radius: var(--familiar-crd-radius);
   background: var(--familiar-crd-bg);
+}
+
+/* A request the user can answer (permission, question, plan; pending or being sent) carries the accent; the read-only original and the terminal-waiting card do not (N-54). */
+.crd-card:not(.crd-readonly, .crd-terminal-card) {
+  border-color: var(--familiar-crd-accent);
 }
 
 .crd-card:focus-visible,

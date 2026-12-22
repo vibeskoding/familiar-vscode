@@ -98,7 +98,12 @@ function diagramLayout(read) {
   if (Number.isFinite(min) && min >= 0) flowchart.minNodeWidth = min;
   if (px('dg-node-gap')) flowchart.nodeSpacing = px('dg-node-gap');
   if (px('dg-rank-gap')) flowchart.rankSpacing = px('dg-rank-gap');
+  // The box has its own padding (30 above, 21 below): the drawing adds none of its own (a sequence diagram keeps a little above and below, or its last arrowhead is cut).
+  const margin = parseFloat(read('dg-diagram-pad'));
+  if (Number.isFinite(margin) && margin >= 0) flowchart.diagramPadding = margin;
   const sequence = { mirrorActors: false, width: 1 };
+  if (Number.isFinite(margin) && margin >= 0) Object.assign(sequence, { diagramMarginX: margin, diagramMarginY: px('dg-sequence-pad-y') ?? margin });
+  if (px('dg-message-gap')) sequence.messageMargin = px('dg-message-gap');
   if (px('dg-actor-height')) sequence.height = px('dg-actor-height');
   if (px('dg-actor-pad')) sequence.wrapPadding = px('dg-actor-pad');
   return { flowchart, sequence };

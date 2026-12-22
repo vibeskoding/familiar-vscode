@@ -49,6 +49,8 @@ const NONCE_BYTES = 18;
 const MEDIA_DIR = ['media', 'panel'];
 /** The page's bundled scripts and the diagram library (built by esbuild.js; not in the repository). */
 const WEBVIEW_DIR = ['dist', 'webview'];
+/** The composer's read of the live state (at each transcript growth) is newer than the views' snapshot for this long: a little over the default poll of 5 s. */
+const WORKING_FRESH_MS = 6000;
 
 /** Stub of the input channel (E4): sending `/add-dir <path>` to the live session. `available` is false until E4 replaces the stub. */
 const unavailableInput = Object.freeze({ available: false, addDir: async () => ({ status: 'unavailable' }) });
@@ -118,6 +120,7 @@ class ChatPanels {
       onGrow: (entry) => {
         entry.poller.trigger().catch(NOOP);
         this.digest.onGrow(entry);
+        this.composer.onGrow(entry);
       },
     });
     this.bookmarkPanes = new BookmarkPanes({
@@ -176,7 +179,7 @@ class ChatPanels {
         onCounts: (entry) => this.composer.refresh(entry),
       }).register(this.router),
       agentsCount: (entry) => this.agentsPanes.count(entry),
-      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e) },
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, fire: (e) => this.events.fire(e), syncWorking: (entry) => this.transcripts.syncWorking(entry) },
       input, cli, folders, ringAt: () => vscode.workspace.getConfiguration('familiar').get('contextRing.threshold'), extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
@@ -549,7 +552,8 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
-    entry.working = rows.some(model.isWorkingJob);
+    // The composer reads the live state at every transcript growth; its answer is newer than this snapshot of the views' poll.
+    if (!(entry.workingAt && Date.now() - entry.workingAt < WORKING_FRESH_MS)) entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);
     this.transcripts.syncWorking(entry);
   }

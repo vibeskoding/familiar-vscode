@@ -11,6 +11,7 @@ const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
 const probes = require('../core/input-probe');
 const { attachLaunch } = require('../core/attach-plan');
+const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
 const { isTrusted, requireTrust } = require('./cli');
@@ -24,13 +25,17 @@ const FOOTER_MAX_AGE_MS = 1500;
 /** A confirm poll reads the transcript every 100 ms; the folder behind it changes only after `/cd`, so a listing this old is enough. */
 const PROBE_MAX_AGE_MS = 5000;
 
-/** A VS Code terminal as the channel's `{ write, show, hide, dispose, isClosed }`. */
-function wrap(terminal, closed) {
+/** A VS Code terminal as the channel's `{ write, show, hide, dispose, isClosed }`; `signal` (core/attach-ready.js) gives it `ready`, the CLI's own sign that it started. */
+function wrap(terminal, closed, signal) {
   return {
     write: (bytes) => terminal.sendText(bytes, false),
     show: () => terminal.show(false),
     hide: () => terminal.hide(),
-    dispose: () => terminal.dispose(),
+    ready: signal ? signal.ready : undefined,
+    dispose: () => {
+      if (signal) signal.dispose();
+      terminal.dispose();
+    },
     isClosed: () => closed.has(terminal) || terminal.exitStatus !== undefined,
   };
 }
@@ -87,10 +92,13 @@ class PanelInput {
   async open({ jobId, cwd }) {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
     const launch = attachLaunch(await host.spawnPlan(this.claudePath(), ['attach', jobId]), { platform: this.platform });
+    const folder = cwd && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined;
+    // The watch starts right before the terminal, so the attach's own file is the first new one; it never fails the open.
+    const signal = await watchAttachReady(this.configDir).catch(() => undefined);
     const terminal = vscode.window.createTerminal({
-      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && await host.isDirectoryWithin(cwd, FOLDER_CHECK_MS) ? cwd : undefined, hideFromUser: true, isTransient: true,
+      name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: folder, hideFromUser: true, isTransient: true,
     });
-    return wrap(terminal, this.closed);
+    return wrap(terminal, this.closed, signal);
   }
 
   /** `{ jobId, cwd, state, waitingFor }` of the session's live background job from a fresh listing, or undefined. */
@@ -176,6 +184,11 @@ class PanelInput {
 
   poll() {
     return this.channel.poll();
+  }
+
+  /** The session's transcript grew: a send that waits to see its message reads the transcript now. */
+  wake(sessionId) {
+    this.channel.wake(sessionId);
   }
 
   get tracking() {

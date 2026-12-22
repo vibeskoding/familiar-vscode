@@ -89,7 +89,7 @@ test('footer facts come from the transcript tail: mode, model, effort, context a
   }
 });
 
-test('a working session hides the clock and the menu disables Compact with its reason', async () => {
+test('a working session keeps the clock and the menu disables Compact with its reason', async () => {
   const input = makeInput();
   input.state.records = [reply()];
   input.state.row.row.state = 'working';
@@ -97,7 +97,7 @@ test('a working session hides the clock and the menu disables Compact with its r
   const { t, panel } = await open({ input });
   try {
     const facts = panel.got('composer.session')[0];
-    assert.deepEqual([facts.working, facts.clock.visible], [true, false]);
+    assert.deepEqual([facts.working, facts.clock.visible], [true, true]);
     await waitFor(() => panel.got('composer.commands').length > 0, 'the command list');
     const compact = panel.got('composer.menu').at(-1).sections.flatMap((s) => s.rows).find((r) => r.id === 'compact');
     assert.deepEqual([compact.state, compact.hint], ['disabled', 'Wait for the turn to end']);
@@ -1178,6 +1178,55 @@ test('thumbnail: an image chip gets its picture once for the page to shrink; a f
     assert.equal(panel.got('composer.thumb').length, 1);
     await t.panels.composer.onReady(entry);
     await waitFor(() => panel.got('composer.thumb').length === 2, 'the picture again');
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- live state at transcript growth (latency) ----------
+
+test('growth: the live state is read at once, the footer and the transcript line follow it, and a snapshot of the views poll does not undo it', async () => {
+  const input = makeInput();
+  const { t, panel, entry } = await open({ input });
+  try {
+    assert.equal(panel.got('composer.session').at(-1).working, false);
+    input.state.row.state = 'working';
+    input.state.row.row.state = 'working';
+    t.panels.composer.onGrow(entry);
+    await waitFor(() => panel.got('composer.session').at(-1).working === true, 'the footer says working');
+    assert.equal(entry.working, true);
+    t.panels.updateLive(entry, []);
+    assert.equal(entry.working, true, 'a views snapshot that is older than the composer read is ignored');
+    input.state.row.state = 'done';
+    input.state.row.row.state = 'done';
+    t.panels.composer.onGrow(entry);
+    await waitFor(() => panel.got('composer.session').at(-1).working === false, 'the footer says idle');
+    assert.equal(entry.working, false);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('growth: reads never overlap and a burst of growth costs a bounded number of listings', async () => {
+  const input = makeInput();
+  const { t, entry } = await open({ input });
+  try {
+    let inFlight = 0;
+    let overlapped = false;
+    let reads = 0;
+    const original = input.agentRow;
+    input.agentRow = async (...args) => {
+      reads += 1;
+      inFlight += 1;
+      overlapped = overlapped || inFlight > 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      inFlight -= 1;
+      return original(...args);
+    };
+    for (let i = 0; i < 50; i += 1) t.panels.composer.onGrow(entry);
+    await waitFor(() => !t.panels.composer.state(entry).live, 'the reads end');
+    assert.equal(overlapped, false);
+    assert.ok(reads <= 3, `50 growth events made ${reads} listings`);
   } finally {
     t.cleanup();
   }

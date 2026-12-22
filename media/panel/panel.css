@@ -32,6 +32,10 @@ textarea {
 .panel {
   position: relative;
   height: 100%;
+  /* The page's own font on the panel root too: whatever the host sets on `body` (a rule or an inline style) stops here, and every control, menu,
+     popover, card and notice below inherits the stack. */
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-font-size);
 }
 
 /* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and
@@ -71,7 +75,64 @@ textarea {
   inset-block-end: 0;
   inset-inline: 0;
   z-index: var(--familiar-dock-layer);
+  display: flex;
+  flex-direction: column;
+  /* At most the share of the panel, and at most what leaves the transcript its strip under the header; never less than the floor: the box, plus the heading line
+     of the task list and the first choices of a card while they are there. */
+  --dock-floor-cards: 0px;
+  --dock-floor-todo: 0px;
+  --dock-floor-bar: 0px;
+  max-height: min(calc(100% - var(--familiar-hdr-h, var(--familiar-header-height))), max(min(var(--familiar-dock-max-share), calc(100% - var(--familiar-hdr-h, var(--familiar-header-height)) - var(--familiar-dock-tx-min))), calc(var(--familiar-dock-floor) + var(--dock-floor-cards) + var(--dock-floor-bar) + var(--dock-floor-todo))));
   background: var(--familiar-bg);
+}
+
+.dock:has(.crd-card) {
+  --dock-floor-cards: calc(var(--familiar-crd-min-height) + var(--familiar-crd-gap));
+}
+
+.dock:has(.crd-bar:not([hidden])) {
+  --dock-floor-bar: calc(var(--familiar-crd-bar-height) + var(--familiar-crd-gap));
+}
+
+.dock:has(.tx-todo:not([hidden])) {
+  --dock-floor-todo: calc(var(--familiar-tx-todo-head) + var(--familiar-divider-width));
+}
+
+/* On a panel about as high as the header, the box and one card's choices (35 + 125 + 138 = 298) the task list and the Needs you bar give way too: the choices
+   stay in view anyway (they are sticky), so the bar that leads to a card out of view has nothing to add. Keep in step with the floor. */
+@media (max-height: 330px) {
+  .dock:has(.tx-todo:not([hidden])) {
+    --dock-floor-todo: 0px;
+  }
+
+  .dock:has(.crd-bar:not([hidden])) {
+    --dock-floor-bar: 0px;
+  }
+
+  .dock .crd-bar {
+    display: none;
+  }
+
+  .dock > .tx-todo {
+    min-height: 0;
+  }
+}
+
+/* What lies above the box gives way first: the cards and the task list shrink (and scroll inside themselves) before the box does. The box's shrink factor
+   is so small against theirs that it loses less than a layout unit while they can still shrink, and takes the whole rest once they are at their least
+   (a factor below 1 would not do: with only the box left to shrink, a total under 1 takes just that fraction of the deficit). */
+.dock > .tx-todo,
+.dock > .crd {
+  flex: 0 10000 auto;
+}
+
+.dock > .crd {
+  /* Its content-based minimum would be the whole card; what it keeps is the same sum the floor counts: the card's choices and the Needs you bar. */
+  min-height: calc(var(--dock-floor-cards) + var(--dock-floor-bar));
+}
+
+.dock > .composer-region {
+  flex: 0 1 auto;
 }
 
 .dock::before {

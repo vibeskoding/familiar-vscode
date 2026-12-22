@@ -172,8 +172,9 @@ class Transcripts {
     tx.seq = body.seq;
     this.post(entry, panelProtocol.message('transcript.append', body));
     this.syncWorking(entry);
-    await this.syncTodos(entry, tx);
+    // Before the task list is read: what waits on the growth (a send's confirmation, the live state) must not wait for it.
     this.onGrow(entry);
+    await this.syncTodos(entry, tx);
   }
 
   /** `{ since, phase }` only while the live state (`claude agents --json`) says the session is working; the transcript gives the start and phase, never the decision. */

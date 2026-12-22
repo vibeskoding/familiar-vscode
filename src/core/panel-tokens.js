@@ -139,6 +139,13 @@ const SIZES = Object.freeze({
   // Floating bars (owner decision A, 2026-12-22; ours, no reference measure): the transcript is as tall as the panel, the header and the dock (task list, cards,
   // composer) float over it. The fade is the strip under the header and above the dock where the text dissolves, so it never meets a button or the box.
   'bar-fade': '16px',
+  // The dock never takes more than this share of the panel (N-40: two cards, a task list, a waiting strip and a five-line box took 81 %); what is above the
+  // box (cards, task list) scrolls inside itself. The strip of the transcript between the header and the dock keeps at least dock-tx-min, except that the
+  // box always has its room: dock-floor is the box of one line with its footer, a waiting strip and the status row (measured 125), and a pending card adds
+  // crd-min-height (its choices) and a task list its heading line (below about 330 px of height the task list gives way too), so Allow and Deny are never out of reach (the transcript strip gives way to them, nothing else does).
+  'dock-max-share': '60%',
+  'dock-tx-min': '120px',
+  'dock-floor': '125px',
   'hdr-layer': '4',
   'dock-layer': '3',
   'tx-table-after-gap': '12px',
@@ -287,6 +294,8 @@ const COLOURS = Object.freeze({
   // The activity role (running mark, working dots, running disc and halo): Familiar's amber in dark and light (FIXED); a high-contrast theme's own
   // contrast colour, else the progress bar colour, for every other kind.
   activity: 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
+  // The accent border of a pending permission, question or plan card (N-54): the activity role's value, kept in step by panel-brand.test.js.
+  'crd-accent': 'var(--vscode-contrastActiveBorder, var(--vscode-progressBar-background))',
   green: 'var(--vscode-charts-green)',
   warning: 'var(--vscode-editorWarning-foreground)',
   error: 'var(--vscode-errorForeground)',
@@ -378,6 +387,8 @@ const FIXED = Object.freeze({
     'cmp-bypass-arrow': '#B64951',
     'cmp-clock-ink': '#989899',
     'cmp-placeholder': '#989899',
+    'cmp-stop-fill': '#F75C66', // LC-261: the stop button's solid fill, the bypass border hue
+    'cmp-stop-ink': '#121314', // LC-261: its square glyph, the panel colour
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',
@@ -403,6 +414,7 @@ const FIXED = Object.freeze({
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
+    'crd-accent': '#FF9A1F',
     // Agents popup (contract LC-336, sampled from the owner's captures 2026-12-22); each keeps its theme variable in agents-tokens COLOURS.
     'agt-surface': '#1D1E1F',
     'agt-border': '#373839',
@@ -437,6 +449,7 @@ const FIXED = Object.freeze({
     // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
+    'crd-accent': '#BA6C00',
   }),
 });
 

@@ -13,7 +13,7 @@
   const el = { region: byId('crd'), notice: byId('crd-notice'), list: byId('crd-list'), bar: byId('crd-bar'), barText: byId('crd-bar-text'), review: byId('crd-review'), live: byId('crd-live') };
   const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
-  const KINDS = ['permission', 'question', 'plan'];
+  const KINDS = ['permission', 'question', 'plan', 'notice'];
   const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent', 'checking', 'unconfirmed', 'stale', 'gone'];
   const OPEN_STATES = ['pending', 'sending', 'notSent', 'checking', 'unconfirmed'];
   /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */

@@ -54,7 +54,7 @@ case $mode in ''|*[!A-Za-z]*) mode= ;; esac
 head=${head%%'"tool_input"'*}
 agent=$(field agent_id)
 case $agent in *[!A-Za-z0-9_-]*) agent= ;; esac
-[ "${#agent}" -le 64 ] || agent=
+[ "${#agent}" -le 128 ] || agent=
 
 printf '{"v":1,"t":%s,"id":"-","pid":%s,"ev":"%s","what":"state","session":"%s","tool":"%s","mode":"%s","agent":"%s"}\n' \
   "$t0" "$$" "$kind" "$session" "$tool" "$mode" "$agent" >> "$sp/events.jsonl" 2> /dev/null

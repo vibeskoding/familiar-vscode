@@ -102,6 +102,7 @@ module.exports = {
   'panel-trust': require('./panel-trust'),
   'path-scan': require('./path-scan'),
   pending: require('./pending'),
+  'call-tracker': require('./call-tracker'),
   'open-calls': require('./open-calls'),
   'pending-call': require('./pending-call'),
   'plugin-env': require('./plugin-env'),

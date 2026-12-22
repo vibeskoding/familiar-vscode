@@ -74,7 +74,7 @@ class PanelInput {
       onStep,
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
-    this.openCalls = new OpenCalls({ records, locate: (sessionId) => this.locate(sessionId) });
+    this.openCalls = new OpenCalls({ locate: (sessionId) => this.locate(sessionId) });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,

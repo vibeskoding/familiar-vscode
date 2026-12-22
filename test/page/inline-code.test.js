@@ -138,7 +138,7 @@ const MEASURE_OVERFLOW = `(() => {
   const scroller = document.querySelector('.tx-scroller');
   const md = [...document.querySelectorAll('.md')].find((e) => e.querySelector('li'));
   const limit = md.getBoundingClientRect().right + 1;
-  const outside = [...md.querySelectorAll('li, p, blockquote, td, th, code, a, ul, ol, table')].filter((e) => e.getBoundingClientRect().right > limit).map((e) => e.tagName + ':' + e.textContent.slice(0, 30) + ' right ' + e.getBoundingClientRect().right + ' limit ' + limit + ' rects ' + [...e.getClientRects()].map((r) => Math.round(r.right)));
+  const outside = [...md.querySelectorAll('li, p, blockquote, td, th, code, a, ul, ol, table, .table-scroll')].filter((e) => !e.parentElement.closest('.table-scroll') && e.getBoundingClientRect().right > limit).map((e) => e.tagName + ':' + e.textContent.slice(0, 30) + ' right ' + e.getBoundingClientRect().right + ' limit ' + limit + ' rects ' + [...e.getClientRects()].map((r) => Math.round(r.right)));
   return { scroll: scroller.scrollWidth, client: scroller.clientWidth, doc: document.documentElement.scrollWidth, view: window.innerWidth, outside, mdWidth: md.getBoundingClientRect().width };
 })()`;
 

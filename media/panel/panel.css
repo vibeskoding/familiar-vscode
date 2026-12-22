@@ -6,7 +6,8 @@ body {
   height: 100%;
 }
 
-body {
+/* `html body` outranks the host's default `body` rule (it sets the editor's UI font), whichever sheet comes last. */
+html body {
   margin: 0;
   padding: 0;
   overflow: hidden;

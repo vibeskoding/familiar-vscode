@@ -448,3 +448,21 @@ test('LC-TYPE-01 to 03: body, bold, heading, table cell, header and buttons draw
     await page.close();
   }
 });
+
+test('LC-TYPE-01: the host default `body` rule (its UI font and size), even when it comes after our sheet, does not change the page font', { skip }, async () => {
+  const page = await open();
+  try {
+    const got = await page.evaluate(`(() => {
+      const s = document.createElement('style');
+      s.textContent = "body { font-family: Ubuntu, system-ui, sans-serif; font-size: 13px; }";
+      document.head.append(s);
+      const read = (el) => getComputedStyle(el).fontFamily + '|' + getComputedStyle(el).fontSize;
+      return { body: read(document.body), title: read(document.querySelector('#title')) };
+    })()`);
+    for (const [name, value] of Object.entries(got)) {
+      assert.match(value, /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif\|14px$/, name);
+    }
+  } finally {
+    await page.close();
+  }
+});

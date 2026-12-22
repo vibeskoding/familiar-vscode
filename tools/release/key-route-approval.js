@@ -20,7 +20,7 @@ const TERMINAL = 'familiar.cards.terminalSessions';
 /** The CLI versions the key table confirms (waiting-hint.js `shapesObserved`): the file must name exactly this range. */
 const CLI_RANGE = `${OBSERVED_FROM.join('.')} to ${OBSERVED_BELOW.join('.')}`;
 /** The files whose change after the approved commit voids the approval (the key route and its identity checks). */
-const KEY_ROUTE_FILES = Object.freeze(['src/core/answer-keys.js', 'src/core/answer-gateway.js', 'src/core/waiting-hint.js', 'src/core/pending-call.js', 'src/core/input-channel.js', 'src/core/input-frames.js', 'src/core/card-model.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js']);
+const KEY_ROUTE_FILES = Object.freeze(['src/core/answer-keys.js', 'src/core/answer-gateway.js', 'src/core/waiting-hint.js', 'src/core/pending-call.js', 'src/core/input-channel.js', 'src/core/input-frames.js', 'src/core/card-model.js', 'src/vscode/input.js', 'src/vscode/panel-cards.js', 'src/vscode/panel-waiting.js', 'src/core/dialog-signatures.js', 'src/core/dialog-reader.js', 'src/core/screen-snapshot.js', 'src/core/screen-reply.js', 'src/core/attach-screen.js', 'src/core/stream-launch.js', 'src/core/session-size.js']);
 const GIT_TIMEOUT_MS = 15000;
 /** What the file must say, each as a pattern (matched against its plain lines) and the words to show when it is missing. */
 const REQUIRED = Object.freeze([

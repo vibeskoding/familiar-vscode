@@ -10,6 +10,7 @@ const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const { AnswerGateway } = require('../core/answer-gateway');
 const { OpenCalls } = require('../core/open-calls');
+const { dialogReader } = require('../core/dialog-reader');
 const { attachLaunch } = require('../core/attach-plan');
 const { watchAttachReady } = require('../core/attach-ready');
 const panelTrust = require('../core/panel-trust');
@@ -75,12 +76,16 @@ class PanelInput {
     });
     const records = (sessionId) => this.records(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS });
     this.openCalls = new OpenCalls({ records, locate: (sessionId) => this.locate(sessionId) });
+    // The dialog on the screen, read right before a key (condition B5): without it no key is written.
+    const screen = dialogReader({ row: (sessionId) => this.agentRow(sessionId, { maxAgeMs: PROBE_MAX_AGE_MS }), claudePath, cliVersion, platform });
     // The key route of the approval cards (decision D-9a): the only caller of `channel.answer`. Off unless the user setting is on.
     this.gateway = new AnswerGateway({
       channel: this.channel,
       enabled: () => this.keyAnswers(),
       needs: (sessionId) => this.needs(sessionId),
       cliVersion,
+      signature: (sessionId, call) => screen.read(sessionId, call),
+      readable: screen.supported,
       open: this.openCalls,
     });
     this.answers = { gateway: this.gateway, records, enabled: () => this.keyAnswers(), open: this.openCalls, needs: (sessionId) => this.needs(sessionId) };

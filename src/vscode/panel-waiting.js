@@ -90,7 +90,7 @@ class WaitingCards {
       const { calls, complete } = await this.open.list(sessionId, { since });
       const needs = await this.needs(sessionId).catch(() => undefined);
       const found = waitingRequest.pick({ situation, calls, complete, needs });
-      const why = this.enabled() ? found.why : 'off';
+      const why = this.enabled() ? found.why || (this.gateway.readable() ? undefined : 'screen') : 'off';
       const signature = JSON.stringify([why, found.call && found.call.id, found.calls.map((c) => [c.id, c.fingerprint])]);
       const [shown] = this.openOf(rec);
       if (rec.disposed || rec.store.pending().some((c) => c.source !== 'waiting')) return;
@@ -160,7 +160,7 @@ class WaitingCards {
 
   /** Allow is offered only while the open request is positively identified (the job file may lag a moment behind the dialog, so a later read can add it, and an earlier one can take it away). True when the keys changed. */
   identify(item, identified) {
-    if (item.dialog !== 'permission') return false;
+    if (item.dialog !== 'permission' || item.why === 'screen') return false;
     const keys = identified ? KEYS.permission : DENY_ONLY;
     if (keys === item.keys) return false;
     Object.assign(item, { keys, unverified: !identified });
@@ -217,6 +217,11 @@ class WaitingCards {
       this.move(rec, item, 'unconfirmed');
     } else if (result.status === 'refused' && (result.reason === 'busy' || result.reason === 'used')) {
       return;
+    } else if (result.status === 'refused' && result.reason === 'screen') {
+      // The dialog on the screen could not be matched: no key at all for this card, and the terminal is the way to answer.
+      Object.assign(item, { keys: [], why: 'screen', unverified: false });
+      this.move(rec, item, 'checking');
+      this.move(rec, item, 'pending');
     } else if (result.status === 'refused' && result.reason === 'identity') {
       this.identify(item, false);
       this.move(rec, item, 'checking');

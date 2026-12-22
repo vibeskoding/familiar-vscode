@@ -84,6 +84,7 @@ const COPY = Object.freeze({
   'card.why.several': 'No button: more than one call of this session has no result yet, so Familiar cannot tell which one the CLI is asking about', // ours
   'card.why.unreadable': 'No button: the session is waiting, but Familiar cannot read which request is open', // ours
   'card.why.dialog': 'No button: this is a dialog that a card cannot answer (sandbox, trust or another prompt)', // ours
+  'card.why.screen': 'No button: Familiar cannot match this request with the dialog on the session\'s screen, so it sends no key', // ours
   'card.why.off': 'No button: answering from cards is off (setting familiar.cards.keyAnswers)', // ours
   'card.state.stale': 'This request is no longer open', // ours
   'card.state.gone': 'Answered elsewhere', // ours

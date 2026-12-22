@@ -80,14 +80,29 @@ async function toggle(page, item, selector, watched = item) {
 
 const spread = (tops) => Math.max(...tops) - Math.min(...tops);
 
-/** The item index of the first group header that is wholly above the view, in it, or below it. */
-const pick = (page, where) => page.evaluate(`(() => {
+/** The item index of the first group header that is wholly above the view, in it, or below it; -1 when none is drawn there. */
+const find = (page, where) => page.evaluate(`(() => {
   const v = document.getElementById('tx-scroller').getBoundingClientRect();
   const heads = [...document.querySelectorAll('.tx-item.group .group-head')];
   const at = (h) => { const r = h.getBoundingClientRect(); return r.bottom <= v.top ? 'above' : r.top >= v.bottom ? 'below' : r.top >= v.top && r.bottom <= v.bottom ? 'in' : 'edge'; };
   const found = ${JSON.stringify(where)} === 'above' ? heads.filter((h) => at(h) === 'above').pop() : heads.find((h) => at(h) === ${JSON.stringify(where)});
   return found ? Number(found.closest('.tx-item').dataset.i) : -1;
 })()`);
+
+/**
+ * `find`, and when the screen has no such header (a tall reply fills the view, whatever the fixture's heights) scroll on by 150 px and look again, so the
+ * test does not depend on where a long item happens to start.
+ */
+async function pick(page, where) {
+  for (let step = 0; step < 40; step += 1) {
+    const item = await find(page, where);
+    if (item >= 0) return item;
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop += 150; return true; })()");
+    await page.waitFor("[...document.querySelectorAll('#tx-rows > .tx-item')].every((e) => e.dataset.filled)", { what: 'the screen' });
+    await page.frames();
+  }
+  return -1;
+}
 
 for (const where of ['above', 'in', 'below']) {
   test(`a group header ${where} the view keeps its screen position in every frame, opening and closing`, { skip }, async () => {

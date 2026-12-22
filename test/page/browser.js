@@ -164,7 +164,7 @@ function startServer({ title = 'Session', composer = false, cards = false, extra
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(buildHtml({
-        ...extra, cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, historyUri: `${origin}/media/panel/history.js`, motionUri: `${origin}/media/panel/motion.css`, agentsStyleUri: `${origin}/media/panel/agents.css`, csp: { 'img-src': ['data:'] },
+        ...extra, cspSource: origin, nonce, title, scriptUri: `${origin}/media/panel/panel.js`, styleUri: `${origin}/media/panel/panel.css`, historyUri: `${origin}/media/panel/history.js`, motionUri: `${origin}/media/panel/motion.css`, agentsStyleUri: `${origin}/media/panel/agents.css`, csp: require('../../src/core/render-csp').renderCsp(),
         sqStyleUri: `${origin}/media/panel/sq.css`,
         cardUris: cards ? { logic: `${origin}/media/panel/card-logic.js`, script: `${origin}/media/panel/cards.js`, style: `${origin}/media/panel/cards.css` } : {},
         composerUris: composer ? { logic: `${origin}/media/panel/composer-logic.js`, recall: `${origin}/media/panel/composer-recall.js`, script: `${origin}/media/panel/composer.js`, style: `${origin}/media/panel/composer.css` } : {},

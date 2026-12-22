@@ -170,17 +170,17 @@ test('the webview scripts read the version from the page, build no markup from m
   const read = (...parts) => fs.readFileSync(path.resolve(__dirname, '..', '..', ...parts), 'utf8');
   const header = read('media', 'panel', 'panel.js');
   const webviewDir = path.resolve(__dirname, '..', '..', 'src', 'webview');
-  const files = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.js'));
+  const files = fs.readdirSync(webviewDir, { recursive: true }).filter((f) => f.endsWith('.js'));
   const mediaDir = path.resolve(__dirname, '..', '..', 'media', 'panel');
   const mediaScripts = fs.readdirSync(mediaDir).filter((f) => f.endsWith('.js') && f !== 'panel.js').map((f) => read('media', 'panel', f));
   const page = [...files.map((f) => read('src', 'webview', f)), ...mediaScripts].join('\n');
   assert.match(header, /document\.body\.dataset\.protocol/);
   assert.doesNotMatch(header, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
   assert.doesNotMatch(page, /outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|setTimeout\(\s*['"`]/);
-  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output (dom.js), a fixed icon (diagram.js),
+  // innerHTML is set in exactly the places that make fixed or escaped markup: the Markdown output and fixed icons (dom.js),
   // the highlighter's output (colour.js); markdown.js only mentions it in a comment.
   const withInner = files.filter((f) => /innerHTML/.test(read('src', 'webview', f))).sort();
-  assert.deepEqual(withInner, ['colour.js', 'diagram.js', 'dom.js', 'markdown.js']);
+  assert.deepEqual(withInner, ['colour.js', 'dom.js', 'markdown.js']);
   const all = `${header}\n${page}`;
   for (const type of Object.keys(protocol.INBOUND)) assert.ok(all.includes(`'${type}'`), `a script sends ${type}`);
   for (const type of Object.keys(protocol.OUTBOUND)) assert.match(all, new RegExp(`\\b${type}\\b`), `a script handles ${type}`);

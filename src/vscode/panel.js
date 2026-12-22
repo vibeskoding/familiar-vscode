@@ -45,6 +45,7 @@ const { Router } = require('./panel-router');
 const { PanelSessionStates } = require('./panel-session-states');
 const { Transcripts } = require('./panel-transcript');
 const { DiagramViewer } = require('./panel-diagram');
+const { renderCsp } = require('../core/render-csp');
 const { ImageViewer } = require('./panel-image');
 const { PanelMenu } = require('./panel-menu');
 
@@ -495,10 +496,9 @@ class ChatPanels {
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), recall: uri(MEDIA_DIR, 'composer-recall.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
-      // img-src data: and nothing more: the thumbnails are data URLs the page draws itself (a small canvas); no remote image, no blob:, no webview resource.
       sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       reserveApprovals: true,
-      csp: { 'img-src': ['data:'] },
+      csp: renderCsp(),
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
   }

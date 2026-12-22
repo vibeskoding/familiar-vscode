@@ -4,13 +4,18 @@
 // The panel's stylesheet uses only these names; the host writes them into the page, so there is one source for each number.
 // Contract rows are named in the comments (LC-nnn). Values marked "ours" are our design where the contract has no capture.
 
+/** The fixed monospace stack: the face of the reference code (DejaVu Sans Mono), its metric twin, then system and generic families. */
+const MONO_STACK = '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace';
+
 /** Lengths and other plain values. */
 const SIZES = Object.freeze({
   // The two font stacks (LC-TYPE-01 to LC-TYPE-03, spec-font 2026-12-22, provisional): the chat text and every control draw in an Arial-metric sans, code in a plain
   // monospace, and neither follows the host's UI or editor font. System and generic families only (no font file ships); Arial on Windows and macOS,
   // Liberation Sans and Arimo (metric-compatible) on Linux, the generic family last. The host font variables are not part of a stack.
   'font-sans': 'Arial, "Liberation Sans", Arimo, Helvetica, sans-serif',
-  'font-mono': '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace',
+  // Code (OD-21, LC-345 amendment, owner 2026-12-22: "by eye it must be the same"): the editor's own code font first, then the fixed stack. On the owner's machines both are
+  // DejaVu Sans Mono. The host variable is the one documented exception to "no host font in a stack"; where it is absent the fallback list stands in for it.
+  'font-mono': `var(--vscode-editor-font-family, ${MONO_STACK}), ${MONO_STACK}`,
   // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
   'font-size': '14px',
   'chat-font-size': '14px',
@@ -100,7 +105,7 @@ const SIZES = Object.freeze({
   'tx-chip-inset': '3px',
   'tx-time-gap': '9px',
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
-  // The mono family is fixed (font-mono), so the size no longer follows the x-height of the user's editor font (OD-7 calibration retired).
+  // The size is a fixed number (the OD-7 x-height calibration is retired), tuned for DejaVu Sans Mono, which is also the editor font on the owner's machines.
   'tx-code-size': '12.25px',
   // Inline code in running text (LC-TYPE-04 final rows, 2026-12-22): 13 px, 0.93 of the body (two captures give an inline advance of 14 device px).
   'tx-inline-code-size': '13px',

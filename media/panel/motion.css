@@ -50,10 +50,10 @@
 
 .actions-row.always > *,
 .tx-item:hover > .actions-row > *,
-.tx-item:has(> .actions-row :focus-visible) > .actions-row > *,
+.actions-row:focus-within > *,
 .actions-row > [data-state],
 .tx-item:hover > .actions-row:not(.always),
-.tx-item:has(> .actions-row :focus-visible) > .actions-row:not(.always) {
+.actions-row:not(.always):focus-within {
   transition-delay: calc(var(--familiar-mo-dur-linger) * 0);
 }
 

@@ -740,6 +740,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (!target || !el.scroller.contains(target)) return;
     const act = actions[target.dataset.act];
     if (act) act(target);
+    // A click of the mouse must not leave the focus on a reply's action button: the row shows on focus, and would stay shown after the pointer left.
+    if (event.detail > 0 && target.matches('.actions-row button')) target.blur();
   });
 
   // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.

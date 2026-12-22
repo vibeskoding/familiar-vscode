@@ -1040,13 +1040,13 @@ figure.code:focus-within .code-copy,
 
 .actions-row.always,
 .tx-item:hover > .actions-row,
-.tx-item:has(> .actions-row :focus-visible) > .actions-row {
+.actions-row:focus-within {
   pointer-events: auto;
 }
 
 .actions-row.always > *,
 .tx-item:hover > .actions-row > *,
-.tx-item:has(> .actions-row :focus-visible) > .actions-row > *,
+.actions-row:focus-within > *,
 .actions-row > [data-state] {
   opacity: 1;
 }

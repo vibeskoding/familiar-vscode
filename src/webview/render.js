@@ -177,7 +177,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
-      expandable ? h('button', { type: 'button', class: 'icon-button chev', 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
+      expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));

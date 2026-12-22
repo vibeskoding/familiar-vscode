@@ -680,6 +680,7 @@ figure.diagram {
 
 .meta {
   display: inline-flex;
+  color: var(--familiar-muted);
   flex: none;
   align-self: center;
   align-items: baseline;
@@ -701,12 +702,30 @@ figure.diagram {
 
 .badge {
   box-sizing: border-box;
+  width: var(--familiar-tx-badge-width);
   height: var(--familiar-tx-badge-height);
   padding-inline: var(--familiar-tx-badge-pad);
+  text-align: center;
   border-radius: var(--familiar-tx-block-radius-lg);
   background: color-mix(in srgb, var(--familiar-warning) 20%, transparent);
   color: var(--familiar-warning);
   line-height: var(--familiar-tx-badge-height);
+}
+
+/* The badge of a blocked call replaces the meta and the chevron (LC-209): the toggle stays for the keyboard, out of the line and unseen until focused. */
+.chev.ghost {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(var(--familiar-tx-row-pitch) / 2 - var(--familiar-tx-action-pitch) / 2);
+  opacity: 0;
+}
+
+.chev.ghost:focus-visible {
+  opacity: 1;
+}
+
+.collapse {
+  margin-inline-start: var(--familiar-tx-group-text-start);
 }
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */
@@ -719,6 +738,10 @@ figure.diagram {
   border-radius: var(--familiar-tx-block-radius);
   background: var(--familiar-code-bg);
   overflow: hidden;
+}
+
+.row > .block {
+  margin-block-end: var(--familiar-tx-block-gap);
 }
 
 .block.msg,

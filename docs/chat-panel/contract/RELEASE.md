@@ -6,14 +6,16 @@ Reference: Claude Code extension for Visual Studio Code 2.1.353 (command-menu fo
 
 Contract 0.5 is the visual parity pass: capture S21 (reference, full window) read against two captures of our own panel, and the owner directive OD-11 (colour, font, position, size, interaction, animation and icons matched first). Behaviour-only, written without reference source, DOM, style sheet or DevTools output and without our implementation code. Written by the clean-room-parity-analyst role (`panel-spec-diff`) with Read, Write and Edit only: I cannot compute hashes, so **the checksum of every file I edited reads "recompute"**. The orchestrator recomputes them with `sha256sum`, writes them here and into `SHA256SUMS`, runs `sha256sum -c`, and only then hands 0.5 to the build side. The 0.4 checksums of those five files are void. **No colour is sampled and no motion is measured in 0.5.**
 
+2026-12-22: the hashes of the five edited files were recomputed with `sha256sum` on commit 06d337ae5729e8d4c4ac626a937fe828941acb44, written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
+
 | File | Content at 0.5 | Rows | SHA-256 |
 |---|---|---|---|
 | surface-inventory.md | Unchanged from 0.4 (no new inventory row; P2-368 notes "none, no inventory row yet") | 207 | a81f6a752ff5b584f5b822150dceca90297d183ef893a3fd30e2c74972452f84 (unchanged) |
-| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | recompute |
-| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | recompute |
-| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | recompute |
-| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | recompute |
-| icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | recompute |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | b20b229a0901cfdf888b284abf2904a7668ecead1f268945c1777b3466f13bca |
+| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | f107f16157751f5a8f255855180cdb32e9cba9ecbf7892934dff2099a52a3b68 |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 903f510e2326b2d034ccb9ab787e77fbd6af9f22fa869287f91270a13fbd726b |
+| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 57609bbce175d96b150cb8ac4eac7a1e29074ab9b23bd1cf85340d647dc48669 |
+| icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | a74671232719238868911e88c0978c9d4ca071d58c655e717351ce9697af3b98 |
 | copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
 | RELEASE.md | This record (not in its own checksum) | n/a | not applicable |
 

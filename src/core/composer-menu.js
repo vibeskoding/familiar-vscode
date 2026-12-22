@@ -1,0 +1,111 @@
+'use strict';
+// The command menu of the composer (no `vscode` import; FC-MNU-01 to 10, parity rows P2-088 to P2-098, P2-328, P2-330): which rows
+// exist, in which section, and what each does. The host builds the rows (labels, hints, values and state included) and the page only
+// draws them and posts the row id back; the host looks the id up here, so a page cannot ask for an action that is not in the table.
+// A row has one action: `command` (a slash command of the session's own list, sent through the input channel; a command that opens a
+// TUI dialog hands that step to the terminal, DV-3), `local` (the page does it: attach, mention, slash, pickers), `host` (the
+// extension does it: terminal, settings, links) or `event` (a typed event for the epic that owns the feature; the row is disabled with
+// "Coming soon" until that epic says it handles the event).
+const { copy } = require('./panel-copy');
+
+const SECTION_IDS = Object.freeze(['context', 'session', 'model', 'custom', 'settings', 'account', 'support']);
+
+/** `[sectionId, rows]`: a row is `{ id, icon, label, hint?, action }`; `label` and `hint` are copy keys. Row counts: 2, 8, 5, 10, 3, 3, 3 (FC-MNU-02, 0.3). */
+const ROWS = Object.freeze({
+  context: [
+    { id: 'attach', icon: 'attach', label: 'menu.attach', action: { local: 'attach' } },
+    { id: 'mention', icon: 'mention', label: 'menu.mention', action: { local: 'mention' } },
+  ],
+  session: [
+    { id: 'rewind', icon: 'discard', label: 'menu.rewind', hint: 'menu.rewind.hint', action: { command: 'rewind' } },
+    { id: 'bookmarks', icon: 'bookmark', label: 'menu.bookmarks', hint: 'menu.bookmarks.hint', action: { event: 'bookmarks' } },
+    { id: 'export', icon: 'export', label: 'menu.export', hint: 'menu.export.hint', action: { event: 'export' } },
+    { id: 'clear', icon: 'trash', label: 'menu.clear', hint: 'menu.clear.hint', action: { event: 'clear' } },
+    { id: 'compact', icon: 'fold', label: 'menu.compact', hint: 'menu.compact.hint', action: { command: 'compact' } },
+    { id: 'agents', icon: 'hubot', label: 'menu.agents', hint: 'menu.agents.hint', action: { event: 'agents' } },
+    { id: 'runs', icon: 'play-circle', label: 'menu.runs', hint: 'menu.runs.hint', action: { event: 'runs' } },
+    { id: 'btw', icon: 'comment', label: 'menu.btw', hint: 'menu.btw.hint', action: { event: 'sideQuestion' } },
+  ],
+  model: [
+    { id: 'model', icon: 'robot', label: 'menu.model', action: { local: 'model' } },
+    { id: 'effort', icon: 'dashboard', label: 'menu.effort', action: { local: 'effort' } },
+    { id: 'workflows', icon: 'play', label: 'menu.workflows', hint: 'menu.workflows.hint', action: { event: 'workflows' } },
+    { id: 'fast', icon: 'rocket', label: 'menu.fast', action: { command: 'fast' } },
+    { id: 'fallback', icon: 'shield', label: 'menu.fallback', action: { event: 'fallback' } },
+  ],
+  custom: [
+    { id: 'mcp', icon: 'plug', label: 'menu.mcp', hint: 'menu.mcp.hint', action: { command: 'mcp' } },
+    { id: 'plugins', icon: 'extensions', label: 'menu.plugins', action: { command: 'plugin' } },
+    { id: 'slash', icon: 'terminal-cmd', label: 'menu.slash', action: { local: 'slash' } },
+    { id: 'hooks', icon: 'symbol-event', label: 'menu.hooks', action: { command: 'hooks' } },
+    { id: 'instr', icon: 'book', label: 'menu.instr', hint: 'menu.instr.hint', action: { command: 'memory' } },
+    { id: 'memory', icon: 'database', label: 'menu.memory', hint: 'menu.memory.hint', action: { command: 'memory' } },
+    { id: 'styles', icon: 'list-unordered', label: 'menu.styles', hint: 'menu.styles.hint', action: { command: 'output-style' } },
+    { id: 'perms', icon: 'shield', label: 'menu.perms', action: { command: 'permissions' } },
+    { id: 'sandbox', icon: 'shield', label: 'menu.sandbox', hint: 'menu.sandbox.hint', action: { command: 'sandbox' } },
+    { id: 'terminal', icon: 'terminal', label: 'menu.terminal', action: { host: 'terminal' } },
+  ],
+  settings: [
+    { id: 'extSettings', icon: 'gear', label: 'menu.extSettings', action: { host: 'settings' } },
+    { id: 'focus', icon: 'list-unordered', label: 'menu.focus', hint: 'menu.focus.hint', action: { event: 'focus' } },
+    { id: 'oldLook', icon: 'discard', label: 'menu.oldLook', hint: 'menu.oldLook.hint', action: { event: 'oldLook' } },
+  ],
+  account: [
+    { id: 'usage', icon: 'graph', label: 'menu.usage', action: { command: 'usage' } },
+    { id: 'signin', icon: 'info', label: 'menu.signin.note', action: { note: true } },
+  ],
+  support: [
+    { id: 'status', icon: 'info', label: 'menu.status', hint: 'menu.status.hint', action: { command: 'status' } },
+    { id: 'help', icon: 'question', label: 'menu.help', action: { host: 'help' } },
+    { id: 'report', icon: 'issues', label: 'menu.report', action: { host: 'report' } },
+  ],
+});
+
+/** The row definition of `id` and its section, or undefined. O(rows). */
+function find(id) {
+  for (const section of SECTION_IDS) {
+    const row = ROWS[section].find((r) => r.id === id);
+    if (row) return { ...row, section };
+  }
+  return undefined;
+}
+
+/**
+ * The menu as the page draws it: `[{ id, label, rows: [{ id, icon, label, hint, value, state, local }] }]`. `ctx`: `registry` (a Set of the
+ * session's command names, or undefined while unknown), `handled` (a Set of event names whose epic exists), `facts` (`{ agents, runs,
+ * model, effort, live, working, readOnly, drift }`). A command row is disabled when the session's list does not hold the command; Compact
+ * follows the reasons of FC-CMP-14 and shows the reason as its hint; an event row nobody handles is disabled with "Coming soon". O(rows).
+ */
+function build({ registry, handled = new Set(), facts = {} }) {
+  const sections = SECTION_IDS.map((section) => ({
+    id: section,
+    label: copy(`menu.sec.${section}`),
+    rows: ROWS[section].map((r) => rowOf(r, { registry, handled, facts })),
+  }));
+  const support = sections.find((s) => s.id === 'support');
+  if (facts.drift) support.rows.unshift({ id: 'drift', icon: 'info', label: copy('menu.drift'), hint: '', value: '', state: 'enabled', local: 'drift' });
+  return sections;
+}
+
+function rowOf(def, { registry, handled, facts }) {
+  const row = { id: def.id, icon: def.icon, label: copy(def.label), hint: def.hint ? copy(def.hint) : '', value: '', state: 'enabled', local: '' };
+  if (def.action.note) return { ...row, state: 'note' };
+  if (def.action.local) row.local = def.action.local;
+  if (def.id === 'model') row.value = facts.model || '';
+  if (def.id === 'effort') row.label = copy('menu.effort', { level: facts.effort || '-' });
+  if (def.id === 'agents' && facts.agents > 0) row.value = String(facts.agents);
+  if (def.action.event && !handled.has(def.action.event)) return { ...row, state: 'disabled', hint: copy('menu.hint.soon') };
+  if (def.id === 'runs' && !facts.runs) return { ...row, state: 'disabled', hint: copy('menu.runs.none') };
+  if (def.action.command) return commandRow(row, def, { registry, facts });
+  return row;
+}
+
+/** A command row: off when the session's list lacks the command; Compact also off while working or for an ended or read-only session. */
+function commandRow(row, def, { registry, facts }) {
+  if (registry && !registry.has(def.action.command)) return { ...row, state: 'disabled' };
+  if (def.id !== 'compact') return row;
+  if (!facts.live || facts.readOnly) return { ...row, state: 'disabled', hint: copy('cmp.ctx.off') };
+  return facts.working ? { ...row, state: 'disabled', hint: copy('cmp.ctx.busy') } : row;
+}
+
+module.exports = { SECTION_IDS, ROWS, find, build };

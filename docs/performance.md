@@ -164,7 +164,7 @@ nice -n 10 node tools/bench/run.js --dir .cache/bench/tree --json-out .cache/ben
 
 ## The chat panel transcript (epic E3, 2026-12-22)
 
-The transcript of the Familiar chat panel holds the budgets of the render spike (SPK-P5) in a test, `test/webview/budgets.test.js`: headless Chrome 159 on Linux (16 threads, `nice -n 10`, load about 5), the real index and windows, a seeded synthetic transcript of 10,000 records (26.6 MB, 5,000 entries after tool calls are grouped).
+The transcript of the Familiar chat panel holds the budgets of the render spike (SPK-P5) in a test, `test/page/budgets.test.js`: headless Chrome 159 on Linux (16 threads, `nice -n 10`, load about 5), the real index and windows, a seeded synthetic transcript of 10,000 records (26.6 MB, 5,000 entries after tool calls are grouped).
 
 | Budget | Limit | Measured (2026-12-22) |
 |---|---|---|

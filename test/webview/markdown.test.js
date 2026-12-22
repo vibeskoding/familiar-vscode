@@ -3,7 +3,7 @@
 // and every attribute of the output must be on a closed list, no remote address may be loaded, and raw HTML must appear as text.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createRenderer, escapeHtml, langOf, TABLE_ROWS } = require('../../src/webview/markdown');
+const { createRenderer, escapeHtml, langOf, tooDeep, TABLE_ROWS, MAX_NESTING } = require('../../src/webview/markdown');
 const { copy } = require('../../src/core/panel-copy');
 
 const render = createRenderer((key, vars) => copy(key, vars));
@@ -93,7 +93,7 @@ test('an image is never loaded: its alt text is shown', () => {
 
 test('links: http, https and mailto become inert anchors with the checked address; anything else is only its text', () => {
   const ok = render('[x](https://a.test/p?q=1&r=2)');
-  assert.match(ok, /<a class="link" href="#" role="link" data-url="https:\/\/a\.test\/p\?q=1&amp;r=2">x<\/a>/);
+  assert.match(ok, /<a class="link" href="#" role="link" title="https:\/\/a\.test\/p\?q=1&amp;r=2" data-url="https:\/\/a\.test\/p\?q=1&amp;r=2">x<\/a>/);
   assert.match(render('[m](mailto:a@b.test)'), /data-url="mailto:a@b\.test"/);
   for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'https://u:p@a.test/']) {
     const html = render(`[label](${bad})`);
@@ -125,17 +125,17 @@ test('inline code is escaped and keeps its class', () => {
   assert.match(render('use `a < b && c`'), /<code class="inline">a &lt; b &amp;&amp; c<\/code>/);
 });
 
-test('TRN-A2: a table of 50 body rows draws all of them and no Show all; 51 draw 50 and offer Show all 51 rows (TABLE_ROWS boundary)', () => {
+test('TRN-A2 and TL F-10: a table of 50 body rows draws all of them and no Show all; 51 draw 50 and keep the rest as text (no DOM) behind Show all 51 rows', () => {
   const table = (n) => `| h1 | h2 |\n|---|--:|\n${Array.from({ length: n }, (_, i) => `| r${i} | ${i} |`).join('\n')}\n`;
   const at50 = render(table(TABLE_ROWS));
   assert.equal((at50.match(/<tr/g) || []).length, TABLE_ROWS + 1, 'header plus 50 rows');
-  assert.doesNotMatch(at50, /table-more|class="extra"/);
+  assert.doesNotMatch(at50, /table-more|class="extra"|data-more/);
   const at51 = render(table(TABLE_ROWS + 1));
-  assert.equal((at51.match(/<tr class="extra" hidden>/g) || []).length, 1);
-  assert.match(at51, /data-act="table-more" data-rows="51" aria-expanded="false">Show all 51 rows</);
-  const at120 = render(table(120));
-  assert.equal((at120.match(/<tr class="extra" hidden>/g) || []).length, 70);
-  assert.match(at120, /Show all 120 rows/);
+  assert.equal((at51.match(/<tr/g) || []).length, TABLE_ROWS + 1, 'still 50 body rows in the markup');
+  assert.match(at51, /data-act="table-more" data-rows="51" data-more="&lt;tr class=&quot;extra&quot;&gt;[^"]*r50[^"]*" aria-expanded="false">Show all 51 rows</);
+  const big = render(table(10000));
+  assert.equal((big.match(/<tr/g) || []).length, TABLE_ROWS + 1, 'a table of 10,000 rows adds no more elements than one of 51');
+  assert.match(big, /Show all 10000 rows/);
 });
 
 test('a table carries its whole Markdown source for Copy as Markdown, escaped in the attribute, and keeps its alignment', () => {
@@ -161,4 +161,32 @@ test('empty and odd input never throws; Unicode passes through; escapeHtml cover
   assert.doesNotThrow(() => render('\u0000\u0001 ```'));
   assert.match(render('héllo 世界 \u{1F600}'), /héllo 世界 \u{1F600}/u);
   assert.equal(escapeHtml(`&<>"'`), '&amp;&lt;&gt;&quot;&#39;');
+});
+
+test('appsec F-1: a reply that would overflow the parser (thousands of nested quote marks) is shown as plain escaped text, never thrown', () => {
+  for (const source of ['> '.repeat(5000), '- '.repeat(5000), '> - '.repeat(3000), `${' '.repeat(300)}x`, '1. '.repeat(4000)]) {
+    let html;
+    assert.doesNotThrow(() => { html = render(source); }, source.slice(0, 12));
+    assert.match(html, /^<p class="md-fallback">/);
+    assertClosedList(html);
+  }
+  assert.match(render('> '.repeat(5000)), /&gt; &gt; &gt;/);
+});
+
+test('appsec F-1: an exception inside the parser also falls back to escaped text (any failure of one reply leaves the rest drawn)', () => {
+  const failing = createRenderer((k) => k, { parse: () => { throw new RangeError('Maximum call stack size exceeded'); } });
+  assert.equal(failing('some **text** <b>x</b>'), '<p class="md-fallback">some **text** &lt;b&gt;x&lt;/b&gt;</p>\n');
+});
+
+test('nesting within the limit still parses (32 levels of quotes, a normal nested list)', () => {
+  assert.match(render('> '.repeat(MAX_NESTING) + 'x'), /<blockquote>/);
+  assert.match(render('- a\n  - b\n    - c'), /<ul>/);
+  assert.equal(tooDeep('> '.repeat(MAX_NESTING)), false);
+  assert.equal(tooDeep('> '.repeat(MAX_NESTING + 1)), true);
+});
+
+test('appsec F-5: a link carries its real destination in its title (the normalised address, an internationalised host as punycode)', () => {
+  const html = render('[https://github.com/org/repo](https://github.example-login.test/x) and [apple](https://\u0430pple.com/)');
+  assert.match(html, /title="https:\/\/github\.example-login\.test\/x" data-url="https:\/\/github\.example-login\.test\/x">https:\/\/github\.com\/org\/repo<\/a>/);
+  assert.match(html, /title="https:\/\/xn--pple-43d\.com\/"/);
 });

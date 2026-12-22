@@ -5,7 +5,7 @@
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
-const { summarize, runningHeader } = require('../core/tool-summary');
+const { summarize, runningHeader, MAX_DOM_ROWS } = require('../core/tool-summary');
 const format = require('../core/panel-format');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
@@ -153,6 +153,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       desc,
       r.file ? fileParts(r, item, index) : undefined,
       h('span', { class: 'meta' }, meta(r)),
+      (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
       expandable ? h('button', { type: 'button', class: 'icon-button chev', 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state }, line);
     if (expandable && open) {
@@ -177,11 +178,41 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       icon(open ? 'chevron-down' : 'chevron-right', 'group-chev'));
     const wrap = h('div', { class: 'tx-item group', 'data-state': running ? 'running' : 'done' }, head);
     if (open) {
-      const rows = h('div', { class: 'group-rows', role: 'list' }, item.rows.map((r, i) => row(item, r, i)));
+      // Only the first MAX_DOM_ROWS full rows are drawn; the calls after them still count in the header (they are stubs, or `more`).
+      const drawn = item.rows.filter((r) => !r.stub).slice(0, MAX_DOM_ROWS);
+      const rest = item.rows.length - drawn.length + (item.more || 0);
+      const rows = h('div', { class: 'group-rows', role: 'list' }, drawn.map((r, i) => row(item, r, i)), rest > 0 ? h('div', { class: 'more-calls muted', text: t('tool.moreCalls', { n: rest }) }) : undefined);
       if (!running) rows.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
       wrap.append(rows);
     }
     return wrap;
+  }
+
+  /** One part (stdout or stderr) of a shell command's output: folded like a tool output, dropped when empty. */
+  function shellPart(item, rowIndex, text, labelKey) {
+    const key = `${item.i}:${rowIndex}`;
+    const full = ui.full.has(key);
+    const body = full ? ui.full.get(key) : text;
+    if (!body) return undefined;
+    const lineTotal = body.replace(/\n$/, '').split('\n').length;
+    const long = lineTotal > OUTPUT_LINES;
+    const cut = rowIndex === 0 ? item.stdoutCut : item.stderrCut;
+    return h('div', { class: `shell-part${rowIndex === 1 ? ' err' : ''}` },
+      h('div', { class: 'shell-label muted', text: t(labelKey) }),
+      h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: body.replace(/\n$/, '') }),
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lineTotal - OUTPUT_LINES }) }) : undefined,
+      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-row': String(rowIndex), text: t('tool.full') }) : undefined);
+  }
+
+  /** A command the user ran with `!` (not a model tool call): the command after a `$` in a code box, then its output and errors. */
+  function shell(item) {
+    const command = item.command.replace(/^ /, '');
+    const parts = [shellPart(item, 0, item.stdout, 'shell.stdout'), shellPart(item, 1, item.stderr, 'shell.stderr')].filter(Boolean);
+    const body = h('div', { class: 'block cmd shell-box' },
+      h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text', text: command })));
+    if (item.pending) body.append(h('div', { class: 'shell-label muted', text: t('shell.running') }));
+    return h('div', { class: 'tx-item shell' },
+      h('div', { class: 'shell-head muted' }, icon('terminal'), h('span', { text: t('shell.label') }), stamp(item.ts)), body, parts);
   }
 
   function compact(item) {
@@ -206,6 +237,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     else if (item.k === 'assistant') el = reply(item);
     else if (item.k === 'tools') el = group(item);
     else if (item.k === 'compact') el = compact(item);
+    else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'error') el = note('error', 'error', item.text);
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }));

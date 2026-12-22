@@ -17,7 +17,11 @@ const { Transcript } = require('../core/transcript-fixture');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
-const BUDGET = Object.freeze({ openMs: 1000, appendMs: 16, longTaskMs: 50, heapMb: 150 });
+browser.requireBrowser(test, executable);
+// FAMILIAR_BUDGET_FACTOR (for a shared runner) scales the time limits only; the canary bounds below catch a regression of 10 times that the limits would hide.
+const FACTOR = Number(process.env.FAMILIAR_BUDGET_FACTOR) || 1;
+const BUDGET = Object.freeze({ openMs: 1000 * FACTOR, appendMs: 16 * FACTOR, longTaskMs: 50, heapMb: 150 });
+const CANARY = Object.freeze({ heapMb: 30, domNodes: 600 });
 const APPENDS = 150;
 let chrome;
 let server;
@@ -132,8 +136,9 @@ test('budgets 2, 3 and 4: scrolling the whole list and 150 live appends cost at 
     const { usedSize } = await page.send('Runtime.getHeapUsage');
     results.heapMb = Math.round(usedSize / 1e5) / 10;
     assert.ok(usedSize <= BUDGET.heapMb * 1e6, `heap ${results.heapMb} MB against ${BUDGET.heapMb}`);
+    assert.ok(usedSize <= CANARY.heapMb * 1e6, `canary: heap ${results.heapMb} MB, over ${CANARY.heapMb} MB means something grew with the list`);
     results.domNodes = await page.evaluate('document.getElementsByTagName("*").length');
-    assert.ok(results.domNodes < 3000, `the DOM stays bounded: ${results.domNodes} elements`);
+    assert.ok(results.domNodes < CANARY.domNodes, `the DOM stays bounded: ${results.domNodes} elements, canary ${CANARY.domNodes}`);
     assert.deepEqual(await page.evaluate('window.__errors'), []);
   } finally {
     await page.close();

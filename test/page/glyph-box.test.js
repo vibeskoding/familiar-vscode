@@ -19,6 +19,7 @@ const { MIN_RATIO, MAX_RATIO } = require('../../src/webview/code-size');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
 let chrome;
 let server;
 

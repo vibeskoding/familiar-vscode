@@ -240,14 +240,21 @@
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
 .tx-item.user {
+  --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
   position: relative;
-  padding-top: var(--familiar-tx-turn-gap);
+  padding-top: var(--familiar-tx-user-pad);
 }
 
 /* The 38 is the gap from a reply to a bubble; a bubble after a bubble is closer, and so is the first waiting message after a sent one (the tail is a sibling of the rows). */
 .tx-item.user + .tx-item.user,
 .tx-spacer:has(.tx-rows > .tx-item.user:last-child) ~ .tx-tail > .tx-item.pending:first-child {
-  padding-top: var(--familiar-tx-user-gap);
+  --familiar-tx-user-pad: var(--familiar-tx-user-gap);
+}
+
+/* A reply's action row has its own room, so it counts toward the turn gap (LC-038). */
+.tx-item.user.after-actions,
+.tx-spacer:has(.tx-rows > .tx-item.reply.acted:last-child) ~ .tx-tail > .tx-item.pending:first-child {
+  --familiar-tx-user-pad: calc(var(--familiar-tx-turn-gap) - var(--familiar-tx-action-gap) - var(--familiar-tx-action-pitch));
 }
 
 .tx-item.reply {
@@ -381,7 +388,8 @@
   opacity: 0;
 }
 
-/* The time under a bubble shows on hover and takes no room: the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
+/* The time of a bubble shows on hover in the gap above it, inside the message's own box, so it is never drawn over another block; it takes no
+   room, and the bubble to the next block stays 5 to 10 (LC-036, LC-038). */
 .tx-item.user {
   position: relative;
 }
@@ -391,8 +399,11 @@
   font-size: var(--familiar-tx-small-size);
   position: absolute;
   inset-inline-end: 0;
-  top: 100%;
-  margin-top: var(--familiar-tx-time-gap);
+  /* As tall as the room above the bubble, at most one line: digits have no descenders, so they fit the closest gap too. */
+  top: max(0px, var(--familiar-tx-user-pad) - var(--familiar-tx-time-line));
+  height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
+  line-height: min(var(--familiar-tx-time-line), var(--familiar-tx-user-pad));
+  margin: 0;
   pointer-events: none;
 }
 
@@ -968,18 +979,12 @@ figure.code:focus-within .code-copy,
   font-size: var(--familiar-tx-small-size);
 }
 
-/* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
+/* The row is always in the flow, shown or not: its room is reserved, so it is never drawn over what follows and nothing moves on hover. */
 .tx-item.reply:has(> .actions-row.always) {
   padding-bottom: var(--familiar-tx-action-end-extra);
 }
 
 .actions-row:not(.always) {
-  position: absolute;
-  inset-inline: 0;
-  top: 100%;
-  /* Above the next item: a user bubble that follows is positioned and later in the tree, so without this its padding covered the row and took the
-     pointer (the row could be seen but not reached). Inside the list's own layer, so the header, the pinned prompt and the dock stay above. */
-  z-index: 1;
   pointer-events: none;
 }
 

@@ -116,7 +116,6 @@ const SIZES = Object.freeze({
   'tx-note-gap': '4px',
   // Space before a chip's thumbnail, so the picture sits inside the chip's fill and not on its edge.
   'tx-chip-inset': '3px',
-  'tx-time-gap': '9px',
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
   // The size is a fixed number (the OD-7 x-height calibration is retired), tuned for DejaVu Sans Mono, which is also the editor font on the owner's machines.
   'tx-code-size': '12.25px',
@@ -214,6 +213,8 @@ const SIZES = Object.freeze({
   'tx-action-pitch': '25px',
   // Response action row (LC-048 as corrected in 0.5, FC-TRN-42): the row centre is 26 below the last text line centre, so its top is 26 - 12.5 (half the pitch) - 10.5 (half the body line) = 3 below the text.
   'tx-action-gap': '3px',
+  'tx-time-gap': '9px',
+  'tx-time-line': '16px',
   // LC-240: at the end of the scroll the last reply's glyph centre is 61 above the composer top; the end clear of 45 gives 12.5 + 45 = 57.5, so the row adds 3.5.
   'tx-action-end-extra': '3.5px',
   'tx-rewind-start': '28.5px',

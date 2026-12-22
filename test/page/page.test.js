@@ -1321,7 +1321,7 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   }
 });
 
-test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits 9 below', { skip }, async () => {
+test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its top, shows on hover or focus, posts the rewind, and the time sits in the gap above', { skip }, async () => {
   const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
@@ -1338,7 +1338,7 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bubble.left + 20, y: bubble.top + 5 });
     await page.waitFor("getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the rewind icon on hover' });
     const time = await box(page, '.tx-item.user > .msg-time', 0);
-    assert.equal(Math.round(time.top - bubble.bottom), 9);
+    assert.ok(time.bottom <= bubble.top + 0.5, `the time is in the gap above the bubble (${time.bottom} against ${bubble.top})`);
     await shot(page, 'user-hover');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await page.evaluate("document.querySelectorAll('.rewind')[1].focus(), true");

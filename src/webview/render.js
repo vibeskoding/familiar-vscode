@@ -156,7 +156,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${slash}` }, ...parts) : undefined,
       shown ? h('button', { type: 'button', hidden: true, class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
-    return h('div', { class: 'tx-item user' }, bubble, fullMessageButton(item));
+    return h('div', { class: `tx-item user${item.afterActions ? ' after-actions' : ''}` }, bubble, fullMessageButton(item));
   }
 
   function actions(item) {
@@ -171,7 +171,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   function reply(item) {
     const body = h('div', { class: 'md', role: 'article', 'aria-label': t('trn.reply.aria') });
     markup(body, renderMarkdown(messageText(item, 'md')));
-    return h('div', { class: 'tx-item reply' }, body, fullMessageButton(item), item.last ? actions(item) : undefined);
+    return h('div', { class: `tx-item reply${item.last ? ' acted' : ''}` }, body, fullMessageButton(item), item.last ? actions(item) : undefined);
   }
 
   /** The file part of a row: the name as a button that opens the file, the lines read, and the full path (LC-205). */

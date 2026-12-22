@@ -664,3 +664,19 @@ test('tool bodies: exit code and apart stderr of a command, a search and a fetch
   assert.equal(await s.resultOf(1, 0, 'out'), 'boom');
   assert.equal(await s.resultOf(1, 1, 'err'), 'warn');
 });
+
+test('a message says it follows a reply with an action row, and only then', async () => {
+  const t = new Transcript();
+  t.user('first');
+  t.text('the final reply of its turn');
+  t.user('right after a reply');
+  t.text('a reply with a tool group after it');
+  t.tool('Bash', { command: 'ls' });
+  t.user('after a tool group');
+  t.user('after another message');
+  const { s: session } = await sessionOf(t);
+  const { items } = await session.initPayload();
+  assert.deepEqual(items.filter((i) => i.k === 'user').map((i) => Boolean(i.afterActions)), [false, true, false, false]);
+  const later = await session.appendPayload(2, 1);
+  assert.equal(later.items[0].afterActions, true, 'also when the reply is outside the sent window');
+});

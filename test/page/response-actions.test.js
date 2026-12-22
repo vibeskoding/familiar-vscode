@@ -1,5 +1,5 @@
 'use strict';
-// The action row under a reply (copy, bookmark) and the Rewind icon of a user bubble, in a real browser at 320, 400 and 600 px: the row stays while the
+// The action row under a reply (copy, bookmark; in the flow, so it covers nothing) and the Rewind icon of a user bubble, in a real browser at 320, 400 and 600 px: the row stays while the
 // pointer crosses the gap between the text and the icons (no dead strip, a short linger), a bookmarked reply shows its green bookmark at rest, a click
 // gives feedback (green bookmark with a pop, a check that fades back to the copy glyph once the host confirmed), reduced motion, keyboard, and no DOM growth.
 // Set FAMILIAR_SHOTS_DIR to also write a screenshot per width and state. Skipped, with the reason, when no browser is found.
@@ -89,7 +89,7 @@ for (const width of [320, 400, 600]) {
       await shot(page, `actions-${width}-hover`);
       // Down the left edge in steps, pausing in the strip right under the text (the old dead strip): the row must stay.
       const target = await centre(page, COPY);
-      for (const y of [text.bottom - 2, item.bottom + 1, item.bottom + 2, target.y]) {
+      for (const y of [text.bottom - 2, text.bottom + 1, item.bottom - 2, target.y]) {
         await mouse(page, target.x, y);
         await sleep(LINGER_PAST_MS);
         assert.equal(await shown(page), true, `still shown with the pointer at y=${y}: ${JSON.stringify(await page.evaluate(`(() => { const row = ${ROW}; const hit = document.elementFromPoint(${target.x}, ${y}); return { pe: getComputedStyle(row).pointerEvents, ops: [...row.children].map((c) => getComputedStyle(c).opacity), hit: hit && hit.className + '/' + hit.tagName, hover: ${FIRST}.matches(':hover'), item: ${JSON.stringify(item)}, text: ${JSON.stringify(text)}, row: row.getBoundingClientRect().top }; })()`))}`);
@@ -115,7 +115,7 @@ for (const width of [320, 400, 600]) {
   });
 }
 
-test('the row takes no room and does not move the content when it appears; the DOM does not grow with hover and clicks', { skip }, async () => {
+test('the row has its own room and does not move the content when it appears; the DOM does not grow with hover and clicks', { skip }, async () => {
   const { page, done } = await open();
   try {
     const before = await page.evaluate(`({ nodes: document.querySelectorAll('#tx-rows *').length, rows: document.querySelectorAll('.actions-row').length, top: ${FIRST}.getBoundingClientRect().height, next: document.querySelectorAll('.tx-item')[2].getBoundingClientRect().top })`);

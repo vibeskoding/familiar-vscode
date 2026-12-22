@@ -46,14 +46,14 @@ const HEADLESS_ARG = '--ozone-platform=headless';
 // so the mock keychain and the basic password store are used; no GPU, and no throttling of a window nobody looks at.
 const MACOS_ARGS = ['--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
 // Bounds, so that a hang fails in minutes with its logs instead of ending in the CI job timeout. A normal run takes about
-// 105 s in all (the suite about 80 s, the reload check about 20 s).
+// 7 min in all with the chat panel suites (the suite about 6 min, 2026-12-23).
 // FAMILIAR_E2E_SUITE_WATCHDOG_MS shortens the suite bound, to see the hung-window report without a real hang.
-const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 5 * 60 * 1000;
+const SUITE_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_SUITE_WATCHDOG_MS) || 10 * 60 * 1000;
 const RELOAD_WATCHDOG_MS = 3 * 60 * 1000;
 const DIALOG_WATCHDOG_MS = Number(process.env.FAMILIAR_E2E_DIALOG_WATCHDOG_MS) || 4 * 60 * 1000;
 const DIALOG_POLL_MS = 500;
 const DIALOG_EXIT_MS = 10000;
-const RUN_WATCHDOG_MS = 12 * 60 * 1000;
+const RUN_WATCHDOG_MS = 20 * 60 * 1000;
 const DOWNLOAD_WATCHDOG_MS = 8 * 60 * 1000;
 const ABORT_STEP_MS = 10000;
 

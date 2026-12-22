@@ -11,6 +11,7 @@ const { MainLedger } = require('./agents-ledger');
 const { sideDirOf, FILE_NAME } = require('./agents-side');
 const { notificationsOf } = require('./task-notes');
 const { openRegular, readLines } = require('./util');
+const { bytesBefore } = require('./call-tracker');
 
 // A launch record is written by the process after it started; the two clocks (the supervisor's `startedAt` and the record's
 // `timestamp`) can still differ by a moment, so a launch up to 2 s before `startedAt` still counts (the safe side).
@@ -169,8 +170,9 @@ async function readInto(file, side) {
     await handle.read(buf, 0, buf.length, 0);
     const head = buf.toString('latin1');
     let entry = wholeScans.get(file);
-    if (!entry || size < entry.offset || !head.startsWith(entry.head)) {
-      entry = { scan: new WorkScan({ file, side }), offset: 0, head };
+    // The head alone cannot tell: two files of one session begin with the same record. The bytes before the read position must still be there.
+    if (!entry || size < entry.offset || !head.startsWith(entry.head) || !entry.mark.equals(await bytesBefore(handle, entry.offset))) {
+      entry = { scan: new WorkScan({ file, side }), offset: 0, head, mark: Buffer.alloc(0) };
       wholeScans.set(file, entry);
     }
     if (size > entry.offset) {
@@ -178,6 +180,13 @@ async function readInto(file, side) {
       streamed = true;
       for await (const line of readLines(file, { start: entry.offset, state, maxLineBytes: MAX_LINE_BYTES, handle })) entry.scan.take(line);
       entry.offset = state.offset;
+      // The stream closed its handle.
+      const after = await openRegular(file);
+      try {
+        entry.mark = await bytesBefore(after, entry.offset);
+      } finally {
+        await after.close();
+      }
     }
     return { scan: entry.scan, size };
   } finally {

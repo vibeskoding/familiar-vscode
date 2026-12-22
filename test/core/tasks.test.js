@@ -490,3 +490,11 @@ test('a sub-agent stopped long ago, its record far back, does not keep the sessi
   sideWrite(file, 'agentOld', sideLaunch('bold'));
   assert.equal(await tasks.pendingBackgroundWork(file), 0);
 });
+
+test('a transcript replaced by one that begins the same is read again: its running task is not missed', async () => {
+  const opening = h.user('x'.repeat(400));
+  const file = transcript([opening, chat('first life of this file')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 0);
+  h.writeJsonl(file, [opening, chat('second'), shellLaunch('bq7x3k9ab'), chat('a later line that makes the new file longer than the old one was')]);
+  assert.equal(await tasks.pendingBackgroundWork(file), 1);
+});

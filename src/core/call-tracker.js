@@ -103,4 +103,4 @@ class CallTracker {
   }
 }
 
-module.exports = { CallTracker, MARK_BYTES };
+module.exports = { CallTracker, MARK_BYTES, bytesBefore };

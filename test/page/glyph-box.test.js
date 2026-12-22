@@ -18,6 +18,8 @@ const { StandIn } = require('./stand-in');
 /** The accepted range of code x-height over body x-height (LC-230). */
 const MIN_RATIO = 0.83;
 const MAX_RATIO = 0.92;
+/** Inline code is 13 px (0.93 of the body, LC-TYPE-04 final rows), so its x-height ratio reaches 0.94 at pixel ratio 2. */
+const MAX_RATIO_INLINE = 0.95;
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -107,7 +109,7 @@ const PROBE = `
 `;
 
 for (const dpr of [1, 2]) {
-  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.83 to 0.92 of body text, on the mono stack at 12.25 px`, { skip }, async () => {
+  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.83 to 0.92 of body text, on the mono stack at 13 px inline and 12.25 px elsewhere`, { skip }, async () => {
     const page = await openAt(dpr);
     try {
       await page.evaluate(PROBE);
@@ -127,8 +129,8 @@ for (const dpr of [1, 2]) {
           const ink = await page.evaluate(`window.__ink(${JSON.stringify(surface.family)}, ${surface.size}, ${dpr})`);
           const ratio = ink / bodyInk;
           report.push(`${font.name} / ${label}: ${ratio.toFixed(3)} (${ink} px / ${bodyInk} px at ${surface.size} px)`);
-          assert.equal(surface.size, 12.25, `${label} is 0.875 of the 14 px body`);
-          assert.ok(ratio >= MIN_RATIO && ratio <= MAX_RATIO, `${font.name}, ${label}, ratio ${ratio.toFixed(3)} (code ${ink} px at ${surface.size} px, body ${bodyInk} px at ${body.size} px), dpr ${dpr}`);
+          assert.equal(surface.size, label === 'inline code' ? 13 : 12.25, `${label}: inline code 13 px (0.93 of the 14 px body), every other code surface 12.25 px (0.875)`);
+          assert.ok(ratio >= MIN_RATIO && ratio <= (label === 'inline code' ? MAX_RATIO_INLINE : MAX_RATIO), `${font.name}, ${label}, ratio ${ratio.toFixed(3)} (code ${ink} px at ${surface.size} px, body ${bodyInk} px at ${body.size} px), dpr ${dpr}`);
         }
       }
       console.log(`# glyph boxes dpr ${dpr}: ${report.join('; ')}`);

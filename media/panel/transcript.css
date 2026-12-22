@@ -671,6 +671,7 @@
   background: var(--familiar-inline-code-bg);
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
+  font-size: var(--familiar-tx-inline-code-size);
   vertical-align: baseline;
 }
 

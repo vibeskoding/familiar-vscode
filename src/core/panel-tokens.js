@@ -100,6 +100,8 @@ const SIZES = Object.freeze({
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
   // The mono family is fixed (font-mono), so the size no longer follows the x-height of the user's editor font (OD-7 calibration retired).
   'tx-code-size': '12.25px',
+  // Inline code in running text (LC-TYPE-04 final rows, 2026-12-22): 13 px, 0.93 of the body (two captures give an inline advance of 14 device px).
+  'tx-inline-code-size': '13px',
   'tx-code-line': '16px',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',

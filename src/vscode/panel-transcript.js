@@ -35,7 +35,7 @@ class Transcripts {
    * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list), `onGrow(entry)` (called after new records were sent), `settle(entry, items)` (the waiting bubbles those items replace), `onText(entry, result)` (called with the change before `onGrow`, for the text index). Test seams: `bookmarks`,
    * `open` (`{ file, record, link, copy, status }` replacing the editor calls).
    */
-  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  constructor({ stream = NO_STREAM, post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, onGrow = NOOP, onText = NOOP, settle = () => [], open = {}, undoMs = UNDO_MS, images, preview, home = os.homedir, stats = new StatCache(), loadTimeoutMs = LOAD_TIMEOUT_MS }) {
     this.loadTimeoutMs = loadTimeoutMs;
     this.home = home;
     this.stats = stats;
@@ -46,6 +46,7 @@ class Transcripts {
     this.update = update;
     this.rowsOf = rowsOf;
     this.configDir = configDir;
+    this.preview = preview;
     this.bookmarks = bookmarks;
     this.onInit = onInit;
     this.onGrow = onGrow;
@@ -424,9 +425,15 @@ class Transcripts {
       if (earlier.state !== 'missing') [target, found] = [targets[1], earlier];
     }
     if (entry.disposed) return;
-    if (found.state === 'exists') await this.open.file(found.real || target.abs, line, col);
+    if (found.state === 'exists') await this.openFound(found.real || target.abs, line, col);
     else if (found.state === 'dir') await this.open.dir(found.real || target.abs);
     else this.notice(entry, this.willBeWritten(entry, target.abs, place) ? 'pending' : 'missing', written);
+  }
+
+  /** A file of a type a format draws opens in the preview tab; a path with a line, and every other file, opens in the editor. */
+  async openFound(file, line, col) {
+    if (!line && this.preview && await this.preview.openFile(file)) return;
+    await this.open.file(file, line, col);
   }
 
   /** True when the session's transcript holds a Write or Edit call for `abs`, so the file may be about to exist. */
@@ -567,4 +574,4 @@ async function openRecord(file, line) {
   await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true, selection: new vscode.Range(at, 0, at, 0) });
 }
 
-module.exports = { Transcripts };
+module.exports = { Transcripts, openFile };

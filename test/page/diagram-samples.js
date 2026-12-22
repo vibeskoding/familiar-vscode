@@ -1,5 +1,5 @@
 'use strict';
-// One small source of each Mermaid diagram type the chat panel may meet (the tiny build may not draw all of them: see diagram-types.test.js).
+// One small source of every diagram type the bundled Mermaid library detects (diagram-types.test.js draws each).
 const SAMPLES = Object.freeze({
   flowchart: 'flowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C[Go]\n  B -->|no| D[Wait]\n  subgraph S[Group]\n    C --> E[Done]\n  end',
   sequence: 'sequenceDiagram\n  participant A as Panel\n  participant B as CLI\n  A->>B: paste\n  B-->>A: transcript\n  Note over A,B: done\n  loop retry\n    A->>B: ping\n  end',
@@ -21,5 +21,21 @@ const SAMPLES = Object.freeze({
   requirement: 'requirementDiagram\n  requirement r1 {\n    id: 1\n    text: do it\n    risk: high\n    verifymethod: test\n  }\n  element e1 {\n    type: sim\n  }\n  e1 - satisfies -> r1',
   c4: 'C4Context\n  title Ctx\n  Person(u, "User")\n  System(s, "System")\n  Rel(u, s, "uses")',
   architecture: 'architecture-beta\n  group api(cloud)[API]\n  service db(database)[DB] in api',
+  radar: "radar-beta\n  title Skills\n  axis a[\"Design\"], b[\"Code\"], c[\"Test\"]\n  curve x[\"Ann\"]{4, 3, 5}\n  curve y[\"Bo\"]{2, 5, 3}\n  max 5",
+  treemap: "treemap-beta\n\"Section A\"\n    \"Leaf A1\": 10\n    \"Leaf A2\": 20\n\"Section B\"\n    \"Leaf B1\": 25",
+  treeView: "treeView-beta\n    \"src\"\n        \"webview\"\n            \"panel.js\"\n    \"package.json\"",
+  venn: "venn-beta\n  title Overlap\n  set A[\"Alpha\"]\n  set B[\"Beta\"]\n  union A,B[\"Both\"]",
+  ishikawa: "ishikawa-beta\n    Late release\n    Process\n        No review\n    Tools\n        Flaky CI\n        Slow build",
+  wardley: "wardley-beta\ntitle Tea\nanchor Business [0.95, 0.63]\ncomponent Cup of Tea [0.79, 0.61]\ncomponent Water [0.34, 0.82]\nBusiness -> Cup of Tea\nCup of Tea -> Water",
+  eventmodeling: "eventmodeling\n\ntf 01 ui CartUI\ntf 02 cmd AddItem\ntf 03 evt ItemAdded\ntf 04 rmo CartItems ->> 01",
+  cynefin: "cynefin-beta\n  title Choices\n  complex\n    \"Probe first\"\n  complicated\n    \"Analyse\"\n  clear\n    \"Apply the rule\"\n  chaotic\n    \"Act now\"\n  confusion\n    \"Unknown\"",
+  agentflow: "agentflow-beta\n  a[\"Read\"] --> b[\"Plan\"]\n  b --> c[\"Write\"]",
+  swimlane: "swimlane-beta LR\n  subgraph Customer\n    A[Order]\n  end\n  subgraph Shop\n    B[Pack] --> C[Send]\n  end\n  A --> B",
+  usecase: "usecase-beta\n  actor User\n  User --> Login(\"Log in\")",
+  railroad: "railroad-beta\n  number = sequence(terminal(\"-\"), oneOrMore(nonterminal(\"digit\"))) ;",
+  railroadEbnf: "railroad-ebnf-beta\n  number = \"-\" , digit , { digit } ;\n  digit = \"0\" | \"1\" ;",
+  railroadAbnf: "railroad-abnf-beta\n  number = [\"-\"] 1*DIGIT ;",
+  railroadPeg: "railroad-peg-beta\n  number <- \"-\"? digit+ ;\n  digit <- \"0\" / \"1\" ;",
+  info: "info",
 });
 module.exports = { SAMPLES };

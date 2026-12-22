@@ -73,7 +73,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:familiar.panel"
+    "onWebviewPanel:familiar.panel",
+    "onWebviewPanel:familiar.preview"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -1367,11 +1368,11 @@
     "preflight": "node tools/release/preflight.js"
   },
   "devDependencies": {
-    "@mermaid-js/tiny": "12.4.1",
     "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2",
     "highlight.js": "11.13.0",
-    "marked": "18.4.2"
+    "marked": "18.4.2",
+    "mermaid": "12.4.1"
   },
   "dependencies": {
     "@xterm/headless": "6.0.0"

@@ -76,14 +76,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-The chat panel's page (`dist/webview/`) bundles three libraries, each pinned in
+The chat panel's page (`dist/webview/`) bundles these libraries, each pinned in
 `package.json` and compared in [`docs/dependencies-transcript.md`](docs/dependencies-transcript.md):
 
 | Library | Version | Licence | Used for |
 |---|---|---|---|
 | [marked](https://github.com/markedjs/marked) | 18.4.2 | MIT, © the marked authors | Markdown of assistant messages |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | 11.13.0 | BSD-3-Clause, © the highlight.js contributors; the licence text ships in `dist/webview/LICENSES.txt` | Code colouring, language files loaded on demand |
-| [@mermaid-js/tiny](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors, with the licences of the packages it bundles (listed in the header of the file) | Diagram preview, loaded on the first diagram only |
+| [mermaid](https://github.com/mermaid-js/mermaid) | 12.4.1 | MIT, © Knut Sveidqvist and the Mermaid contributors; the packages inside its file (d3, cytoscape, KaTeX, DOMPurify and the rest; elkjs under EPL-2.0) are listed with their licence texts in `dist/webview/LICENSES.txt` | Diagram preview, loaded on the first diagram only |
 
 One third-party asset ships: the path data of 24 icons of the chat panel (the header: `bookmark`, `history`, `add`,
 `new-folder`, `close`; the transcript: `arrow-down`, `chevron-right`, `chevron-down`, `copy`, `error`, `info`, `check`, `file`,

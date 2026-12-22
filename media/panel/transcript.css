@@ -685,8 +685,7 @@
 .icon-button:focus-visible,
 .bubble:focus-visible,
 .group-head:focus-visible,
-.seg:focus-visible,
-.diagram-box:focus-visible {
+.seg:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
@@ -2064,84 +2063,6 @@ button.shell-label:focus-visible {
   height: var(--familiar-tx-new-dot);
   border-radius: 50%;
   background: var(--familiar-activity);
-}
-
-/* ----- diagrams (FC-TRN-26; the box and the drawing measured from the reference, rows LC-279 to LC-285) ----- */
-
-figure.diagram {
-  position: relative;
-  box-sizing: border-box;
-  margin-inline: 0;
-  padding: var(--familiar-dg-pad-top) 0 var(--familiar-dg-pad-bottom);
-  border: var(--familiar-dg-border-width) solid var(--familiar-dg-border);
-  border-radius: var(--familiar-dg-radius);
-  background: var(--familiar-dg-bg);
-}
-
-/* The three actions sit inside the top padding, at the right: Show source, Expand, Copy. */
-.diagram-actions {
-  position: absolute;
-  top: var(--familiar-dg-action-top);
-  inset-inline-end: var(--familiar-dg-action-right);
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-dg-action-gap);
-}
-
-.diagram-toggle {
-  margin-inline-end: var(--familiar-dg-link-gap);
-  color: var(--familiar-dg-action);
-  font-size: var(--familiar-dg-link-size);
-  text-decoration: underline;
-  text-decoration-color: var(--familiar-dg-underline);
-  text-underline-offset: var(--familiar-dg-underline-offset);
-  margin-block: 0;
-}
-
-.diagram-icon {
-  color: var(--familiar-dg-action);
-}
-
-.diagram-icon .icon {
-  width: var(--familiar-dg-icon-size);
-  height: var(--familiar-dg-icon-size);
-}
-
-.diagram-status {
-  padding-inline: var(--familiar-dg-side-pad);
-  color: var(--familiar-muted);
-  font-size: var(--familiar-tx-small-size);
-}
-
-.diagram-status[data-state="error"] {
-  color: var(--familiar-error);
-}
-
-.diagram-status:empty {
-  display: none;
-}
-
-/* The drawing keeps its own size and is centred; a wider one shrinks to the box (never stretched). */
-.diagram-box {
-  text-align: center;
-}
-
-.diagram-box img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin-inline: auto;
-}
-
-figure.diagram[data-view="source"] .diagram-box,
-figure.diagram[data-view="preview"] .diagram-source {
-  display: none;
-}
-
-figure.diagram .diagram-source {
-  margin: 0;
-  padding: 0 var(--familiar-dg-side-pad);
-  overflow-x: auto;
 }
 
 /* ----- plan block (FC-CRD-04): the plan the model submitted, drawn like the plan review card (same surface, radius and padding) ----- */

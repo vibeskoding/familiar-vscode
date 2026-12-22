@@ -8,6 +8,14 @@ const fs = require('fs');
 const path = require('path');
 
 const POLL_MS = 500;
+/**
+ * The poll while the watcher cannot be trusted (it failed to open, or the poll found growth twice that the watcher never announced: a network or remote
+ * share, a container mount, an exhausted inotify limit). 10 reads a second of one open, one fstat and a 256 byte head read, O(1) each, against up to
+ * POLL_MS of delay for every record; it ends the moment the watcher is heard again.
+ */
+const BLIND_POLL_MS = 100;
+/** Growth found by the poll with no watcher event before it, this many times in a row, means the watcher is blind. */
+const BLIND_AFTER = 2;
 const DEBOUNCE_MS = 8;
 /** While the file cannot be found the poll slows down to this. */
 const MISSING_POLL_MS = 5000;
@@ -18,7 +26,7 @@ class Tail {
    * (`result` as `TranscriptIndex.update`), `onMissing()` once when the file cannot be found, `onError(err)` for a read that failed.
    * Test seams: `watch`, `pollMs`, `debounceMs`.
    */
-  constructor({ session, resolve, onUpdate, onMissing, onError, watch = fs.watch, pollMs = POLL_MS, debounceMs = DEBOUNCE_MS }) {
+  constructor({ session, resolve, onUpdate, onMissing, onError, watch = fs.watch, pollMs = POLL_MS, blindPollMs = BLIND_POLL_MS, debounceMs = DEBOUNCE_MS }) {
     this.session = session;
     this.resolve = resolve;
     this.onUpdate = onUpdate;
@@ -26,7 +34,12 @@ class Tail {
     this.onError = onError || (() => undefined);
     this.watchFile = watch;
     this.pollMs = pollMs;
+    this.blindPollMs = blindPollMs;
     this.debounceMs = debounceMs;
+    /** A watcher event arrived since the last refresh started / the polls in a row that found growth no event had announced. */
+    this.heard = false;
+    this.missed = 0;
+    this.polling = false;
     this.watcher = undefined;
     this.folderWatcher = undefined;
     this.timer = undefined;
@@ -130,7 +143,10 @@ class Tail {
   watchOnce() {
     if (this.watcher || !this.session.file) return;
     try {
-      this.watcher = this.watchFile(this.session.file, { persistent: false }, () => this.poke());
+      this.watcher = this.watchFile(this.session.file, { persistent: false }, () => {
+        this.heard = true;
+        this.poke();
+      });
       this.watcher.on('error', () => {
         this.watcher = undefined;
       });
@@ -139,12 +155,18 @@ class Tail {
     }
   }
 
+  /** True while the watcher cannot be trusted: none is open for a file that exists, or growth keeps arriving with no event. */
+  get blind() {
+    return this.missed >= BLIND_AFTER || (!this.watcher && Boolean(this.session.file));
+  }
+
   schedule() {
     if (this.timer || !this.active) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      this.polling = true;
       this.run().catch(() => undefined).finally(() => this.schedule());
-    }, this.missing ? MISSING_POLL_MS : this.pollMs);
+    }, this.missing ? MISSING_POLL_MS : this.blind ? Math.min(this.pollMs, this.blindPollMs) : this.pollMs);
     if (this.timer.unref) this.timer.unref();
   }
 
@@ -172,8 +194,13 @@ class Tail {
       return;
     }
     try {
+      const polled = this.polling;
+      const heard = this.heard;
+      this.polling = false;
+      this.heard = false;
       const result = await this.session.refresh();
       this.missing = false;
+      if (result.changed) this.missed = heard ? 0 : polled ? this.missed + 1 : this.missed;
       if (!this.disposed && result.changed) this.onUpdate(result);
     } catch (err) {
       if (this.disposed) return;
@@ -210,4 +237,4 @@ class Tail {
   }
 }
 
-module.exports = { Tail, POLL_MS, DEBOUNCE_MS, MISSING_POLL_MS };
+module.exports = { Tail, POLL_MS, BLIND_POLL_MS, BLIND_AFTER, DEBOUNCE_MS, MISSING_POLL_MS };

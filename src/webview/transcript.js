@@ -55,7 +55,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -240,11 +240,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   el.scroller.append(tail);
 
   let workingPhase;
+  /** The line to show: the host's working state, or the one a send promised before the host had answered (`setHope`, from the composer). */
+  const workingNow = () => ui.working || (ui.hope ? ui.hope : null);
+
+  /** A send promises (on) or withdraws (off) the working line before the host has said anything; the host's own state, when it has one, wins. */
+  function setHope(on) {
+    ui.hope = on ? { since: Date.now(), phase: 'think' } : null;
+    renderWorking();
+  }
 
   function renderWorking() {
     const kept = tail.querySelector('.working');
+    const now = workingNow();
     // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
-    if (kept && ui.working && workingPhase === ui.working.phase && tick !== undefined) {
+    if (kept && now && workingPhase === now.phase && tick !== undefined) {
       if (tail.lastChild !== kept) tail.append(kept);
       list.syncNow();
       if (list.stick) list.scrollToEnd();
@@ -252,11 +261,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
     kept?.remove();
     stopTimers();
-    if (!ui.working) return;
-    workingPhase = ui.working.phase;
-    const startedAt = ui.working.since || Date.now();
+    if (!now) return;
+    workingPhase = now.phase;
+    const startedAt = now.since || Date.now();
     const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
-    let verb = ui.working.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
+    let verb = now.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
@@ -270,7 +279,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     paint();
     tail.append(line);
     tick = setInterval(paint, 1000);
-    if (ui.working.phase !== 'compact') verbTimer = setInterval(() => { verb = verbs[Math.floor(Math.random() * verbs.length)]; paint(); }, VERB_MS);
+    if (now.phase !== 'compact') verbTimer = setInterval(() => { verb = verbs[Math.floor(Math.random() * verbs.length)]; paint(); }, VERB_MS);
     list.syncNow();
     if (list.stick) list.scrollToEnd();
   }
@@ -417,7 +426,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       if (!stuck) el.dot.hidden = false;
       const reply = msg.items.find((i) => i.k === 'assistant' && i.last === 2);
       if (reply && stuck) announceReply(reply.md);
-      if (ui.working) renderWorking();
+      if (workingNow()) renderWorking();
     },
     'transcript.full'(msg) {
       if (msg.epoch !== epoch) return;
@@ -715,7 +724,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     colourer.clear();
   });
 
-  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
+  window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, setHope, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.

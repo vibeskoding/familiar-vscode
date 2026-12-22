@@ -95,7 +95,8 @@ async function open({ width = 900, over = {} } = {}) {
     if (m.type === 'edit') store.edit(SID, key, m.id, m.text);
     if (m.type === 'delete') store.remove(SID, key, m.id);
     if (m.type === 'note') store.setNote(SID, key, m.note);
-    if (m.type !== 'answer' && m.type !== 'link') show();
+    // A redraw asked for just before the page closes is never answered: nothing waits for it, so it fails nothing.
+    if (m.type !== 'answer' && m.type !== 'link') show().catch(() => undefined);
   };
   await page.send('Page.navigate', { url: `${server.origin}/` });
   await page.waitFor('document.querySelector(".pln-doc")', { what: 'the plan page' });

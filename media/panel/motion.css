@@ -184,8 +184,12 @@
   animation: cmp-pulse var(--familiar-mo-dur-pulse) var(--familiar-mo-ease-loop) infinite;
 }
 
-.cmp-dots i:last-child {
-  animation-delay: calc(var(--familiar-mo-dur-pulse) / 2);
+.cmp-dots i:nth-child(2) {
+  animation-delay: calc(var(--familiar-mo-dur-pulse) / 3);
+}
+
+.cmp-dots i:nth-child(3) {
+  animation-delay: calc(var(--familiar-mo-dur-pulse) * 2 / 3);
 }
 
 /* The running ring of a group and the disc of a running agent or background command pulse like the dots (UNMEASURED). */

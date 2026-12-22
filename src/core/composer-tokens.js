@@ -78,6 +78,11 @@ const SIZES = Object.freeze({
   'cmp-agent-dot-gap': '1.5px',
   'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
+  // Status row under the box (branch, pull request, background tasks, context) and the running agents' list above the text: 20 high, items 12 apart.
+  'cmp-status-height': '20px',
+  'cmp-status-gap': '12px',
+  'cmp-status-glyph': '12px',
+  'cmp-alist-row': '20px',
 });
 
 const COLOURS = Object.freeze({

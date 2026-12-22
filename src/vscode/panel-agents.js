@@ -166,6 +166,11 @@ class PanelAgents {
     st.at = st.ledger ? now : 0;
   }
 
+  /** The rows (the main agent, agents, background commands) read at most `maxAgeMs` ago, for the composer's list and counts. */
+  rows(entry, maxAgeMs = COUNT_MAX_AGE_MS) {
+    return this.refresh(entry, { maxAgeMs });
+  }
+
   /** How many agents and background commands run now (the footer chip). */
   async count(entry) {
     const rows = await this.refresh(entry, { maxAgeMs: COUNT_MAX_AGE_MS });

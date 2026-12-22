@@ -73,12 +73,14 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
     this.panels = panels;
     this.memento = memento;
     this.life = life;
     this.input = input;
     this.agentsCount = agentsCount;
+    /** The status row's host side (`PanelStatus`): branch, pull request and the running agents; without it the footer counts agents with `agentsCount` only. */
+    this.status = status;
     this.cli = cli;
     this.extensionVersion = extensionVersion;
     this.storageDir = storageDir;
@@ -145,6 +147,7 @@ class PanelComposer {
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
     this.postContext(entry);
+    if (this.status) this.status.onReady(entry).catch(NOOP);
     for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
     // A rebuilt page gets the messages that are not Sent yet back (D-1): switching tabs loses nothing.
     const items = [...composer.pending].map(([clientId, p]) => ({ clientId, state: p.state, text: p.text.slice(0, protocol.MAX_SEND_CHARS) }));
@@ -158,6 +161,7 @@ class PanelComposer {
     this.stopTimer(entry);
     if (this.disposed || entry.disposed) return;
     const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
+    if (this.status) this.status.start(entry);
     composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
   }
 
@@ -180,6 +184,7 @@ class PanelComposer {
     const composer = this.state(entry);
     if (composer.timer !== undefined) clearInterval(composer.timer);
     composer.timer = undefined;
+    if (this.status) this.status.stop(entry);
   }
 
   /** The tab became visible or hidden: the clock only runs while it is seen. */
@@ -194,6 +199,7 @@ class PanelComposer {
   drop(entry) {
     const composer = this.state(entry);
     this.stopTimer(entry);
+    if (this.status) this.status.drop(entry);
     this.removeFiles(composer.attachments.clear());
     for (const p of composer.pending.values()) this.removeFiles(p.files);
     composer.pending.clear();
@@ -219,9 +225,9 @@ class PanelComposer {
       await this.setPress(sessionId, undefined);
       pressAt = undefined;
     }
-    const agents = await this.agentsCount(entry).catch(() => 0);
+    const { agents, tasks } = await this.agentFacts(entry);
     if (this.disposed || entry.disposed || !entry.ready) return;
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
@@ -236,13 +242,23 @@ class PanelComposer {
     if (payload.live) this.loadCommands(entry).catch(NOOP);
   }
 
+  /** How many agents and background tasks run, and (with a status row) the list of the agents and the git facts posted when they changed. */
+  async agentFacts(entry) {
+    if (!this.status) return { agents: await this.agentsCount(entry).catch(() => 0), tasks: 0 };
+    const read = await this.status.read(entry);
+    await this.status.pushAgents(entry, read);
+    this.status.pushGit(entry).catch(NOOP);
+    this.status.watch(entry).catch(NOOP);
+    return read;
+  }
+
   /** The menu rows with the footer's facts; posted only when it changed. */
   postMenu(entry) {
     const composer = this.state(entry);
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { switches: facts.switches, agents: facts.agents, runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { switches: facts.switches, agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
     const version = copy('menu.version', { version: this.extensionVersion || '-', agentVersion: facts.agentVersion || '-' });
     const signature = JSON.stringify([sections, version]);

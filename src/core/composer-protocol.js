@@ -33,6 +33,8 @@ const ATTACH_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const MAX_CARET = MAX_SEND_CHARS;
 
 const ATTACHMENT_KINDS = Object.freeze(['file', 'image']);
+const GIT_ACTIONS = Object.freeze(['copy', 'pr']);
+const PR_STATES = Object.freeze(['OPEN', 'MERGED', 'CLOSED']);
 const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
@@ -57,6 +59,8 @@ const INBOUND = Object.freeze({
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
   'composer.terminal': {},
+  // The status row's branch and pull request: the host holds the branch name and the URL, so the page names only the action.
+  'composer.git': { action: { enum: GIT_ACTIONS } },
 });
 
 const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } } };
@@ -69,9 +73,12 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
+  // The running agents for the list above the text: `ms` is the elapsed time when the host read it (the page counts on from there), `tally` the formatted token count.
+  'composer.agents': { rows: { array: { shape: { name: { string: 300 }, task: { string: 600 }, ms: { optional: { int: [0, 9007199254740991] } }, tally: { optional: { string: 20 } } } }, max: MAX_LIST } },
+  'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } },
@@ -122,5 +129,5 @@ function parseDraft(raw) {
 
 module.exports = {
   MODES, MODELS, EFFORTS, IMAGE_MIMES, MAX_SEND_CHARS, MAX_LIST, MAX_IMAGE_BASE64_CHARS, MAX_COMMANDS, MAX_MENU_SECTIONS, MAX_MENTIONS, MAX_NOTICE_CHARS,
-  ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
+  ATTACH_ID, ATTACHMENT_KINDS, DELIVERY_STATES, GIT_ACTIONS, PR_STATES, INBOUND, OUTBOUND, EVENTS, parseDraft,
 };

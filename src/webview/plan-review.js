@@ -7,6 +7,7 @@
 const { h, markup } = require('./dom');
 const { createRenderer } = require('./markdown');
 const { createCodeBlocks } = require('./code-block');
+const { watchCodeSize } = require('./code-size');
 
 const NOTE_DELAY_MS = 300;
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,tr';
@@ -17,8 +18,9 @@ const copy = JSON.parse(document.getElementById('dgv-copy').textContent);
 const t = (key, vars = {}) => String(copy[key] || '').replace(/\{(\w+)\}/g, (whole, name) => (name in vars ? String(vars[name]) : whole));
 const renderMarkdown = createRenderer(t);
 const root = document.getElementById('dgv');
-// The plan's code blocks: Wrap and Show more work as in the chat.
-createCodeBlocks({ post: (type, body) => api.postMessage({ type, ...body }), t }).listen(new AbortController().signal);
+// The plan's code blocks: Wrap and Show more work as in the chat, and code is sized to the text as there. Both last as long as the page.
+const page = new AbortController();
+createCodeBlocks({ post: (type, body) => api.postMessage({ type, ...body }), t }).listen(page.signal);
 
 const state = { data: undefined, drawn: '', nodes: [], starts: [], full: '', ranges: new Map(), box: undefined, noteTimer: undefined };
 const post = (type, body = {}) => api.postMessage({ type, key: state.data && state.data.key, ...body });

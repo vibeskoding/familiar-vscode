@@ -234,6 +234,8 @@ const BOLD_REPLY = [
   '',
   '**Set `familiar.reportIssue.enabled` in `src/webview/render.js`**',
   '',
+  '**[`linked.bold`](https://example.test/a)**',
+  '',
   '| `head.cell` | value |',
   '|---|---|',
   '| **`body.cell`** | 1 |',

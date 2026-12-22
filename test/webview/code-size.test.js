@@ -26,14 +26,14 @@ test('xHeightEm: the ink height of x per em of the font; a list the canvas canno
   assert.equal(xHeightEm('mono', { getContext: () => null }), undefined);
 });
 
-test('codeSizesFor: inline code has 0.92 of the body x-height, in em; block code follows the same rule in px of the body', () => {
+test('codeSizesFor: inline code aims at 0.87 of the body x-height, in em; block code at 0.92, in px of the body', () => {
   const sizes = codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily: 'mono', canvas: CANVAS });
-  assert.equal(sizes.inline, 0.87); // 0.92 x 0.52 / 0.55 = 0.8698
-  assert.equal(sizes.block, 12.25); // 0.87 x 14 = 12.18, step 12.25
+  assert.equal(sizes.inline, 0.825); // 0.87 x 0.52 / 0.55 = 0.8225
+  assert.equal(sizes.block, 12.25); // 0.92 x 0.52 / 0.55 = 0.870; x 14 = 12.18, step 12.25
   for (const codeFamily of ['mono', 'tiny mono', 'huge mono']) assert.ok(codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily, canvas: CANVAS }).block < 14, 'never as large as the body text');
 });
 
-test('codeSizesFor: inline code never passes 0.92em (small x-height) or drops under 0.7em (large one)', () => {
+test('codeSizesFor: inline code never passes 0.87em (small x-height) or drops under 0.7em (large one)', () => {
   const at = (codeFamily) => codeSizesFor({ bodyFamily: 'body', bodySize: 14, codeFamily, canvas: CANVAS }).inline;
   assert.equal(at('tiny mono'), INLINE_X_SHARE);
   assert.equal(at('huge mono'), 0.7);

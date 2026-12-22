@@ -136,9 +136,9 @@ const SIZES = Object.freeze({
   // Code text: 0.875 of the 14 px body (LC-TYPE-04, measured mono advance 7.36 to 7.4 px a character on a 0.6 em face), and the fixed pitch (LC-231).
   // The size is a fixed number (the OD-7 x-height calibration is retired), tuned for DejaVu Sans Mono, which is also the editor font on the owner's machines.
   'tx-code-size': '12.25px',
-  // Inline code, in em of the text around it. The page refits it to the editor's font (code-size.js: 0.92 of the body x-height, at most 0.92em); this is
+  // Inline code, in em of the text around it. The page refits it to the editor's font (code-size.js: 0.87 of the body x-height, at most 0.87em); this is
   // the value until then.
-  'tx-inline-code-size': '0.89em',
+  'tx-inline-code-size': '0.84em',
   'tx-code-line': '16px',
   // Drawn lines a long code block shows before "Show more" (renderers/code CODE_LINES).
   'tx-code-collapse-lines': '10',

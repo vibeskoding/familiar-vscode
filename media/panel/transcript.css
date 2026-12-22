@@ -318,7 +318,7 @@
 
 .bubble-text.slash {
   font-family: var(--familiar-font-mono);
-  font-size: var(--familiar-tx-code-size);
+  font-size: var(--familiar-tx-inline-code-size);
   font-weight: var(--familiar-tx-slash-weight);
 }
 

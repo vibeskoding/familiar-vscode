@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
+- Chat panel: inline code is a little smaller than the text around it, whatever the screen's scaling: its letters and digits are never taller than the body's.
 - Chat panel: the header of a code block no longer slides over its code near the pinned prompt, which cut wrapped lines and hid the scrollbar. Paths in code are underlined only under the pointer, with keyboard focus or while Ctrl or Cmd is held.
 - Chat panel: a message that ends with a picture or a file is sent. It could stay unsent in the session's input box, because Enter picked the CLI's file completion for the last `@path`.
 - Chat panel: tables, diagrams, data tables and display math start at the left edge with the text instead of being centred, and a table's copy button stands beside it without adding height.

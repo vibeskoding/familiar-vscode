@@ -10,7 +10,7 @@ const vscode = require('vscode');
 const session = require('../../test/e2e/lib/session');
 const records = require('../../test/e2e/lib/records');
 const { PanelPage, panelTabs, cwdOf } = require('../../test/e2e/lib/panel');
-const { LOGIN, seed, makeIdle } = require('../../test/e2e/lib/panel-fixture');
+const { LOGIN, makeIdle } = require('../../test/e2e/lib/panel-fixture');
 const { waitFor } = require('../../test/e2e/lib/wait');
 const { MINUTE_MS, HOUR_MS } = require('../../test/e2e/fixtures/data');
 
@@ -221,18 +221,37 @@ function toolCall(t, id, name, input, result) {
   if (result !== undefined) t.add('user', { message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] } });
 }
 
+/**
+ * Starts a session from the panel (New session), which gives it the approval hook of the shipped defaults, names it `name`, writes its
+ * transcript with `build` and leaves only its tab open. Resolves `{ started, spool }`: its row and the hook's spool folder. O(records).
+ */
+async function startPanelSession(name, build) {
+  const before = newestSession()?.id;
+  const opened = await PanelPage.open(LOGIN);
+  await opened.click('#new-chat');
+  await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
+  opened.close();
+  await waitFor('the new session and its tab', () => newestSession()?.id !== before && panelTabs().length === 2);
+  await vscode.window.tabGroups.close(panelTabs().find((t) => t.label === LOGIN.name).tab);
+  const spool = await waitFor('the approval spool folder of the new session', spoolOfLastStart);
+  const started = newestSession();
+  session.setAgent(started.id, { name });
+  records.writeSession(session.fixture, started, cwdOf(LOGIN), build);
+  return { started, spool };
+}
+
 /** The chat panel with a diagram, a code block and a table, in the dark and in the light theme. */
 async function chatScenes() {
-  seed(LOGIN, (t) => {
+  await framePanel(CHAT_HEIGHT);
+  const { started } = await startPanelSession(LOGIN.name, (t) => {
     t.user(QUESTION_ASKED);
     toolCall(t, 'toolu_read', 'Read', { file_path: path.join(cwdOf(LOGIN), 'src', 'auth', 'login.js') }, 'export function login() {}');
     toolCall(t, 'toolu_test', 'Bash', { command: 'npm test -- auth', description: 'Run the auth tests' }, '14 tests passed');
     reply(t, ANSWER);
   });
-  makeIdle(LOGIN);
+  makeIdle(started);
   await session.settle();
-  await framePanel(CHAT_HEIGHT);
-  const page = await PanelPage.open(LOGIN);
+  const page = await PanelPage.connect('');
   await waitFor('the diagram', () => diagramSource(page));
   await savePanel('chat-panel', page);
   await setTheme(LIGHT_THEME, 'light', page);
@@ -261,18 +280,8 @@ async function approvalScene() {
   const newText = 'return items.reduce((cents, i) => cents + Math.round(i.price * 100) * i.qty, 0) / 100;';
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `export function total(items) {\n  ${oldText}\n}\n`);
-  const before = newestSession()?.id;
   await framePanel(APPROVAL_HEIGHT);
-  const opened = await PanelPage.open(LOGIN);
-  await opened.click('#new-chat');
-  await session.choose('alpha', 'alpha', { prompt: PICK_FOLDER });
-  opened.close();
-  await waitFor('the new session and its tab', () => newestSession()?.id !== before && panelTabs().length === 2);
-  await vscode.window.tabGroups.close(panelTabs().find((t) => t.label === LOGIN.name).tab);
-  const spool = await waitFor('the approval spool folder of the new session', spoolOfLastStart);
-  const started = newestSession();
-  session.setAgent(started.id, { name: NEW_SESSION_NAME });
-  records.writeSession(session.fixture, started, cwdOf(LOGIN), (t) => {
+  const { started, spool } = await startPanelSession(NEW_SESSION_NAME, (t) => {
     t.user('Invoice totals are off by a cent. Sum them in integer cents.');
     reply(t, 'Floating point adds up to the wrong cent. I will sum integer cents and convert once at the end.');
   });

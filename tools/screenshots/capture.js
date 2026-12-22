@@ -25,6 +25,8 @@ const RUN_WATCHDOG_MS = 3 * 60 * 1000;
 const PICTURE_SETTINGS = {
   'git.enabled': false, 'chat.disableAIFeatures': true, 'workbench.secondarySideBar.defaultVisibility': 'hidden',
   'workbench.colorTheme': 'Default Dark Modern', 'window.autoDetectColorScheme': false,
+  // The pictures show the shipped defaults; the end-to-end fixture turns both approval settings off.
+  'familiar.cards.keyAnswers': true, 'familiar.cards.terminalSessions': true,
 };
 const DISPLAY_VARIABLES = ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_SESSION_TYPE'];
 const WINDOW_GONE_WAIT_MS = 10 * 1000;

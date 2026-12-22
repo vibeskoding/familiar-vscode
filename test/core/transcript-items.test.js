@@ -3,11 +3,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW } = require('../../src/core/transcript-session');
+const { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, MAX_PARSED_PROMPT_BYTES } = require('../../src/core/transcript-session');
 const { RENDER_CAP } = require('../../src/core/transcript-index');
-const { MAX_TEXT, MAX_FIELD, failure } = require('../../src/core/transcript-items');
+const { MAX_FIELD, failure } = require('../../src/core/transcript-items');
 const { Transcript, SESSION } = require('./transcript-fixture');
 const { tempDir, cleanup } = require('./helpers');
+
+/** Longer than the 200,000 characters that were once the cut. */
+const LONG_TEXT = 200005;
 
 test.after(cleanup);
 
@@ -28,20 +31,20 @@ test('user and assistant items: text, image count, time, bookmark id and the rep
   const reply = t.text('**done**');
   const { s } = await sessionOf(t);
   const [u, a] = await all(s);
-  assert.deepEqual([u.k, u.text, u.images, u.cut], ['user', 'look', 1, false]);
+  assert.deepEqual([u.k, u.text, u.images], ['user', 'look', 1]);
   assert.equal(typeof u.ts, 'number');
   assert.deepEqual([a.k, a.md, a.last, a.id], ['assistant', '**done**', 2, reply]);
 });
 
-test('a text over the cap is cut and flagged; Copy still gets all of it', async () => {
+test('a long text is sent whole, and Copy gets all of it (no cut, owner rule)', async () => {
+  const long = 'é'.repeat(LONG_TEXT);
   const t = new Transcript();
   t.user('q');
-  t.text('é'.repeat(MAX_TEXT + 5));
+  t.text(long);
   const { s } = await sessionOf(t);
   const a = (await all(s))[1];
-  assert.equal(a.cut, true);
-  assert.equal(a.md.length, MAX_TEXT);
-  assert.equal((await s.textOf(1)).length, MAX_TEXT + 5);
+  assert.deepEqual([a.md === long, a.cut], [true, undefined]);
+  assert.equal(await s.textOf(1), long);
   assert.equal(await s.textOf(0), 'q');
 });
 
@@ -143,13 +146,13 @@ test('an unsupported record and a large item are rows; the rest of the transcrip
   const t = new Transcript();
   t.user('a');
   t.raw({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'brand-new-block' }] } });
-  t.text('x'.repeat(RENDER_CAP + 1));
+  t.text('x'.repeat(MAX_PARSED_PROMPT_BYTES));
   t.text('after');
   const { s } = await sessionOf(t);
   const items = await all(s);
   assert.deepEqual(items.map((i) => i.k), ['user', 'unsupported', 'large', 'assistant']);
   assert.equal(items[1].type, 'assistant');
-  assert.ok(items[2].size > RENDER_CAP);
+  assert.ok(items[2].size > MAX_PARSED_PROMPT_BYTES);
   assert.equal(s.isLarge(2), true);
   assert.equal((await s.locationOf(2)).line, 3, 'Open: the line of the large record in the session file');
 });
@@ -378,7 +381,7 @@ test('Open locates the record in the session file by line; it never reads the re
 test('a large record is drawn in pages that join to the whole record, on character boundaries, and never refused', async () => {
   const t = new Transcript();
   t.user('a');
-  t.text('é\u{1F600}x'.repeat(200000));
+  t.text('é\u{1F600}x'.repeat(Math.ceil(MAX_PARSED_PROMPT_BYTES / 7) + 1));
   const { s, file } = await sessionOf(t);
   const [, large] = (await s.window(0, 2)).items;
   assert.equal(large.k, 'large');
@@ -480,16 +483,18 @@ test('a 200 MB record: pages and Open stay O(page) in memory, every page is righ
   assert.equal(await s.largePage(1, large.rec, 0), undefined, 'a missing file gives nothing, no throw');
 });
 
-test('a 1 MB assistant reply is a large item with a first page ready; a smaller one is not', async () => {
+test('a reply over the record render cap is still a message; only one over the parse bound is a large item', async () => {
   const t = new Transcript();
   t.user('q');
-  t.text('y'.repeat(1024 * 1024 + 5));
+  t.text('y'.repeat(RENDER_CAP + 5));
+  t.text('z'.repeat(MAX_PARSED_PROMPT_BYTES));
   t.text('small');
   const { s } = await sessionOf(t);
-  const items = (await s.window(0, 3)).items;
-  assert.equal(items[1].k, 'large');
-  assert.ok(items[1].size > 1024 * 1024);
-  assert.notEqual(items[2].k, 'large');
+  const items = (await s.window(0, 4)).items;
+  assert.deepEqual(items.map((i) => i.k), ['user', 'assistant', 'large', 'assistant']);
+  assert.equal(items[1].md.length, RENDER_CAP + 5);
+  assert.equal((await s.textOf(1)).length, RENDER_CAP + 5);
+  assert.ok(items[2].size > MAX_PARSED_PROMPT_BYTES);
 });
 
 test('appsec F-9: a project folder that is a link to somewhere else is not followed when the file is looked up by session id', async () => {
@@ -555,16 +560,15 @@ test('a long group is reachable a page at a time: every one of 5,000 calls comes
   assert.deepEqual(await s.rowsPage(0, 0, 10), { rows: [], next: undefined }, 'a user entry has no rows');
 });
 
-test('a message over the window cap is cut in the window and whole on request (Show the full message)', async () => {
+test('a long reply and a long prompt are whole in the window', async () => {
   const t = new Transcript();
   t.user('q');
-  t.text('é'.repeat(MAX_TEXT + 1000));
-  t.user('w'.repeat(MAX_TEXT + 7));
+  t.text('é'.repeat(LONG_TEXT + 1000));
+  t.user('w'.repeat(LONG_TEXT + 7));
   const { s } = await sessionOf(t);
   const [, reply, prompt] = (await s.window(0, 3)).items;
-  assert.deepEqual([reply.cut, prompt.cut], [true, true]);
-  assert.equal((await s.resultOf(1, 0)).length, MAX_TEXT + 1000);
-  assert.equal((await s.resultOf(2, 0)).length, MAX_TEXT + 7);
+  assert.deepEqual([reply.md.length, prompt.text.length], [LONG_TEXT + 1000, LONG_TEXT + 7]);
+  assert.deepEqual([reply.cut, prompt.cut], [undefined, undefined]);
 });
 
 test('the index has no record cap unless a test sets one', () => {
@@ -610,7 +614,7 @@ test('a field that fits is not offered whole; a part the row does not have answe
 });
 
 test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an outcome from its result; the whole text is one request away', async () => {
-  const long = `# Plan\n${'- step\n'.repeat(2)}${'é'.repeat(MAX_TEXT + 5)}`;
+  const long = `# Plan\n${'- step\n'.repeat(2)}${'é'.repeat(LONG_TEXT + 5)}`;
   const t = new Transcript();
   t.user('plan it');
   const waiting = t.tool('ExitPlanMode', { plan: '# Plan\n1. one\n2. two' });
@@ -623,10 +627,10 @@ test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an o
   const { s } = await sessionOf(t);
   const rows = (await all(s))[1].rows;
   assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan']);
-  assert.deepEqual([rows[0].body, rows[0].open, rows[0].outcome], [{ t: 'plan', md: '# Plan\n1. one\n2. two', cut: false }, true, undefined]);
+  assert.deepEqual([rows[0].body, rows[0].open, rows[0].outcome], [{ t: 'plan', md: '# Plan\n1. one\n2. two' }, true, undefined]);
   assert.deepEqual([rows[1].outcome, rows[2].outcome], ['approved', 'rejected']);
-  assert.equal(rows[3].body.cut, true);
-  assert.equal(await s.resultOf(1, 3, 'plan'), long, 'the whole plan, not the cut one');
+  assert.equal(rows[3].body.md, long, 'a long plan is whole in the window');
+  assert.equal(await s.resultOf(1, 3, 'plan'), long);
 });
 
 test('tool bodies: exit code and apart stderr of a command, a search and a fetch result, the key and value body of an MCP tool, the hook text of a blocked read', async () => {

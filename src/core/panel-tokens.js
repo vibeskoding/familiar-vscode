@@ -154,6 +154,10 @@ const SIZES = Object.freeze({
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
   'tx-working-lead': '3px',
+  'tx-working-after-actions': '12px',
+  'tx-working-elapsed-slot': '8ch',
+  'tx-working-dot': '4px',
+  'tx-working-dot-dim': '0.5',
   'tx-kbd-width': '26px',
   'tx-kbd-height': '17px',
   // System lines (LC-195, LC-042): an info glyph 14 and 12 px muted text, 10 above and below.

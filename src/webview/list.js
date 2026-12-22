@@ -221,7 +221,7 @@ class VirtualList {
 
   /** One batched read of the drawn items' heights, then the tree is updated and the scroll position corrected by what changed above the view. */
   measure(order, first, firstVisible) {
-    const heights = order.map((el) => (el.dataset.filled ? el.offsetHeight : 0));
+    const heights = order.map((el) => (el.dataset.filled ? el.getBoundingClientRect().height : 0));
     let shiftAbove = 0;
     order.forEach((el, k) => {
       const i = first + k;

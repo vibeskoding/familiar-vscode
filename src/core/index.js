@@ -46,6 +46,7 @@ module.exports = {
   'hook-spool': require('./hook-spool'),
   host: require('./host'),
   ids: require('./ids'),
+  'image-viewer': require('./image-viewer'),
   'input-channel': require('./input-channel'),
   'input-commands': require('./input-commands'),
   'input-delivery': require('./input-delivery'),

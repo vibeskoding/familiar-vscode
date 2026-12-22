@@ -285,6 +285,20 @@
   background: var(--familiar-code-bg);
 }
 
+.thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+/* A chip inside the text sits on the text line like a word. */
+.chip.inline {
+  vertical-align: middle;
+  margin-inline: 1px;
+}
+
 .msg-time {
   display: block;
   margin-top: var(--familiar-tx-time-gap);

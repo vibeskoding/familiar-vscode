@@ -46,6 +46,9 @@ class StandIn {
       this.calls.links.push(msg.url);
     } else if (msg.type === 'transcript.clip') {
       this.calls.clips.push(msg.text);
+    } else if (msg.type === 'transcript.image') {
+      const found = await this.session.imageOf(msg.item, msg.n);
+      await this.page.post(protocol.message('transcript.imageData', { epoch: msg.epoch, item: msg.item, n: msg.n, ...(found ? { mime: found.mime, data: found.data } : {}) }));
     } else if (msg.type === 'transcript.copy') {
       this.calls.copies.push(await session.textOf(msg.item));
     } else if (msg.type === 'transcript.full') {

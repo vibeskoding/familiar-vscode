@@ -83,7 +83,7 @@ class Event {
 
 /** The page: elements by id from the real markup, the host's copy as a data block, and the script and its logic loaded. */
 function load({ stored, transcript = true } = {}) {
-  const page = { posted: [], saved: [], active: undefined, copied: 0 };
+  const page = { posted: [], saved: [], active: undefined, copied: 0, inserted: [] };
   const html = composerHtml((key) => copy(key));
   const elements = new Map();
   for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
@@ -118,7 +118,20 @@ function load({ stored, transcript = true } = {}) {
     createElementNS: (ns, tag) => new Node(page, tag),
     addEventListener: (type, fn) => (documentListeners[type] = documentListeners[type] || []).push(fn),
     get activeElement() { return page.active || null; },
-    execCommand: () => { page.copied += 1; return true; },
+    // `insertText` edits the box like the browser does (replaces the selection, moves the caret, fires `input`), and records that the box's undo history was kept; anything else is the copy command.
+    execCommand: (command, ui, value) => {
+      if (command !== 'insertText') {
+        page.copied += 1;
+        return true;
+      }
+      const box = elements.get('cmp-text');
+      box.value = box.value.slice(0, box.selectionStart) + value + box.value.slice(box.selectionEnd);
+      const caret = box.selectionStart + value.length;
+      box.setSelectionRange(caret, caret);
+      page.inserted.push(value);
+      box.emit('input');
+      return true;
+    },
   };
   const timers = [];
   // In a page `window` is the global object: the logic script finds it through `globalThis`.
@@ -666,6 +679,149 @@ test('a file the page cannot hold gets a notice and nothing is sent', async () =
   assert.equal(t.el('notice').textContent, 'That file cannot be attached');
 });
 
+// ---------- picture tokens: `[Image #N]` in the text, linked to a chip ----------
+
+/** A page with a FileReader and a `createImageBitmap` that decodes at once (the bitmap is 96 x 48), a canvas that records its draws; the thumbnail data URL is `data:image/png;base64,T<n>`. */
+function pictureLoad() {
+  const t = load();
+  fakeReader(t.window, 'QUJD');
+  let n = 0;
+  const canvas = () => ({ getContext: () => ({ drawImage() {} }), toDataURL: () => `data:image/png;base64,T${n += 1}` });
+  const original = t.window.document.createElement;
+  t.window.document.createElement = (tag) => (tag === 'canvas' ? canvas() : original(tag));
+  t.window.createImageBitmap = async () => ({ width: 96, height: 48, close() {} });
+  return t;
+}
+const png = (name = 'p.png') => ({ type: 'image/png', size: 3, name });
+const chipLabels = (t) => chipTexts(t);
+const thumbOf = (t, i) => t.el('chips').children[i].children[0];
+
+test('a pasted picture is on screen at the moment of the paste: its token in the text, its chip, its thumbnail; the host has not answered yet', async () => {
+  const t = pictureLoad();
+  t.el('text').emit('paste', pasteOf([png()]));
+  assert.equal(t.el('text').value, '[Image #1]');
+  assert.deepEqual(chipLabels(t), ['Image 1']);
+  assert.equal(t.posted('composer.pasteImage').length, 0, 'nothing was sent yet, and nothing waited');
+  await settle();
+  assert.equal(thumbOf(t, 0).tag, 'img', 'the thumbnail came from the File itself, not from the host');
+  assert.match(thumbOf(t, 0).getAttribute('src'), /^data:image\/png;base64,T/);
+  const sent = t.posted('composer.pasteImage');
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].ref, /^r/, 'the host is told the page\'s own name for it');
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'Image 1', ref: sent[0].ref });
+  assert.deepEqual(chipLabels(t), ['Image 1'], 'the host\'s answer names the chip, it does not add one');
+  assert.equal(thumbOf(t, 0).tag, 'img');
+});
+
+test('several pictures count up from 1; a paste in the middle puts a space on each side where a word touches the token; none where whitespace is', async () => {
+  const t = pictureLoad();
+  t.type('see this and that', 8);
+  t.el('text').emit('paste', pasteOf([png(), png()]));
+  assert.equal(t.el('text').value, 'see this [Image #1] [Image #2] and that');
+  assert.deepEqual(chipLabels(t), ['Image 1', 'Image 2']);
+  t.type('a\nb', 2);
+  t.el('text').emit('paste', pasteOf([png()]));
+  assert.equal(t.el('text').value, 'a\n[Image #3] b');
+  await settle();
+});
+
+test('deleting a token from the text hides its chip; the same text back (paste, undo, redo) brings the chip back with its thumbnail; the host is not told until Send', async () => {
+  const t = pictureLoad();
+  t.el('text').emit('paste', pasteOf([png(), png()]));
+  await settle();
+  for (const m of t.posted('composer.pasteImage')) t.host({ v: V, type: 'composer.attached', id: `a${t.posted('composer.pasteImage').indexOf(m) + 1}`, kind: 'image', name: 'x', ref: m.ref });
+  assert.deepEqual(chipLabels(t), ['Image 1', 'Image 2']);
+  const both = t.el('text').value;
+  t.type('[Image #2]', 10);
+  assert.deepEqual(chipLabels(t), ['Image 2'], 'token 1 left the text: its chip is hidden');
+  assert.equal(t.posted('composer.unattach').length, 0, 'nothing is deleted yet: an undo can bring it back');
+  t.type(both, both.length);
+  assert.deepEqual(chipLabels(t), ['Image 1', 'Image 2']);
+  assert.equal(thumbOf(t, 0).tag, 'img', 'the thumbnail is still there');
+  t.type('', 0);
+  assert.deepEqual(chipLabels(t), []);
+});
+
+test('cut and paste of a token keeps its link; the chip cross removes the chip and its token, leaving one space', async () => {
+  const t = pictureLoad();
+  t.type('a ', 2);
+  t.el('text').emit('paste', pasteOf([png()]));
+  t.type('a [Image #1] b', 14);
+  await settle();
+  const ref = t.posted('composer.pasteImage')[0].ref;
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'x', ref });
+  t.type('a  b', 2);
+  assert.deepEqual(chipLabels(t), [], 'cut: no token, no chip shown');
+  t.type('a [Image #1] b', 14);
+  assert.deepEqual(chipLabels(t), ['Image 1'], 'pasted back: the same chip, linked by the number');
+  t.el('chips').children[0].children[2].emit('click');
+  assert.equal(t.el('text').value, 'a b');
+  assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['a1']);
+});
+
+test('Send posts the pictures in the order of their tokens, the text as typed; a hidden chip is dropped at the host; the numbering starts again after Send', async () => {
+  const t = pictureLoad();
+  live(t);
+  t.el('text').emit('paste', pasteOf([png(), png(), png()]));
+  await settle();
+  const refs = t.posted('composer.pasteImage').map((m) => m.ref);
+  refs.forEach((ref, i) => t.host({ v: V, type: 'composer.attached', id: `a${i + 1}`, kind: 'image', name: 'x', ref }));
+  t.type('[Image #3] then [Image #1]', 26);
+  t.el('send').emit('click');
+  const sent = t.posted('composer.send').at(-1);
+  assert.equal(sent.text, '[Image #3] then [Image #1]');
+  assert.deepEqual(sent.attachments, ['a3', 'a1']);
+  assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['a2']);
+  t.el('text').emit('paste', pasteOf([png()]));
+  assert.equal(t.el('text').value, '[Image #1]', 'a new message starts at 1');
+});
+
+test('a send waits for the host to name a picture that is still on its way, then goes; a refused picture loses its chip and token', async () => {
+  const t = pictureLoad();
+  live(t);
+  t.el('text').emit('paste', pasteOf([png()]));
+  t.type('x [Image #1]', 12);
+  t.el('send').emit('click');
+  assert.equal(t.posted('composer.send').length, 0, 'not yet: the picture has no name');
+  await settle();
+  const ref = t.posted('composer.pasteImage')[0].ref;
+  t.host({ v: V, type: 'composer.attached', id: 'a1', kind: 'image', name: 'x', ref });
+  assert.deepEqual(t.posted('composer.send').map((m) => m.attachments), [['a1']]);
+  t.el('text').emit('paste', pasteOf([png()]));
+  await settle();
+  t.host({ v: V, type: 'composer.notice', text: 'That file cannot be attached', tone: 'error' });
+  assert.deepEqual(chipLabels(t), []);
+  assert.equal(t.el('text').value, '');
+});
+
+test('a picture the page already dropped is dropped at the host too when its answer comes; a picked file the page never saw gets the next token', async () => {
+  const t = pictureLoad();
+  t.host({ v: V, type: 'composer.attached', id: 'p1', kind: 'image', name: 'Image 7' });
+  assert.equal(t.el('text').value, '[Image #1]');
+  t.host({ v: V, type: 'composer.attached', id: 'ghost', kind: 'image', name: 'x', ref: 'rnone' });
+  assert.deepEqual(t.posted('composer.unattach').map((m) => m.id), ['ghost']);
+  assert.deepEqual(chipLabels(t), ['Image 1']);
+});
+
+test('a paste whose files list is empty but whose items hold a file still attaches the picture; a picture the browser cannot decode keeps the glyph', async () => {
+  const t = pictureLoad();
+  t.window.createImageBitmap = async () => { throw new Error('no decoder'); };
+  const file = { type: 'image/heic', size: 3, name: 'a.heic' };
+  const event = { clipboardData: { files: [], items: [{ kind: 'file', getAsFile: () => file }, { kind: 'string', getAsFile: () => null }], getData: () => '' }, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  t.el('text').emit('paste', event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(t.el('text').value, '[Image #1]');
+  await settle();
+  assert.equal(thumbOf(t, 0).tag, 'svg', 'HEIC does not decode here: the glyph stays, the chip and token are there');
+  assert.equal(t.posted('composer.dropFile')[0].name, 'a.heic', 'a type the host does not know as an image goes as a file');
+});
+
+test('the box keeps its own undo history: the token is inserted with insertText', () => {
+  const t = pictureLoad();
+  t.el('text').emit('paste', pasteOf([png()]));
+  assert.deepEqual(t.page.inserted, ['[Image #1]']);
+});
+
 // ---------- drag and drop ----------
 
 const dragOf = (types, data = {}, files = []) => ({
@@ -740,8 +896,8 @@ test('a thumbnail from the host replaces the glyph of its image chip; a picture 
   const thumb = t.el('chips').children[0].children[0];
   assert.deepEqual([thumb.tag, thumb.getAttribute('src'), thumb.getAttribute('alt')], ['img', 'data:image/png;base64,TTT', '']);
   t.host({ v: V, type: 'composer.thumb', id: 'gone', mime: 'image/png', data: 'QUJD' });
-  images[1].listeners.load();
-  assert.equal(t.el('chips').children.length, 1, 'no chip, no thumbnail');
+  assert.equal(images.length, 1, 'no chip, no picture is even decoded');
+  assert.equal(t.el('chips').children.length, 1);
 });
 
 test('the selection and the open file are chips before the attachments, each with its own cross; the send names which are kept', () => {

@@ -637,14 +637,16 @@ test('paste image: a real PNG is stored with mode 0600 under the extension stora
   }
 });
 
-test('closing the panel deletes the images the host wrote for it', async () => {
+test('closing the panel keeps the files the host wrote: a sent message names them with @path and the session may read them again', async () => {
   const { t, panel, entry } = await open();
   try {
     panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
     await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
     const stored = entry.composer.attachments.paths([panel.got('composer.attached')[0].id])[0];
     panel.dispose();
-    await waitFor(() => !fs.existsSync(stored), 'the file to go');
+    await flush();
+    await flush();
+    assert.ok(fs.existsSync(stored), 'the file is still there');
   } finally {
     t.cleanup();
   }
@@ -754,23 +756,29 @@ test('a message that is not Sent comes back when the page is rebuilt (tab switch
   }
 });
 
-test('a pasted image is kept until the message is Sent (queued and failed ones keep it for Retry) and deleted then', async () => {
+test('a pasted image stays on disk after its message is Sent (it is named by @path and read again later); only the cross of its chip deletes it', async () => {
   const { t, panel, entry, input } = await open();
   try {
     panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
-    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
-    const id = panel.got('composer.attached')[0].id;
-    const stored = entry.composer.attachments.paths([id])[0];
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 2, 'two chips');
+    const [a, b] = panel.got('composer.attached').map((m) => m.id);
+    const [stored, removed] = entry.composer.attachments.paths([a, b]);
+    panel.send({ v: 1, type: 'composer.unattach', id: b });
+    await waitFor(() => !fs.existsSync(removed), 'the removed chip to take its file');
     input.state.sendResult = { status: 'queued' };
-    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'p1', attachments: [id] });
+    panel.send({ v: 1, type: 'composer.send', text: 'look [Image #1]', clientId: 'p1', attachments: [a] });
     await waitFor(() => input.calls.send.length === 1, 'the send');
     await flush();
-    assert.ok(fs.existsSync(stored), 'still there while the message is only queued');
+    assert.match(input.calls.send[0][1], new RegExp(`\\[Image #1\\]\\n@${stored.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), 'the text keeps its token, the file follows as @path');
     t.panels.composer.onDelivery(sid(1), 'p1', 'failed');
-    await flush();
-    assert.ok(fs.existsSync(stored), 'still there for Retry');
     t.panels.composer.onDelivery(sid(1), 'p1', 'sent');
-    await waitFor(() => !fs.existsSync(stored), 'the file to go after Sent');
+    await flush();
+    await flush();
+    assert.ok(fs.existsSync(stored), 'still there after Sent');
+    panel.dispose();
+    await flush();
+    assert.ok(fs.existsSync(stored), 'and after the panel closed');
   } finally {
     t.cleanup();
   }
@@ -793,18 +801,64 @@ test('a refused send does not delete the pasted image: the chip is still there f
   }
 });
 
-test('images a crash or a reload left behind are swept when the panels register; other files are left alone', async () => {
+test('the sweep deletes only old files of sessions that are gone: young files, files of an existing session and other files stay', async () => {
   const t = setup({ input: makeInput() });
   try {
+    const { sweepAttachments, ATTACHMENT_KEEP_DAYS } = require('../../src/vscode/panel-composer');
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
-    fs.mkdirSync(storage, { recursive: true });
-    fs.writeFileSync(path.join(storage, 'paste-0123456789abcdef.png'), 'x');
-    fs.writeFileSync(path.join(storage, 'keep.txt'), 'x');
-    const { sweepAttachments } = require('../../src/vscode/panel-composer');
-    await sweepAttachments(storage);
-    assert.deepEqual(fs.readdirSync(storage), ['keep.txt']);
+    fs.mkdirSync(path.join(storage, 'drop-0123456789abcdef'), { recursive: true });
+    const old = (name, daysAgo) => {
+      const full = path.join(storage, name);
+      if (!fs.existsSync(full)) fs.writeFileSync(full, 'x');
+      const when = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+      fs.utimesSync(full, when, when);
+    };
+    old('paste-0000000000000001.png', ATTACHMENT_KEEP_DAYS + 1);
+    old('paste-0000000000000002.png', ATTACHMENT_KEEP_DAYS + 1);
+    old('paste-0000000000000003.png', ATTACHMENT_KEEP_DAYS - 1);
+    old('paste-0000000000000004.png', ATTACHMENT_KEEP_DAYS + 1);
+    old('drop-0123456789abcdef', ATTACHMENT_KEEP_DAYS + 1);
+    old('keep.txt', ATTACHMENT_KEEP_DAYS + 100);
+    await t.context.globalState.update('familiar.attachmentOwners', { 'paste-0000000000000002.png': sid(7), 'paste-0000000000000004.png': sid(8) });
+    await t.panels.composer.sweep((id) => id === sid(7));
+    assert.deepEqual(fs.readdirSync(storage).sort(), ['keep.txt', 'paste-0000000000000002.png', 'paste-0000000000000003.png'], 'only the old file of a gone session and the old file with no owner went (30 days boundary: 29 stays, 31 goes)');
+    assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { 'paste-0000000000000002.png': sid(7) }, 'the owners of deleted files are forgotten');
     await sweepAttachments(path.join(storage, 'does-not-exist'));
     await sweepAttachments(undefined);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a sent message records its files for its session, so the sweep keeps them while that session exists', async () => {
+  const { t, panel, entry, input } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => panel.got('composer.attached').length === 1, 'the chip');
+    const id = panel.got('composer.attached')[0].id;
+    const stored = entry.composer.attachments.paths([id])[0];
+    input.state.sendResult = { status: 'sent' };
+    panel.send({ v: 1, type: 'composer.send', text: 'x', clientId: 'q1', attachments: [id] });
+    await waitFor(() => Object.keys(t.context.globalState.get('familiar.attachmentOwners') || {}).length === 1, 'the owner record');
+    assert.deepEqual(t.context.globalState.get('familiar.attachmentOwners'), { [path.basename(stored)]: sid(1) });
+    const long = Date.now() + 90 * 24 * 60 * 60 * 1000;
+    await t.panels.composer.sweep((session) => session === sid(1), long);
+    assert.ok(fs.existsSync(stored), 'old, but its session exists');
+    await t.panels.composer.sweep(() => false, long);
+    assert.ok(!fs.existsSync(stored), 'old and its session is gone');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a picture pasted with the page\'s own ref comes back named with that ref, so the page can link its chip; no ref, none echoed', async () => {
+  const { t, panel } = await open();
+  try {
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64'), ref: 'rabc1' });
+    panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    panel.send({ v: 1, type: 'composer.dropFile', name: 'a.txt', data: Buffer.from('x').toString('base64'), ref: 'rabc2' });
+    await waitFor(() => panel.got('composer.attached').length === 3, 'three chips');
+    assert.deepEqual(panel.got('composer.attached').map((m) => m.ref).sort(), ['rabc1', 'rabc2', undefined]);
   } finally {
     t.cleanup();
   }
@@ -845,7 +899,7 @@ test('attach: any regular file, of any size and any number; a folder and a missi
   }
 });
 
-test('forty pasted images in one tick are all attached, and every file goes with the panel (housekeeping, not a limit)', async () => {
+test('forty pasted images in one tick are all attached (housekeeping, not a limit), and their files stay with the panel closed', async () => {
   const { t, panel, entry } = await open();
   try {
     const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
@@ -854,7 +908,8 @@ test('forty pasted images in one tick are all attached, and every file goes with
     assert.equal(fs.readdirSync(storage).length, 40);
     assert.deepEqual(notices(panel), []);
     panel.dispose();
-    await waitFor(() => fs.readdirSync(storage).length === 0, 'every file to go with the panel');
+    await flush();
+    assert.equal(fs.readdirSync(storage).length, 40);
   } finally {
     t.cleanup();
   }
@@ -1022,7 +1077,7 @@ test('drop: file URIs are attached after the host checks each; a folder, a missi
   }
 });
 
-test('drop: a file the page could only read is saved under its own name in a folder of its own with mode 0600 and removed with its chip; a path in the name cannot leave the folder', async () => {
+test('drop: a file the page could only read is saved under its own name in a folder of its own with mode 0600 and removed with its chip only; a path in the name cannot leave the folder', async () => {
   const { t, panel, entry } = await open();
   try {
     panel.send({ v: 1, type: 'composer.dropFile', name: 'notes.md', data: Buffer.from('hello').toString('base64') });
@@ -1039,7 +1094,8 @@ test('drop: a file the page could only read is saved under its own name in a fol
     panel.send({ v: 1, type: 'composer.unattach', id: first.id });
     await waitFor(() => !fs.existsSync(path.dirname(stored)), 'the folder to go');
     panel.dispose();
-    await waitFor(() => !fs.existsSync(path.dirname(evil)), 'the second folder to go with the panel');
+    await flush();
+    assert.ok(fs.existsSync(path.dirname(evil)), 'the second folder stays with the panel closed');
   } finally {
     t.cleanup();
   }

@@ -43,6 +43,10 @@
   const dropped = new Set();
   /** Thumbnails of image chips by id, small data URLs made here from the picture the host sent; never saved. */
   const thumbs = new Map();
+  /** Refs of pictures the user removed before the host had answered: when the answer comes the host is told to drop them. */
+  const cancelled = new Set();
+  /** True while a send waits for the host to name the pictures that are still on their way (the send goes out the moment the last one is named). */
+  let sendWhenNamed = false;
   let commands = [];
   let menuSections = [];
   let menuVersion = '';
@@ -126,6 +130,61 @@
     return h('span', { cls: 'cmp-chip-item' }, [visual, h('span', { cls: 'cmp-chip-name', text: label }), remove]);
   }
 
+  // ---------- picture tokens ----------
+  // A picture of the message is a chip AND a token `[Image #N]` in the text (the CLI's own form), linked by N. The chip shows while its token is
+  // in the text; a token that leaves the text (deleted, cut, undone) only hides the chip, so a paste or a redo brings it back, and the host is told to
+  // drop it when the message is sent. The chip's cross removes the chip and its token together.
+
+  /** The key of a chip's thumbnail: the page's own ref while the picture is new (before the host named it), else the host's id. */
+  const chipKey = (chip) => chip.ref || chip.id;
+  const refSeed = Date.now().toString(36);
+  let refCount = 0;
+  const newRef = () => {
+    refCount += 1;
+    return `r${refSeed}${refCount}`;
+  };
+
+  /** The chips that count now: a chip with a token only while the token is in the text. */
+  function visibleChips() {
+    const present = new Set(logic.tokenNumbers(el.text.value));
+    return chips.filter((c) => !c.token || present.has(c.token));
+  }
+
+  /** The number for the next picture: one more than any token the text or a chip holds, so a number is not used twice in one message. */
+  const nextToken = () => 1 + Math.max(0, ...logic.tokenNumbers(el.text.value), ...chips.map((c) => c.token || 0));
+
+  /** Put the token of picture `n` at the caret. `insertText` keeps the box's own undo history (Undo takes the token out, Redo puts it back). */
+  function putToken(n) {
+    const { value } = el.text;
+    const start = Math.min(el.text.selectionStart, value.length);
+    const end = Math.min(el.text.selectionEnd, value.length);
+    const next = logic.insertToken(value, start, end, n);
+    const piece = next.text.slice(start, next.text.length - (value.length - end));
+    el.text.focus();
+    if (document.execCommand && document.execCommand('insertText', false, piece)) return;
+    // Without `execCommand` the box loses its own undo history, but nothing else.
+    el.text.value = next.text;
+    el.text.setSelectionRange(next.caret, next.caret);
+    onInput();
+  }
+
+  /** The text without the token of picture `n` (and one space beside it, so no double space is left). */
+  function withoutToken(text, n) {
+    return text.replace(new RegExp(` ?\\[Image #${n}\\]( ?)`, 'g'), (whole, trail) => (whole.startsWith(' ') && trail ? ' ' : ''));
+  }
+
+  /** The cross of a chip: the chip and its token go together; the host drops the file once it has named it (at once when it has). */
+  function removeChip(chip) {
+    chips = chips.filter((c) => c !== chip);
+    thumbs.delete(chipKey(chip));
+    if (chip.token) {
+      el.text.value = withoutToken(el.text.value, chip.token);
+      saveDraft();
+    }
+    if (chip.id) post('composer.unattach', { id: chip.id });
+    else if (chip.ref) cancelled.add(chip.ref);
+  }
+
   /** The chips above the text: the editor context first (selection, then file), then what was attached. O(chips). */
   function renderChips() {
     const nodes = [];
@@ -134,38 +193,59 @@
       nodes.push(chipItem(icon('list-unordered'), t(lines === 1 ? 'cmp.sel.chip.one' : 'cmp.sel.chip', { n: lines }), t('cmp.sel.drop'), () => dropped.add('selection')));
     }
     if (context && context.file && !dropped.has('file')) nodes.push(chipItem(icon('file'), context.file.name, t('cmp.file.drop'), () => dropped.add('file')));
-    for (const chip of chips) {
-      const thumb = chip.kind === 'image' ? thumbs.get(chip.id) : undefined;
+    for (const chip of visibleChips()) {
+      const thumb = chip.kind === 'image' ? thumbs.get(chipKey(chip)) : undefined;
       const visual = thumb ? h('img', { cls: 'cmp-thumb', attrs: { src: thumb, alt: '' } }) : icon(chip.kind === 'image' ? 'file-media' : 'file');
-      nodes.push(chipItem(visual, chip.name, t('cmp.chip.remove'), () => {
-        chips = chips.filter((c) => c.id !== chip.id);
-        thumbs.delete(chip.id);
-        post('composer.unattach', { id: chip.id });
-      }));
+      nodes.push(chipItem(visual, chip.token ? t('cmp.image', { n: chip.token }) : chip.name, t('cmp.chip.remove'), () => removeChip(chip)));
     }
     el.chips.hidden = nodes.length === 0;
     el.chips.replaceChildren(...nodes);
   }
 
-  /** A thumbnail for image chip `id` from the picture's bytes; a picture that does not decode leaves the glyph. */
+  /** `source` (a decoded Image or ImageBitmap) as a cover-fit thumbnail data URL, or undefined. */
+  function drawThumb(source) {
+    if (!source.width || !source.height) return undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = THUMB_W;
+    canvas.height = THUMB_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    // Cover: scale to fill the thumbnail and crop the middle.
+    const scale = Math.max(THUMB_W / source.width, THUMB_H / source.height);
+    const w = source.width * scale;
+    const h2 = source.height * scale;
+    ctx.drawImage(source, (THUMB_W - w) / 2, (THUMB_H - h2) / 2, w, h2);
+    return canvas.toDataURL('image/png');
+  }
+
+  /** Keep `url` as the thumbnail of chip `key` and draw the chips again, when the chip is still there. */
+  function setThumb(key, url) {
+    if (!url || !chips.some((c) => chipKey(c) === key)) return;
+    thumbs.set(key, url);
+    renderChips();
+  }
+
+  /**
+   * The thumbnail of a picture the page holds as a File, made at the moment it is pasted or dropped, without the host: the decode runs off the page
+   * thread (`createImageBitmap`), only the small canvas is drawn here. A picture the browser cannot decode (HEIC) leaves the glyph.
+   */
+  async function thumbOfFile(key, file) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      return;
+    }
+    setThumb(key, drawThumb(bitmap));
+    if (bitmap.close) bitmap.close();
+  }
+
+  /** A thumbnail for image chip `id` from the picture's bytes the host sent (a picked file, a rebuilt page); a picture that does not decode leaves the glyph. */
   function makeThumb(id, mime, data) {
+    const chip = chips.find((c) => c.id === id);
+    if (!chip || thumbs.has(chipKey(chip))) return;
     const image = new Image();
-    image.addEventListener('load', () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = THUMB_W;
-      canvas.height = THUMB_H;
-      const ctx = canvas.getContext('2d');
-      if (!ctx || !image.width || !image.height) return;
-      // Cover: scale to fill the thumbnail and crop the middle.
-      const scale = Math.max(THUMB_W / image.width, THUMB_H / image.height);
-      const w = image.width * scale;
-      const h2 = image.height * scale;
-      ctx.drawImage(image, (THUMB_W - w) / 2, (THUMB_H - h2) / 2, w, h2);
-      if (chips.some((c) => c.id === id)) {
-        thumbs.set(id, canvas.toDataURL('image/png'));
-        renderChips();
-      }
-    });
+    image.addEventListener('load', () => setThumb(chipKey(chip), drawThumb(image)));
     image.src = `data:${mime};base64,${data}`;
   }
 
@@ -177,7 +257,7 @@
   }
 
   function renderButtons() {
-    const hasText = el.text.value.trim().length > 0 || chips.length > 0;
+    const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
     const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
@@ -776,7 +856,13 @@
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
   function send() {
     const text = el.text.value;
-    if ((!text.trim() && !chips.length) || !session.live || session.readOnly) return;
+    const shown = visibleChips();
+    if ((!text.trim() && !shown.length) || !session.live || session.readOnly) return;
+    if (shown.some((c) => !c.id)) {
+      sendWhenNamed = true;
+      return;
+    }
+    sendWhenNamed = false;
     edit = null;
     const clientId = newClientId();
     const side = logic.slashParts(text.trim());
@@ -786,9 +872,18 @@
       if (session.working) queued.add(clientId);
       if (window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(clientId, session.working ? 'queued' : 'sending', text);
     }
-    post('composer.send', { text, clientId, attachments: chips.map((c) => c.id), ...contextKept() });
+    // The pictures go in the order of their tokens, then the other files; a chip whose token left the text is not sent and the host drops it.
+    const order = logic.tokenNumbers(text);
+    const pictures = [...new Set(order)].map((n) => shown.find((c) => c.token === n)).filter(Boolean);
+    const sent = [...pictures, ...shown.filter((c) => !pictures.includes(c))];
+    for (const chip of chips.filter((c) => !sent.includes(c))) {
+      if (chip.id) post('composer.unattach', { id: chip.id });
+      else if (chip.ref) cancelled.add(chip.ref);
+    }
+    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept() });
     el.text.value = '';
     chips = [];
+    thumbs.clear();
     closePop(false);
     renderAll();
     saveDraft();
@@ -901,25 +996,62 @@
     });
   }
 
-  /** Attach each file of a paste or a drop: a picture of a type the host knows as an image, anything else as the file itself. O(files). */
+  const HOST_IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
+  /**
+   * A picture of a paste or a drop is on the screen at once: its chip (the thumbnail comes from the File itself) and its token in the text. The
+   * host is told afterwards and names the chip (`ref` comes back with its id); nothing here waits for it. O(1) before the first await.
+   */
+  function showPicture(file) {
+    const token = nextToken();
+    const chip = { ref: newRef(), kind: 'image', name: t('cmp.image', { n: token }), token };
+    chips = [...chips, chip];
+    putToken(token);
+    thumbOfFile(chip.ref, file);
+    return chip.ref;
+  }
+
+  /** Attach each file of a paste or a drop: a picture shows at once (chip, thumbnail, token), then its bytes go to the host; anything else is attached as the file itself. O(files). */
   async function attachFiles(files) {
-    for (const file of files) {
+    const refs = files.map((file) => (file.type.startsWith('image/') ? showPicture(file) : undefined));
+    for (const [at, file] of files.entries()) {
+      const ref = refs[at];
       const data = await readBase64(file);
       if (!data) {
         notice(t('cmp.note.attach.bad'), 'error');
-      } else if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
-        post('composer.pasteImage', { mime: file.type, data });
+        if (ref) dropUnnamed(ref);
+      } else if (HOST_IMAGES.includes(file.type)) {
+        post('composer.pasteImage', { mime: file.type, data, ref });
       } else {
-        post('composer.dropFile', { name: file.name || 'file', data });
+        post('composer.dropFile', { name: file.name || 'file', data, ...(ref ? { ref } : {}) });
       }
     }
+  }
+
+  /** A picture the host did not take: its chip and token go. */
+  function dropUnnamed(ref) {
+    const chip = chips.find((c) => c.ref === ref && !c.id);
+    if (!chip) return;
+    chips = chips.filter((c) => c !== chip);
+    thumbs.delete(ref);
+    if (chip.token) el.text.value = withoutToken(el.text.value, chip.token);
+    renderAll();
+    saveDraft();
+  }
+
+  /** The files of a paste: `files`, or (when the browser lists none there) the file entries of `items`. */
+  function pastedFiles(data) {
+    if (!data) return [];
+    const files = [...(data.files || [])];
+    if (files.length) return files;
+    return [...(data.items || [])].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
   }
 
   /** Pasting pictures attaches them (FC-CMP-01); copied files attach too when the paste holds no text (a file manager also puts the file's name there). */
   function onPaste(event) {
     const pasted = (event.clipboardData && event.clipboardData.getData && event.clipboardData.getData('text')) || '';
     if (pasted.trimStart().startsWith('!') && pasted.includes('\n')) notice(t('cmp.shell.paste'), 'error');
-    const files = [...((event.clipboardData && event.clipboardData.files) || [])];
+    const files = pastedFiles(event.clipboardData);
     const pictures = files.filter((f) => f.type.startsWith('image/'));
     const take = pictures.length ? pictures : (pasted ? [] : files);
     if (!take.length) return;
@@ -1000,15 +1132,39 @@
       if (Array.isArray(msg.names)) commands = msg.names.filter((n) => typeof n === 'string');
     },
     'composer.attachments': (msg) => {
-      chips = Array.isArray(msg.items) ? msg.items.filter((c) => isObject(c) && typeof c.id === 'string') : [];
+      const known = new Map(chips.filter((c) => c.id).map((c) => [c.id, c]));
+      const named = Array.isArray(msg.items) ? msg.items.filter((c) => isObject(c) && typeof c.id === 'string').map((c) => ({ ...(known.get(c.id) || {}), ...c })) : [];
+      // A picture the host has not named yet is not in its list: it stays.
+      chips = [...named, ...chips.filter((c) => !c.id)];
       renderAll();
       saveDraft();
     },
     'composer.attached': (msg) => {
       if (typeof msg.id !== 'string' || chips.some((c) => c.id === msg.id)) return;
-      chips = [...chips, { id: msg.id, kind: msg.kind, name: msg.name }];
+      if (typeof msg.ref === 'string' && cancelled.delete(msg.ref)) {
+        post('composer.unattach', { id: msg.id });
+        return;
+      }
+      const mine = typeof msg.ref === 'string' ? chips.find((c) => c.ref === msg.ref && !c.id) : undefined;
+      if (typeof msg.ref === 'string' && !mine) {
+        // The page dropped that picture meanwhile (an error took its chip): the host's copy goes too.
+        post('composer.unattach', { id: msg.id });
+        return;
+      }
+      if (mine) {
+        mine.id = msg.id;
+        mine.kind = msg.kind;
+      } else if (msg.kind === 'image') {
+        // A picked or dropped file the page never saw: it gets the next token at the caret, like a paste.
+        const token = nextToken();
+        chips = [...chips, { id: msg.id, kind: msg.kind, name: msg.name, token }];
+        putToken(token);
+      } else {
+        chips = [...chips, { id: msg.id, kind: msg.kind, name: msg.name }];
+      }
       renderAll();
       saveDraft();
+      if (sendWhenNamed && chips.every((c) => c.id)) send();
     },
     'composer.context': (msg) => {
       const next = isObject(msg.context) ? msg.context : null;
@@ -1023,7 +1179,12 @@
       if (mentionState && msg.seq === mentionState.seq && Array.isArray(msg.items)) showMentions(msg.items);
     },
     'composer.notice': (msg) => {
-      if (msg.tone === 'error') undoEdit();
+      if (msg.tone === 'error') {
+        undoEdit();
+        sendWhenNamed = false;
+        // A picture the host refused never gets a name: its chip and token go.
+        for (const chip of chips.filter((c) => c.ref && !c.id)) dropUnnamed(chip.ref);
+      }
       notice(String(msg.text || ''), msg.tone, msg.action);
     },
     'composer.focus': () => el.text.focus(),

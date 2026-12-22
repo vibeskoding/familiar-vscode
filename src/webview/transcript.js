@@ -18,6 +18,7 @@ const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
 const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
+const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
@@ -55,7 +56,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    /**
+     * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
+     * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
+     * Held by item and number; cleared when the list is rebuilt.
+     */
+    picture(item, n) {
+      const key = `${item}:${n}`;
+      const known = this.pics.get(key);
+      if (known) return known.url;
+      this.pics.set(key, { url: undefined });
+      post('transcript.image', { epoch, item, n });
+      return undefined;
+    },
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -309,6 +323,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
+      ui.pics.clear();
       ui.more.clear();
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
@@ -351,6 +366,19 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
       if (editWaiting === msg.item) startEdit(msg.item);
+    },
+    // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
+    'transcript.imageData'(msg) {
+      if (msg.epoch !== epoch || typeof msg.mime !== 'string' || typeof msg.data !== 'string') return;
+      const key = `${msg.item}:${msg.n}`;
+      thumbnailOfBase64(msg.mime, msg.data).then((url) => {
+        if (!url || msg.epoch !== epoch) return;
+        ui.pics.set(key, { url });
+        for (const box of el.rows.querySelectorAll(`[data-pic="${key}"]`)) {
+          box.classList.add('has-img');
+          box.replaceChildren(h('img', { class: 'thumb-img', src: url, alt: '' }));
+        }
+      });
     },
     'transcript.rowsPage'(msg) {
       if (msg.epoch !== epoch) return;

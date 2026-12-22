@@ -24,7 +24,7 @@ test('a short block is one piece; a long one is cut at line ends into pieces tha
 });
 
 test('a line that starts at column one after an empty line is the preferred cut', () => {
-  const text = `${'  x\n'.repeat(1100)}\nfunction next() {}\n${'  y\n'.repeat(2000)}`;
+  const text = `${'  x\n'.repeat(300)}\nfunction next() {}\n${'  y\n'.repeat(2000)}`;
   assert.ok(text.slice(cutAfter(text, 0)).startsWith('function next'));
 });
 

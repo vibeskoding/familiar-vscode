@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 
 ### Changed
+- Chat panel inline code flows with the sentence: a long path wraps where it must and the text goes on after it, instead of standing as a block of its own. Its box is now a faint tint with no border.
 - Chat panel code highlighting has no size limit (it stopped at 2,000 characters): a long block shows as plain text first and is coloured in pieces while on screen, without blocking the page.
 - Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
 - Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.

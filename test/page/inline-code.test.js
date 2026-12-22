@@ -106,9 +106,8 @@ const MEASURE_CHIP = `(() => {
   return { fill: s.backgroundColor, text: s.color, border: s.borderTopColor, borderWidth: s.borderTopWidth, panel: getComputedStyle(document.body).getPropertyValue('--familiar-bg') && getComputedStyle(document.querySelector('.tx-scroller')).getPropertyValue('--familiar-bg'), radius: s.borderTopLeftRadius, padX: s.paddingLeft, size: s.fontSize, bodySize: getComputedStyle(document.querySelector('.md')).fontSize };
 })()`;
 
-// Minimum ratios: the chip fill is a visible step from the panel (1.3), its border is a 3:1 non-text edge (WCAG 1.4.11), its text meets AAA 7:1 on the fill.
-const MIN_FILL = 1.3;
-const MIN_BORDER = 3;
+// The chip is a faint tint with no border (owner, 2026-12-23: the colour tells code apart): under 1.3:1 from the panel, the text still readable on it.
+const MAX_FILL = 1.3;
 // The dark chip's text is a Material 200 colour (owner, 2026-12-22: code, path and address each in its own colour, at least 4.5:1).
 const MIN_TEXT = { dark: 4.5, light: 7, 'high contrast': 7 };
 
@@ -120,13 +119,10 @@ for (const theme of Object.keys(THEMES)) {
       const panel = `rgb(${THEMES[theme].vars['--vscode-editor-background'].match(/\w\w/g).slice(0).map((h) => parseInt(h, 16)).join(', ')})`;
       const fillOver = over(m.fill, panel);
       const fill = ratio(fillOver, panel);
-      const border = ratio(m.border, panel);
       const text = ratio(m.text, fillOver);
-      // High contrast has no fill step (the default fill is 10 % white on black); its edge is the white border.
-      if (theme !== 'high contrast') assert.ok(fill >= MIN_FILL, `${theme} fill ${m.fill} on ${panel}: ${fill.toFixed(2)}:1`);
-      assert.ok(border >= MIN_BORDER, `${theme} border ${m.border} on ${panel}: ${border.toFixed(2)}:1`);
+      assert.ok(fill > 1 && fill < MAX_FILL, `${theme} fill ${m.fill} on ${panel}: ${fill.toFixed(2)}:1`);
       assert.ok(text >= MIN_TEXT[theme], `${theme} text ${m.text} on ${m.fill}: ${text.toFixed(2)}:1`);
-      assert.equal(m.borderWidth, '1px');
+      assert.equal(m.borderWidth, '0px');
       assert.ok(parseFloat(m.padX) === 2 && parseFloat(m.radius) >= 4, `padding ${m.padX}, radius ${m.radius}`);
       assert.equal(m.size, m.bodySize === m.size ? m.size : m.size, 'monospace size is the code size token');
     } finally {
@@ -218,16 +214,14 @@ for (const width of [320, 400, 600]) {
 }
 
 for (const width of [320, 400, 900]) {
-  test(`N-63, chip size: a chip line is its font size, so a one-line chip is size + 2 high (the border), within the text box, in a 21 px line, at ${width} px`, { skip }, async () => {
+  test(`N-63, chip size: each line of a chip stays about the text box and the line keeps its 21 px pitch, at ${width} px`, { skip }, async () => {
     const page = await open(width, 'dark');
     try {
-      const rects = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, h: c.getBoundingClientRect().height, size: parseFloat(getComputedStyle(c).fontSize), body: parseFloat(getComputedStyle(c.parentElement).fontSize), line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
-      assert.ok(rects.length >= 3, `chips found: ${rects.length}`);
-      for (const r of rects) {
-        const lines = Math.round((r.h - 2) / r.size);
-        assert.ok(lines >= 1 && Math.abs(r.h - (lines * r.size + 2)) <= 0.5, `a chip of ${r.text.length} characters is ${r.h} px high: not ${r.size} a line plus 2`);
-        if (lines === 1) assert.ok(r.h <= 1.12 * r.body, `a one-line chip is ${r.h} px high, over the text box of ${r.body} px text`);
-        assert.equal(r.line, 21);
+      const chips = await page.evaluate("[...document.querySelectorAll('.md p code.inline, .md li code.inline')].map((c) => ({ text: c.textContent, parts: [...c.getClientRects()].map((r) => r.height), body: parseFloat(getComputedStyle(c.parentElement).fontSize), line: parseFloat(getComputedStyle(c.parentElement).lineHeight) }))");
+      assert.ok(chips.length >= 3, `chips found: ${chips.length}`);
+      for (const c of chips) {
+        assert.ok(c.parts.every((h) => h <= 1.2 * c.body), `a line of ${c.text.slice(0, 40)} is ${c.parts} px high over ${c.body} px text`);
+        assert.equal(c.line, 21);
       }
     } finally {
       await page.close();
@@ -266,3 +260,34 @@ test('inline code and file chips keep the normal weight inside bold text, headin
     await page.close();
   }
 });
+
+// The owner's strings (screenshot of 2026-12-23): a long path must not stand as one block with the rest of the sentence pushed under it.
+const LONG = 'd/action_proposal/2026/11/21_ai_watchtower/output/action_proposal_20261121_ai_watchtower_aichan';
+for (const width of [320, 480, 900]) {
+  test(`${width} px: inline code flows as text, the sentence goes on after its last line, each line has its own fill`, { skip }, async () => {
+    const t = new Transcript();
+    t.user('x');
+    t.text(`- TXT, MD, PDF: \`${LONG}_*_v1.16.*\`; salinan di laptop \`~/Downloads/ap_submit_20261221/\``);
+    const file = path.join(tempDir('test-inline-flow-'), 's.jsonl');
+    fs.writeFileSync(file, t.text_());
+    const stand = new StandIn({ file });
+    const page = await browser.openPage(chrome, server, { width, height: 700 });
+    try {
+      page.onMessage = stand.attach(page);
+      await browser.load(page);
+      await page.waitFor("document.querySelector('.md li code.inline')", { what: 'the reply' });
+      await page.frames();
+      const m = await page.evaluate(`(() => { const chip = document.querySelector('.md li code.inline'); const s = getComputedStyle(chip); const lines = [...chip.getClientRects()]; const after = document.createRange(); const node = chip.nextSibling; after.setStart(node, 0); after.setEnd(node, 1); const semi = after.getBoundingClientRect(); const item = chip.closest('li').getBoundingClientRect();
+        return { display: s.display, clone: s.webkitBoxDecorationBreak || s.boxDecorationBreak, lines: lines.map((r) => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right })), semi: { top: semi.top, bottom: semi.bottom, left: semi.left, text: node.data.slice(0, 1) }, right: item.right, linked: Boolean(chip.dataset.linked) }; })()`);
+      assert.deepEqual([m.display, m.clone, m.semi.text], ['inline', 'clone', ';']);
+      assert.ok(m.lines.length > 1, `wraps: ${m.lines.length} line(s)`);
+      assert.ok(m.lines.every((r) => r.right <= m.right + 0.5), 'no line runs past the column');
+      const last = m.lines.at(-1);
+      const overlap = Math.min(last.bottom, m.semi.bottom) - Math.max(last.top, m.semi.top);
+      assert.ok(overlap > (last.bottom - last.top) / 2 && Math.abs(m.semi.left - last.right) < 2, `the semicolon follows the chip's last line: ${JSON.stringify([last, m.semi])}`);
+      assert.equal(m.linked, false, 'a glob is plain code');
+    } finally {
+      await page.close();
+    }
+  });
+}

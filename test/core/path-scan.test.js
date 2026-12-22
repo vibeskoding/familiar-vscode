@@ -128,3 +128,11 @@ test('codePathOf: inline code takes any one word with a slash (the host decides 
   codePathOf('/'.repeat(30000));
   assert.ok(Date.now() - started < 500);
 });
+
+test('a glob is plain text, in prose and in inline code; the path next to it is still found', () => {
+  for (const glob of ['out/a_*_v1.16.*', 'src/*', 'src/**/*.js', 'logs/app?.log', '~/Downloads/x_*/']) {
+    assert.equal(codePathOf(glob), undefined, glob);
+    assert.deepEqual(scanPaths(`see ${glob} now`), [], glob);
+  }
+  assert.deepEqual(scanPaths('see *src/a.js* and src/b.js').map((hit) => hit.path), ['src/a.js', 'src/b.js']);
+});

@@ -43,12 +43,10 @@ test('light kind: code colours reach 4.5:1 on the code block fill and on white',
 
 test('dark kind: borders and glyphs that carry meaning reach 3:1; the bypass text on its fill reaches 4.5:1', () => {
   for (const fill of ['#121314', '#1F1F1F', '#1D1E1F', '#191A1B']) {
-    assert.ok(ratio(DARK['inline-code-border'], fill) >= 3, `inline code border on ${fill}: ${ratio(DARK['inline-code-border'], fill).toFixed(2)}`);
     assert.ok(ratio(DARK['cmp-bypass-border'], fill) >= 3, `bypass border on ${fill}`);
     assert.ok(ratio(DARK['scrollbar-thumb'], fill) >= 3, `scrollbar thumb on ${fill}`);
   }
   assert.ok(ratio(DARK['cmp-bypass-ink'], DARK['cmp-bypass-fill']) >= 4.5, 'bypass label on its fill');
-  assert.ok(ratio(DARK['inline-code-text'], DARK['inline-code-bg']) >= 4.5, 'inline code text on its fill');
   assert.ok(ratio(DARK['cmp-stop-ink'], DARK['cmp-stop-fill']) >= 3, 'the stop square on its solid fill');
 });
 
@@ -58,7 +56,7 @@ test('known conflict kept for the owner: the send arrow in bypass mode is the me
   assert.ok(ratio('#BD5961', DARK['cmp-bypass-fill']) >= 3);
 });
 
-test('the fills themselves are surfaces, not information: table fill, table border and inline code fill need no 3:1 against the panel', () => {
+test('the fills themselves are surfaces, not information: the table fill needs no 3:1 against the panel', () => {
   assert.ok(ratio(DARK['table-fill'], '#121314') < 3);
 });
 
@@ -97,7 +95,8 @@ const LOOKS = ['inline-code-text', 'path-ink', 'url-ink'];
 // The code block's own fill in each kind (textCodeBlock.background of the theme over the panel).
 const BLOCK_FILLS = { dark: ['#2B2B2B', '#121314'], light: ['#F1F1F1', '#FFFFFF'], 'high contrast dark': ['#000000', '#1A1A1A'], 'high contrast light': ['#FFFFFF', '#F1F1F1'] };
 const KINDS = {
-  dark: [DARK, ['#121314', '#1F1F1F', DARK['table-fill'], DARK['bubble-bg'], DARK['inline-code-bg']]],
+  // The chip tint is 8 % of the text's own colour over these (checked on the drawn page, test/page/inline-code.test.js).
+  dark: [DARK, ['#121314', '#1F1F1F', DARK['table-fill'], DARK['bubble-bg'], '#2B2B2B']],
   light: [LIGHT, ['#FFFFFF', '#F3F3F3', '#E0E0E0']],
   'high contrast dark': [HC_DARK, ['#000000', '#1A1A1A']],
   'high contrast light': [HC_LIGHT, ['#FFFFFF', '#E0E0E0']],

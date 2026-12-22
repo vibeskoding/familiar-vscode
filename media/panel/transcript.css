@@ -663,26 +663,30 @@
   line-height: var(--familiar-tx-code-line);
 }
 
-/* No fixed height, and capped at the column: a long path or URL wraps inside its own box instead of running past the column. An inline box
-   would strand its padding at a line end and overhang by up to its padding. Fill, border and text are the owner-requested stronger chip.
-   Not scoped to `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
+/* Inline code is text: it starts where the sentence reaches it, breaks anywhere it must and the punctuation after it stays with it. Each line it
+   covers carries its own faint fill (owner, 2026-12-23: the colour tells code apart, the box stays in the background; no border). Not scoped to
+   `.md`: the renderer's chip also sits in surfaces with their own wrapper (decisions popover and cards). */
 code.inline {
-  display: inline-block;
-  box-sizing: border-box;
-  max-width: 100%;
+  display: inline;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   margin-inline-start: var(--familiar-tx-chip-gap);
-  margin-block: var(--familiar-tx-chip-margin-block);
-  padding: var(--familiar-tx-chip-pad-y) var(--familiar-tx-inline-chip-pad-x);
-  border: var(--familiar-divider-width) solid var(--familiar-inline-code-border);
+  padding-inline: var(--familiar-tx-inline-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
-  background: var(--familiar-inline-code-bg);
+  background: color-mix(in srgb, currentColor 8%, transparent);
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
+  /* The chip adds no height to its line, whatever the ascent and descent of the editor's font. */
+  line-height: var(--familiar-tx-chip-line);
   font-family: var(--familiar-font-mono);
   font-size: var(--familiar-tx-inline-code-size);
   font-weight: var(--familiar-tx-inline-code-weight);
-  line-height: var(--familiar-tx-chip-line);
-  vertical-align: baseline;
+}
+
+/* Chrome places the last fragment of a wrapped chip up to a pixel past the line box (its cloned padding): the line keeps that pixel free. */
+.md p,
+.md li {
+  padding-inline-end: var(--familiar-divider-width);
 }
 
 /* Long list items, quotes, cells and unbroken strings wrap inside the column at every width. */

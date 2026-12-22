@@ -115,6 +115,9 @@ function looksLikeHost(segment) {
   return true;
 }
 
+/** True for a pattern (`*.txt`, `file?.log`): it names no one path. */
+const isGlob = (p) => p.indexOf('*') >= 0 || p.indexOf('?') >= 0;
+
 /**
  * Judge a path-shaped base (no line suffix, no anchor). Returns true when it is a path the panel links. Rules, in order:
  * no `@` before the first slash (an address), no `://` or other colon (a URL, a host:port), no network or device form; then an absolute path
@@ -122,7 +125,7 @@ function looksLikeHost(segment) {
  * or a plausible one with a directory part, a known first directory or a leading `.` or `~`; a bare word needs a known extension or file name.
  */
 function plausible(base) {
-  if (!base || isNetworkPath(base)) return false;
+  if (!base || isNetworkPath(base) || isGlob(base)) return false;
   const flat = base.indexOf('\\') < 0 ? base : base.split('\\').join('/');
   const drive = hasDrive(base);
   const colon = flat.indexOf(':');
@@ -196,6 +199,8 @@ function trimmed(text, from, to) {
   while (b > a && TRAILING.has(text[b - 1])) {
     // A closing bracket that matches one inside the word belongs to it (`[id]`).
     if (text[b - 1] === ']' && open >= 0 && a + open < b) break;
+    // `dir/*` is a glob, not the folder.
+    if (text[b - 1] === '*' && text[b - 2] === '/') break;
     b--;
   }
   return { a, b };
@@ -272,7 +277,7 @@ function below(abs, base) {
 function loosePlausible(base) {
   // A second separator after `~` is no home path: joined to the home it can name a network share.
   if (/^~[\\/]{2}/.test(base)) return false;
-  if (isNetworkPath(base) || (base.indexOf('/') < 0 && base.indexOf('\\') < 0)) return false;
+  if (isNetworkPath(base) || isGlob(base) || (base.indexOf('/') < 0 && base.indexOf('\\') < 0)) return false;
   const colon = base.indexOf(':');
   if (colon >= 0 && !(colon === 1 && hasDrive(base))) return false;
   for (let i = 0; i < base.length; i++) if (isAlnum(base[i]) || base.charCodeAt(i) > 0x7f) return true;

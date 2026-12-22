@@ -142,13 +142,8 @@ const SIZES = Object.freeze({
   'tx-inline-chip-pad-x': '2px',
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
-  'tx-chip-pad-y': '0px',
-  // The chip line is its font size and there is no vertical padding: with the 1 px border the box is size + 2, within the text box of its line, and the
-  // line pitch of the paragraph does not change.
-  'tx-chip-line': '1',
-  // The chip's vertical margins are negative, so its margin box (6.4 px at a 14 px body) is always inside the body line: the font's own ascent and descent (they differ from face to
-  // face) never add to the line pitch. The chip draws over the line's leading, which is 4 px above and below its box.
-  'tx-chip-margin-block': '-4px',
+  // A chip's line height: none, so the line's own strut sets the pitch whatever the ascent and descent of the editor's font (the fill still covers the glyphs).
+  'tx-chip-line': '0',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',
@@ -379,11 +374,7 @@ const COLOURS = Object.freeze({
   // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
   'timeline-rule': 'var(--vscode-editorGroup-border)',
   'code-bg': 'var(--vscode-textCodeBlock-background)',
-  // Inline code chip (owner request 2026-12-22, on top of the reference defaults): a fill, border and text that stand out in every theme. The
-  // fallbacks are the theme's own roles (default Light Modern: a 12 % black fill, a #6E7681 border, 4.6:1 on white; high contrast: a white border);
-  // FIXED has the dark values.
-  'inline-code-bg': 'var(--vscode-textPreformat-background)',
-  'inline-code-border': 'var(--vscode-editorLineNumber-foreground)',
+  // Inline code (owner, 2026-12-23): a barely visible tint of its own text colour (transcript.css), no border.
   'inline-code-text': 'var(--vscode-foreground)',
   // The two kinds of link (owner request 2026-12-22): a local path and an internet address never share a colour with each other or with plain inline code
   // (Material palette, FIXED below for the four theme kinds); these variables stand in only when the body carries no kind.
@@ -460,10 +451,8 @@ const FIXED = Object.freeze({
     'diff-add-word': '#2B593D',
     'diff-del': '#392827',
     'diff-del-mark': '#E7A3A2', // LC-213: the marker of a removed line
-    'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
-    'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
-    'inline-code-text': '#F48FB1', // Material pink 200: 4.7:1 on the chip fill
-    'path-ink': '#80CBC4', // Material teal 200: 5.9:1 on the chip fill, 9.3:1 on the panel
+    'inline-code-text': '#F48FB1', // Material pink 200
+    'path-ink': '#80CBC4', // Material teal 200: 9.3:1 on the panel
     'url-ink': '#64B5F6', // Material blue 300: 8.4:1 on the panel
     'table-border': '#323334',
     'table-divider': '#333334', // LC-286: row dividers
@@ -602,8 +591,8 @@ const FIXED = Object.freeze({
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
     'agt-idle': '#6A45D9', 'agt-running': '#B85A00', 'agt-input': '#8A6D00', 'agt-done': '#1E7A32', 'agt-killed': '#C62828', 'agt-archived': '#6B6B6B',
-    'inline-code-text': '#880E4F', // Material pink 900: 7:1 on the chip fill
-    'path-ink': '#004D40', // Material teal 900: 7:1 on the chip fill
+    'inline-code-text': '#880E4F', // Material pink 900: over 7:1 on the chip tint
+    'path-ink': '#004D40', // Material teal 900: over 7:1 on the chip tint
     'url-ink': '#0D47A1', // Material blue 900
   }),
   // High contrast: the code and link colours (a light one carries both classes, so the dark selector excludes it).

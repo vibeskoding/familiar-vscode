@@ -10,7 +10,7 @@ A path in the text that exists is a link. **What is shown differs from what is c
 | Aspect | Rule |
 |---|---|
 | Modifier | Ctrl+click on Linux and Windows, Cmd+click on macOS; Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`. This is what VS Code does for terminal links (`terminalLinkManager.ts` at tag 1.151.0, read 2026-12-22). A plain click does nothing. Enter on a focused link opens it. Holding the modifier shows the pointer and a solid underline; the tooltip names the modifier. One gate on the window covers every link (`src/webview/link-gesture.js`): paths, addresses, footnotes and tool row file names. |
-| Plain inline code | Material pink chip, no underline. |
+| Plain inline code | Material pink text on a faint tint (8 % of its own colour, no border), no underline. It flows as text and wraps with a fill on each line (`box-decoration-break: clone`). A glob (`*`, `?`) is never a path. |
 | Local path | Material teal, dotted underline (chip when it is inline code). |
 | Web address | Material blue, solid underline and an arrow (no arrow inside a code block, which keeps its columns). |
 | Existence | The page asks in batches after drawing (`file.stat { paths }`); only a path the host found is a link, `data-linked` `file` or `dir`. Missing paths are asked again when new content arrives, on hover and when the window gets the focus. |

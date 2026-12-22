@@ -589,7 +589,7 @@ figure.diagram {
   position: absolute;
   inset-block: 0;
   inset-inline-start: var(--familiar-tx-group-mark-center);
-  border-inline-start: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-inline-start: var(--familiar-divider-width) solid var(--familiar-timeline-rule);
 }
 
 .row {

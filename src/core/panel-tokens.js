@@ -139,6 +139,8 @@ const COLOURS = Object.freeze({
   error: 'var(--vscode-errorForeground)',
   'widget-bg': 'var(--vscode-editorWidget-background)',
   'widget-border': 'var(--vscode-editorWidget-border)',
+  // The timeline rule of a tool group: sampled equal to this variable in 2026 Dark (dE 0.0, SR-19).
+  'timeline-rule': 'var(--vscode-editorGroup-border)',
   'code-bg': 'var(--vscode-textCodeBlock-background)',
   link: 'var(--vscode-textLink-foreground)',
   'quote-border': 'var(--vscode-textBlockQuote-border)',

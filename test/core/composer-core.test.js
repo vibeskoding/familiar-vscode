@@ -340,7 +340,7 @@ test('modelLabel: known ids and their claude- forms give a friendly name; unknow
   const cases = {
     'opus-5-5': 'Opus 5.5', 'sonnet-5-5': 'Sonnet 5.5', 'haiku-5-5': 'Haiku 5.5', 'fable-5-2': 'Fable 5.2',
     'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-haiku-4-5-20251001': 'Haiku 4.5',
-    opus: 'Opus', 'my_custom-model': 'My Custom Model', 'gpt-4o': 'Gpt 4o', 'opus-5-5-1': 'Opus 5.5.1', 'claude-': 'claude-', '': '',
+    'opus[1m]': 'Opus[1m]', opus: 'Opus', 'my_custom-model': 'My Custom Model', 'gpt-4o': 'Gpt 4o', 'opus-5-5-1': 'Opus 5.5.1', 'claude-': 'claude-', '': '',
   };
   for (const [id, label] of Object.entries(cases)) assert.equal(modelLabel(id), label, id);
   assert.equal(modelLabel(undefined), '');

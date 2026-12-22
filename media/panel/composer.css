@@ -204,7 +204,7 @@
   background: var(--familiar-cmp-info);
 }
 
-/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. */
+/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. The motion is UNMEASURED: our own period and opacity range until the reference is recorded. */
 .cmp-agents,
 .cmp-model {
   padding: 0 var(--familiar-cmp-chip-pad);

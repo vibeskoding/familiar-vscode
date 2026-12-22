@@ -42,6 +42,7 @@ const SIZES = Object.freeze({
   'cmp-chip-pad': '4px',
   'cmp-agent-dot': '4px',
   'cmp-agent-dot-gap': '3px',
+  // UNMEASURED (spec-diff v0, 2026-12-22): the pulse period, easing and offset are our own values until a recording of the reference arrives; no parity is claimed.
   'cmp-agent-pulse': '1.2s',
   'cmp-model-gap': '5px',
 });

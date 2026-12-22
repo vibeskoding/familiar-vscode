@@ -965,6 +965,26 @@ figure.diagram {
   background: var(--familiar-widget-bg);
 }
 
+.msg-foot {
+  margin: var(--familiar-tx-block-pad-y) calc(-1 * var(--familiar-tx-block-pad-x)) calc(-1 * var(--familiar-tx-block-pad-y));
+  padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  background: var(--familiar-code-bg);
+  overflow-wrap: anywhere;
+}
+
+.msg-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 var(--familiar-tx-block-gap) var(--familiar-tx-label-start);
+}
+
+.msg-glyph svg {
+  width: var(--familiar-tx-action-glyph);
+  height: var(--familiar-tx-action-glyph);
+}
+
 .hook-box {
   padding: 0;
   background: var(--familiar-widget-bg);

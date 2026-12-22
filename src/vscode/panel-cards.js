@@ -14,6 +14,7 @@ const cardProtocol = require('../core/card-protocol');
 const hook = require('../core/hook-protocol');
 const { HookSpool, ensureFolder } = require('../core/hook-spool');
 const hookSettings = require('../core/hook-settings');
+const spoolAuth = require('../core/spool-auth');
 const panelProtocol = require('../core/panel-protocol');
 const copyTable = require('../core/card-copy');
 
@@ -47,13 +48,18 @@ class Rec {
 class PanelCards {
   /**
    * `panels` is `{ post(entry, message), entries (Map), fire(event), onEmit(listener) }` of the container. `storageDir` is where the spool
-   * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook. Seams:
-   * `openTerminal(sessionId)`, `openPlan(markdown)`, `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
+   * folders and settings files live (undefined: cards are off and `sessionSettings` throws). `hookDir` holds media/hook; its two programs are
+   * copied into `<storage>/hook/bin` and run from there, so a running session keeps its hook when the extension updates. `keys` is the key
+   * pair that signs decisions (`{ publicKey, privateKey }`, from the host's secret storage; `setKeys` supplies it later): without it the
+   * cards are off, because no hook would print an unsigned decision. Seams: `openTerminal(sessionId)`, `openPlan(markdown)`,
+   * `openText(text)`, `now`, `life` (timers), `spoolOptions` (scan and lease timing for tests).
    */
-  constructor({ panels, storageDir, hookDir, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {} }) {
+  constructor({ panels, storageDir, hookDir, keys, life, openTerminal, openPlan = openPlanDocument, openText = openTextDocument, now = Date.now, spoolOptions = {} }) {
     this.panels = panels;
     this.storageDir = storageDir;
     this.hookDir = hookDir;
+    this.signer = keys ? spoolAuth.signerOf(keys) : undefined;
+    this.windowId = `w${process.pid}`;
     this.life = life;
     this.openTerminal = openTerminal || (() => undefined);
     this.openPlan = openPlan;
@@ -82,6 +88,35 @@ class PanelCards {
     return path.join(this.root, 'settings');
   }
 
+  /** The copy of the hook programs that sessions run (see the constructor). */
+  get binDir() {
+    return path.join(this.root, 'bin');
+  }
+
+  /** The key pair that signs decisions arrived (after the host read its secret storage): the cards of the open tabs start. */
+  setKeys(keys) {
+    this.signer = spoolAuth.signerOf(keys);
+    for (const entry of this.panels.entries.values()) this.refresh(entry);
+  }
+
+  /** Copy the two hook programs into `binDir` when they differ (one small read and write at activation, never on the request path). */
+  syncHookFiles() {
+    ensureFolder(this.root);
+    ensureFolder(this.binDir);
+    for (const name of [hookSettings.NODE_HOOK, hookSettings.SH_HOOK]) {
+      const from = path.join(this.hookDir, name);
+      const to = path.join(this.binDir, name);
+      const body = fs.readFileSync(from);
+      let same = false;
+      try {
+        same = body.equals(fs.readFileSync(to));
+      } catch {
+        // Not copied yet.
+      }
+      if (!same) fs.writeFileSync(to, body, { mode: 0o600 });
+    }
+  }
+
   /** Add the handlers of the `card.*` messages to the router, and follow the folders a session gets added. */
   register(router) {
     router
@@ -94,7 +129,14 @@ class PanelCards {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
       });
     }
-    if (this.storageDir) this.sweepOld();
+    if (this.storageDir) {
+      this.sweepOld();
+      try {
+        this.syncHookFiles();
+      } catch {
+        // The programs could not be copied: sessions started later get no hook, and the terminal dialogs stay.
+      }
+    }
     return this;
   }
 
@@ -105,11 +147,11 @@ class PanelCards {
    * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched.
    */
   sessionSettings(key) {
-    if (!this.storageDir) throw new Error('the approval cards are not available');
+    if (!this.storageDir || !this.signer) throw new Error('the approval cards are not available');
     if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the session key must be letters, digits, underscore and dash');
     const spoolDir = path.join(this.spoolRoot, key);
     for (const dir of [this.root, this.spoolRoot, spoolDir]) ensureFolder(dir);
-    const file = hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.hookDir });
+    const file = hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.binDir, publicKey: this.signer.publicKey });
     for (const entry of this.panels.entries.values()) if (entry.state.sessionId === key || entry.state.draftId === key) this.refresh(entry);
     return { file, args: hookSettings.settingsArgs(file), spoolDir };
   }
@@ -191,7 +233,7 @@ class PanelCards {
       rec = new Rec(entry, this.now);
       this.recs.set(entry.key, rec);
     }
-    if (!rec.spool) {
+    if (!rec.spool && this.signer) {
       const dir = this.spoolDirOf(entry);
       if (dir) this.startSpool(rec, dir);
     }
@@ -203,6 +245,8 @@ class PanelCards {
       onRequest: (found) => this.onRequest(rec, found),
       onResolved: (id) => this.onResolved(rec, id),
       onEvent: (event) => this.onEvent(rec, event),
+      signer: this.signer,
+      windowId: this.windowId,
       ...this.spoolOptions,
     });
     try {

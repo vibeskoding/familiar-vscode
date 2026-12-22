@@ -27,6 +27,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { GitInfo } = require('./git-info');
 const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
+const { loadKeys } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer } = require('./panel-composer');
 const { PanelStatus } = require('./panel-status');
@@ -178,6 +179,8 @@ class ChatPanels {
       hookDir: path.join(context.extensionPath, 'media', 'hook'),
       life,
     }).register(this.router);
+    // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
+    if (context.secrets) loadKeys(context.secrets).then((keys) => this.cards.setKeys(keys), () => undefined);
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */

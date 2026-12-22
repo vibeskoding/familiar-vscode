@@ -1,42 +1,68 @@
 'use strict';
-// The per-session settings file that puts the approval hook into a session Familiar starts (no `vscode` import). The file is handed to
-// the CLI with `--settings <file>` for that one session. Familiar never edits the owner's own settings files: sessions started
-// elsewhere keep their terminal dialogs, and the panel says so. The file holds only hooks and the two environment variables the hook
-// reads; it sets no permission mode, so the owner's mode and rules apply as they always do.
+// The settings that put the approval hook into a session (no `vscode` import). For a session Familiar starts they are a file handed to the
+// CLI with `--settings <file>` for that one session; with the owner's consent (src/core/hook-install.js) the same hooks go into the user
+// settings, so sessions started elsewhere get cards too. The hooks set no permission mode, so the owner's mode and rules apply as they always do.
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
+const spoolAuth = require('./spool-auth');
 
-const WAIT_SECONDS = 45;
+/** How long a request waits for an answer; the CLI shows its own dialog meanwhile, so a long wait costs the terminal user nothing (E5b, H3). */
+const WAIT_SECONDS = 600;
 /** Seconds the hook may run beyond its wait before the CLI gives up on it. */
 const HOOK_MARGIN_S = 15;
 const LOG_ONLY_TIMEOUT_S = 10;
 /** Events that only append a metadata line (the panel learns the session's mode, and when a turn or a tool call ended). */
 const LOG_EVENTS = Object.freeze(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const NODE_HOOK = 'familiar-hook.js';
+const SH_HOOK = 'familiar-hook.sh';
 
 /**
- * The program and arguments that run the hook on `platform`: sh where there is one. On Windows the program that runs this extension
- * (`execPath`, with ELECTRON_RUN_AS_NODE set in the settings env), never a bare `node` that the search path could resolve to another
- * program. If that file is gone (the editor was updated), the hook cannot start: a non-blocking error, so the terminal dialog stays.
+ * The program and arguments that run the hook file of `event` on `platform`. The blocking PermissionRequest always runs the Node version (it
+ * checks the signature of a decision), as the editor's own program (`execPath`) with ELECTRON_RUN_AS_NODE set: through `/usr/bin/env` on
+ * POSIX, through the settings env on Windows. Never a bare `node` that the search path could resolve to another program. The log-only events
+ * run the small sh version where there is a shell. If the editor's program is gone (the editor was updated), the hook cannot start: a
+ * non-blocking error, so the terminal dialog stays. `tail` are the arguments after the file: the event and the spool folder.
  */
-function hookCommand(hookDir, platform = process.platform, execPath = process.execPath) {
+function hookCommand(hookDir, event, tail, platform = process.platform, execPath = process.execPath) {
   const file = (name) => path.join(hookDir, name);
-  return platform === 'win32' ? { command: execPath, args: [file('familiar-hook.js')] } : { command: '/bin/sh', args: [file('familiar-hook.sh')] };
+  if (platform === 'win32') return { command: execPath, args: [file(NODE_HOOK), event, ...tail] };
+  if (event === 'PermissionRequest') return { command: '/usr/bin/env', args: ['ELECTRON_RUN_AS_NODE=1', execPath, file(NODE_HOOK), event, ...tail] };
+  return { command: '/bin/sh', args: [file(SH_HOOK), event, ...tail] };
 }
 
 /**
- * The settings object: the blocking PermissionRequest hook and the log-only events, each in the CLI's exec form, plus the spool folder
- * in `env`. Throws when a folder is not absolute (a relative path would depend on the session's folder).
+ * The hooks object: the blocking PermissionRequest hook and the log-only events, each in the CLI's exec form. The spool folder and the public
+ * key that checks a decision are arguments (never the environment, which the session's own shell can read). Throws when a folder is not
+ * absolute (a relative path would depend on the session's folder) or the key is missing.
  */
-function buildSettings({ spoolDir, hookDir, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS }) {
+function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS }) {
   if (!ids.isAbsolutePath(spoolDir) || !ids.isAbsolutePath(hookDir)) throw new Error('the hook folders must be absolute paths');
-  const { command, args } = hookCommand(hookDir, platform, execPath);
-  const entry = (event, timeout) => [{ hooks: [{ type: 'command', command, args: [...args, event], timeout }] }];
-  const hooks = { PermissionRequest: entry('PermissionRequest', waitSeconds + HOOK_MARGIN_S) };
-  for (const event of LOG_EVENTS) hooks[event] = entry(event, LOG_ONLY_TIMEOUT_S);
-  const env = { FAMILIAR_SPOOL: spoolDir, FAMILIAR_WAIT: String(waitSeconds), ...(platform === 'win32' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) };
-  return { env, hooks };
+  if (!spoolAuth.isPublicKey(publicKey)) throw new Error('the hook needs the public key that checks a decision');
+  const entry = (event, tail, timeout) => {
+    const { command, args } = hookCommand(hookDir, event, tail, platform, execPath);
+    return [{ hooks: [{ type: 'command', command, args, timeout }] }];
+  };
+  const hooks = { PermissionRequest: entry('PermissionRequest', [spoolDir, publicKey, String(waitSeconds)], waitSeconds + HOOK_MARGIN_S) };
+  for (const event of LOG_EVENTS) hooks[event] = entry(event, [spoolDir], LOG_ONLY_TIMEOUT_S);
+  return hooks;
+}
+
+/**
+ * The settings object of one session: the hooks, plus (Windows only) ELECTRON_RUN_AS_NODE in `env`, which makes the editor's program run
+ * the Node hook file. Nothing else: no permission mode, no model, nothing of the owner's.
+ */
+function buildSettings(options) {
+  const platform = options.platform || process.platform;
+  const settings = { hooks: buildHooks(options) };
+  return platform === 'win32' ? { env: { ELECTRON_RUN_AS_NODE: '1' }, ...settings } : settings;
+}
+
+/** True when a hook entry of a settings file (`{ hooks: [{ command, args }] }`) runs one of Familiar's hook files. Marks our entries for update and removal. */
+function isOurs(group) {
+  const list = group && Array.isArray(group.hooks) ? group.hooks : [];
+  return list.some((h) => h && Array.isArray(h.args) && h.args.some((a) => typeof a === 'string' && [NODE_HOOK, SH_HOOK].includes(path.basename(a.replace(/\\/g, '/')))));
 }
 
 /** Write the settings of session `key` to `<dir>/<key>.json` (mode 0600) and return the path. `key` is a draft or launch id: letters, digits, `_` and `-`. */
@@ -52,4 +78,4 @@ function writeSettingsFile({ dir, key, ...options }) {
 /** The CLI arguments that apply the settings file to one session. */
 const settingsArgs = (file) => ['--settings', file];
 
-module.exports = { WAIT_SECONDS, LOG_EVENTS, hookCommand, buildSettings, writeSettingsFile, settingsArgs };
+module.exports = { WAIT_SECONDS, HOOK_MARGIN_S, LOG_EVENTS, NODE_HOOK, SH_HOOK, hookCommand, buildHooks, buildSettings, isOurs, writeSettingsFile, settingsArgs };

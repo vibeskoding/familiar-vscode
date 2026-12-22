@@ -188,7 +188,7 @@ class ChatPanels {
       fileOf: (entry) => (entry.tx && entry.tx.session ? entry.tx.session.file : undefined),
       factsOf: (entry) => {
         const facts = (entry.composer && entry.composer.facts) || {};
-        return { live: Boolean(facts.live), working: Boolean(facts.working), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
+        return { live: Boolean(facts.live), working: Boolean(facts.working), waiting: Boolean(entry.needs && entry.needs.size), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
     // What the CLI says it supports (models, effort levels, switches, commands): asked in the background, in the extension's own private storage folder (never a shared one:

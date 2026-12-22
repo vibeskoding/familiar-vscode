@@ -81,10 +81,22 @@ const REPLY = [
   'const wide = "' + 'x'.repeat(400) + '";',
   '```',
   '',
+  '',
+  '1. one',
+  '   1. nested',
+  '2. two',
+  '',
+  '---',
+  '',
+  '```ts',
+  '// comment',
+  'export function f(a: number): string { return `n${a}` + "s"; }',
+  '```',
+  '',
   '[^1]: The note.',
 ].join('\n');
 
-async function open(width = 900) {
+async function open(width = 900, theme = 'vscode-light') {
   const t = new Transcript();
   t.user('ok');
   t.text(REPLY);
@@ -92,7 +104,7 @@ async function open(width = 900) {
   const file = path.join(tempDir('test-md-'), 's.jsonl');
   fs.writeFileSync(file, t.text_());
   const stand = new StandIn({ file, scroll: null, working: null, bookmarks: [] });
-  const page = await browser.openPage(chrome, server, { width, height: 1200 });
+  const page = await browser.openPage(chrome, server, { width, height: 1200, theme });
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 2", { what: 'the items' });
@@ -154,5 +166,19 @@ test('a footnote reference jumps to its note, the note jumps back, and an image 
     assert.equal(image.imgs, 0);
   } finally {
     await page.close();
+  }
+});
+
+test('screenshots of the reply content per width and theme kind (only when FAMILIAR_SHOTS_DIR names a folder)', { skip: skip || !process.env.FAMILIAR_SHOTS_DIR }, async () => {
+  for (const [width, theme] of [[320, 'vscode-dark'], [900, 'vscode-dark'], [900, 'vscode-light']]) {
+    const page = await open(width, theme);
+    try {
+      await page.evaluate("document.querySelector('.tx-scroller').scrollTo(0, 0), true");
+      const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
+      fs.mkdirSync(process.env.FAMILIAR_SHOTS_DIR, { recursive: true });
+      fs.writeFileSync(path.join(process.env.FAMILIAR_SHOTS_DIR, `markdown-${theme.slice(7)}-${width}.png`), Buffer.from(data, 'base64'));
+    } finally {
+      await page.close();
+    }
   }
 });

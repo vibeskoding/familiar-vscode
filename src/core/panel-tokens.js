@@ -242,6 +242,7 @@ const COLOURS = Object.freeze({
   'hl-property': 'var(--vscode-symbolIcon-propertyForeground)',
   'hl-constant': 'var(--vscode-symbolIcon-constantForeground)',
   'hl-meta': 'var(--vscode-symbolIcon-namespaceForeground)',
+  'hl-comment': 'var(--vscode-descriptionForeground)',
   // History popover: the editor widget look, the list selection colours and the input colours of the theme.
   'widget-fg': 'var(--vscode-editorWidget-foreground)',
   shadow: 'var(--vscode-widget-shadow)',
@@ -278,6 +279,29 @@ const FIXED = Object.freeze({
     'cmp-bypass-arrow': '#B64951',
     'cmp-clock-ink': '#989899',
     'cmp-placeholder': '#989899',
+    // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
+    // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
+    'hl-keyword': '#569CD6',
+    'hl-string': '#CE9178',
+    'hl-number': '#B5CEA8',
+    'hl-function': '#DCDCAA',
+    'hl-type': '#4EC9B0',
+    'hl-variable': '#9CDCFE',
+    'hl-property': '#9CDCFE',
+    'hl-meta': '#4EC9B0',
+    'hl-comment': '#6A9955',
+  }),
+  // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
+  'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
+    'hl-keyword': '#0000FF',
+    'hl-string': '#A31515',
+    'hl-number': '#098658',
+    'hl-function': '#795E26',
+    'hl-type': '#267F99',
+    'hl-variable': '#001080',
+    'hl-property': '#001080',
+    'hl-meta': '#267F99',
+    'hl-comment': '#008000',
   }),
 });
 

@@ -77,6 +77,24 @@
   background: var(--familiar-scrollbar-thumb-active);
 }
 
+.code-body::-webkit-scrollbar {
+  height: var(--familiar-scrollbar-width);
+}
+
+.code-body::-webkit-scrollbar-button,
+.code-body::-webkit-scrollbar-corner {
+  display: none;
+}
+
+.code-body::-webkit-scrollbar-thumb {
+  border-radius: var(--familiar-scrollbar-width);
+  background: var(--familiar-scrollbar-thumb);
+}
+
+.code-body::-webkit-scrollbar-thumb:hover {
+  background: var(--familiar-scrollbar-thumb-hover);
+}
+
 .tx-scroller:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: calc(-1 * var(--familiar-focus-width));
@@ -606,7 +624,7 @@ figure.code:focus-within .code-copy,
 .hljs-comment,
 .hljs-quote,
 .hljs-deletion {
-  color: var(--familiar-muted);
+  color: var(--familiar-hl-comment);
   font-style: italic;
 }
 

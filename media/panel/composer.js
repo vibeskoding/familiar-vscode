@@ -795,7 +795,8 @@
   function send() {
     const text = el.text.value;
     const shown = visibleChips();
-    if ((!text.trim() && !shown.length) || !session.live || session.readOnly) return;
+    // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
+    if ((!text.trim() && !shown.length) || !session.live || session.readOnly || session.waiting === true) return;
     if (shown.some((c) => !c.id)) {
       sendWhenNamed = true;
       return;

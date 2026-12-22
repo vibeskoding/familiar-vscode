@@ -499,6 +499,8 @@ test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason sta
   assert.equal(t.el('queue').getAttribute('aria-disabled'), 'true');
   assert.equal(t.el('stop').getAttribute('aria-disabled'), 'false');
   assert.equal(t.el('text').value, 'Hello there');
+  t.key('Enter');
+  assert.deepEqual([t.posted('composer.send').length, t.el('text').value], [0, 'Hello there'], 'Enter posts nothing and the draft stays');
   live(t, { working: true, waiting: false });
   assert.equal(t.el('queue').getAttribute('aria-disabled'), 'false', 'held-back actions return when the wait ends');
   assert.equal(t.el('notice').hidden, true);

@@ -1036,6 +1036,43 @@ test('rewind: nothing is written while the agent works or waits, and a missing j
   gone.channel.dispose();
 });
 
+test('rewind: a prompt that opens after the list is read gets no Enter and no digit', async () => {
+  for (const waitingFor of ['permission prompt', 'input needed', 'sandbox request', 'worker request', undefined]) {
+    for (const key of [frames.KEYS.enter, '1']) {
+      const { channel, log, world } = setup();
+      const result = await channel.rewind(SID, async (press) => {
+        await press(ESC);
+        world.row.waitingFor = 'dialog open';
+        await press(frames.KEYS.up);
+        // The list is read; a prompt opens before the next key. Without a name for it, the raw row still says it waits.
+        world.row.waitingFor = waitingFor;
+        if (!waitingFor) world.row.row = { status: 'waiting' };
+        await press(key);
+        return 'done';
+      });
+      assert.equal(result, 'waiting', `${waitingFor}`);
+      assert.deepEqual(log.writes, [ESC, frames.KEYS.up], `${waitingFor} ${JSON.stringify(key)}`);
+      channel.dispose();
+    }
+  }
+});
+
+test('a prompt that opens while the input box is being cleared gets no paste, on the first write and on the second', async () => {
+  for (const clears of ['first', 'second']) {
+    const { channel, log, world, terminal } = setup({ records: clears === 'first' ? [{ type: 'user', timestamp: iso(T0 - 60000), message: { content: 'no reply yet' } }] : [] });
+    world.accept = () => false;
+    const write = terminal.write.bind(terminal);
+    terminal.write = (bytes) => {
+      write(bytes);
+      if (bytes === frames.KEYS.clearLine) world.row.waitingFor = 'permission prompt';
+    };
+    const result = await channel.send(SID, 'hello', { clientId: 'm1' });
+    assert.equal(result.status, clears === 'first' ? 'refused' : 'failed', clears);
+    assert.deepEqual(log.writes, clears === 'first' ? [frames.KEYS.clearLine] : [paste('hello'), frames.KEYS.clearLine]);
+    channel.dispose();
+  }
+});
+
 test('rewind: a turn that starts in the middle gets no further key; a drive that throws is failed', async () => {
   const { channel, log, world } = setup();
   const result = await channel.rewind(SID, async (press) => {

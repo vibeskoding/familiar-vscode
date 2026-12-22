@@ -468,11 +468,14 @@ class InputChannel {
         if (job.cancelled) throw CANCELLED;
         this.write(got.entry, bytes);
       };
+      // The transcript is read before the row, so nothing slow lies between the last look at the prompt and the write.
+      const draft = got.row.state !== 'working' && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS });
       // The row read before the settle may be old: read it again before anything is written.
       const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
-      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog }, put);
+      const result = await this.deliver(sessionId, got, { parts, text, clientId, command, dialog, draft }, put);
+      if (result.status === 'refused') return result;
       const { dialogOpen, ...sent } = result;
       // Any command that was seen to open a dialog, and a dialog-class command (or /add-dir) whose dialog may still be coming.
       if (dialogOpen || ((dialog || addDir) && sent.status === 'sent')) {
@@ -514,14 +517,18 @@ class InputChannel {
     return command && isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS }).catch(() => undefined)) ? 'dialog' : false;
   }
 
-  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog }, put) {
+  /** Ctrl+U, then the row once more after the CLI took it: a prompt that opened meanwhile would take the paste's Enter as its answer. True when the paste may go. */
+  async clearBox(sessionId, put) {
+    put(frames.KEYS.clearLine);
+    await this.sleep(CLEAR_SETTLE_MS);
+    return !isWaiting(await this.row(sessionId, BEFORE_WRITE));
+  }
+
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, command, dialog, draft }, put) {
     const queued = row.state === 'working';
     if (queued && clientId) this.delivery.queued(clientId);
     const stopped = !queued && this.stopped.delete(sessionId);
-    if (stopped || (!queued && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS }))) {
-      put(frames.KEYS.clearLine);
-      await this.sleep(CLEAR_SETTLE_MS);
-    }
+    if ((stopped || (!queued && draft)) && !await this.clearBox(sessionId, put)) return refused('waiting');
     let sentAt = this.now();
     if (command) this.commanded.add(sessionId);
     else this.commanded.delete(sessionId);
@@ -570,8 +577,7 @@ class InputChannel {
           return { status: 'queued' };
         }
         if (dialog) break;
-        put(frames.KEYS.clearLine);
-        await this.sleep(CLEAR_SETTLE_MS);
+        if (!await this.clearBox(sessionId, put)) break;
         sentAt = this.now();
         for (const part of parts) put(part);
       }
@@ -780,7 +786,7 @@ class InputChannel {
 
   /**
    * Run `drive(press)` against the session's terminal: the rewind of rewind-screen.js. Only an idle session is started on; before each key the
-   * row is read again and a turn that began stops the drive (the CLI's own dialog counts as waiting, so that is not refused). Sends queue behind
+   * row is read again and a turn that began stops the drive, as does anything that waits other than the CLI's own dialog. Sends queue behind
    * it. Resolves what `drive` resolves, or `busy`, `waiting`, `noLive` or `failed`.
    */
   async rewind(sessionId, drive) {
@@ -802,7 +808,9 @@ class InputChannel {
       const row = await this.row(sessionId, BEFORE_WRITE);
       if (!row) throw refuse('noLive');
       if (row.state === 'working') throw refuse('busy');
-      if (!started && isWaiting(row)) throw refuse('waiting');
+      // After the first key only the rewind's own dialog may be what waits (CLI 2.1.348 reports it as "dialog open" on every screen of it): a
+      // permission prompt or a question that opens meanwhile would take Enter or a digit as its answer.
+      if (isWaiting(row) && (!started || row.waitingFor !== 'dialog open')) throw refuse('waiting');
       started = true;
       this.write(got.entry, bytes);
     });

@@ -95,3 +95,34 @@ test('a stop marker draws a muted Interrupted row, not a prompt bubble', { skip 
     await page.close();
   }
 });
+
+for (const width of [320, 400, 600, 900]) {
+  test(`the waiting strip at ${width} px: its box is 6 above the composer and as high as its 12 px line, so its text reads 6 to 8 above it (LC-245)`, { skip }, async () => {
+    const page = await browser.openPage(chrome, withComposer, { width, height: 400, theme: 'vscode-dark' });
+    page.onMessage = () => undefined;
+    await browser.load(page);
+    await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
+    await paint(page);
+    try {
+      await page.post({ type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false, model: 'claude-opus-5-5', effort: 'medium', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', waiting: true });
+      await page.frames();
+      const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const n = document.getElementById('cmp-notice');
+        const box = document.getElementById('cmp-box').getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(n.querySelector('.cmp-notice-text'));
+        const link = n.querySelector('.link-button').getBoundingClientRect();
+        return { hidden: n.hidden, tone: n.dataset.tone, gap: box.top - n.getBoundingClientRect().bottom, height: n.getBoundingClientRect().height, textGap: box.top - range.getBoundingClientRect().bottom, link: link.height, wide: n.scrollWidth <= n.clientWidth };
+      })())`));
+      assert.equal(m.hidden, false);
+      assert.equal(m.tone, 'wait');
+      assert.equal(m.gap, 6, 'the strip box is 6 above the composer box');
+      assert.equal(m.height, 16, 'one 16 px line: the link must not make the row taller');
+      assert.ok(m.textGap >= 6 && m.textGap <= 8, `the text bottom is ${m.textGap} above the box`);
+      assert.ok(m.link >= 24, 'the link keeps its 24 px target');
+      assert.equal(m.wide, true, 'no sideways overflow');
+    } finally {
+      await page.close();
+    }
+  });
+}

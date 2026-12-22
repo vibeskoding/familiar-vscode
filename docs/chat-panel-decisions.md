@@ -542,7 +542,7 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 
 ## D-W3-no-previous-design. The "Use the previous design" row of the command menu is removed (2026-12-22, owner rule: every row must work)
 
-**Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work.
+**Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work. Focus view (FC-TRN-10) never hides tool calls, thoughts or thinking (owner, 2026-12-22): it collapses every tool-call group and row to its header line, new ones arrive closed (a running group too), each still opens, and turning it off restores what was open or closed before.
 
 **Why.** The reference offers a switch back to an old look. Familiar has no earlier design to switch to, so the row could only be a placeholder or open an unrelated setting (`familiar.officialPanel.enabled`, tried and dropped).
 

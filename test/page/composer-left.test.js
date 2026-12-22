@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const browser = require('./browser');
 const { DARK } = require('./dark-theme');
+const { composerSession } = require('../support/composer-session');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -24,10 +25,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const SESSION = (extra = {}) => ({
-  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
-  model: 'claude-opus-5-5', effort: 'medium', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
-});
+const SESSION = (extra = {}) => ({ type: 'composer.session', ...composerSession({ model: 'claude-opus-5-5', effort: 'medium', ...extra }) });
 
 async function open(width, session) {
   const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });

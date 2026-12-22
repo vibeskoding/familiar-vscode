@@ -9,6 +9,7 @@ const path = require('path');
 const vm = require('node:vm');
 const { composerHtml } = require('../../src/core/composer-html');
 const { webviewCopy, copy } = require('../../src/core/panel-copy');
+const { composerSession } = require('../support/composer-session');
 
 const MEDIA = path.resolve(__dirname, '..', '..', 'media', 'panel');
 const LOGIC = fs.readFileSync(path.join(MEDIA, 'composer-logic.js'), 'utf8');
@@ -141,10 +142,7 @@ function load({ stored, transcript = true } = {}) {
   };
 }
 
-const SESSION = (extra = {}) => ({
-  v: V, type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'acceptEdits', 'plan', 'auto'], modePending: false, modeNext: 'acceptEdits', modeNeedsConfirm: false, model: 'haiku-5-5', effort: 'high',
-  tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
-});
+const SESSION = (extra = {}) => ({ v: V, type: 'composer.session', ...composerSession({ modes: ['default', 'acceptEdits', 'plan', 'auto'], modeNext: 'acceptEdits', model: 'haiku-5-5', ...extra }) });
 const MENU = () => ({
   v: V, type: 'composer.menu', version: 'Familiar 2.0.0 · agent 2.1.353', sections: [
     { id: 'context', label: 'Context', rows: [{ id: 'attach', icon: 'attach', label: 'Attach a file', hint: '', value: '', state: 'enabled', local: 'attach' }, { id: 'mention', icon: 'mention', label: 'Mention a project file', hint: '', value: '', state: 'enabled', local: 'mention' }] },

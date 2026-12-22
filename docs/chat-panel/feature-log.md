@@ -1,0 +1,100 @@
+# Familiar chat panel: feature log
+
+One row per user-visible feature of the Familiar chat panel (the 2.0 panel), including small ones: settings, copy changes and fixes that change what the user sees. Kept for the mobile app (owner's rule: mobile never lacks a feature the desktop has, unless a platform difference is recorded in the last column). Maintained by the spec side; updated at every install and whenever a builder pushes a branch.
+
+**Head when this version was written:** `origin/feat/panel-int` `7be6553` (2026-12-22). **Installed build:** per the integrator, build 12 (`9af5ca8`) was the last install noted; the next install updates the status column ("installed" plus the head sha).
+
+Seeded on 2026-12-22 from the branch list and merge history of `feat/panel-int`, `CHANGELOG.md` (Unreleased) and the contract. The status and branch columns are checked against git; the one-line "what the user sees" is the spec side's reading and is corrected as builders report.
+
+Status words: **planned** (contract row only), **building** (a branch is pushed, not merged), **merged** (in `feat/panel-int`, not yet installed), **installed** (with the head sha). Platform note: **both** (the mobile app should offer it, in its own form), **desktop** (by nature of VS Code), **host** (needs the VS Code extension or the host script, mobile reads the result). Settings are `familiar.*` (22 now); copy keys are by prefix in `src/core/panel-copy.js` and the contract `copy-catalogue.md` (trn transcript, tool tool rows and groups, bm bookmarks, dgv digest, st status row, hist history, hdr header, imv image viewer, todo task list, new new-session, fmt formats, code code blocks, work working line, shell shell rows, diff diffs, chg changes, tbl tables, link links, err errors, plc placeholders, agt agents, cmp composer, menu command menu, card cards, sq side question).
+
+## 1. Transcript
+
+| ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
+|---|---|---|---|---|---|---|
+| F-001 | Transcript rendering of a session | panel-e3, panel-e2 | The session as a chat: user bubbles, assistant text, tool groups, thinking, working line, times | merged | trn.*, tool.*, work.* | both |
+| F-002 | User message bubbles | ui-bubble, bubble-spacing | Right-aligned bubbles hugging their text, cap about 660 wide, clamped to two lines with a chevron when long (sticky and in flow), image chips and mention chips inside, time under the bubble | merged | trn.* | both |
+| F-003 | Slash-command bubble | bubble-slash | A sent `/compact` or `/model x` shows in the monospace face, weight 600, in a normal bubble | merged | none | both |
+| F-004 | Sticky prompt | sticky-prompt | The current prompt stays at the top while its reply scrolls under a fade; click goes back to it | merged | trn.* | both |
+| F-005 | Markdown: text, lists, links, bold | ui-markdown | Body #BFBFBF, bold #D6D6D6, links in the link colour, file names that open the file | merged | link.*, fmt.* | both |
+| F-006 | Tables | tables, tables-2, tables-3 | Rounded bordered tables that shrink to content, wrap cells, scroll sideways when wide, copy button (above the table below 640 px) | merged | tbl.* | both |
+| F-007 | Inline code chips | inline-code, inline-code-gap, ui-type | Brighter chip with a border, tight padding (reference-based height 17), editor font first (OD-21) | building (padding and height rows N-84, N-85 sent) | code.* | both |
+| F-008 | Code blocks | ui-markdown | Bordered block with language label, copy button, syntax colours, no size limit | merged | code.* | both |
+| F-009 | Mermaid diagrams | ui-mermaid | Flowchart and sequence diagrams drawn in a rounded box with Show source, Expand and Copy; Expand opens a zoomable editor tab | merged | code.*, fmt.* | both (expand view is desktop) |
+| F-010 | Reply action row | polish-action, fix/response-actions | Copy and Bookmark under a finished reply, time at the right; the row stays under the pointer, a green bookmark, a copy check that fades | merged (response-actions building) | trn.* | both |
+| F-011 | Selection toolbar | (Unreleased, Added) | Selecting text shows Copy, Quote and Side question next to the selection | merged | sq.*, trn.* | desktop (pointer), mobile needs a touch form |
+| F-012 | Quote into the box | ui-markdown | Quote puts the lines into the message box with a `> ` prefix | merged | trn.* | both |
+| F-013 | Live arrival fade | feat/smooth-arrival, fix/scroll-anchor-late | A block that arrives live fades in briefly and a tall one reads from its first line; late height changes above the view are corrected in the same frame | building (not merged) | none | both |
+| F-014 | Scroll behaviour | scroll-anchor, scroll-perf | Follows the end, a scroll-to-bottom button with a new-content dot, no jump when rows change above | merged | trn.* | both |
+| F-015 | Compaction divider | ui-context | A divider line "Conversation compacted . 168k to 12k tokens . auto" with a chevron | merged | trn.* | both |
+| F-016 | Shell lines (`!cmd`) | ui-toolbody | "You ran a command" row with the command and its collapsible output | merged | shell.* | both |
+
+## 2. Tool rows, groups and approvals
+
+| ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
+|---|---|---|---|---|---|---|
+| F-020 | Tool groups | ui-toolbody, polish-tools, toolrows | One sentence per group ("Read a file, ran 2 commands ...") with figures, chevron, green, amber or grey mark; Collapse link at the end of an open group | merged | tool.* | both |
+| F-021 | Nested tool rows | ui-toolbody, row-chevron | Rows with kind, description, meta and a chevron right after the text (OD-20), path on a second line for reads | merged | tool.* | both |
+| F-022 | Command card and hook output | ui-toolbody, row-colours | Command in a card with program names bold, hook output in a lighter band | merged | tool.*, shell.* | both |
+| F-023 | Diff snippets | ui-toolbody, row-colours | Edit and write rows with line numbers, red and green tints, word highlight, syntax colours | merged (colours: row-colours) | diff.* | both |
+| F-024 | Blocked rows | row-colours | Amber dot and an amber "Blocked" pill, amber group mark and "N blocked" | merged (pill alignment: row-colours bd60697 building) | tool.* | both |
+| F-025 | Send-message rows | ui-toolbody | Row with the recipient and subject, a body card, a mono footer, a status line | merged | tool.* | both |
+| F-026 | Thinking rows | ui-toolbody, row-colours | Grey dot and "Thought for {time}", no chevron at rest | merged | tool.*, trn.* | both |
+| F-027 | Image previews and viewer | image-preview, image-viewer | Thumbnails in bubbles and chips, a viewer tab with zoom | merged | imv.* | both |
+| F-028 | Approval cards | panel-e5, polish-cards, card-accent | Permission, question and plan cards with an amber accent border, numbered options, Esc hint on Deny | merged | card.*, cards.keyAnswers, cards.terminalSessions | both (answers go through the host) |
+| F-029 | Read-only cards for waiting terminals | e5b-hook | A card with the full request and "waiting in the terminal" for sessions the panel cannot answer | merged | card.* | host |
+| F-030 | Signed decisions and the approval hook | e5b-hook, e5b-keys, no-inject | Answers acknowledged within 2 s or the terminal decides; Familiar never injects a prompt | merged | settings above | host |
+
+## 3. Composer
+
+| ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
+|---|---|---|---|---|---|---|
+| F-040 | Message box and footer | ui-attach, ui-status, polish-cmp-left, polish-cmp-right | Box with placeholder, add, commands button, agents chip, model and effort, clock with minutes, mode label, send or stop | merged | cmp.*, st.*, plc.* | both |
+| F-041 | Footer fit at 320 px | footer-320 | Send, Queue and Stop stay inside the box; the mode shows its icon alone, the agents chip its count, Queue an icon | merged | cmp.* | both |
+| F-042 | Queue while a reply runs | ui-queue | Typing while working queues the message ("Queue" button next to stop), queue bar | merged | cmp.*, st.* | both |
+| F-043 | Stop button | ui-attach | Solid coral square on a dark glyph while working | merged | cmp.* | both |
+| F-044 | Attachments | ui-attach | Chips for files and images, paste and drop, `[Image #N]` tokens, files kept while the session exists | merged | composer.attachOpenFile, composer.attachSelection, cmp.* | both (file chips are desktop) |
+| F-045 | Open file and selection chips | ui-attach | The open file and the selected text show as chips, sent as `@path` and `@path#Lstart-end` | merged | familiar.composer.attachOpenFile, familiar.composer.attachSelection | desktop |
+| F-046 | Cache clock | cache-clock | Clock with minutes, visible while a reply runs; warm, cooling, cold states | merged | st.* | both |
+| F-047 | Context ring | ui-context | Ring in the footer from a share of the context window | merged | familiar.contextRing.threshold, st.* | both |
+| F-048 | Command menu | ui-select, polish-menus | Ctrl+K menu with sections, toggles, effort slider, model picker, version line | merged | menu.*, cmp.* | both (keyboard parts desktop) |
+| F-049 | Keyboard | ui-keys, e5b-keys | Ctrl+K, Esc closes a popover then stops the turn, Focus the Message Box, no default key bindings | merged | commands | desktop |
+| F-050 | Waiting strip and hints | waiting-strip, hints-working | A strip when a request is waiting, working-line hints, no Esc hint (OD-14) | merged | work.*, st.* | both |
+| F-051 | Task list dock | ui-todo | A Task list with ticks above the composer | merged | todo.* | both |
+| F-052 | Side question | ui-btw | A popup that asks a question outside the session | merged | sq.* | both |
+| F-053 | Plan mode | ui-plan | Plan document, approval card, mode label | merged | card.*, cmp.* | both |
+| F-054 | Empty and error states | ui-empty, ui-errors | Empty session welcome, error, interrupted and offline rows | merged | new.*, err.* | both |
+| F-055 | Add-folder button | ui-layout, polish-hdr | Adds a folder to the session (our addition, left of the pill) | merged | addDir.*, familiar.move.addPreviousFolder | desktop |
+
+## 4. Header, panes and navigation
+
+| ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
+|---|---|---|---|---|---|---|
+| F-056 | Approvals button | feat/approvals-icon (ca510cb) | A header button between the pill and the bookmark that opens the pending approvals; the waiting strip keeps only the bypass words | building (not merged) | st.*, hdr.* | both |
+| F-060 | Header | polish-hdr, header | Title, +added -removed pill, bookmark, history, new session | merged | hdr.* | both |
+| F-061 | History popover | e7, polish-hdr | Search row and sessions with their time, under the title row | merged | hist.* | both |
+| F-062 | Bookmarks pane | panel-e7b, polish-bmk | Bookmarked replies of the session, Show in session, undoable removal; a picker of all sessions' bookmarks | merged | bm.*, command familiar.bookmarks | both |
+| F-063 | Floating layout | ui-layout, dock-height | Header and composer float over a full-height transcript; the dock never exceeds about 60 % of the panel | merged | none | desktop layout (mobile has its own) |
+| F-064 | Agents modal | ui-agents, ui-agents-modal, fix/agents-state | A centred dialog listing the main agent, sub-agents (status, time, tokens), background tasks; detail view with report, prompt, tool calls, Open transcript; narrow and wide | merged (state rule and metrics: fix/agents-state building) | agt.* | both |
+| F-065 | Agents chip | ui-context | "N agents" with a three-dot mark in the footer; opens the modal | merged | agt.*, cmp.* | both |
+| F-066 | Decision digest | digest-core, digest-ui | An assistant reply that ends with a `familiar-digest` block gets answer buttons; a "Decisions" chip in the status row; a dialog listing open and decided items | merged (digest-ui follow-ups building) | familiar.digest.enabled, familiar.digest.answerMode, dgv.* | both |
+| F-067 | Needs-you banner and tab badge | feat/tab-badge | A bar when something needs you; a badge on the chat panel tab | building (not merged) | st.* | both |
+| F-068 | File links | feat/file-links | Paths in the text open the file; the host resolves and stats them | building (not merged) | link.* | host |
+
+## 5. Sessions, open flow and hand-off (extension)
+
+| ID | Feature | Branch | What the user sees | Status | Settings and copy keys | Platform note |
+|---|---|---|---|---|---|---|
+| F-070 | Open goes to the Familiar panel | panel-e8, open-flow | Open, a row click and every notification button open the session in a Familiar tab of this window | merged | familiar.otherFolderOpen | desktop |
+| F-071 | Hand-off to the Claude Code panel (off) | panel-e8 | Retry in Chat Panel, Send to Background and the continue flow only when the setting is on | merged | familiar.officialPanel.enabled, familiar.attachInTerminal.enabled | desktop |
+| F-072 | Familiar mark on tab and rows | familiar-icon, ui-brand | The mark on the tab, on the project row and "Familiar" in the row description | merged | none | desktop |
+| F-073 | Status column ring | ui-brand | A working session shows a ring with a turning amber arc | merged | none | desktop (tree) |
+| F-074 | Instant send | latency | The working line and Stop appear in the same frame; first byte about 250 ms after the press | merged | work.* | host |
+| F-075 | No artificial limits | no-limits | No caps on images, sizes, paths, commands or diagrams; context window is the only limit | merged | none | both |
+
+## 6. How to update
+
+- A builder pushes a branch: add or edit its row (status `building`, the sha).
+- A branch merges into `feat/panel-int`: status `merged`, the head sha.
+- An install: status `installed` with the head sha, and the line "Installed build" at the top.
+- A new setting or copy prefix: the settings and copy column; a new parity row: `contract/parity-rows.md`.

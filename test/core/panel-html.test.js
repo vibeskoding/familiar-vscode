@@ -71,7 +71,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
 
 test('the tooltips are the catalogue strings, including the toggled and disabled variants', () => {
   const page = html();
-  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New chat', 'Add a folder to this chat', 'No live chat to add a folder to', 'Close bookmarks']) {
+  for (const text of ['Bookmarks', 'Hide bookmarks', 'History', 'New session', 'Add a folder to this session', 'No live session to add a folder to', 'Close bookmarks']) {
     assert.ok(page.includes(text), text);
   }
 });
@@ -129,9 +129,9 @@ test('a widening that opens a directive to the network is refused: wildcard, htt
 
 test('both header buttons whose backend is a later epic start disabled, with the coming-soon tooltip, and carry every state label', () => {
   const page = html();
-  assert.match(page, /id="new-chat" aria-label="New chat is coming soon" title="New chat is coming soon" aria-disabled="true"/);
+  assert.match(page, /id="new-chat" aria-label="New session is coming soon" title="New session is coming soon" aria-disabled="true"/);
   assert.match(page, /id="add-dir" aria-label="Adding a folder is coming soon"/);
-  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New chat is coming soon"', 'data-label-off="No live chat to add a folder to"']) assert.ok(page.includes(text), text);
+  for (const text of ['data-label-soon="Adding a folder is coming soon"', 'data-label-soon="New session is coming soon"', 'data-label-off="No live session to add a folder to"']) assert.ok(page.includes(text), text);
 });
 
 test('every icon exists with a path, draws in currentColor, and is not a spark, star or asterisk', () => {

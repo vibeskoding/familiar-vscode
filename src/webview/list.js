@@ -81,6 +81,8 @@ class VirtualList {
   append({ from, n, est, items }) {
     // The flag follows the scroll events, which arrive after the scroll itself: a turn that lands in between is judged by where the view is now.
     const wasStuck = this.stick || this.distanceFromEnd() <= STICK_PX;
+    // Where the view is, taken before the heights from `from` on go back to estimates: an item above the view may change.
+    const anchor = wasStuck ? undefined : this.position();
     for (let i = from; i < Math.max(this.n, n); i += 1) this.cache.delete(i);
     this.fen.replaceFrom(from, est);
     const measured = new Uint8Array(n);
@@ -91,8 +93,17 @@ class VirtualList {
     this.spacer.style.height = `${this.fen.total}px`;
     this.syncNow();
     if (wasStuck) this.scrollToEnd();
+    else this.holdAnchor(anchor);
     this.schedule();
     return wasStuck;
+  }
+
+  /** Put the view back on `anchor` (an item and the offset into it) after the heights above it changed. */
+  holdAnchor({ anchor, offset }) {
+    if (!this.n) return;
+    this.syncing = true;
+    this.scroller.scrollTop = this.fen.prefix(Math.min(anchor, this.n - 1)) + offset;
+    this.syncing = false;
   }
 
   onScrolled() {
@@ -244,7 +255,9 @@ class VirtualList {
     const top = this.scroller.scrollTop;
     for (let i = firstVisible; i >= 0 && i > firstVisible - PIN_SEARCH; i -= 1) {
       const entry = this.cache.get(i);
-      if (!entry || entry.item.k !== 'user') continue;
+      // An item that has not arrived may be the prompt itself: the pin stays as it was until it does (never an older prompt).
+      if (!entry) return;
+      if (entry.item.k !== 'user') continue;
       this.onPin(this.fen.prefix(i) + this.fen.heights[i] <= top ? entry.item : undefined);
       return;
     }

@@ -13,12 +13,12 @@ const COPY = Object.freeze({
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
-  'hdr.new': 'New chat',
-  'hdr.new.soon': 'New chat is coming soon',
+  'hdr.new': 'New session',
+  'hdr.new.soon': 'New session is coming soon',
   'hdr.addDir.soon': 'Adding a folder is coming soon',
-  'hdr.addDir': 'Add a folder to this chat',
-  'hdr.addDir.off': 'No live chat to add a folder to',
-  'addDir.pick.title': 'Choose a folder to add to this chat',
+  'hdr.addDir': 'Add a folder to this session',
+  'hdr.addDir.off': 'No live session to add a folder to',
+  'addDir.pick.title': 'Choose a folder to add to this session',
   'addDir.pick.button': 'Add folder',
   'bm.title': 'Bookmarks',
   'bm.close': 'Close bookmarks',
@@ -43,8 +43,8 @@ const COPY = Object.freeze({
   'bm.undo.aria': 'Bookmark removed',
   'bm.pick.title': 'Bookmarks',
   'bm.pick.placeholder': 'Search bookmarks',
-  'hist.search': 'Search past chats',
-  'hist.empty': 'No past chats yet',
+  'hist.search': 'Search past sessions',
+  'hist.empty': 'No past sessions yet',
   'hist.time.now': 'now',
   'hist.time.min': '{n}m',
   'hist.time.hour': '{n}h',
@@ -55,10 +55,11 @@ const COPY = Object.freeze({
   'chg.error': 'The changes could not be opened',
   'chg.empty': 'No changes in this folder yet',
   'chg.notRepo': 'This folder is not a git repository, so there is nothing to compare',
-  'plc.tab.new': 'New chat',
-  'plc.limit': 'Too many chats are open here. Close one to open another',
-  'err.load': 'This chat could not load',
+  'plc.tab.new': 'New session',
+  'plc.limit': 'Too many sessions are open here. Close one to open another',
+  'err.load': 'This session could not load',
   'err.action': 'The panel could not do that',
+  'err.render': 'This item could not be drawn',
   // ---- E3 ----
   'st.empty.title': 'No messages yet',
   'st.empty.body': 'Ask about your code, or type / for commands',
@@ -110,6 +111,8 @@ const COPY = Object.freeze({
   'code.mermaid.error': 'Diagram error: {message}',
   'code.mermaid.large': 'Large diagram ({n} nodes). The preview may be slow.',
   'code.mermaid.show': 'Show preview',
+  'code.mermaid.many': 'Preview not drawn automatically.',
+  'code.mermaid.dense': 'Dense diagram ({n} connections). The preview may be slow.',
   'code.mermaid.aria': 'Diagram',
   'tool.sum.read': 'Read {n} file(s)',
   'tool.sum.edit': 'Edited {n} file(s)',
@@ -147,6 +150,13 @@ const COPY = Object.freeze({
   'tool.thinking': 'Thinking',
   'tool.range': '(lines {from}-{to})',
   'tool.full': 'Show the full output',
+  'tool.showMore': 'Show {n} more',
+  'tool.fullCommand': 'Show the full command',
+  'trn.showFull': 'Show the full message',
+  'shell.label': 'You ran a command',
+  'shell.stdout': 'Output',
+  'shell.stderr': 'Errors',
+  'shell.running': 'Running…',
   'work.verb.line': '{verb}… {elapsed}',
   'work.stopHint': 'to stop',
   'work.compacting': 'Compacting conversation',
@@ -174,7 +184,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'err.render']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

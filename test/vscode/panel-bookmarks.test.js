@@ -28,10 +28,14 @@ function writeSession(t, n, { first = '# Answer one\nwith **words**', second = '
   return { one, two, file };
 }
 
+/** The entry indexes of the two replies `writeSession` makes: user, reply, user, reply. */
+const ENTRY = { one: 1, two: 3 };
 const send = (panel, type, payload) => panel.send({ v: protocol.PROTOCOL_VERSION, type, ...payload });
 const openPane = (panel) => send(panel, 'bookmarks.toggle', { open: true });
 const rowsOf = (panel) => panel.got('bookmarks.rows');
-const inits = (panel) => panel.got('transcript.init');
+/** The lists the page was given: the first of a long file is a `loading` one with epoch 0, so tests wait for and use the newest. */
+const inits = (panel) => panel.got('transcript.init').filter((m) => m.status !== 'loading');
+const newest = (panel) => inits(panel)[inits(panel).length - 1];
 const labels = { rows: [{ sessionId: sid(2), name: 'Other session', cwd: DOCS }] };
 
 /** Open session `n`, wait for its transcript, and open its pane. */
@@ -282,7 +286,7 @@ test('FC-BMK-06: Show in session in this panel scrolls to the reply (epoch and i
     assert.equal(panel.got('transcript.reveal').length, 0);
     send(panel, 'bookmarks.show', { ref: ok.ref });
     await waitFor(() => panel.got('transcript.reveal').length, 'the reveal');
-    assert.deepEqual(panel.got('transcript.reveal')[0], { epoch: inits(panel)[0].epoch, id: a.one, v: 1, type: 'transcript.reveal' });
+    assert.deepEqual(panel.got('transcript.reveal')[0], { epoch: newest(panel).epoch, item: ENTRY.one, v: 1, type: 'transcript.reveal' }, 'the entry index of the reply, as the page counts');
   } finally {
     t.cleanup();
   }
@@ -312,7 +316,7 @@ test('FC-BMK-12: Show in session for another session opens its tab, waits for it
     assert.equal(second.got('transcript.reveal').length, 0, 'the page has no list yet');
     send(second, 'ready');
     await waitFor(() => second.got('transcript.reveal').length, 'the reveal after the list');
-    assert.equal(second.got('transcript.reveal')[0].id, b.two);
+    assert.equal(second.got('transcript.reveal')[0].item, ENTRY.two);
     assert.equal(panel.got('transcript.reveal').length, 0, 'this pane and this page stay as they are');
     send(panel, 'bookmarks.show', { ref: other.ref });
     await waitFor(() => second.got('transcript.reveal').length === 2, 'revealed again in the open tab');
@@ -373,7 +377,7 @@ test('FC-BMK-17: the command shows the picker; saving a reply shows "Saved to Bo
     const a = writeSession(t, 1);
     const panel = await openWithPane(t, 1);
     await waitFor(() => inits(panel).length, 'init');
-    send(panel, 'transcript.bookmark', { epoch: inits(panel)[0].epoch, id: a.one });
+    send(panel, 'transcript.bookmark', { epoch: newest(panel).epoch, id: a.one });
     await waitFor(() => t.fake.state.status.length, 'the status message');
     assert.deepEqual(t.fake.state.status, ['Saved to Bookmarks']);
   } finally {
@@ -437,7 +441,7 @@ test('FC-BMK-18: choosing a row opens that session and scrolls to the reply; a g
     await waitFor(() => t.all.length === 1, 'the session tab');
     send(t.all[0], 'ready');
     await waitFor(() => t.all[0].got('transcript.reveal').length, 'the reveal');
-    assert.equal(t.all[0].got('transcript.reveal')[0].id, b.one);
+    assert.equal(t.all[0].got('transcript.reveal')[0].item, ENTRY.one);
   } finally {
     t.cleanup();
   }

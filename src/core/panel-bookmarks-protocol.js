@@ -13,7 +13,6 @@ const REF = { string: 24 };
 const REV = { int: [0, 2147483647] };
 const SCOPE = { enum: ['this', 'all'] };
 const STATE = { enum: ['pending', 'ok', 'gone', 'nosession'] };
-const EPOCH = { int: [0, 2147483647] };
 
 /** Webview to host. */
 const BOOKMARK_INBOUND = Object.freeze({
@@ -32,8 +31,6 @@ const BOOKMARK_OUTBOUND = Object.freeze({
   'bookmarks.first': { scope: SCOPE, rev: REV, items: { array: { shape: { ref: REF, first: { nullable: { string: MAX_FIRST_CHARS } }, state: STATE } }, max: MAX_ROWS } },
   'bookmarks.text': { ref: REF, state: STATE, md: { string: MAX_TEXT_CHARS }, cut: 'boolean' },
   'bookmarks.removed': { token: REF },
-  // Scroll the transcript to the reply `id` and flash it (FC-BMK-06); the page of epic E3 answers it.
-  'transcript.reveal': { epoch: EPOCH, id: { string: 64 } },
 });
 
 module.exports = { BOOKMARK_INBOUND, BOOKMARK_OUTBOUND, MAX_TEXT_CHARS, MAX_ROWS, UNDO_MS };

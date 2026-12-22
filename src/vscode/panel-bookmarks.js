@@ -166,8 +166,8 @@ class BookmarkPanes {
     const tx = entry.tx;
     if (!id || entry.disposed || !entry.ready || !tx || !tx.inited) return;
     entry.reveal = undefined;
-    if (tx.session.index.entryOfUuid(id) < 0) return;
-    this.post(entry, panelProtocol.message('transcript.reveal', { epoch: tx.session.epoch, id }));
+    const item = tx.session.index.entryOfUuid(id);
+    if (item >= 0) this.post(entry, panelProtocol.message('transcript.reveal', { epoch: tx.session.epoch, item }));
   }
 
   dispose() {

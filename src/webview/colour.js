@@ -7,7 +7,8 @@ const { languageFor } = require('./languages');
 const { loadScript } = require('./assets');
 
 const SLICE_MS = 4;
-const MAX_CHARS = 20000;
+/** highlight.js runs in one synchronous call per block and grows with the square of the length on some grammars (2,000 characters cost about 100 ms in the worst grammar measured, 4,000 about 400 ms: the cost grows with the square). */
+const MAX_CHARS = 2000;
 
 // The language files register themselves on this instance.
 globalThis.__familiarHljs = hljs;

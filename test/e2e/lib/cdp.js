@@ -49,7 +49,18 @@ class Cdp {
     return new Cdp(socket);
   }
 
+  /** Calls `fn(params)` for every protocol event `method` (after `Runtime.enable`, the contexts of the page's frames, for example). */
+  on(method, fn) {
+    if (!this.listeners) this.listeners = new Map();
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
+  }
+
   onMessage(message) {
+    if (message.method && this.listeners && this.listeners.has(message.method)) {
+      for (const fn of this.listeners.get(message.method)) fn(message.params);
+      return;
+    }
     const call = this.pending.get(message.id);
     if (!call) return;
     this.pending.delete(message.id);

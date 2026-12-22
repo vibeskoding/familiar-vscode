@@ -15,6 +15,7 @@
 // is O(1) for the chain and O(length of the current turn) for the entries; a branch (rewind) rebuilds the chain in O(n).
 // Space is O(n): about ten numbers per record plus one uuid key.
 const { openRegular } = require('./util');
+const { shellRecord } = require('./shell-record');
 
 /** A line longer than this is not parsed or drawn (FC-TRN-24: 1 MiB). */
 const RENDER_CAP = 1048576;
@@ -27,7 +28,12 @@ const LF = 0x0a;
 const FINGERPRINT_BYTES = 256;
 
 /** Record kinds (numbers: the index holds one per record). SKIP records are linked but never drawn. */
-const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9 });
+const K = Object.freeze({ SKIP: 0, USER: 1, ASSISTANT: 2, THINK: 3, TOOLUSE: 4, TOOLRESULT: 5, COMPACT: 6, SUMMARY: 7, UNSUPPORTED: 8, ERROR: 9, SHELLIN: 10, SHELLOUT: 11 });
+/**
+ * Records indexed at most. None by default: every record of a transcript stays reachable (the index costs about a hundred bytes a record,
+ * so a 180 MB session is about 10 MB). A test passes a smaller number to see the stop; `truncated` then says the index is not whole.
+ */
+const MAX_RECORDS = Infinity;
 /** Record types the CLI writes for its own bookkeeping: never drawn, never "unsupported". */
 const BOOKKEEPING = new Set([
   'summary', 'file-history-snapshot', 'ai-title', 'custom-title', 'last-prompt', 'queue-operation', 'progress', 'pr-link', 'agent-name',
@@ -41,6 +47,11 @@ const PARENT_RE = /"parentUuid":"([0-9A-Za-z-]{1,64})"/;
 const TIME_RE = /"timestamp":"([0-9TZ:.+-]{10,40})"/;
 const FIRST_BLOCK_RE = /"content":\[\{"type":"([a-z_]{1,40})"/;
 const TOOL_RESULT = '"type":"tool_result"';
+const SHELL_CONTENT = '"content":"<bash-';
+const PROMPT_RE = /"promptId":"([0-9A-Za-z_-]{1,64})"/;
+const TOOL_NAME_RE = /"type":"(?:tool_use|server_tool_use|mcp_tool_use)","id":"[^"]*","name":"([A-Za-z0-9_.:-]{1,64})"/;
+const TOOL_PATH_RE = /"(?:file_path|notebook_path)":"((?:[^"\\]|\\.){1,400})"/;
+const ID_RE = /^[0-9A-Za-z-]{1,64}$/;
 const SIDECHAIN = '"isSidechain":true';
 /** `type` values of content blocks and messages: a head whose first `"type"` is one of these did not start with the record's own type. */
 const NESTED_TYPES = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use', 'server_tool_use', 'mcp_tool_use', 'tool_result', 'image', 'message']);
@@ -80,17 +91,58 @@ function classify(head, view, big) {
   if (name === 'user') {
     if (flags.includes(FLAG_META)) out.kind = K.SKIP;
     else if (flags.includes(FLAG_SUMMARY)) out.kind = K.SUMMARY;
+    else if (text.includes(SHELL_CONTENT)) Object.assign(out, shellKind(text, doc, view));
     else out.kind = text.includes(TOOL_RESULT) ? K.TOOLRESULT : K.USER;
   } else if (name === 'assistant') {
     out.kind = flags.includes(FLAG_ERROR) ? K.ERROR : assistantKind(text, doc, view);
+    if (out.kind === K.TOOLUSE) {
+      const tool = TOOL_NAME_RE.exec(text);
+      if (tool) out.tool = { name: tool[1], path: (TOOL_PATH_RE.exec(text) || [])[1] };
+    }
   } else if (name === 'system') {
     const sub = SUBTYPE_RE.exec(text);
     out.kind = sub && sub[1] === 'compact_boundary' ? K.COMPACT : K.SKIP;
   } else if (!BOOKKEEPING.has(name)) {
     out.kind = K.UNSUPPORTED;
   }
+  if (out.uuid === undefined && view && (name === 'user' || name === 'assistant' || name === 'system' || out.kind === K.UNSUPPORTED)) fillIdentity(out, doc, view);
   return out;
 }
+
+/** The record's own `uuid`, `parentUuid` and `timestamp` when the head did not show them (a CLI that writes `message` first): from the parsed line. */
+function fillIdentity(out, doc, view) {
+  let parsed = doc;
+  if (!parsed) {
+    try {
+      parsed = JSON.parse(view.toString('utf8'));
+    } catch {
+      return;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return;
+  if (typeof parsed.uuid === 'string' && ID_RE.test(parsed.uuid)) out.uuid = parsed.uuid;
+  if (typeof parsed.parentUuid === 'string' && ID_RE.test(parsed.parentUuid)) out.parent = parsed.parentUuid;
+  if (out.time === undefined && typeof parsed.timestamp === 'string') {
+    const time = Date.parse(parsed.timestamp);
+    if (Number.isFinite(time)) out.time = time;
+  }
+}
+
+/** A user record with a `<bash-` content: a shell input or output record when `shellRecord` accepts the content, else an ordinary prompt. */
+function shellKind(text, doc, view) {
+  if (!view) return { kind: K.USER };
+  let parsed = doc;
+  try {
+    parsed = doc || JSON.parse(view.toString('utf8'));
+  } catch {
+    return { kind: K.USER };
+  }
+  const prompt = PROMPT_RE.exec(text);
+  const record = shellRecord(parsed && parsed.message && parsed.message.content);
+  return { kind: kindOfShell(record), prompt: prompt ? prompt[1] : typeof parsed.promptId === 'string' ? parsed.promptId : undefined };
+}
+
+const kindOfShell = (record) => (record === null ? K.USER : record.kind === 'input' ? K.SHELLIN : K.SHELLOUT);
 
 /** The kind of an assistant record from its first content block (one record per block is what the CLI writes); parse when the head does not show it. */
 function assistantKind(text, doc, view) {
@@ -112,10 +164,12 @@ function assistantKind(text, doc, view) {
 }
 
 /** Entry kinds: what one row of the list is. */
-const E = Object.freeze({ USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', LARGE: 'large', ERROR: 'error' });
+const E = Object.freeze({ SHELL: 'shell', USER: 'user', ASSISTANT: 'assistant', TOOLS: 'tools', COMPACT: 'compact', UNSUPPORTED: 'unsupported', LARGE: 'large', ERROR: 'error' });
 
 class TranscriptIndex {
-  constructor() {
+  /** `maxRecords`: the record budget (a test seam; MAX_RECORDS otherwise). */
+  constructor({ maxRecords = MAX_RECORDS } = {}) {
+    this.maxRecords = maxRecords;
     this.reset();
   }
 
@@ -139,6 +193,9 @@ class TranscriptIndex {
     this.chainPos = [];
     this.entries = [];
     this.branched = false;
+    this.truncated = false;
+    this.shellPrompt = new Map();
+    this.toolMeta = new Map();
   }
 
   get size() {
@@ -165,6 +222,7 @@ class TranscriptIndex {
         reset = true;
       }
       this.ino = st.ino;
+      if (this.truncated) return { changed: reset, reset, from: 0 };
       if (st.size === this.committed) return { changed: reset, reset, from: 0 };
       if (!this.fingerprint) this.fingerprint = await readHead(handle, Math.min(FINGERPRINT_BYTES, st.size));
       const previous = this.entries;
@@ -173,7 +231,7 @@ class TranscriptIndex {
       const from = this.branched ? 0 : Math.min(turnStart, previous.length);
       this.branched = false;
       this.entries = previous.slice(0, from);
-      this.buildFrom(from ? this.entries[from - 1].b + 1 : 0);
+      this.buildFrom(from ? this.entries[from - 1].b + 1 : 0, from === 0);
       this.markLast(from);
       return { changed: true, reset, from: reset ? 0 : firstDifference(previous, this.entries, from) };
     } finally {
@@ -212,13 +270,15 @@ class TranscriptIndex {
       for (let nl = chunk.indexOf(LF, at); nl >= 0; nl = chunk.indexOf(LF, at)) {
         const piece = chunk.subarray(at, nl);
         const total = partsLen + piece.length;
+        let accepted = true;
         if (!parts.length && total <= RENDER_CAP) {
-          if (total > 0) this.add(lineStart, total, piece.subarray(0, HEAD_BYTES), piece, false);
+          if (total > 0) accepted = this.add(lineStart, total, piece.subarray(0, HEAD_BYTES), piece, false);
         } else {
           feed(piece);
           const whole = over ? undefined : Buffer.concat(parts);
-          this.add(lineStart, total, over ? parts[0] : whole.subarray(0, HEAD_BYTES), whole, over);
+          accepted = this.add(lineStart, total, over ? parts[0] : whole.subarray(0, HEAD_BYTES), whole, over);
         }
+        if (!accepted) return;
         parts = [];
         partsLen = 0;
         over = false;
@@ -234,7 +294,11 @@ class TranscriptIndex {
   /** Classify one complete line and link it into the chain. */
   add(offset, length, head, view, big) {
     const c = classify(head, view, big);
-    if (!c) return;
+    if (!c) return true;
+    if (this.off.length >= this.maxRecords) {
+      this.truncated = true;
+      return false;
+    }
     const at = this.off.length;
     this.off.push(offset);
     this.len.push(length);
@@ -246,12 +310,15 @@ class TranscriptIndex {
     this.parent.push(parentAt);
     this.chainPos.push(-1);
     if (c.kind === K.UNSUPPORTED) this.typeName.set(at, c.type.slice(0, MAX_NAME));
+    if (c.prompt !== undefined) this.shellPrompt.set(at, c.prompt);
+    if (c.tool) this.toolMeta.set(at, c.tool);
     if (c.uuid === undefined) {
       if (c.kind !== K.SKIP) this.anchor(at);
-      return;
+      return true;
     }
     this.byUuid.set(c.uuid, at);
     this.link(at, c.kind, parentAt);
+    return true;
   }
 
   /** A record with no uuid cannot be a parent: it is drawn right after the record that was newest when it was read. */
@@ -281,9 +348,15 @@ class TranscriptIndex {
   }
 
   /** Entries for the chain positions [startPos, end). A group, a compaction and a reply's text are runs of records. */
-  buildFrom(startPos) {
+  buildFrom(startPos, fresh = startPos === 0) {
     const { chain, kind } = this;
-    if (startPos === 0) this.addExtras(-1, 0);
+    if (fresh) this.addExtras(-1, -1);
+    // The position of the next chain record that is drawn or part of a run: records the index skips never end a run.
+    const after = (from) => {
+      let n = from + 1;
+      while (n < chain.length && kind[chain[n]] === K.SKIP) n += 1;
+      return n;
+    };
     let i = startPos;
     while (i < chain.length) {
       const k = kind[chain[i]];
@@ -296,11 +369,16 @@ class TranscriptIndex {
       } else if (k === K.ERROR) {
         type = E.ERROR;
       } else if (isToolKind(k)) {
-        while (b + 1 < chain.length && isToolKind(kind[chain[b + 1]])) b += 1;
+        for (let n = after(b); n < chain.length && isToolKind(kind[chain[n]]); n = after(b)) b = n;
         type = E.TOOLS;
       } else if (k === K.COMPACT) {
-        if (i + 1 < chain.length && kind[chain[i + 1]] === K.SUMMARY) b = i + 1;
+        const n = after(b);
+        if (n < chain.length && kind[chain[n]] === K.SUMMARY) b = n;
         type = E.COMPACT;
+      } else if (k === K.SHELLIN || k === K.SHELLOUT) {
+        const n = after(b);
+        if (k === K.SHELLIN && n < chain.length && kind[chain[n]] === K.SHELLOUT && this.samePrompt(chain[i], chain[n])) b = n;
+        type = E.SHELL;
       } else if (k === K.UNSUPPORTED) {
         type = E.UNSUPPORTED;
       }
@@ -310,9 +388,40 @@ class TranscriptIndex {
     }
   }
 
+  /** The position, among the records of entry `i`, of its `n`th thinking or tool call record (0-based), or -1. O(records of the entry). */
+  blockPos(i, n) {
+    let seen = 0;
+    const recs = this.recordsOf(i);
+    for (let p = 0; p < recs.length; p += 1) {
+      const k = this.kind[recs[p]];
+      if (k !== K.THINK && k !== K.TOOLUSE) continue;
+      if (seen === n) return p;
+      seen += 1;
+    }
+    return -1;
+  }
+
+  /** True when two shell records belong to one command: their prompt ids are equal, or either record has none. */
+  samePrompt(a, c) {
+    const x = this.shellPrompt.get(a);
+    const y = this.shellPrompt.get(c);
+    return x === undefined || y === undefined || x === y;
+  }
+
   /** The records without a uuid that were read right after record `rec` become unsupported entries after it. */
   addExtras(rec, pos) {
-    for (const extra of this.anchored.get(rec) || []) this.entries.push({ kind: E.UNSUPPORTED, a: pos, b: pos, r0: extra, r1: extra, record: extra, last: 0 });
+    for (const extra of this.anchored.get(rec) || []) this.entries.push({ kind: this.extraKind(extra), a: pos, b: pos, r0: extra, r1: extra, record: extra, last: 0 });
+  }
+
+  /** What a record without a uuid is drawn as: its own kind when its type is recognised (a prompt, a reply, a call), else an unsupported item. */
+  extraKind(rec) {
+    const k = this.kind[rec];
+    if (k === K.USER) return E.USER;
+    if (k === K.ASSISTANT) return this.big[rec] ? E.LARGE : E.ASSISTANT;
+    if (k === K.ERROR) return E.ERROR;
+    if (isToolKind(k)) return E.TOOLS;
+    if (k === K.SHELLIN || k === K.SHELLOUT) return E.SHELL;
+    return E.UNSUPPORTED;
   }
 
   /**
@@ -339,7 +448,7 @@ class TranscriptIndex {
     const e = this.entries[i];
     if (e.record !== undefined) return [e.record];
     const out = [];
-    for (let p = e.a; p <= e.b; p += 1) out.push(this.chain[p]);
+    for (let p = e.a; p <= e.b; p += 1) if (this.kind[this.chain[p]] !== K.SKIP) out.push(this.chain[p]);
     return out;
   }
 
@@ -359,6 +468,12 @@ class TranscriptIndex {
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       const e = this.entries[mid];
+      if (e.record !== undefined) {
+        // An entry made from a record without a uuid can never hold a uuid; look at the entries around it.
+        if (pos <= e.a) hi = mid - 1;
+        else lo = mid + 1;
+        continue;
+      }
       if (pos < e.a) hi = mid - 1;
       else if (pos > e.b) lo = mid + 1;
       else return mid;
@@ -387,4 +502,4 @@ function firstDifference(before, after, from) {
   return before.length;
 }
 
-module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, BOOKKEEPING };
+module.exports = { TranscriptIndex, classify, K, E, RENDER_CAP, HEAD_BYTES, CHUNK, BOOKKEEPING, MAX_RECORDS };

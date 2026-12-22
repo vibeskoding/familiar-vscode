@@ -90,7 +90,8 @@ const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { en
 // ---- E3 ----
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
-const MAX_CLIP_CHARS = 300000;
+/** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
+const MAX_CLIP_CHARS = 67108864;
 const MAX_URL_CHARS = 2048;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
@@ -111,8 +112,9 @@ const INBOUND = Object.freeze({
   'chat.new': {},
   // ---- E3 ----
   'transcript.want': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
-  'transcript.full': { ...ITEM, row: { int: [0, 100000] } },
-  'transcript.file': { ...ITEM, row: { int: [0, 100000] } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: ['out', 'cmd'] } } },
+  'transcript.rows': { ...ITEM, from: { int: [0, MAX_INDEX] }, to: { int: [0, MAX_INDEX] } },
+  'transcript.file': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
@@ -140,10 +142,12 @@ const OUTBOUND = Object.freeze({
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
     est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
   },
-  'transcript.full': { ...ITEM, row: { int: [0, 100000] }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: ['out', 'cmd'] } }, text: { string: MAX_CLIP_CHARS } },
+  'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: 1000 } },
+  'transcript.reveal': { ...ITEM },
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_OUTBOUND,
 });
@@ -216,7 +220,7 @@ function parseState(raw, { migrations } = {}) {
   if (hasDraft && !(typeof current.draftId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(current.draftId))) return undefined;
   if (current.cwd !== undefined && !ids.isAbsolutePath(current.cwd)) return undefined;
   if (typeof current.title !== 'string' || current.title.length > MAX_FIELD_CHARS) return undefined;
-  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New chat' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
+  const state = { v: STATE_VERSION, title: cleanTitle(current.title, hasDraft ? 'New session' : 'session'), bookmarksOpen: current.bookmarksOpen === true };
   if (hasSession) state.sessionId = current.sessionId;
   else state.draftId = current.draftId;
   if (current.cwd !== undefined) state.cwd = current.cwd;

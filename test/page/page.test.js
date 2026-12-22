@@ -12,6 +12,7 @@ const { StandIn } = require('./stand-in');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
 let chrome;
 let server;
 
@@ -171,7 +172,7 @@ test('keyboard: the group header is a button with aria-expanded and Enter toggle
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.frames();
     assert.equal(await page.evaluate("document.activeElement.matches('button.chev[data-row=\"' + window.__row + '\"]') && document.activeElement.getAttribute('aria-expanded') === 'true'"), true, 'and on the chevron of the row that was opened');
-    const unnamed = await page.evaluate("[...document.querySelectorAll('#transcript button')].filter((b) => !(b.getAttribute('aria-label') || b.textContent.trim() || b.title)).length");
+    const unnamed = await page.evaluate("[...document.querySelectorAll('#transcript button')].filter((b) => !b.hidden && !(b.getAttribute('aria-label') || b.textContent.trim() || b.title)).length");
     assert.equal(unnamed, 0, 'every button has a name');
     assert.equal(await page.evaluate("[...document.querySelectorAll('#transcript svg')].every((s) => s.getAttribute('aria-hidden') === 'true')"), true);
     assert.equal(await page.evaluate("document.getElementById('tx-scroller').tabIndex"), 0, 'the list can be reached by keyboard');
@@ -189,7 +190,7 @@ test('TRN-A2: a table of 50 body rows draws all of them with no Show all; 51 dra
   const { page, stand, done } = await open(t);
   try {
     const tables = await page.evaluate("[...document.querySelectorAll('.table')].map((tb) => [tb.querySelectorAll('tbody tr:not([hidden])').length, tb.querySelectorAll('tbody tr').length, !!tb.querySelector('[data-act=\"table-more\"]')])");
-    assert.deepEqual(tables, [[50, 50, false], [50, 51, true]]);
+    assert.deepEqual(tables, [[50, 50, false], [50, 50, true]], 'the rows past 50 are not in the DOM until asked for');
     assert.deepEqual(await text(page, '[data-act="table-more"]'), ['Show all 51 rows']);
     await click(page, '[data-act="table-more"]');
     const visibleRows = (n) => page.evaluate(`document.querySelectorAll('.table')[1].querySelectorAll('tbody tr:not([hidden])').length === ${n}`);
@@ -256,7 +257,7 @@ test('FC-TRN-26: a diagram draws as an image on first sight and loads the librar
 });
 
 test('FC-TRN-26: a diagram of 201 nodes is held back with its message and a Show preview button; 200 draw at once', { skip }, async () => {
-  const flow = (n) => `graph LR\n${Array.from({ length: n - 1 }, (_, i) => `N${i}-->N${i + 1}`).join('\n')}\n`;
+  const flow = (n) => `graph LR\n${Array.from({ length: n }, (_, i) => `N${i}`).join('\n')}\n`;
   const t = new Transcript();
   t.user('big');
   t.text(`\`\`\`mermaid\n${flow(201)}\`\`\`\n`);
@@ -534,5 +535,370 @@ test('narrow panel: at 320 px nothing overflows sideways, and the empty state is
     assert.deepEqual(await text(empty.page, '#tx-status > div'), ['No messages yet', 'Ask about your code, or type / for commands']);
   } finally {
     await empty.done();
+  }
+});
+
+// ---------- fix round ----------
+
+/** The user-visible text and every label of `selector`, for the raw-key check. */
+const everyString = (page, selector) => page.evaluate(`(() => {
+  const out = [];
+  for (const el of document.querySelectorAll(${JSON.stringify(selector)})) {
+    out.push(el.textContent);
+    for (const name of ['aria-label', 'title', 'placeholder', 'alt']) if (el.hasAttribute(name)) out.push(el.getAttribute(name));
+  }
+  return out.join('\\n');
+})()`);
+const RAW_KEY = /\b(?:trn|tool|work|tbl|code|fmt|st|bm|shell|err|link|hdr|plc)\.[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)*\b/;
+
+test('integration: no raw copy key ever shows in the page, before the copy arrives or after, in any kind of item', { skip }, async () => {
+  const t = new Transcript();
+  t.user('Question');
+  t.add('user', { message: { role: 'user', content: '<bash-input> ls</bash-input>' } });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout>out</bash-stdout><bash-stderr>err</bash-stderr>' } });
+  const c = t.tool('Bash', { command: 'ls' });
+  t.result(c.id, 'x');
+  t.compact({ trigger: 'auto', pre: 5000, post: 900 });
+  t.summary('s');
+  t.raw({ type: 'future-thing' });
+  t.text('Reply with `code` and a [link](https://example.test/)');
+  const file = path.join(tempDir('test-page-'), 's.jsonl');
+  fs.writeFileSync(file, t.text_());
+  const stand = new StandIn({ file });
+  const page = await browser.openPage(chrome, server, {});
+  page.onMessage = stand.attach(page);
+  try {
+    await page.send('Page.navigate', { url: `${server.origin}/` });
+    await page.waitFor('window.familiarPanel && window.familiarTranscript', { what: 'the scripts' });
+    assert.doesNotMatch(await everyString(page, 'body *'), RAW_KEY, 'before the host sends anything');
+    await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 3", { what: 'the items' });
+    await click(page, '.group-head');
+    await page.frames();
+    assert.doesNotMatch(await everyString(page, 'body *'), RAW_KEY, 'after the copy arrived and the items are drawn');
+    assert.equal(await page.evaluate("document.querySelector('.tx-quote').textContent"), 'Quote');
+  } finally {
+    await page.close();
+  }
+});
+
+test('appsec F-1: a reply of 5,000 nested quote marks does not blank the list: its neighbours and a plain-text fallback draw', { skip }, async () => {
+  const t = new Transcript();
+  t.user('Q');
+  t.text('Reply A before');
+  t.text('> '.repeat(5000));
+  t.text('Reply B after');
+  const { page, done } = await open(t);
+  try {
+    const replies = await text(page, '.tx-item.reply .md');
+    assert.equal(replies.length, 3);
+    assert.equal(replies[0], 'Reply A before');
+    assert.equal(replies[2], 'Reply B after');
+    assert.match(replies[1], /^(> ){100}/);
+    assert.equal(await count(page, '.md-fallback'), 1);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('appsec F-1: an item that cannot be drawn becomes a muted error row and the items around it still draw', { skip }, async () => {
+  const { t } = sample();
+  const { page, stand, done } = await open(t);
+  try {
+    await page.post({ type: 'transcript.items', epoch: stand.session.epoch, from: 1, items: [{ i: 1, k: 'tools' }] });
+    await page.waitFor("document.querySelector('.tx-item.note.error')", { what: 'the error row' });
+    assert.deepEqual(await text(page, '.tx-item.note.error .note-text'), ['This item could not be drawn']);
+    assert.equal(await count(page, '.tx-item.user'), 1, 'the items around it are still there');
+    assert.ok((await count(page, '.tx-item.reply')) >= 1);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await done();
+  }
+});
+
+test('shell mode: a command the user ran is a user-initiated row: $ and the command in a code box, stdout and stderr folded, an empty part dropped, nothing of a tool group', { skip }, async () => {
+  const t = new Transcript();
+  t.user('before');
+  t.add('user', { message: { role: 'user', content: '<bash-input> ls -la</bash-input>' }, promptId: 'p1', rowSource: 'local' });
+  t.add('user', { message: { role: 'user', content: `<bash-stdout>${Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')}\n</bash-stdout><bash-stderr>warn: something</bash-stderr>` }, promptId: 'p1', rowSource: 'local' });
+  t.add('user', { message: { role: 'user', content: '<bash-input>true</bash-input>' }, promptId: 'p2' });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout></bash-stdout><bash-stderr></bash-stderr>' }, promptId: 'p2' });
+  t.text('the model answers');
+  const { page, stand, done } = await open(t);
+  try {
+    assert.equal(await count(page, '.tx-item.shell'), 2);
+    assert.equal(await count(page, '.tx-item.group'), 0, 'not a model tool call');
+    assert.deepEqual(await text(page, '.tx-item.shell .shell-head > span:not(.glyph)'), ['You ran a command', 'You ran a command']);
+    assert.deepEqual(await text(page, '.shell-box .prompt'), ['$', '$']);
+    assert.deepEqual(await text(page, '.shell-box code'), ['ls -la', 'true'], 'shown without the space the CLI left in front of it');
+    assert.deepEqual(await text(page, '.shell-label'), ['Output', 'Errors'], 'the second command has no output at all, so no part is drawn');
+    assert.match((await text(page, '.shell-part:not(.err) .out'))[0], /^line 0\n/);
+    assert.equal(await count(page, '.shell-part.err .out'), 1);
+    assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) .out').classList.contains('clipped')"), true, 'long output is folded');
+    assert.deepEqual(await text(page, '.shell-part [data-act="more-out"]'), ['8 more lines']);
+    await click(page, '.shell-part [data-act="more-out"]');
+    assert.equal(await page.evaluate("document.querySelector('.shell-part:not(.err) .out').classList.contains('clipped')"), false);
+    assert.equal(await page.evaluate("getComputedStyle(document.querySelector('.shell-box code')).fontSize === getComputedStyle(document.querySelector('.md p')).fontSize"), false, 'code text has its own (calibrated) size');
+    await stand.idle();
+  } finally {
+    await done();
+  }
+});
+
+test('shell mode: the output is untrusted: markup stays text, terminal escapes and bidi characters are visible, a long output has a full-text request', { skip }, async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: '<bash-input>echo \u202eevil</bash-input>' } });
+  t.add('user', { message: { role: 'user', content: `<bash-stdout>\u001b[31m<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>\u001b]0;title\u0007${'x'.repeat(5000)}</bash-stdout><bash-stderr>\u001b[0m</bash-stderr>` } });
+  const { page, done } = await open(t);
+  try {
+    assert.equal(await count(page, '.tx-item.shell img, .tx-item.shell script, .tx-item.shell [onerror]'), 0);
+    assert.equal(await page.evaluate('window.__pwned === undefined'), true);
+    const shown = (await text(page, '.shell-part:not(.err) .out'))[0];
+    assert.ok(shown.startsWith('<U+001B>[31m<img src=x onerror="window.__pwned=1"><script>'), 'escapes visible, markup as text');
+    assert.match(shown, /<U\+001B>\]0;title<U\+0007>/);
+    assert.match((await text(page, '.shell-box code'))[0], /^echo <U\+202E>evil$/);
+    assert.match((await text(page, '.shell-part.err .out'))[0], /^<U\+001B>\[0m$/);
+    assert.equal(await page.evaluate("/[\\u001b\\u202e\\u0007]/.test(document.getElementById('tx-rows').textContent)"), false);
+    assert.deepEqual(await text(page, '[data-act="full"]'), ['Show the full output']);
+    await click(page, '[data-act="full"]');
+    await page.waitFor("document.querySelector('.shell-part:not(.err) .out').textContent.length > 5000", { what: 'the full output' });
+    assert.equal(await count(page, '[data-act="full"]'), 0);
+  } finally {
+    await done();
+  }
+});
+
+test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote url through its own %%{init}%% or front matter', { skip }, async () => {
+  const t = new Transcript();
+  t.user('draw');
+  t.text([
+    '```mermaid',
+    `%%{init: {"flowchart": {"htmlLabels": true}, "htmlLabels": true, "fontFamily": "x;background:url(https://evil.test/f.png)"}}%%`,
+    'graph TD',
+    `A["<img src='https://evil.test/p.png'>"] --> B`,
+    '```',
+    '',
+    '```mermaid',
+    '---',
+    'config:',
+    '  htmlLabels: true',
+    '  fontFamily: "y;background:url(https://evil.test/g.png)"',
+    '---',
+    'graph TD',
+    'C --> D',
+    '```',
+  ].join('\n'));
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelectorAll('figure.diagram img').length === 2", { what: 'both diagrams', ms: 30000 });
+    const svgs = await page.evaluate("[...document.querySelectorAll('figure.diagram img')].map((img) => decodeURIComponent(img.src.split(',')[1]))");
+    for (const svg of svgs) {
+      assert.doesNotMatch(svg, /foreignObject/i, 'no HTML labels');
+      assert.doesNotMatch(svg, /url\(\s*['"]?https?:/i, 'no remote url in the style');
+    }
+    assert.deepEqual((await page.evaluate('window.__csp')).filter((v) => /^img-src/.test(v)), [], 'nothing asked the browser for a remote picture');
+  } finally {
+    await done();
+  }
+});
+
+test('appsec F-3: a reply of 400 diagrams draws at most 3 on its own, the rest wait behind Show preview, and the page stays responsive', { skip }, async () => {
+  const t = new Transcript();
+  t.user('many');
+  t.text(Array.from({ length: 400 }, (_, i) => `\`\`\`mermaid\ngraph TD; A${i}-->B${i};\n\`\`\``).join('\n\n'));
+  const { page, done } = await open(t);
+  try {
+    await new Promise((r) => setTimeout(r, 2500));
+    const drawn = await count(page, 'figure.diagram img');
+    assert.ok(drawn <= 3, `${drawn} drawn without a click`);
+    assert.ok((await count(page, 'figure.diagram .diagram-status[data-state="gated"]')) >= 1);
+    const started = Date.now();
+    await page.evaluate('1');
+    assert.ok(Date.now() - started < 200, 'the page answers');
+  } finally {
+    await done();
+  }
+});
+
+test('appsec F-4: a code block over 2,000 characters stays plain; one of 2,000 colours in well under 250 ms even in the slowest grammar', { skip }, async () => {
+  const t = new Transcript();
+  t.user('code');
+  t.text(`\`\`\`java\n${'$'.repeat(2000)}\n\`\`\`\n\n\`\`\`java\n${'$'.repeat(2001)}\n\`\`\``);
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelectorAll('figure.code')[0].querySelector('code').dataset.coloured", { what: 'the 2,000 block', ms: 5000 });
+    assert.equal(await page.evaluate("document.querySelectorAll('figure.code')[1].querySelector('code').dataset.coloured || ''"), '', 'the longer block is never sent to the highlighter');
+    assert.equal(await count(page, 'figure.code code.hljs'), 1);
+    const ms = await page.evaluate("(() => { const t0 = performance.now(); globalThis.__familiarHljs.highlight('$'.repeat(2000), { language: 'java', ignoreIllegals: true }); return performance.now() - t0; })()");
+    assert.ok(ms < 250, `2,000 characters of the slowest grammar took ${ms} ms`);
+  } finally {
+    await done();
+  }
+});
+
+test('TL F-10 and TL F-2: a table of 10,000 rows and a group of 300 calls keep the DOM small', { skip }, async () => {
+  const t = new Transcript();
+  t.user('big');
+  t.text(`| a | b |\n|---|---|\n${Array.from({ length: 6000 }, (_, i) => `| r${i} | ${i} |`).join('\n')}\n`);
+  for (let i = 0; i < 300; i += 1) {
+    const c = t.tool('Bash', { command: `echo ${i}` });
+    t.result(c.id, `out ${i}`);
+  }
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group' });
+    await click(page, '.group-head');
+    await page.frames();
+    assert.ok((await page.evaluate('document.getElementsByTagName("*").length')) < 2000, 'a few hundred elements for a long table and a long group, not tens of thousands');
+    assert.equal(await count(page, '.group-rows .row'), 100, 'at most 100 rows of the group are drawn at first');
+    assert.deepEqual(await text(page, '.more-calls'), ['Show 100 more']);
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran 300 commands'], 'the header counts every call');
+    await page.evaluate("(() => { document.getElementById('tx-scroller').scrollTop = 0; return true; })()");
+    await page.waitFor("document.querySelector('[data-act=\"table-more\"]')", { what: 'the table' });
+    await click(page, '[data-act="table-more"]');
+    await page.frames();
+    assert.equal(await count(page, '.table tbody tr'), 6000, 'Show all brings the rest in when asked');
+  } finally {
+    await done();
+  }
+});
+
+test('TL F-7: a change above the view (a group that grew, a reply that is no longer the last one) does not move what the user is reading', { skip }, async () => {
+  const t = longTranscript(80);
+  const { page, stand, done } = await open(t, { height: 600 });
+  try {
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight * 0.5; return true; })()");
+    await new Promise((r) => setTimeout(r, 400));
+    await page.frames();
+    const before = await topOf(page);
+    assert.ok(before.i > 20 && before.i < 140, `in the middle: ${before.i}`);
+    // The host says items far above the view changed and their estimates are now much taller.
+    const from = before.i - 12;
+    const items = (await stand.session.window(from, from + 10)).items;
+    await page.post({ type: 'transcript.append', epoch: stand.session.epoch, seq: 1, from, n: stand.session.size, est: Array.from({ length: stand.session.size - from }, () => 900), items });
+    await page.frames();
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await topOf(page);
+    assert.equal(after.i, before.i, 'the same entry stays at the top');
+    assert.ok(Math.abs(after.offset - before.offset) <= 2, `offset ${before.offset} vs ${after.offset}`);
+  } finally {
+    await done();
+  }
+});
+
+test('TL F-7: opening a group that is above the view keeps the entry the user is reading where it was', { skip }, async () => {
+  const t = new Transcript();
+  for (let i = 0; i < 40; i += 1) {
+    t.user(`Question ${i}`);
+    const c = t.tool('Bash', { command: `echo ${i}` });
+    t.result(c.id, 'x');
+    t.text(`Answer ${i}\n\n${'Some more text of the answer. '.repeat(20)}`);
+  }
+  const { page, done } = await open(t, { height: 500 });
+  try {
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight * 0.5; return true; })()");
+    await new Promise((r) => setTimeout(r, 400));
+    const before = await topOf(page);
+    const opened = await page.evaluate(`(() => {
+      const view = document.getElementById('tx-scroller').getBoundingClientRect();
+      const head = [...document.querySelectorAll('.group-head')].find((h) => h.getBoundingClientRect().bottom < view.top);
+      if (!head) return false;
+      head.click();
+      return true;
+    })()`);
+    assert.equal(opened, true, 'a drawn group above the view was found');
+    await page.frames();
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await topOf(page);
+    assert.equal(after.i, before.i);
+    assert.ok(Math.abs(after.offset - before.offset) <= 2, `offset ${before.offset} vs ${after.offset}`);
+  } finally {
+    await done();
+  }
+});
+
+test('the composer can remove a pending bubble; a bookmark flash and a reveal scroll to the entry the host names', { skip }, async () => {
+  const t = longTranscript(60);
+  const { page, stand, done } = await open(t, { height: 600 });
+  try {
+    await page.evaluate("window.familiarTranscript.setDelivery('c9', 'sending', 'Hi'), true");
+    assert.equal(await count(page, '.pending'), 1);
+    await page.evaluate("window.familiarTranscript.removeDelivery('c9'), true");
+    assert.equal(await count(page, '.pending'), 0);
+    await page.post({ type: 'transcript.reveal', epoch: stand.session.epoch, item: 10 });
+    await page.waitFor("document.querySelector('.tx-item[data-i=\"10\"].tx-flash')", { what: 'the flashed entry' });
+    assert.equal(await page.evaluate("(() => { const r = document.querySelector('.tx-item[data-i=\"10\"]').getBoundingClientRect(); const v = document.getElementById('tx-scroller').getBoundingClientRect(); return r.bottom > v.top && r.top < v.bottom; })()"), true, 'in view');
+    await page.waitFor("!document.querySelector('.tx-flash')", { what: 'the flash ends', ms: 4000 });
+  } finally {
+    await done();
+  }
+});
+
+test('an edit row has a Show in editor button that posts the row id; the row itself still toggles its body', { skip }, async () => {
+  const { t } = sample();
+  const { page, stand, done } = await open(t);
+  try {
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.row-diff'), 1, 'only the edit row has it');
+    await click(page, '.row-diff');
+    await stand.idle();
+    const sent = stand.received.find((m) => m.type === 'transcript.openDiff');
+    assert.match(sent.id, /^toolu_/);
+  } finally {
+    await done();
+  }
+});
+
+test('nothing of a long group is out of reach: Show more brings the rest a page at a time, and a row from a late page opens with its command and output', { skip }, async () => {
+  const t = new Transcript();
+  t.user('big');
+  for (let i = 0; i < 300; i += 1) {
+    const c = t.tool('Bash', { command: `echo ${i}` });
+    t.result(c.id, `out ${i}`);
+  }
+  const { page, done } = await open(t);
+  try {
+    await page.waitFor("document.querySelector('.group-head')", { what: 'the group' });
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.group-rows .row'), 100);
+    await click(page, '[data-act="more-rows"]');
+    await page.waitFor("document.querySelectorAll('.group-rows .row').length === 200", { what: 'the second hundred' });
+    assert.deepEqual(await text(page, '.more-calls'), ['Show 100 more']);
+    await click(page, '[data-act="more-rows"]');
+    await page.waitFor("document.querySelectorAll('.group-rows .row').length === 300", { what: 'the third hundred' });
+    assert.equal(await count(page, '[data-act="more-rows"]'), 0, 'nothing is left to show');
+    assert.deepEqual(await text(page, '.group-head .sentence'), ['Ran 300 commands']);
+    await page.evaluate("document.querySelectorAll('.group-rows .row')[250].querySelector('.chev').click(), true");
+    await page.frames();
+    assert.match((await text(page, '.group-rows .row:nth-child(251) .block.cmd'))[0], /echo 250/);
+    assert.match((await text(page, '.group-rows .row:nth-child(251) .out'))[0], /out 250/);
+  } finally {
+    await done();
+  }
+});
+
+test('a message over the window cap offers the whole message; a command over its cap offers the whole command', { skip }, async () => {
+  const t = new Transcript();
+  t.user('q');
+  t.text(`Start of a long reply ${'word '.repeat(50000)}END-OF-REPLY`);
+  const c = t.tool('Bash', { command: `echo ${'c'.repeat(5000)}END-OF-COMMAND` });
+  t.result(c.id, 'ok');
+  const { page, done } = await open(t);
+  try {
+    assert.equal(await page.evaluate("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')"), false, 'the window carries a part of it');
+    assert.deepEqual(await text(page, '[data-act="full-msg"]'), ['Show the full message']);
+    await click(page, '[data-act="full-msg"]');
+    await page.waitFor("document.querySelector('.tx-item.reply .md').textContent.includes('END-OF-REPLY')", { what: 'the whole message', ms: 15000 });
+    assert.equal(await count(page, '[data-act="full-msg"]'), 0);
+    await page.evaluate("document.querySelector('.group-head').click(), true");
+    await page.frames();
+    await page.evaluate("document.querySelector('.row .chev').click(), true");
+    await page.waitFor("document.querySelector('[data-part=\"cmd\"]')", { what: 'the full command button' });
+    await click(page, '[data-part="cmd"]');
+    await page.waitFor("document.querySelector('.block.cmd').textContent.includes('END-OF-COMMAND')", { what: 'the whole command' });
+  } finally {
+    await done();
   }
 });

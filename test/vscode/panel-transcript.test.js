@@ -34,7 +34,9 @@ function sample() {
   return { tr, reply, second };
 }
 
-const init = (panel) => panel.got('transcript.init')[0];
+/** The real inits of a page (the `loading` one sent before the first read is not counted). */
+const inits = (panel) => panel.got('transcript.init').filter((m) => m.status !== 'loading');
+const init = (panel) => inits(panel)[0];
 const ready = (panel) => panel.send({ v: 1, type: 'ready' });
 
 test('ready: the page gets the list: epoch, every height, the last window, the strings and the saved position; every message fits its schema', async () => {
@@ -42,7 +44,7 @@ test('ready: the page gets the list: epoch, every height, the last window, the s
   try {
     writeSession(t, 1, sample().tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const msg = init(panel);
     assert.equal(msg.status, 'ready');
     assert.equal(msg.n, 5);
@@ -62,12 +64,12 @@ test('a session whose file cannot be found says so; a new chat is empty; neither
   const t = setup();
   try {
     const panel = await t.open(7);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     assert.deepEqual([init(panel).status, init(panel).n], ['missing', 0]);
     await t.panels.openNew();
     const draft = t.all[t.all.length - 1];
     ready(draft);
-    await waitFor(() => draft.got('transcript.init').length, 'the empty init');
+    await waitFor(() => inits(draft).length, 'the empty init');
     assert.deepEqual([init(draft).status, init(draft).n, init(draft).epoch], ['empty', 0, 0]);
   } finally {
     t.cleanup();
@@ -80,7 +82,7 @@ test('the file grows: the changed tail is appended with a rising seq, and a long
     const { tr } = sample();
     const file = writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const more = new Transcript();
     more.leaf = tr.leaf;
     more.user('Question three');
@@ -92,8 +94,8 @@ test('the file grows: the changed tail is appended with a rising seq, and a long
     assert.deepEqual(append.items.map((i) => i.k), ['assistant', 'user', 'assistant']);
     assert.equal(append.est.length, append.n - append.from);
     ready(panel);
-    await waitFor(() => panel.got('transcript.init').length === 2, 'a second init');
-    assert.equal(panel.got('transcript.init')[1].n, 7);
+    await waitFor(() => inits(panel).length === 2, 'a second init');
+    assert.equal(inits(panel)[1].n, 7);
     fs.appendFileSync(file, `${(() => { const x = new Transcript(); x.leaf = more.leaf; x.text('Late'); return x.text_(); })()}`);
     await waitFor(() => panel.got('transcript.append').length === 2, 'the next append', 8000);
     assert.equal(panel.got('transcript.append')[1].seq, 1, 'seq starts again after a new init');
@@ -108,7 +110,7 @@ test('a hidden tab reads nothing; shown again, its page says ready and gets the 
     const { tr } = sample();
     const file = writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const entry = t.panels.entries.get(sid(1));
     panel.hide();
     assert.equal(entry.tx.tail.timer, undefined, 'the poll stopped');
@@ -121,8 +123,8 @@ test('a hidden tab reads nothing; shown again, its page says ready and gets the 
     assert.equal(panel.got('transcript.append').length, 0, 'nothing was read or sent while hidden');
     panel.show();
     ready(panel);
-    await waitFor(() => panel.got('transcript.init').length === 2, 'init after show');
-    assert.equal(panel.got('transcript.init')[1].n, 6, 'the new turn is there');
+    await waitFor(() => inits(panel).length === 2, 'init after show');
+    assert.equal(inits(panel)[1].n, 6, 'the new turn is there');
   } finally {
     t.cleanup();
   }
@@ -135,7 +137,7 @@ test('closing the tab and deactivating dispose the watcher and the timers of eve
     writeSession(t, 2, sample().tr);
     const one = await t.open(1);
     const two = await t.open(2);
-    await waitFor(() => one.got('transcript.init').length && two.got('transcript.init').length, 'both inits');
+    await waitFor(() => inits(one).length && inits(two).length, 'both inits');
     const e1 = t.panels.entries.get(sid(1));
     const e2 = t.panels.entries.get(sid(2));
     const tails = [e1.tx.tail, e2.tx.tail];
@@ -155,7 +157,7 @@ test('transcript.want: a window of items for the epoch the page holds; a stale e
   try {
     writeSession(t, 1, sample().tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const { epoch } = init(panel);
     panel.send({ v: 1, type: 'transcript.want', epoch, from: 1, to: 3 });
     await waitFor(() => panel.got('transcript.items').length, 'items');
@@ -175,7 +177,7 @@ test('transcript.link: only http, https and mailto are opened, and the host chec
   try {
     writeSession(t, 1, sample().tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     for (const url of ['https://example.test/a?b=1', 'mailto:a@b.test']) panel.send({ v: 1, type: 'transcript.link', url });
     for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'vscode://anthropic.claude-code/open', 'https://user:pw@evil.test/', 'https://a.test/\u202e', 'command:workbench.action.reloadWindow']) panel.send({ v: 1, type: 'transcript.link', url });
     await waitFor(() => t.fake.state.opened.length >= 2, 'the links');
@@ -192,7 +194,7 @@ test('transcript.copy and transcript.clip put text on the clipboard; Copy takes 
   try {
     writeSession(t, 1, sample().tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const { epoch } = init(panel);
     panel.send({ v: 1, type: 'transcript.copy', epoch, item: 1 });
     panel.send({ v: 1, type: 'transcript.clip', text: '| a |\n|---|' });
@@ -213,7 +215,7 @@ test('BMK: a bookmark toggles for a reply on the active chain only, is stored pe
     const { tr, reply } = sample();
     writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const { epoch } = init(panel);
     panel.send({ v: 1, type: 'transcript.bookmark', epoch, id: 'not-a-record' });
     panel.send({ v: 1, type: 'transcript.bookmark', epoch: epoch + 1, id: reply });
@@ -232,8 +234,8 @@ test('BMK: a bookmark toggles for a reply on the active chain only, is stored pe
     assert.deepEqual(panel.got('transcript.bookmarks').map((m) => m.ids), [[reply], [], [reply]]);
     assert.equal(t.fake.state.messages.some((m) => m.message === 'Bookmark removed' && m.items.includes('Undo')), true);
     ready(panel);
-    await waitFor(() => panel.got('transcript.init').length === 2, 'init again');
-    assert.deepEqual(panel.got('transcript.init')[1].bookmarks, [reply], 'the page is told which replies are bookmarked');
+    await waitFor(() => inits(panel).length === 2, 'init again');
+    assert.deepEqual(inits(panel)[1].bookmarks, [reply], 'the page is told which replies are bookmarked');
   } finally {
     t.cleanup();
   }
@@ -249,7 +251,7 @@ test('D-1 and O-1: the scroll position is kept by the host (only its three keys)
     }
     writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     assert.equal(init(panel).from, 200, 'the last 40 items when there is no saved position');
     panel.send({ v: 1, type: 'transcript.scroll', scroll: { anchor: 100, offset: 12, stick: false, path: '/etc/passwd', __proto__: { x: 1 } }, sessionId: sid(9) });
     await waitFor(() => t.panels.entries.get(sid(1)).state.scroll, 'the position');
@@ -257,8 +259,8 @@ test('D-1 and O-1: the scroll position is kept by the host (only its three keys)
     panel.hide();
     panel.show();
     ready(panel);
-    await waitFor(() => panel.got('transcript.init').length === 2, 'init after show');
-    const back = panel.got('transcript.init')[1];
+    await waitFor(() => inits(panel).length === 2, 'init after show');
+    const back = inits(panel)[1];
     assert.deepEqual(back.scroll, { anchor: 100, offset: 12, stick: false });
     assert.equal(back.from, 92, 'the window starts a few items above the anchor');
     assert.deepEqual(back.items.map((i) => i.i).slice(0, 2), [92, 93]);
@@ -286,7 +288,7 @@ test('transcript.file: a read row opens the file the transcript named, at its fi
     tr.text('x'.repeat(1048576 + 5));
     writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const { epoch } = init(panel);
     panel.send({ v: 1, type: 'transcript.file', epoch, item: 2, row: 0 });
     await waitFor(() => opened.length, 'the file open');
@@ -315,7 +317,7 @@ test('working: a live session whose turn is unanswered shows the working line; t
     tr.user('Do it');
     writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     assert.equal(init(panel).working.phase, 'think');
     assert.equal(typeof init(panel).working.since, 'number');
     const file = path.join(t.configDir, 'projects', '-work-docs', `${sid(1)}.jsonl`);
@@ -335,14 +337,14 @@ test('a rewrite of the file (a new epoch) sends a full init, not an append the p
   try {
     const file = writeSession(t, 1, sample().tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const first = init(panel).epoch;
     const other = new Transcript();
     other.user('A different start');
     fs.writeFileSync(file, other.text_());
-    await waitFor(() => panel.got('transcript.init').length === 2, 'a second init', 8000);
-    assert.ok(panel.got('transcript.init')[1].epoch > first);
-    assert.equal(panel.got('transcript.init')[1].n, 1);
+    await waitFor(() => inits(panel).length === 2, 'a second init', 8000);
+    assert.ok(inits(panel)[1].epoch > first);
+    assert.equal(inits(panel)[1].n, 1);
     assert.equal(panel.got('transcript.append').length, 0);
   } finally {
     t.cleanup();
@@ -355,13 +357,157 @@ test('/cd moves the file to another project folder: the lookup by session id fin
     const { tr } = sample();
     const file = writeSession(t, 1, tr);
     const panel = await t.open(1);
-    await waitFor(() => panel.got('transcript.init').length, 'transcript.init');
+    await waitFor(() => inits(panel).length, 'transcript.init');
     const moved = path.join(t.configDir, 'projects', '-work-elsewhere', path.basename(file));
     fs.mkdirSync(path.dirname(moved), { recursive: true });
     fs.renameSync(file, moved);
-    await waitFor(() => panel.got('transcript.init').length === 2, 'init from the new place', 10000);
-    assert.equal(panel.got('transcript.init')[1].n, 5);
+    await waitFor(() => inits(panel).length === 2, 'init from the new place', 10000);
+    assert.equal(inits(panel)[1].n, 5);
     assert.equal(t.panels.entries.get(sid(1)).tx.session.file, moved);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// ---------- fix round ----------
+
+test('TL F-12: the page is told "loading" at once, before the first read ends, and then gets the real list', async () => {
+  const t = setup();
+  try {
+    writeSession(t, 1, sample().tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'the real init');
+    const all = panel.got('transcript.init');
+    assert.deepEqual([all[0].status, all[0].n], ['loading', 0]);
+    assert.equal(all[all.length - 1].status, 'ready');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('TL F-6: a handler that fails tells the page once that the transcript has a problem, and nothing is thrown', async () => {
+  const t = setup();
+  try {
+    writeSession(t, 1, sample().tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    const tx = t.panels.entries.get(sid(1)).tx;
+    tx.session.window = async () => { throw new Error('disk gone'); };
+    panel.send({ v: 1, type: 'transcript.want', epoch, from: 0, to: 2 });
+    panel.send({ v: 1, type: 'transcript.want', epoch, from: 0, to: 2 });
+    await waitFor(() => panel.got('transcript.status').length, 'the error status');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(panel.got('transcript.status').map((m) => m.status), ['error'], 'once, not per failure');
+    assert.equal(t.fake.state.messages.length, 0, 'no notice with the error text');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('appsec F-8: a path that names a network share or a device is never opened, whatever the transcript says', async () => {
+  const t = setup();
+  try {
+    const opened = [];
+    t.panels.transcripts.open.file = async (file) => { opened.push(file); };
+    const tr = new Transcript();
+    tr.user('go');
+    for (const p of ['\\\\host\\share\\a.txt', '//host/share/a.txt', '\\\\.\\pipe\\x', '\\\\?\\C:\\x']) {
+      const c = tr.tool('Read', { file_path: p });
+      tr.result(c.id, 'x');
+    }
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    for (let row = 0; row < 4; row += 1) panel.send({ v: 1, type: 'transcript.file', epoch, item: 1, row });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(opened, []);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('TL F-11: Undo works for 8 seconds only (here 60 ms): an answer given after that restores nothing; one given in time does', async () => {
+  const t = setup();
+  const notify = require('../../src/vscode/notify');
+  const original = notify.info;
+  try {
+    t.panels.transcripts.undoMs = 60;
+    const { tr, reply } = sample();
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    const toggle = async (count) => {
+      panel.send({ v: 1, type: 'transcript.bookmark', epoch, id: reply });
+      await waitFor(() => panel.got('transcript.bookmarks').length === count, `bookmarks message ${count}`);
+    };
+    await toggle(1);
+    notify.info = () => new Promise((resolve) => setTimeout(() => resolve('Undo'), 250));
+    await toggle(2);
+    await new Promise((r) => setTimeout(r, 450));
+    assert.deepEqual(panel.got('transcript.bookmarks').map((m) => m.ids), [[reply], []], 'an answer after the limit restores nothing');
+    await toggle(3);
+    notify.info = () => new Promise((resolve) => setTimeout(() => resolve('Undo'), 10));
+    await toggle(4);
+    await waitFor(() => panel.got('transcript.bookmarks').length === 5, 'the restore');
+    assert.deepEqual(panel.got('transcript.bookmarks').pop().ids, [reply], 'an answer in time restores it');
+  } finally {
+    notify.info = original;
+    t.cleanup();
+  }
+});
+
+test('transcript.rows: the next page of a long group arrives with its rows and the place to ask from next; a stale epoch and an empty range are ignored', async () => {
+  const t = setup();
+  try {
+    const tr = new Transcript();
+    tr.user('go');
+    for (let i = 0; i < 300; i += 1) {
+      const c = tr.tool('Bash', { command: `echo ${i}` });
+      tr.result(c.id, `out ${i}`);
+    }
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 200, to: 400 });
+    panel.send({ v: 1, type: 'transcript.rows', epoch: epoch + 1, item: 1, from: 0, to: 10 });
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 5, to: 5 });
+    await waitFor(() => panel.got('transcript.rowsPage').length, 'the page of rows');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(panel.got('transcript.rowsPage').length, 1);
+    const page = panel.got('transcript.rowsPage')[0];
+    assert.deepEqual([page.item, page.from, page.next, page.rows.length, page.rows[0].ri, page.rows[0].body.cmd], [1, 200, 400, 100, 100, 'echo 100']);
+    panel.send({ v: 1, type: 'transcript.rows', epoch, item: 1, from: 400, to: 600 });
+    await waitFor(() => panel.got('transcript.rowsPage').length === 2, 'the last page');
+    assert.equal(panel.got('transcript.rowsPage')[1].next, undefined, 'the group ends there');
+    assert.equal(panel.got('transcript.rowsPage')[1].rows.length, 100);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('transcript.full for a message and for a command part answers with the whole text', async () => {
+  const t = setup();
+  try {
+    const tr = new Transcript();
+    tr.user('go');
+    tr.text('z'.repeat(250000));
+    const c = tr.tool('Bash', { command: 'c'.repeat(6000) });
+    tr.result(c.id, 'r');
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.full', epoch, item: 1, row: 0 });
+    panel.send({ v: 1, type: 'transcript.full', epoch, item: 2, row: 0, part: 'cmd' });
+    await waitFor(() => panel.got('transcript.full').length === 2, 'both texts');
+    const full = panel.got('transcript.full');
+    assert.equal(full.find((m) => m.item === 1).text.length, 250000);
+    const cmd = full.find((m) => m.item === 2);
+    assert.deepEqual([cmd.part, cmd.text.length], ['cmd', 6000]);
   } finally {
     t.cleanup();
   }

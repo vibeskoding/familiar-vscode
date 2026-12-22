@@ -69,4 +69,7 @@ function runningHeader(rows, t) {
   return t('tool.running.count', { n: calls.length });
 }
 
-module.exports = { summarize, runningHeader, phrase, PARTS };
+/** Rows of a group the page puts in the DOM; the calls after them are only counted. */
+const MAX_DOM_ROWS = 100;
+
+module.exports = { summarize, runningHeader, phrase, PARTS, MAX_DOM_ROWS };

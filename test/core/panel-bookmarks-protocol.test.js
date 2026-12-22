@@ -49,9 +49,9 @@ test('outbound first lines, text, removal and reveal fit their schemas and their
   assert.equal(protocol.message('bookmarks.text', { ref: 'b1', state: 'ok', md: 'x'.repeat(MAX_TEXT_CHARS), cut: false }).md.length, MAX_TEXT_CHARS);
   assert.throws(() => protocol.message('bookmarks.text', { ref: 'b1', state: 'ok', md: 'x'.repeat(MAX_TEXT_CHARS + 1), cut: true }));
   assert.deepEqual(protocol.message('bookmarks.removed', { token: 'u1', extra: 1 }), { token: 'u1', v: 1, type: 'bookmarks.removed' });
-  assert.deepEqual(protocol.message('transcript.reveal', { epoch: 4, id: 'e'.repeat(64) }).id.length, 64);
-  assert.throws(() => protocol.message('transcript.reveal', { epoch: 4, id: 'e'.repeat(65) }));
-  assert.throws(() => protocol.message('transcript.reveal', { epoch: -1, id: 'x' }));
+  assert.deepEqual(protocol.message('transcript.reveal', { epoch: 4, item: 12, extra: 1 }), { epoch: 4, item: 12, v: 1, type: 'transcript.reveal' });
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: 4, item: -1 }));
+  assert.throws(() => protocol.message('transcript.reveal', { epoch: -1, item: 0 }));
 });
 
 test('the undo window is 8 seconds', () => {

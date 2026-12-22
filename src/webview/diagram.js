@@ -10,6 +10,17 @@ const { loadScript } = require('./assets');
 const { svg: icon } = require('../core/panel-icons');
 
 const MAX_NODES = 200;
+/** Connections beyond which a diagram is held back, and the limits Mermaid itself enforces (a longer source or more edges is an error, not a freeze). */
+const MAX_EDGES = 150;
+const HARD_MAX_EDGES = 500;
+const MAX_TEXT_SIZE = 10000;
+/** Diagrams of one reply drawn without a click (the rest wait behind Show preview); a diagram also waits until it is on screen. */
+const AUTO_PER_REPLY = 3;
+/**
+ * Configuration keys that a diagram's own `%%{init}%%` directive or front matter must not change: the page's choices stay. Without this a
+ * diagram can switch on HTML labels (an `<img>` then asks the browser for a remote picture) or put a `url(...)` into the style.
+ */
+const SECURE_KEYS = Object.freeze(['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'suppressErrorRendering', 'htmlLabels', 'flowchart', 'themeCSS', 'themeVariables', 'fontFamily', 'theme', 'look', 'dompurifyConfig']);
 const SLOW_MS = 500;
 const MAX_ERROR_CHARS = 140;
 const MIN_ZOOM = 1;
@@ -39,6 +50,14 @@ function nodeCount(diagram, source) {
   return source.split('\n').filter((l) => l.trim()).length;
 }
 
+/** The number of connections of a parsed diagram when its type exposes them, else 0. */
+function edgeCount(diagram) {
+  const db = diagram && diagram.db;
+  if (!db || typeof db.getEdges !== 'function') return 0;
+  const found = db.getEdges();
+  return Array.isArray(found) ? found.length : found instanceof Map ? found.size : 0;
+}
+
 /** `{ enhance(figure, key) }`: turn each `figure.diagram` made by the Markdown renderer into the interactive figure. */
 function createDiagrams({ assets, nonce, t, body = document.body }) {
   let library;
@@ -64,11 +83,15 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
   const draw = (source, force) => {
     const run = async () => {
       const mermaid = await load();
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: themeOf(body), fontFamily: 'sans-serif' });
+      mermaid.initialize({
+        startOnLoad: false, securityLevel: 'strict', htmlLabels: false, flowchart: { htmlLabels: false }, theme: themeOf(body), fontFamily: 'sans-serif',
+        maxTextSize: MAX_TEXT_SIZE, maxEdges: HARD_MAX_EDGES, secure: [...SECURE_KEYS],
+      });
       await mermaid.parse(source);
       const diagram = mermaid.mermaidAPI && mermaid.mermaidAPI.getDiagramFromText ? await mermaid.mermaidAPI.getDiagramFromText(source) : undefined;
       const nodes = nodeCount(diagram, source);
-      if (!force && (nodes > MAX_NODES || slow.has(source))) return { gated: true, nodes };
+      const edges = edgeCount(diagram);
+      if (!force && (nodes > MAX_NODES || edges > MAX_EDGES || slow.has(source))) return { gated: true, nodes, edges };
       const start = performance.now();
       const { svg } = await mermaid.render(`familiar-diagram-${counter += 1}`, source);
       if (performance.now() - start > SLOW_MS) slow.add(source);
@@ -79,7 +102,7 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
     return result;
   };
 
-  function enhance(figure, key) {
+  function enhance(figure, key, ordinal = 0) {
     const pre = figure.querySelector('.diagram-source');
     const source = pre.textContent;
     const view = { choice: choices.get(key) || 'preview', zoom: 1, drawn: false };
@@ -120,15 +143,22 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
       view.drawn = true;
       zoomTo(1);
     };
+    const hold = (message) => {
+      status.textContent = message;
+      status.dataset.state = 'gated';
+      status.append(' ', showBtn);
+    };
     const start = (force) => {
+      if (!force && ordinal >= AUTO_PER_REPLY) {
+        hold(t('code.mermaid.many'));
+        return;
+      }
       status.textContent = t('code.mermaid.drawing');
       status.dataset.state = 'drawing';
       draw(source, force).then((result) => {
         if (!figure.isConnected) return;
         if (result.gated) {
-          status.textContent = t('code.mermaid.large', { n: result.nodes });
-          status.dataset.state = 'gated';
-          status.append(' ', showBtn);
+          hold(result.edges > MAX_EDGES && result.nodes <= MAX_NODES ? t('code.mermaid.dense', { n: result.edges }) : t('code.mermaid.large', { n: result.nodes }));
         } else {
           show(result);
         }
@@ -177,9 +207,30 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
     for (const end of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(end, () => { drag = undefined; });
 
     select(view.choice);
-    if (view.choice === 'preview') start(false);
-    else view.drawn = false;
+    view.drawn = false;
+    // Drawing waits until the figure is on screen: a reply of many diagrams costs nothing until they are read.
+    if (view.choice === 'preview') whenVisible(figure, () => start(false));
     figure.source = source;
+  }
+
+  const visible = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      visible.unobserve(entry.target);
+      const run = entry.target.__whenVisible;
+      entry.target.__whenVisible = undefined;
+      if (run && entry.target.isConnected) run();
+    }
+  }) : undefined;
+
+  /** Run `run` when `figure` is first on screen (at once without an IntersectionObserver). */
+  function whenVisible(figure, run) {
+    if (!visible) {
+      run();
+      return;
+    }
+    figure.__whenVisible = run;
+    visible.observe(figure);
   }
 
   /** Redraw every diagram on screen after a colour theme change (and only then). */
@@ -193,4 +244,4 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
   return { enhance, themeChanged, draw };
 }
 
-module.exports = { createDiagrams, themeOf, errorLine, nodeCount, MAX_NODES, SLOW_MS, MAX_ERROR_CHARS };
+module.exports = { createDiagrams, themeOf, errorLine, nodeCount, edgeCount, MAX_NODES, MAX_EDGES, AUTO_PER_REPLY, SECURE_KEYS, SLOW_MS, MAX_ERROR_CHARS };

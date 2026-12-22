@@ -50,6 +50,36 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 | Code size | Calibrated at run time from the x-height of the body and editor fonts (OD-7): 0.875 of body, the line pitch fixed at 16. Proven by `test/webview/glyph-box.test.js` (ratio 0.867 to 0.875 on five fonts at pixel ratios 1 and 2). | A font-size number cannot hold the ratio on every font. |
 | Bookmarks | Three fields per reply in `globalState` (key `familiar.bookmarks`), at most 500; the host accepts only ids on the active chain. The Bookmarks pane list and the picker are epic E7. | FC-BMK-13. |
 
+**Fix round (2026-12-22, after the appsec and tech-lead reviews).**
+
+| Change | Why |
+|---|---|
+| A reply the Markdown parser cannot handle (nesting beyond 32 levels, any exception) draws as escaped text; an item that cannot be drawn becomes an error row | One reply of about 6 KB made the parser overflow the stack and blanked the whole list (appsec F-1) |
+| Records the index skips (system, attachment, progress, `isMeta`) never end a tool group; a group parses its first 200 records and counts the rest from the index; the page draws 100 rows | TL F-1, F-2 and F-10; a long agent turn is one group |
+| Shell mode (`!`): two user records, `<bash-input>` then `<bash-stdout><bash-stderr>`, are one user-initiated row. `shellRecord(content)` is a pure function of the content (for the shared corpus). The command is exact (the CLI strips only the `!`); the display trims one space. Stdout and stderr are two folded parts, an empty one is dropped, no exit status exists | Real CLI 2.1.348 shape from panel-e4 |
+| Text that comes from a transcript and is shown (file names, paths, commands, output, hook text, diff lines) shows escapes and bidi characters as `<U+XXXX>` tokens | Spoofing (appsec F-6) and terminal escapes in shell output |
+| Mermaid: the page's settings cannot be overridden by a diagram's own directive (`secure` list); a diagram is drawn when it is on screen, at most 3 per reply without a click; dense diagrams wait behind Show preview | Appsec F-2 and F-3 |
+| Code over 2,000 characters stays plain (the cost of one block grows with the square of its length: 4,000 characters took 400 ms on this machine) | Appsec F-4 |
+| Undo of a bookmark removal lasts 8 seconds; handlers failing tell the page once; a network or device path is never opened; a project folder that is a link is not followed | TL F-11, TL F-6, appsec F-8 and F-9 |
+| Browser tests moved to `test/page/`, run one file at a time, and fail instead of skipping when `FAMILIAR_REQUIRE_BROWSER=1` (CI) | TL F-8 |
+| One E2E test (`test/e2e/suite/panel-loads.e2e.js`) opens a session in the panel in a real VS Code build and reads the page through its frame | Only a real webview host hands out a real `cspSource`; the list `'self' https://*.vscode-cdn.net` was refused by the unit-tested page |
+
+**Caps that stay, and how the whole content stays reachable (owner rule of 2026-12-22: no artificial limits; a presentation cap only where everything remains reachable).**
+
+| Cap | Why it stays | How the rest is reached |
+|---|---|---|
+| A group draws 100 rows and its host window parses 200 records | One message and the DOM must not grow with the group (a 5,000-call turn) | "Show {n} more" adds 100 rows; rows already fetched show at once, the others are read from the file as the next page of 200 records (`transcript.rows`, `transcript.rowsPage`); results of a page's last calls are found in the 60 records after it. Every call, its result, its file and its full command are reachable; the header counts the calls the page holds |
+| Index of records | None. The reader indexes every record (about 100 bytes each: a 180 MB session is about 10 MB). The old stop at 2 million records is gone; `maxRecords` is a test seam only | Not applicable: nothing is cut |
+| A message in a window is cut at 200,000 characters; a command and a tool output at 4,000 | Window size | "Show the full message", "Show the full command" and "Show the full output" ask the host for the whole text (`transcript.full`, no limit; the 64 Mi character bound of a message is a sanity check against corruption) |
+| Code over 2,000 characters is not coloured | The cost of colouring grows with the square of the length | Nothing is hidden: the block shows as plain text |
+| A reply draws 3 diagrams on its own, a dense one (over 200 nodes or 150 connections) waits | One reply must not freeze the page | Every held-back diagram has Show preview; Source is always there |
+| A table draws 50 rows | The DOM | "Show all {n} rows" brings in the rest (kept as text until asked for); Copy as Markdown copies the whole table |
+| Open on a record over 32 MiB reads the first 32 MiB | Memory | The editor tab shows that text and says at which byte of which file the whole record starts |
+| An edit snippet shows 80 rows, a write preview 40 lines | One row of a group | "N more lines" says how many; Show in editor opens the whole change in the diff editor (E6) |
+| A message to another agent and a hook's text show 4,000 characters; a tool description 300 | Row size | **Not yet reachable in full** (open: a "Show the full text" on those two bodies; the command and output of the same row are) |
+
+**Open after this round (deferred by the owner to after E9, 2026-12-22):** appsec F-5 option (b) (a host-side confirmation when the link text is itself a URL with another host), appsec F-7 index memory beyond the record budget as a measured figure, tech-lead F-13 (a tool_use over 1 MiB), F-16 (hidden panels keep their whole index), F-17 (smells: magic numbers, one large page module) and F-20 (wording); the delta review of this round by appsec.
+
 **Closed here.** O-1 (nested keys are stripped at every depth; a test fails if an inbound schema uses the opaque `object`). O-2: no new directive was needed; `img-src` admits `data:` and nothing else, scripts still need the nonce.
 
 **Not in E3 (owner and recommendation).**

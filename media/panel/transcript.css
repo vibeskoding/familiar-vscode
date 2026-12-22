@@ -888,6 +888,73 @@ kbd {
   font: inherit;
 }
 
+.tx-flash {
+  animation: familiar-flash 1.5s ease-out;
+}
+
+@keyframes familiar-flash {
+  0% {
+    background: var(--familiar-hover);
+  }
+
+  100% {
+    background: transparent;
+  }
+}
+
+.md-fallback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.more-calls {
+  padding-inline-start: var(--familiar-tx-label-start);
+  min-height: var(--familiar-tx-row-pitch);
+  line-height: var(--familiar-tx-row-pitch);
+}
+
+.row-diff {
+  opacity: 0;
+}
+
+.row:hover .row-diff,
+.row:focus-within .row-diff,
+.row-diff:focus-visible {
+  opacity: 1;
+}
+
+.tx-item.shell {
+  padding-top: var(--familiar-tx-turn-gap);
+}
+
+.shell-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-tx-chip-pad-x);
+  margin-bottom: var(--familiar-tx-chip-pad-x);
+  font-size: var(--familiar-tx-small-size);
+}
+
+.shell-head .msg-time {
+  margin-inline-start: auto;
+}
+
+.tx-item.shell .block {
+  margin-inline-start: 0;
+}
+
+.shell-part {
+  margin-top: var(--familiar-tx-chip-pad-x);
+}
+
+.shell-label {
+  font-size: var(--familiar-tx-small-size);
+}
+
+.shell-part.err .out {
+  color: var(--familiar-error);
+}
+
 .tx-quote {
   position: absolute;
   z-index: 3;

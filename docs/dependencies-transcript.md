@@ -26,7 +26,7 @@ Licence: marked MIT, markdown-it MIT. OSV: none for either version.
 **Decision (2026-12-22, frontend-engineer, E3 build):** marked@18.4.2, because it is complete for the output the assistant writes at
 a third of the gzip size of markdown-it with no dependencies, and its renderer hooks let us escape raw HTML and drop images.
 **Rejected:** markdown-it, 2.3x the gzip size and six dependencies for no feature we use; own renderer, shifts every parsing and
-escaping bug onto us (an XSS surface) and lacks nested lists. **Conditions:** exact pin; `html` tokens are escaped as text, `image`
+escaping bug onto us (an XSS surface) and lacks nested lists. **Conditions:** exact pin (a devDependency: esbuild bundles it into the page, nothing is installed at run time); `html` tokens are escaped as text, `image`
 tokens become their alt text, links are never given an `href` the page follows (the host opens them after validation); review
 when marked has a new major.
 
@@ -86,7 +86,7 @@ the next Mermaid major. The page loads it through a nonce'd script element, so t
 | Item | Added to the VSIX (packed, estimate) |
 |---|---|
 | marked | about 19 KB gzip in the webview bundle |
-| highlight.js core and 20 languages | about 45 KB gzip across separate files |
+| highlight.js core and 24 languages | about 45 KB gzip across separate files |
 | Mermaid tiny | about 0.8 MiB |
 
 ## Evidence

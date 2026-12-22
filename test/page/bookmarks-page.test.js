@@ -19,6 +19,7 @@ const browser = require('./browser');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
 const SHOTS = process.env.FAMILIAR_SHOTS;
 let chrome;
 let server;

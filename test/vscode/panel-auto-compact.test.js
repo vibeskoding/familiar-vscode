@@ -59,21 +59,64 @@ async function openWith(records) {
   return { t, input, panel, entry: t.panels.entries.get(sid(1)), composer };
 }
 
-test('a "Prompt is too long" error the CLI did not handle gets /compact once, then the failed message as a visible queued item; the same error is never answered twice', async () => {
+const heldItems = (panel) => (panel.got('queue.items').at(-1) || { items: [] }).items;
+
+test('a "Prompt is too long" error the CLI did not handle gets /compact once, the failed message is a held item that goes out only after the compaction ends; the same error is never answered twice', async () => {
   const { t, panel, input, entry, composer } = await openWith([userRec('please review this huge paste', 'u1'), tooLongRec()]);
   try {
     await composer.refresh(entry);
-    await waitFor(() => input.calls.send.length >= 2, '/compact and the queued message');
-    assert.equal(input.calls.send[0][1], '/compact');
-    assert.equal(input.calls.send[1][1], 'please review this huge paste');
-    const queued = panel.got('input.pending').flatMap((m) => m.items).filter((i) => i.text === 'please review this huge paste');
-    assert.equal(queued.length, 1);
-    assert.equal(queued[0].state, 'queued');
-    assert.equal(input.calls.send[1][2], queued[0].clientId);
+    await waitFor(() => input.calls.send.length >= 1 && heldItems(panel).length === 1, '/compact and the held message');
+    composer.autoCompactDelayMs = 60000; // the compaction takes its time
+    assert.deepEqual(input.calls.send.map((c) => c[1]), ['/compact'], '/compact is typed, the message is not');
+    assert.equal(heldItems(panel)[0].text, 'please review this huge paste');
     await waitFor(() => panel.got('composer.session').some((m) => m.compacting === true), 'the footer says compacting');
+    await composer.queue.pump(entry);
+    for (let i = 0; i < 3; i += 1) await composer.refresh(entry);
+    await pause(SETTLE_MS);
+    assert.equal(input.calls.send.length, 1, 'the compaction runs: nothing is released, even while the listing says idle');
+    input.state.records = [userRec('please review this huge paste', 'u1'), tooLongRec(), boundaryRec('b9')];
+    await composer.refresh(entry);
+    await composer.queue.pump(entry);
+    await waitFor(() => input.calls.send.length === 2, 'the held message');
+    assert.equal(input.calls.send[1][1], 'please review this huge paste');
+    assert.deepEqual(heldItems(panel), []);
     for (let i = 0; i < 3; i += 1) await composer.refresh(entry);
     await pause(SETTLE_MS);
     assert.equal(input.calls.send.length, 2);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('the failed message can be edited or removed while the compaction runs, and stays held, never sent by itself, when the compaction fails', async () => {
+  const { t, panel, input, entry, composer } = await openWith([userRec('too big', 'u1'), tooLongRec()]);
+  try {
+    await composer.refresh(entry);
+    await waitFor(() => heldItems(panel).length === 1, 'the held message');
+    const [held] = heldItems(panel);
+    panel.send({ v: 1, type: 'queue.edit', id: held.id, text: 'smaller' });
+    await waitFor(() => heldItems(panel)[0].text === 'smaller', 'the edit');
+    await waitFor(() => panel.got('composer.notice').some((n) => n.action === 'compact'), 'the compaction failed');
+    await composer.queue.pump(entry);
+    await pause(SETTLE_MS);
+    assert.deepEqual(input.calls.send.map((c) => c[1]), ['/compact']);
+    assert.equal(heldItems(panel).length, 1);
+    panel.send({ v: 1, type: 'queue.remove', id: held.id });
+    await waitFor(() => heldItems(panel).length === 0, 'removed');
+    assert.equal(input.calls.send.length, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('a /compact that was never typed leaves no held copy of the message', async () => {
+  const { t, panel, input, entry, composer } = await openWith([userRec('x', 'u1'), tooLongRec()]);
+  try {
+    input.state.sendResult = { status: 'failed' };
+    await composer.refresh(entry);
+    await waitFor(() => panel.got('composer.notice').some((n) => n.action === 'compact'), 'the failure note');
+    assert.deepEqual(heldItems(panel), []);
+    assert.deepEqual(input.calls.send.map((c) => c[1]), ['/compact']);
   } finally {
     t.cleanup();
   }
@@ -132,7 +175,7 @@ test('a compaction that never writes a boundary ends as a failure once the sessi
   const { t, panel, input, entry, composer } = await openWith([userRec('x', 'u1'), tooLongRec()]);
   try {
     await composer.refresh(entry);
-    await waitFor(() => input.calls.send.length >= 2, 'compact sent');
+    await waitFor(() => input.calls.send.length >= 1, 'compact sent');
     await waitFor(() => panel.got('composer.notice').some((n) => n.action === 'compact'), 'the failure after an idle session with no boundary');
     assert.match(panel.got('composer.notice').find((n) => n.action === 'compact').text, /did not finish/);
     await waitFor(() => panel.got('composer.session').at(-1).compacting === false, 'compacting ends');
@@ -142,7 +185,7 @@ test('a compaction that never writes a boundary ends as a failure once the sessi
   const ok = await openWith([userRec('y', 'u1'), tooLongRec('Prompt is too long', 'err9')]);
   try {
     await ok.composer.refresh(ok.entry);
-    await waitFor(() => ok.input.calls.send.length >= 2, 'compact sent');
+    await waitFor(() => ok.input.calls.send.length >= 1, 'compact sent');
     ok.input.state.records = [...ok.input.state.records, boundaryRec('b9')];
     await ok.composer.refresh(ok.entry);
     await waitFor(() => ok.panel.got('composer.session').at(-1).compacting === false, 'done on the boundary');
@@ -159,7 +202,7 @@ test('once per error across tabs, reloads and windows: a second opening that sha
   first.composer.claims = createClaims(dir);
   try {
     await first.composer.refresh(first.entry);
-    await waitFor(() => first.input.calls.send.length >= 2, 'the first window sends');
+    await waitFor(() => first.input.calls.send.length >= 1, 'the first window sends');
   } finally {
     first.t.cleanup();
   }
@@ -193,7 +236,7 @@ test('a compaction Familiar started is named for the page ("Auto-compacted" thou
   const manual = { ...boundaryRec('ours'), compactMetadata: { trigger: 'manual', preTokens: 190000 } };
   try {
     await first.composer.refresh(first.entry);
-    await waitFor(() => first.input.calls.send.length >= 2, 'compact sent');
+    await waitFor(() => first.input.calls.send.length >= 1, 'compact sent');
     assert.deepEqual(first.panel.got('composer.session').at(-1).ownCompactions, []);
     first.input.state.records = [...records, manual];
     await first.composer.refresh(first.entry);
@@ -212,12 +255,19 @@ test('a compaction Familiar started is named for the page ("Auto-compacted" thou
   }
 });
 
-test('the queued message is sent whole, however long, with nothing added', async () => {
+test('the failed message is held and sent whole, however long, with nothing added', async () => {
   const long = 'z'.repeat(1000000);
-  const { t, panel, input, entry, composer } = await openWith([userRec(long, 'u1'), tooLongRec()]);
+  const records = [userRec(long, 'u1'), tooLongRec()];
+  const { t, panel, input, entry, composer } = await openWith(records);
   try {
     await composer.refresh(entry);
-    await waitFor(() => input.calls.send.length >= 2, 'compact and the message');
+    await waitFor(() => input.calls.send.length >= 1 && heldItems(panel).length === 1, 'compact and the held message');
+    composer.autoCompactDelayMs = 60000;
+    assert.equal(heldItems(panel)[0].text, long);
+    input.state.records = [...records, boundaryRec('b1')];
+    await composer.refresh(entry);
+    await composer.queue.pump(entry);
+    await waitFor(() => input.calls.send.length === 2, 'the message');
     assert.equal(input.calls.send[1][1], long);
   } finally {
     t.cleanup();

@@ -434,6 +434,8 @@ class PanelComposer {
           composer.autoKey = effect.key;
           this.sendAutoCompact(entry, sessionId, effect.prompt).catch(NOOP);
         } else composer.auto = { ...composer.auto, phase: 'idle' };
+      } else if (effect.type === 'done') {
+        this.queue.compacted(entry);
       } else if (effect.type === 'failed') {
         this.note(entry, `cmp.autocompact.failed.${effect.reason}`, 'error', undefined, 'compact');
         if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
@@ -444,18 +446,22 @@ class PanelComposer {
     return composer.auto.phase === 'compacting';
   }
 
-  /** The automatic compaction: `/compact` through the input channel once, then the failed message as a visible queued item (the user can edit or cancel it). */
+  /**
+   * The automatic compaction: `/compact` through the input channel once, and the failed message as a held item (send now, edit, remove) that goes out
+   * when the compaction ends. It is held before `/compact` is typed, so a compaction that ends during that send releases it too.
+   */
   async sendAutoCompact(entry, sessionId, prompt) {
+    const held = typeof prompt === 'string' ? this.queue.holdForCompaction(entry, prompt) : undefined;
     const result = await this.input.send(sessionId, '/compact');
     if (result.status === 'refused' || result.status === 'failed' || result.status === 'noLive') {
       const composer = this.state(entry);
       composer.auto = { ...composer.auto, phase: 'idle' };
+      if (held !== undefined) this.queue.drop(entry, held);
       this.note(entry, 'cmp.autocompact.failed.none', 'error', undefined, 'compact');
       if (composer.autoKey) await this.claims.settle(sessionId, composer.autoKey, { failed: true });
       composer.autoKey = undefined;
       return;
     }
-    if (typeof prompt === 'string') this.queueVisible(entry, prompt);
     this.refresh(entry).catch(NOOP);
   }
 
@@ -477,8 +483,8 @@ class PanelComposer {
   }
 
   /**
-   * Put `text` in the queue as a bubble the user can see (Queued), then send it: the CLI runs it when the turn ends. The text goes exactly as given:
-   * whole, with no mention of the open editor added (only the bubble is cut for the page).
+   * Type a command (`/compact`) while a turn runs, with a bubble the user can see (Queued): the CLI runs it when the turn ends. The text goes exactly as
+   * given. A person's message is never written this way: it waits in the held queue (panel-queue.js).
    */
   async queueVisible(entry, text) {
     const sessionId = entry.state.sessionId;

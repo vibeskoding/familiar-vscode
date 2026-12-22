@@ -121,7 +121,9 @@ class PanelQueue {
   async free(entry) {
     const { composer } = this;
     const sessionId = entry.state.sessionId;
-    if (!sessionId || !composer.active || this.notReady(entry) || (composer.state(entry).facts || {}).readOnly) return false;
+    const state = composer.state(entry);
+    // Nothing is released while a compaction is in flight: the CLI would take it into the context that is being compacted.
+    if (!sessionId || !composer.active || this.notReady(entry) || state.auto.phase === 'compacting' || (state.facts || {}).readOnly) return false;
     const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
     return Boolean(row) && row.state !== 'working' && !isWaiting(row);
   }
@@ -134,7 +136,8 @@ class PanelQueue {
     try {
       if (!(await this.free(entry))) return;
       const first = held.queue.first();
-      if (!first || !held.queue.has(first.id)) return;
+      // The failed message waits for its compaction: if that failed it stays, and the user sends, edits or removes it.
+      if (!first || first.afterCompaction) return;
       held.holdUntil = this.clock() + HOLD_MS;
       await this.dispatch(entry, first.id);
     } finally {
@@ -242,6 +245,28 @@ class PanelQueue {
     composer.recordOwners(sessionId, files).catch(NOOP);
     composer.panels.post(entry, panelProtocol.message('composer.attachments', { items: state.attachments.list() }));
     this.changed(entry);
+  }
+
+  // ---------- the message queued again after a compaction ----------
+
+  /**
+   * Hold `text`, the message that was too long, at the front of the queue until the compaction ends (it is older than anything held). Exactly as
+   * typed: no editor mention is added. Resolves the item's id, so a compaction that was never started can drop it again.
+   */
+  holdForCompaction(entry, text) {
+    const id = `h${this.clock().toString(36)}${(this.ids = (this.ids || 0) + 1).toString(36)}`;
+    this.of(entry).queue.add({ id, text, files: [], named: [], afterCompaction: true }, 0);
+    this.changed(entry);
+    return id;
+  }
+
+  /** Take back an item held for a compaction that was never started. */
+  drop(entry, id) {
+    if (this.of(entry).queue.remove(id)) this.changed(entry);
+  }
+
+  compacted(entry) {
+    if (this.of(entry).queue.compacted()) this.changed(entry);
   }
 
   dispose() {

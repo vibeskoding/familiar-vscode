@@ -50,6 +50,14 @@ test('saved state is cleaned: bad items, duplicate ids, bad files and non-string
   assert.equal(cleanItem({ id: 'x'.repeat(65), text: '' }), undefined);
 });
 
+test('an item held for a compaction keeps the flag through saved state until the compaction ends', () => {
+  const q = new SendQueue([item('a', 'a', { afterCompaction: true }), item('b', 'b', { afterCompaction: 'yes' })]);
+  assert.deepEqual(new SendQueue(JSON.parse(JSON.stringify(q))).list().map((i) => i.afterCompaction), [true, undefined]);
+  assert.equal(q.compacted(), true);
+  assert.equal(q.compacted(), false);
+  assert.equal(q.first().afterCompaction, undefined);
+});
+
 test('list returns copies: changing one does not change the queue', () => {
   const q = new SendQueue([item('a', 'a', { files: [{ kind: 'file', name: 'n', path: '/n' }] })]);
   const copy = q.list();

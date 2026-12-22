@@ -15,7 +15,8 @@ function cleanItem(raw) {
   const files = (Array.isArray(raw.files) ? raw.files : []).filter((f) => isObject(f) && FILE_KINDS.includes(f.kind) && typeof f.name === 'string' && typeof f.path === 'string' && f.path)
     .map((f) => ({ kind: f.kind, name: f.name, path: f.path, own: f.own === true }));
   const named = (Array.isArray(raw.named) ? raw.named : []).filter((n) => typeof n === 'string');
-  return { id: raw.id, text: raw.text, files, named };
+  // Held until a compaction ends (the failed message queued again): the flag is kept with the item, so a reload does not send it early.
+  return { id: raw.id, text: raw.text, files, named, ...(raw.afterCompaction === true ? { afterCompaction: true } : {}) };
 }
 
 class SendQueue {
@@ -65,6 +66,13 @@ class SendQueue {
     if (!item || typeof text !== 'string' || text.length > MAX_TEXT) return false;
     item.text = text;
     return true;
+  }
+
+  /** A compaction ended: no item waits for it any more. True when one did. */
+  compacted() {
+    const waiting = this.items.filter((i) => i.afterCompaction);
+    for (const item of waiting) delete item.afterCompaction;
+    return waiting.length > 0;
   }
 
   /** The plain data to keep in saved state. */

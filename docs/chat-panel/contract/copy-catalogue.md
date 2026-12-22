@@ -86,7 +86,7 @@ Our own working verbs (cat-themed, from the mobile brief section 24 S6; never th
 | work.phase.edit | editing {file} | phase |
 | work.phase.wait | waiting for you | phase |
 | work.tokens | {n} tokens | phase suffix |
-| work.stopHint | to stop | after the Esc keycap |
+| work.stopHint | **withdrawn (DV-C3, owner request 2026-12-22: no visible stop hint)** | was: after the Esc keycap |
 | work.compacting | Compacting conversation | working verb during compaction (0.3) |
 
 ## 4. Cards
@@ -306,7 +306,7 @@ Keys for the rows P2-301 to P2-331. Where a text comes from a shared design of t
 | trn.compact.show | Show the summary | divider chevron tooltip |
 | trn.compact.hide | Hide the summary | divider chevron tooltip, open |
 | trn.unsupported | Unsupported item: {kind} | row for a record type we cannot draw |
-| trn.large | Large item ({size}) | row for an item over 1 MiB |
+| trn.large | Large item ({size}) | row for an item over 1 MiB (drawn in pages, never refused) |
 | trn.large.open | Open | action on that row |
 | fmt.size.kib | {n} KiB | size figure |
 | fmt.size.mib | {n} MiB | size figure |
@@ -357,8 +357,8 @@ Keys for the rows P2-301 to P2-331. Where a text comes from a shared design of t
 | cmp.ctx.compactNow | Compact now | context popover button |
 | cmp.ctx.busy | Wait for the turn to end | reason under a disabled Compact now |
 | cmp.ctx.off | Not available in this session | reason, ended or read-only session |
-| cmp.size.counter | {bytes} of {limit} bytes | counter from 90 % of the limit |
-| cmp.size.over | Message too long ({bytes} bytes; limit {limit}) | counter over the limit, in the error colour |
+| cmp.size.counter | **withdrawn (no message size limit, FC-CGP-06)** | was: counter from 90 % of the limit |
+| cmp.size.over | **withdrawn (no message size limit, FC-CGP-06)** | was: counter over the limit |
 | menu.compact | Compact conversation | Session row, hint "Frees up context" |
 | menu.agents | Agents | Session row, hint "Helpers and background tasks", value the running count |
 | menu.runs | Workflow runs | Session row, hint "Multi-agent runs" |
@@ -441,7 +441,7 @@ Keys for the rows P2-301 to P2-331. Where a text comes from a shared design of t
 | sq.error | Could not get an answer: {reason} | error row, with act.retry |
 | sq.readonly | This session is open elsewhere. Earlier answers stay readable. | reason line, field disabled |
 | sq.older | {n} older questions | count above the dimmed earlier questions |
-| sq.tooLong | A question can have up to 2,000 characters | note when over the limit |
+| sq.tooLong | **withdrawn (no question length limit, FC-CGP-06)** | was: note when over the limit |
 | sq.announce.ok | Answer ready | polite announcement |
 | sq.announce.fail | Could not get an answer | polite announcement |
 
@@ -520,8 +520,8 @@ Count (rows counted from the file): 9 sections, **373 keys** = 225 of 0.2, plus 
 | hdr.diff.untrusted | This folder is not trusted, so its changes are not counted | pill tooltip |
 | hdr.diff.outside | This folder is outside the folders open in this window, so its changes are not counted | pill tooltip |
 | hdr.untitled | New session | title of a new tab until the first message names it |
-| code.mermaid.show | Show preview | button of the gated and the budget states |
-| code.mermaid.budget | Not drawn automatically (this reply has more than 3 diagrams) | not-drawn state of a diagram (FC-TRN-37) |
+| code.mermaid.show | **withdrawn (no gated or budget state, FC-TRN-26, FC-TRN-37)** | was: Show preview button |
+| code.mermaid.budget | **withdrawn (no diagram budget, FC-TRN-37)** | was: not-drawn state of a diagram |
 | link.title | {url} | title of a link: its normalised URL (FC-TRN-39) |
 
 ### 10.5 Noun check ("session", not "chat")

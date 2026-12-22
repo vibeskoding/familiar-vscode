@@ -8,13 +8,15 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 
 2026-12-22: the hashes of the five edited files were recomputed with `sha256sum` on commit 06d337ae5729e8d4c4ac626a937fe828941acb44, written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
 
+2026-12-22: second component pass: all seven listed files re-hashed with `sha256sum` in the commit "Contract 0.5: sticky prompt, tables, Mermaid, limits withdrawn, Esc hint withdrawn" (the commit after 1ab7fe9; a commit cannot name its own id), written into the table below and into `SHA256SUMS`, and verified with `sha256sum -c` (7 of 7 OK).
+
 | File | Content at 0.5 | Rows | SHA-256 |
 |---|---|---|---|
-| surface-inventory.md | Unchanged from 0.4 (no new inventory row; P2-368 notes "none, no inventory row yet") | 207 | a81f6a752ff5b584f5b822150dceca90297d183ef893a3fd30e2c74972452f84 (unchanged) |
-| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | b20b229a0901cfdf888b284abf2904a7668ecead1f268945c1777b3466f13bca |
-| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | f107f16157751f5a8f255855180cdb32e9cba9ecbf7892934dff2099a52a3b68 |
-| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | 903f510e2326b2d034ccb9ab787e77fbd6af9f22fa869287f91270a13fbd726b |
-| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 57609bbce175d96b150cb8ac4eac7a1e29074ab9b23bd1cf85340d647dc48669 |
+| surface-inventory.md | Unchanged at the first 0.5 pass (no new inventory row; P2-368 notes "none, no inventory row yet"); edited in the second component pass | 207 | 122218d8177ef6005c9cfc20e029e66157638f38c157be7c2cdb5d5eed6f5e98 |
+| layout-contract.md | Section 16: LC-240 to 247 (8 geometry rows) and LC-250 to 253 (4 attribute rows); LC-048 and LC-142 edited in place | 191 | aceb2c34decf690c9535d4da998527ac0e4528cf6d76370509dece8a50b0c877 |
+| feature-contracts.md | Section 16: FC-TRN-40, 41, 42, FC-CMP-18, FC-SND-10, FC-HDR-15, FC-ATT-01, FC-ANM-01; FC-TRN-24 edited; 3 examples; Q-17 to Q-20. FC-BMK-13 and BMK-A2 read "no limit" (see below) | 13 areas + sections 14, 15, 16 | 98c49eda48e46ac3a2e1858162ecda7ebe9062dbb043005b38ec395beae7f9f0 |
+| parity-rows.md | 219 rows (203 + 16: P2-367 to 382), P2-129 edited, DV-C1 proposed, DV-P1 note, section 9 (OD-11) | 219 | da80186c63cff130496b67b3ab6ec94739250c86e02bee1f7bd852d718843e14 |
+| copy-catalogue.md | 5 keys added (section 10.7), 3 withdrawn (hdr.files, diff.files.title, diff.files.none) | 416 | 3fb3e0278573f28178fd90a469bc186ae3e57ba4f5826178c070304c14d15c53 |
 | icon-map.md | Send primary arrow-up, Clock primary clock, add-folder new-folder | 172 | a74671232719238868911e88c0978c9d4ca071d58c655e717351ce9697af3b98 |
 | copy-resolution-0.3.md | Unchanged | 30 | ccac82ed4987e160aab68c810fe7ad7fb3143821bffd0ed616a662b40d0db52a (unchanged) |
 | RELEASE.md | This record (not in its own checksum) | n/a | not applicable |
@@ -31,6 +33,7 @@ Contract 0.5 is the visual parity pass: capture S21 (reference, full window) rea
 | Attributes (OD-11) | Text roles (LC-250), colour rule (LC-251, FC-ATT-01), motion rule (LC-252, FC-ANM-01), icon shapes (LC-253); icon-map corrections |
 | Counts | Layout 179 to 191, parity 203 to 219, catalogue 411 to 416 keys (413 live), rules 8 new |
 | Component pass (2026-12-22, panel-spec-diff2) | Section 17 of layout-contract (LC-260 to 262; total 194), feature-contracts (FC-CGP-01 to 05, examples CGP-A to D, Q-21, Q-22) and parity-rows (P2-383 to 390; total 227). Checksums of those three files: **recompute**. The component inventory itself (`reviews/component-gaps.md`) stays on the specification side. The stop glyph colour of LC-082 is corrected by LC-261 |
+| Second component pass | LC-260 to LC-291, FC-CGP-01 to 06, P2-383 to 396, DV-C2, DV-C3, DV-A9, Q-21 to Q-24; limits withdrawn (FC-CMP-15, FC-SQ-03, 04, FC-AGT-01, FC-TRN-24, 37, 26) |
 
 ### For the gatekeeper (0.5)
 

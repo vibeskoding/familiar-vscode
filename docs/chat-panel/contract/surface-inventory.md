@@ -140,7 +140,7 @@ Public docs images used as extra evidence (rung 1): W-004 history popover, W-005
 |---|---|---|---|
 | SI-WRK-01 | Animated three-dot mark, a rotating verb, elapsed time | O001, O005 | O |
 | SI-WRK-02 | Phase and token count after the elapsed time | B-201 | B |
-| SI-WRK-03 | Key hint at the right: a keycap for Esc and the word for stop | O005 | O |
+| SI-WRK-03 | **Withdrawn (DV-C3, owner request 2026-12-22):** was the key hint at the right, a keycap for Esc and the word for stop | O005 | O |
 | SI-WRK-04 | Queue state: the input placeholder changes while the agent works | O006, W-005 | O |
 
 ### 2.6 Cards (CRD, 11 rows)
@@ -315,7 +315,7 @@ Not part of the 2.0 chat panel unless the owner decides; Familiar's own sidebar 
 | SI-TRN-30 | Compaction divider with figures and expandable summary | M-06 | G |
 | SI-TRN-31 | Unsupported item row and large item row | M-07 | G |
 | SI-TRN-32 | Table action line: Copy as Markdown, Show all rows | M-08 | G |
-| SI-TRN-33 | Diagram Source and Preview switch (placeholder) | M-09 | G |
+| SI-TRN-33 | Diagram box with Show source, expand and copy (component pass; was the Source and Preview switch) | M-09, FC-TRN-26 | G |
 | SI-TRN-34 | System row "Model set to {model}" | M-29 | G |
 | SI-CRD-12 | Card states: Sending, collapsed answered line, answered on another client, expired, not sent | M-15 | G |
 | SI-CRD-13 | Verbatim input block with escape chips, "written by the agent" label and risk hint line | M-16 | G |
@@ -323,7 +323,7 @@ Not part of the 2.0 chat panel unless the owner decides; Familiar's own sidebar 
 | SI-CRD-15 | Needs-terminal card | M-20 | G |
 | SI-CRD-16 | Trust explanation line and "Folder trusted" row | M-21 | G |
 | SI-CMP-24 | Context popover: figures, bar, Compact now | M-27 | G |
-| SI-CMP-25 | Size counter strip inside the composer box | M-28 | G |
+| SI-CMP-25 | **Withdrawn (no message size limit, FC-CGP-06):** was the size counter strip inside the composer box | M-28 | G |
 | SI-MNU-15 | Four added Session rows: Compact conversation, Agents, Workflow runs, Side question (and the "Ask: {text}" row) | M-27, M-14, M-13, M-12 | G |
 | SI-MNU-16 | Export choices under the Export session row | M-25 | G |
 | SI-MNU-17 | Version drift: dot on the commands button and the Support row with its text | M-35 | G |
@@ -383,7 +383,7 @@ By kind: O 105, D 43, B 3, G 43, U 0.
 | SI-CMP-28 | Mode steps: the host's modal dialog on every step, the picker disabled while the lock holds, "Mode unknown" label | dec #25, FC-CMP-16 | G |
 | SI-MNU-19 | Muted line "Commands from this folder are not loaded because it is not trusted" above the static command list | dec #24, FC-MNU-11 | G |
 | SI-HDR-13 | Pill dash (muted) with a reason tooltip for an outside or untrusted folder | FC-HDR-14 | G |
-| SI-TRN-36 | Diagram not-drawn state with the Show preview button (budget of 3 per reply) | FC-TRN-37 | G |
+| SI-TRN-36 | **Withdrawn (no diagram budget, FC-TRN-37):** was the not-drawn state with the Show preview button | FC-TRN-37 | G |
 | SI-TRN-37 | Link title (hover text) showing the normalised URL | FC-TRN-39 | G |
 
 ### 2.21 Counts at version 0.4 (207 rows)

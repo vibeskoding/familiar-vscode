@@ -678,6 +678,6 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 
 **After an automatic compaction.** The failed message is not written into the CLI: it is held at the front of the queue (send now, edit, remove) before `/compact` is typed, and goes out when the compaction's boundary shows. A compaction that fails leaves it held: sending it by itself would fail again and compact again. `/compact` itself is typed as before.
 
-## Status bullets (owner, 2026-12-22)
+## Status bullets, owner-final (2026-12-22)
 
-The owner's sheet replaces the bullet rule of 2026-12-19 and D3 of 2026-12-21. Colour is the status (idle purple, running orange, needs input yellow, done green, killed red, archived grey), shape is where the folder lies (open folder, below one, elsewhere) and whether the conversation was forked (`forkedFrom` in its transcript). "In Claude Code panel" keeps its state key and words but has no colour of its own. Blue is used by one status mark only: the dot on the icon of a Familiar panel tab whose session needs input.
+**Owner-final: changing it needs the owner.** The owner's sheet supersedes the bullet rule of 2026-12-19 and D3 of 2026-12-21. Colour is the state (idle purple, running orange, needs input yellow, done green, killed red, archived grey), shape is where the folder lies (open folder, below one, elsewhere) and whether the conversation was forked (`forkedFrom` in its transcript). "In Claude Code panel" keeps its state key and words but has no colour of its own. Blue is used by one status mark only: the dot on the icon of a Familiar panel tab whose session needs input. The full matrix, the colour values and the rules are in [status-icons.md](status-icons.md).

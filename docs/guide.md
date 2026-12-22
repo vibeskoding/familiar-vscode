@@ -80,6 +80,8 @@ Click the search icon in a section title, or run **Familiar: Search Sessions…*
 
 ## Bullet legend
 
+The full matrix of states and shapes, with the colour values, is in [session status icons](status-icons.md).
+
 The **colour** is the status:
 
 | Colour | Status | Meaning |

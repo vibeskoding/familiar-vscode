@@ -26,7 +26,7 @@ const INBOUND = Object.freeze({
   // Plan review: reopen the latest plan in its tab (`/plan`), and keep the general note typed on a plan card.
   'plan.review': {},
   'plan.note': { id: { string: CARD_ID_CHARS }, note: { string: hook.LIMITS.DECISION_BYTES } },
-  // The buttons of the approvals popover: none carries anything, the host decides what they do (turn on and watch all only open a question).
+  // The buttons of the approvals popover: none carries anything, the host decides what they do (turn on only opens a question; watch all is the consent and installs).
   'approvals.turnOn': {},
   'approvals.settings': {},
   'approvals.watchAll': {},

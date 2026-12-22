@@ -1,5 +1,5 @@
 'use strict';
-// The editor side of "Watch all sessions": one question, the global setting and the file stay one switch. Fake config folder, fake windows.
+// The editor side of "Watch all sessions": the click installs, the setting path asks; setting and file stay one switch. Fake config folder, fake windows.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -10,10 +10,10 @@ const { KEYS, HOOK_DIR, makeSpool } = require('../core/hook-fixture');
 
 const POSIX = process.platform !== 'win32';
 installFake(createFake());
-const { WatchAll, explanation, WATCH, REVIEW, REMOVE } = require('../../src/vscode/watch-all');
+const { WatchAll, explanation, WATCH, REVIEW, REMOVE, UNDO, SHOW_FILE } = require('../../src/vscode/watch-all');
 test.after(cleanup);
 
-function world({ answers = [WATCH], focused = true, wanted = false, platform = process.platform, signer = { publicKey: KEYS.publicKey }, risk = async () => undefined } = {}) {
+function world({ answers = [WATCH], notices = [], focused = true, wanted = false, platform = process.platform, signer = { publicKey: KEYS.publicKey }, risk = async () => undefined } = {}) {
   const root = tempDir('test-watch-ui-');
   const configDir = path.join(root, 'config');
   const storageDir = path.join(root, 'vibeskoding.familiar');
@@ -21,10 +21,10 @@ function world({ answers = [WATCH], focused = true, wanted = false, platform = p
   fs.mkdirSync(configDir, { recursive: true });
   fs.mkdirSync(binDir, { recursive: true });
   for (const name of fs.readdirSync(HOOK_DIR)) fs.copyFileSync(path.join(HOOK_DIR, name), path.join(binDir, name));
-  const log = { asked: [], shown: [], info: [], errors: [], states: [] };
+  const log = { asked: [], shown: [], info: [], buttons: [], opened: [], errors: [], states: [] };
   const setting = { value: wanted, get: () => setting.value, set: async (on) => { setting.value = on; } };
   const answer = async (text) => { log.asked.push(text); return answers.shift(); };
-  const ui = { focused: () => focused, ask: answer, show: async (t) => log.shown.push(t), info: async (t) => log.info.push(t), error: async (t) => log.errors.push(t) };
+  const ui = { focused: () => focused, ask: answer, show: async (t) => log.shown.push(t), info: async (t, ...buttons) => { log.info.push(t); if (!buttons.length) return undefined; log.buttons.push(buttons); return notices.shift(); }, open: async (f) => log.opened.push(f), error: async (t) => log.errors.push(t) };
   const cards = { ready: Promise.resolve(), signer, sharedDir: makeSpool(), binDir, setWatchAll: (s) => log.states.push(s) };
   const all = new WatchAll({ cards, configDir, storageDir, setting, ui, platform, risk });
   return { all, log, setting, file: path.join(configDir, 'settings.json'), configDir };
@@ -32,12 +32,60 @@ function world({ answers = [WATCH], focused = true, wanted = false, platform = p
 
 const has = (file) => fs.existsSync(file) && /familiar-hook/.test(fs.readFileSync(file, 'utf8'));
 
-test('nothing is written without the click: closing the question changes nothing and the setting goes back off', { skip: !POSIX }, async () => {
+test('the click installs at once: no preview, no question, one notification that names the file', { skip: !POSIX }, async () => {
+  const w = world();
+  assert.equal(await w.all.turnOn(), 'installed');
+  assert.equal(has(w.file), true);
+  assert.deepEqual([w.log.shown, w.log.asked], [[], []]);
+  assert.equal(w.log.info.length, 1);
+  assert.ok(w.log.info[0].includes(w.file));
+  assert.deepEqual(w.log.buttons, [[UNDO, SHOW_FILE]]);
+  assert.deepEqual(w.log.opened, []);
+});
+
+test('Undo on the notification gives the settings back; Show file opens them and keeps the hook', { skip: !POSIX }, async () => {
+  const undo = world({ notices: [UNDO] });
+  fs.writeFileSync(undo.file, '{"model":"x"}\n');
+  assert.equal(await undo.all.turnOn(), 'installed');
+  assert.equal(fs.readFileSync(undo.file, 'utf8'), '{"model":"x"}\n');
+  assert.equal(undo.setting.value, false);
+  const show = world({ notices: [SHOW_FILE] });
+  await show.all.turnOn();
+  assert.deepEqual(show.log.opened, [show.file]);
+  assert.equal(has(show.file), true);
+});
+
+test('the setting path asks: closing the question writes nothing and the setting goes back off', { skip: !POSIX }, async () => {
   const w = world({ answers: [undefined], wanted: true });
-  assert.equal(await w.all.turnOn(), 'declined');
+  assert.equal(await w.all.onSettingChanged(), 'declined');
   assert.equal(fs.existsSync(w.file), false);
   assert.equal(w.setting.value, false);
   assert.ok(w.log.shown[0].includes(w.file), 'the file is named before the question');
+});
+
+test('a click while the question is open installs at once; a second question is not asked', { skip: !POSIX }, async () => {
+  const w = world({ wanted: true });
+  let close;
+  let opened;
+  const open = new Promise((resolve) => { opened = resolve; });
+  w.all.ui.ask = () => new Promise((resolve) => { close = resolve; opened(); });
+  const asking = w.all.onSettingChanged();
+  await open;
+  assert.equal(await w.all.askToTurnOn(), 'busy');
+  assert.equal(await w.all.turnOn(), 'installed');
+  close(undefined);
+  assert.equal(await asking, 'declined');
+  assert.equal(has(w.file), true);
+  assert.equal(w.setting.value, true);
+});
+
+test('an open refusal message does not hold back the next click', { skip: !POSIX }, async () => {
+  const w = world();
+  fs.writeFileSync(w.file, '{ broken');
+  w.all.ui.error = () => new Promise(() => {});
+  assert.equal(await w.all.turnOn(), 'unavailable');
+  fs.writeFileSync(w.file, '{}\n');
+  assert.equal(await w.all.turnOn(), 'installed');
 });
 
 test('turn on writes the hook and the setting; turn off removes it and the setting', { skip: !POSIX }, async () => {
@@ -52,9 +100,9 @@ test('turn on writes the hook and the setting; turn off removes it and the setti
   assert.equal(w.log.states.at(-1), 'off');
 });
 
-test('the exact change and the explanation open in the editor before the one question; Cancel writes nothing', { skip: !POSIX }, async () => {
-  const w = world({ answers: ['Cancel'] });
-  assert.equal(await w.all.turnOn(), 'declined');
+test('the setting path shows the exact change and the explanation before its one question; Cancel writes nothing', { skip: !POSIX }, async () => {
+  const w = world({ answers: ['Cancel'], wanted: true });
+  assert.equal(await w.all.onSettingChanged(), 'declined');
   assert.equal(fs.existsSync(w.file), false);
   assert.equal(w.log.asked.length, 1);
   for (const part of ['PermissionRequest', 'every project', '"hooks"']) assert.ok(w.log.shown[0].includes(part), part);
@@ -81,7 +129,7 @@ test('setting turned on: the focused window asks, another window does not; turne
   assert.equal(here.log.asked.length, 1);
 });
 
-test('a hook removed by hand turns the setting off and the state off; one question at a time', { skip: !POSIX }, async () => {
+test('a hook removed by hand turns the setting off and the state off; one change at a time', { skip: !POSIX }, async () => {
   const w = world();
   await w.all.turnOn();
   fs.writeFileSync(w.file, '{}\n');
@@ -96,7 +144,7 @@ test('start: off while we were away removes our hook; on with a stale hook asks 
   await w.all.turnOn();
   w.setting.value = false;
   assert.equal(await w.all.start(), 'removed');
-  const stale = world({ answers: [WATCH, REVIEW, WATCH] });
+  const stale = world({ answers: [REVIEW, WATCH] });
   await stale.all.turnOn();
   stale.all.cards.sharedDir = makeSpool();
   assert.equal(await stale.all.start(), 'installed');
@@ -123,14 +171,14 @@ test('a session Familiar starts keeps its own settings file while all sessions a
   assert.equal(payload.all, 'on');
 });
 
-test('an unsafe editor program: no question, a reason, nothing written; an installed unsafe hook is offered for removal', { skip: !POSIX }, async () => {
+test('an unsafe editor program: the click writes nothing and says why, no question, nothing written; an installed unsafe hook is offered for removal', { skip: !POSIX }, async () => {
   const bad = world({ risk: async () => 'appimage', wanted: true });
   assert.equal(await bad.all.turnOn(), 'unavailable');
   assert.deepEqual(bad.log.asked, []);
   assert.match(bad.log.errors[0], /AppImage/);
   assert.equal(fs.existsSync(bad.file), false);
   assert.equal(bad.setting.value, false);
-  const w = world({ answers: [WATCH, REMOVE] });
+  const w = world({ answers: [REMOVE] });
   await w.all.turnOn();
   w.all.risk = async () => 'writable';
   assert.equal(await w.all.start(), 'removed');

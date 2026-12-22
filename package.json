@@ -1196,7 +1196,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "markdownDescription": "Watch all sessions: let permission requests of every Claude Code session on this computer (all projects; with Remote-SSH, the remote computer) be answered in the Familiar chat panel. Turning it on asks first, then adds one hook to your user-level Claude Code settings (`settings.json` in the Claude Code config folder, never a project's `.claude`), after saving a copy. Turning it off removes exactly that hook. A request shows while the session is open in Familiar; otherwise the session asks as usual. Commands: **Familiar: Watch All Sessions** and **Familiar: Stop Watching All Sessions**. Not available on Windows. Not synced by Settings Sync and ignored in workspace settings."
+          "markdownDescription": "Watch all sessions: let permission requests of every Claude Code session on this computer (all projects; with Remote-SSH, the remote computer) be answered in the Familiar chat panel. Turning this setting on asks first, then adds one hook to your user-level Claude Code settings (`settings.json` in the Claude Code config folder, never a project's `.claude`), after saving a copy. Turning it off removes exactly that hook. A request shows while the session is open in Familiar; otherwise the session asks as usual. Commands: **Familiar: Watch All Sessions** (adds the hook at once, without a question) and **Familiar: Stop Watching All Sessions**. Not available on Windows. Not synced by Settings Sync and ignored in workspace settings."
         },
         "familiar.otherFolderOpen": {
           "type": "string",

@@ -623,13 +623,15 @@
     refilling = true;
     popText.replaceChildren(...view.lines.map((key) => h('p', { cls: 'appr-line', text: t(key) })));
     const buttons = [...view.actions, ...(view.watch || [])];
-    popActions.replaceChildren(...buttons.map((action) => {
+    popActions.replaceChildren(...buttons.flatMap((action) => {
       const control = h('button', { cls: 'crd-btn', text: t(action.label), attrs: { type: 'button' } });
       control.addEventListener('click', () => {
         closePop(true);
         post(action.type);
       });
-      return control;
+      if (!action.hint) return [control];
+      control.setAttribute('aria-describedby', 'approvals-hint');
+      return [h('p', { cls: 'appr-line appr-hint', text: t(action.hint), attrs: { id: 'approvals-hint' } }), control];
     }));
     popActions.hidden = buttons.length === 0;
     refilling = false;

@@ -100,7 +100,8 @@ test('fail closed: a window that cannot answer (no key, no spool) is never watch
 test('watch all: the popover says which sessions are watched and offers the matching button; nothing without the host\'s word', () => {
   const view = (all, over = {}) => logic.approvalsView({ state: 'off', route: 'elsewhere', keys: true, attachable: false, terminals: 'on', all, ...over });
   const types = (v) => (v.watch || []).map((b) => b.label);
-  assert.deepEqual(view('off').lines.slice(1), ['card.appr.all.editor', 'card.appr.all.what']);
+  assert.deepEqual(view('off').lines.slice(1), ['card.appr.all.editor']);
+  assert.equal(view('off').watch[0].hint, 'card.appr.all.what', 'what the button does is said at the button');
   assert.equal(view('off', { terminals: 'off' }).lines[1], 'card.appr.all.familiar');
   assert.deepEqual(types(view('off')), ['card.appr.watchAll']);
   assert.deepEqual([view('on').lines[1], types(view('on'))], ['card.appr.all.on', ['card.appr.stopAll']]);

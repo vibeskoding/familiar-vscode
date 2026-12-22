@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'digest', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -467,7 +467,7 @@
   /** The host's last word on the branch and the pull request (`composer.git`). */
   let git = { branch: null, pr: null };
 
-  /** Branch, pull request and digest in one line under the box; the branch name is cut with an ellipsis by the style. */
+  /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
   function renderStatus() {
     const { branch, pr } = git;
     el.branch.hidden = !branch;
@@ -485,7 +485,7 @@
       el.pr.setAttribute('aria-label', label);
       el.pr.title = label;
     }
-    el.status.hidden = [el.branch, el.pr, el.digest].every((node) => node.hidden);
+    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden);
   }
 
   // ---------- notices ----------

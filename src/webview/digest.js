@@ -1,25 +1,27 @@
 'use strict';
-// Familiar chat panel, webview side: the decision digest's footer chip and dialog (docs/chat-panel/design/decision-digest.md sections 5.2, 5.3, 7,
-// 8). The chip is in the composer's status row (`#cmp-digest`, markup from composer-html.js); its count comes from the host's `digest.counts`.
-// The dialog (the Agents popup's shell: layer, dialog, head, scroll, close cross) lists every item of the session in three sections, newest first,
-// and is built on the first open, so a page that never opens it pays no DOM. It sends no text: a click posts `{ key, optionIndex }` and the host
-// builds `{id}: {label}` or `undo #{n}` itself (the same path as the inline card), so a compromised page cannot send a string of its own.
-// Live: the host pushes `digest.items` while the dialog is open. Rows never move under the pointer: an arrival waits behind the "N new" bar
-// (DialogModel), a state change patches the row where it is. Rows are drawn SECTION_PAGE (50) per section, "Show more" adds a page; nothing is
-// dropped. One shared timer (30 s) refreshes the ages while the dialog is open and is cleared on close. Time: O(rows drawn) per update.
+// Familiar chat panel, webview side: the decision digest's header button and popover (docs/chat-panel/design/decision-digest.md sections 5.2, 5.3, 7, 8;
+// the owner moved the entry from the footer to the header, 2026-12-22). The button is `#decisions` in the header, right of the approvals shield, hidden
+// until the host counts an item, with a count badge while questions wait; its count comes from the host's `digest.counts`. The popover lies under the
+// button like the task list's (absolute in the header, clamped inside the panel, at most 70 % of the panel's height with an inner scroll), lists every item
+// of the session in three sections, newest first, and is built on the first open, so a page that never opens it pays no DOM. It sends no text: a click
+// posts `{ key, rev, option }` and the host builds `{id}: {label}` or `undo #{n}` itself (the same path as the inline card).
+// Live: the host pushes `digest.items` while it is open. Rows never move under the pointer: an arrival waits behind the "N new" button (DialogModel), a
+// state change patches the row where it is. Rows are drawn SECTION_PAGE (50) per section, "Show more" adds a page; nothing is dropped. One shared timer
+// (30 s) refreshes the ages while it is open. Time: O(rows drawn) per update.
 const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
-const { createModal } = require('./modal');
 const { createRowKit, newRowUi } = require('./digest-row');
 const view = require('../core/digest-view');
 const { pluralKey } = require('../core/digest-copy');
 
 const AGE_TICK_MS = 30000;
+/** The share of the panel's height the popover may take. */
+const MAX_HEIGHT_SHARE = 0.7;
 /** The polite announcement of a rising count waits this long and is sent at most once in this time. */
 const ANNOUNCE_MS = 1000;
 
 /** `{ open(), close(), isOpen() }`; `t` is the page's copy lookup (an unknown key gives nothing, never the raw key). */
-function mountDigest({ panel, t: lookup }) {
+function mountDigest({ panel, t: lookup, renderMarkdown }) {
   const root = document.getElementById('panel');
   if (!root || !panel) return undefined;
   const { post } = panel;
@@ -29,43 +31,34 @@ function mountDigest({ panel, t: lookup }) {
     return text === key ? '' : text;
   };
 
-  const chip = document.getElementById('cmp-digest');
+  const button = document.getElementById('decisions');
+  const header = document.getElementById('header');
   const ui = {
     ...newRowUi(), open: false, enabled: true, loaded: false, scanning: false, counts: { waiting: 0, decided: 0 }, announced: undefined, announceTimer: undefined, ageTimer: undefined,
     sections: { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE }, wantFocus: false,
   };
   const model = new view.DialogModel();
-  const kit = createRowKit({ t, locale, ui });
+  const kit = createRowKit({ t, locale, ui, renderMarkdown });
   /** Entries by key: `{ item, ... }` from the row kit. */
   const entries = new Map();
   let dom;
-  let modal;
   let polite;
   let assertive;
 
-  // ---------- the chip ----------
+  // ---------- the header button ----------
 
-  /** The status row shows when any of its parts shows (composer.js decides the others; the chip may be the only one). */
-  function syncStatusRow() {
-    const status = document.getElementById('cmp-status');
-    if (status) status.hidden = [...status.querySelectorAll('.cmp-stat, .cmp-ctxtext')].every((node) => node.hidden);
-  }
-
-  function renderChip() {
-    if (!chip) return;
+  /** Show or hide the button, its badge (the waiting count, a number: not colour alone) and its name, which is also its tooltip. */
+  function renderButton() {
+    if (!button) return;
     const state = view.chipState(ui.counts);
-    chip.hidden = state.hidden;
-    chip.dataset.kind = state.kind;
-    if (!state.hidden) {
-      const waiting = state.kind === 'waiting';
-      const text = t(waiting ? 'digest.chip.waiting' : 'digest.chip.decided', { n: state.n });
-      const label = t(pluralKey(waiting ? 'digest.chip.aria' : 'digest.chip.aria.decided', state.n, locale), { n: state.n });
-      chip.querySelector('.cmp-stat-text').textContent = text;
-      chip.querySelector('.dgs-count').textContent = String(state.n);
-      chip.setAttribute('aria-label', label);
-      chip.title = label;
-    }
-    syncStatusRow();
+    button.hidden = state.hidden && !ui.open;
+    button.dataset.state = state.kind;
+    const badge = button.querySelector('.dec-badge');
+    badge.hidden = state.waiting === 0;
+    badge.textContent = state.waiting === 0 ? '' : String(state.waiting);
+    const label = state.waiting === 0 ? t('digest.header.none', { decided: state.decided }) : t('digest.header', { waiting: state.waiting, decided: state.decided });
+    button.setAttribute('aria-label', label);
+    button.title = label;
   }
 
   // ---------- announcements (polite, only for the contract's events) ----------
@@ -97,42 +90,66 @@ function mountDigest({ panel, t: lookup }) {
 
   const sectionTitle = { waiting: 'digest.sec.waiting', decided: 'digest.sec.decided', earlier: 'digest.sec.earlier' };
 
+  const px = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
+
+  /** Under the button, right edges aligned when it fits, clamped inside the panel with its margin; as wide as the token, never wider than the panel minus the margins. */
+  function placePop() {
+    if (!dom) return;
+    const margin = px('dgs-pop-margin');
+    const gap = px('dgs-pop-gap');
+    const box = root.getBoundingClientRect();
+    const head = header.getBoundingClientRect();
+    const anchor = button && !button.hidden ? button.getBoundingClientRect() : head;
+    const width = Math.max(0, Math.min(px('dgs-pop-width'), box.width - 2 * margin));
+    const right = Math.min(Math.max(anchor.right, box.left + margin + width), box.right - margin);
+    dom.pop.style.width = `${width}px`;
+    dom.pop.style.left = `${right - width - head.left}px`;
+    dom.pop.style.top = `${anchor.bottom - head.top + gap}px`;
+    dom.pop.style.maxHeight = `${MAX_HEIGHT_SHARE * box.height}px`;
+  }
+
   function build() {
-    const title = h('h2', { class: 'agt-title', id: 'digest-title', text: t('digest.title') });
+    const title = h('h2', { class: 'dgs-pop-title', id: 'digest-title', text: t('digest.title') });
     const summary = h('p', { class: 'dgs-summary-line', id: 'digest-summary' });
-    const close = h('button', { type: 'button', class: 'icon-button agt-close', 'aria-label': t('digest.close'), title: t('digest.close') }, markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
-    // The "N new" bar sits in the header's own row, beside the title block, so showing it moves no row (AC-9); it follows the close cross in the tab order.
+    const close = h('button', { type: 'button', class: 'icon-button dgs-close', 'aria-label': t('digest.close'), title: t('digest.close') }, markup(h('span', { class: 'glyph', 'aria-hidden': 'true' }), svg('close')));
+    // The "N new" button sits in the head's own row, so showing it moves no row (AC-9); it follows the close cross in the tab order.
     const bar = h('button', { type: 'button', class: 'dgs-new', 'data-act': 'show-new', hidden: true });
-    const head = h('div', { class: 'agt-head dgs-head-bar' }, h('div', { class: 'dgs-titles' }, title, summary), close, bar);
+    const head = h('div', { class: 'dgs-pop-head' }, title, summary, close, bar);
     const empty = h('div', { class: 'dgs-empty', hidden: true }, h('p', { class: 'dgs-empty-title', text: t('digest.empty.title') }), h('p', { class: 'dgs-muted', text: t('digest.empty.body') }));
     const loading = h('p', { class: 'dgs-loading', role: 'status', text: t('digest.loading') });
     const parts = {};
     const blocks = view.SECTIONS.map((name) => {
-      const heading = h('h2', { class: 'agt-section dgs-section', text: '' });
+      const heading = h('h2', { class: 'dgs-section', text: '' });
       const list = h('div', { class: 'dgs-list', role: 'list', 'aria-label': t(sectionTitle[name]) });
-      const more = h('button', { type: 'button', class: 'dgs-link', 'data-act': 'more-items', 'data-section': name, hidden: true });
+      const more = h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'more-items', 'data-section': name, hidden: true });
       const block = h('section', { class: 'dgs-block', 'data-section': name, hidden: true }, heading, list, more);
       parts[name] = { block, heading, list, more };
       return block;
     });
-    const scroll = h('div', { class: 'agt-scroll dgs-scroll' }, loading, empty, blocks);
-    const dialog = h('div', { class: 'agt-dialog dgs-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'digest-title', 'aria-describedby': 'digest-summary', tabindex: '-1' }, head, scroll);
-    const layer = h('div', { class: 'agt-layer dgs-layer', hidden: true }, dialog);
-    root.append(layer);
-    dom = { layer, dialog, summary, close, bar, empty, loading, scroll, parts };
-    modal = createModal({
-      root, layer, dialog, fallback: () => (chip && !chip.hidden ? chip : document.getElementById('cmp-text')),
-      onHide: () => {
-        ui.open = false;
-        stopAges();
-        post('digest.open', { open: false });
-      },
-    });
+    const scroll = h('div', { class: 'dgs-scroll' }, loading, empty, blocks);
+    const pop = h('div', { class: 'dgs-pop', id: 'digest-pop', role: 'dialog', 'aria-labelledby': 'digest-title', 'aria-describedby': 'digest-summary', tabindex: '-1', hidden: true }, head, scroll);
+    header.append(pop);
+    dom = { pop, summary, close, bar, empty, loading, scroll, parts };
+    if (button) button.setAttribute('aria-controls', 'digest-pop');
     // The row that takes the focus on open draws no ring until the keyboard is used (a ring after a click or on open is noise).
-    dialog.addEventListener('keydown', () => { dialog.dataset.keys = ''; });
-    dialog.addEventListener('pointerdown', () => { delete dialog.dataset.keys; });
-    close.addEventListener('click', () => modal.hide());
-    dialog.addEventListener('click', onDialogClick);
+    pop.addEventListener('keydown', (event) => {
+      pop.dataset.keys = '';
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDialog(true);
+      }
+    });
+    pop.addEventListener('pointerdown', () => { delete pop.dataset.keys; });
+    // Focus that leaves for another control closes it. A patch that rebuilds the focused row blurs it for a moment and puts the focus back in the same
+    // task, so the test waits one tick and looks at where the focus is.
+    pop.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (ui.open && at && at !== document.body && !pop.contains(at) && at !== button) closeDialog(false);
+      }, 0);
+    });
+    close.addEventListener('click', () => closeDialog(true));
+    pop.addEventListener('click', onDialogClick);
     kit.bind(scroll, { post, resolve, rerender: (row) => kit.patch(entries.get(row.key), row, Date.now()), onOther: closeToComposer });
   }
 
@@ -276,7 +293,7 @@ function mountDigest({ panel, t: lookup }) {
 
   /** "Something else..." and every put-in-the-composer: the dialog closes (it makes the composer inert) and the box takes the focus. */
   function closeToComposer() {
-    if (ui.open) modal.hide();
+    closeDialog(false);
     const box = document.getElementById('cmp-text');
     if (box) box.focus();
   }
@@ -331,8 +348,8 @@ function mountDigest({ panel, t: lookup }) {
       renderSummary();
       renderStatus();
     }
-    renderChip();
-    if (!ui.enabled) closeDialog();
+    renderButton();
+    if (!ui.enabled) closeDialog(false);
     else if (view.shouldAnnounce(previous, msg.waiting)) scheduleAnnounce();
   }
 
@@ -347,38 +364,58 @@ function mountDigest({ panel, t: lookup }) {
 
   // ---------- opening and closing ----------
 
+  let watcher;
+
   function openDialog() {
     if (ui.open) return;
     if (!dom) build();
     ui.open = true;
-    delete dom.dialog.dataset.keys;
+    delete dom.pop.dataset.keys;
     ui.loaded = false;
     ui.wantFocus = true;
     ui.sections = { waiting: view.SECTION_PAGE, decided: view.SECTION_PAGE, earlier: view.SECTION_PAGE };
     ui.scanning = false;
     model.reset([]);
     renderAll();
-    modal.show();
-    dom.dialog.focus();
+    dom.pop.hidden = false;
+    renderButton();
+    if (button) button.setAttribute('aria-expanded', 'true');
+    placePop();
+    watcher = new ResizeObserver(placePop);
+    watcher.observe(root);
+    dom.pop.focus();
     startAges();
     post('digest.open', { open: true });
   }
 
-  function closeDialog() {
-    if (ui.open) modal.hide();
+  /** Close the popover; the focus goes back to the button when `restoreFocus` (Esc, the close cross) and when it is still there. */
+  function closeDialog(restoreFocus) {
+    if (!ui.open) return;
+    ui.open = false;
+    dom.pop.hidden = true;
+    if (watcher) watcher.disconnect();
+    watcher = undefined;
+    stopAges();
+    renderButton();
+    if (button) button.setAttribute('aria-expanded', 'false');
+    post('digest.open', { open: false });
+    if (restoreFocus) (button && !button.hidden ? button : document.getElementById('cmp-text') || document.body).focus();
   }
 
-  if (chip) chip.addEventListener('click', () => openDialog());
-  // The Bookmarks pane opens from the header, which is inert while the dialog is open; a programmatic open still closes the dialog.
+  if (button) button.addEventListener('click', () => (ui.open ? closeDialog(true) : openDialog()));
+  document.addEventListener('pointerdown', (event) => {
+    if (ui.open && event.target instanceof Node && !dom.pop.contains(event.target) && !(button && button.contains(event.target))) closeDialog(false);
+  });
+  // The Bookmarks pane covers the area under the header: opening it closes the popover.
   window.addEventListener('familiar:pane', (event) => {
-    if (event.detail && event.detail.open) closeDialog();
+    if (event.detail && event.detail.open) closeDialog(false);
   });
   window.addEventListener('pagehide', () => {
     stopAges();
     clearTimeout(ui.announceTimer);
   });
 
-  const api = { open: openDialog, close: closeDialog, isOpen: () => ui.open };
+  const api = { open: openDialog, close: () => closeDialog(true), isOpen: () => ui.open };
   // The inline card's "Open all" opens the dialog on the first waiting item.
   window.familiarDigest = Object.freeze({ open: openDialog });
   return api;

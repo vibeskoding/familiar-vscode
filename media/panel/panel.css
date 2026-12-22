@@ -992,3 +992,36 @@ textarea {
     display: none;
   }
 }
+
+/* Decisions button (ours, right of the approvals shield): the digest's entry. Hidden until the host counts an item, and then it takes its 30 pitch; hidden, it takes
+   no room (the approvals rule). A number badge says how many questions wait (the tooltip says it in words). */
+.header .icon-button[id="decisions"][hidden] {
+  display: none;
+}
+
+[id="decisions"] {
+  position: relative;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+}
+
+.dec-badge {
+  position: absolute;
+  inset-block-start: var(--familiar-dgs-badge-inset);
+  inset-inline-end: var(--familiar-dgs-badge-inset);
+  box-sizing: border-box;
+  min-width: var(--familiar-dgs-badge-size);
+  height: var(--familiar-dgs-badge-size);
+  padding: 0 var(--familiar-dgs-row-gap);
+  border-radius: var(--familiar-dgs-badge-size);
+  background: var(--familiar-dgs-chip-bg);
+  color: var(--familiar-dgs-chip-fg);
+  font-size: var(--familiar-dgs-badge-font);
+  font-weight: 600;
+  line-height: var(--familiar-dgs-badge-size);
+  text-align: center;
+  pointer-events: none;
+}
+
+.dec-badge[hidden] {
+  display: none;
+}

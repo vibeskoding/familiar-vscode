@@ -830,14 +830,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
   });
   // The decision digest: the footer chip's count and the dialog that lists every question and decision of the session.
-  const digest = mountDigest({ panel, t });
+  const digest = mountDigest({ panel, t, renderMarkdown });
   if (digest) {
     // The inline cards: the host's rows (`digest.state`) and whether the digest is on (`digest.counts`). They send keys and indexes only.
     const cardText = (key, vars) => {
       const text = t(key, vars);
       return text === key ? '' : text;
     };
-    digestCards = createDigestCards({ post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
+    digestCards = createDigestCards({ renderMarkdown, post, t: cardText, locale: navigator.language || 'en', openDialog: digest.open });
     const cardHandlers = { 'digest.state': (msg) => digestCards.onState(msg.rows), 'digest.counts': (msg) => digestCards.onCounts(msg) };
     window.addEventListener('message', (event) => {
       const msg = event.data;

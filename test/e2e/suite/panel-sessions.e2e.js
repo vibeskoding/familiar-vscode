@@ -4,6 +4,7 @@
 // `claude --bg` and NO prompt, in the folder picked, and the tab becomes that session; a tab follows its job when the session id
 // changes (`/clear`) or the working folder changes (`/cd`). Everything runs against the fake CLI: the calls it received are the evidence.
 // Skipped with its reason until epic E7 is in the build (lib/features.js).
+const vscode = require('vscode');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -155,11 +156,14 @@ describe('Chat panel: History, New session and following a session (E7)', needs(
     it('/clear: the job gets a new session id and the same tab shows the new conversation', async () => {
       await openLogin();
       await page.wait('the first conversation', (d) => d.getElementById('tx-rows').innerText.includes('SameSite'));
+      // The tab learns its job from the listing on a redraw; a /clear before that leaves nothing to follow, so let two listings pass first.
+      await session.settle();
       seed({ sessionId: FRESH_ID }, (t) => {
         t.user('After the clear');
         t.text('A fresh start.');
       });
       session.setAgent(LOGIN.id, { sessionId: FRESH_ID });
+      await vscode.commands.executeCommand('familiar.refresh');
       await page.wait('the new conversation in the same page', (d) => d.getElementById('tx-rows').innerText.includes('A fresh start.'));
       assert.equal(panelTabs().length, 1, 'the same tab, no second one');
     });

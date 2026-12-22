@@ -64,3 +64,18 @@ test('an info notice keeps the edit, and typing makes the text the user\'s own s
     await page.close();
   }
 });
+
+test('ensureIcon adds the symbol of an icon the page did not carry, once, and ignores a name it does not know', { skip }, async () => {
+  const { page } = await open();
+  try {
+    const name = await page.evaluate("(() => { const spare = JSON.parse(document.querySelector('svg.sprite').getAttribute('data-spare')); return Object.keys(spare)[0]; })()");
+    assert.ok(name, 'the sprite carries data for the icons it does not draw');
+    assert.equal(await page.evaluate(`document.getElementById('ci-${name}')`), null);
+    await page.evaluate(`window.familiarPanel.ensureIcon('${name}'), window.familiarPanel.ensureIcon('${name}'), window.familiarPanel.ensureIcon('no-such-icon'), true`);
+    assert.equal(await page.evaluate(`document.querySelectorAll('#ci-${name}').length`), 1);
+    assert.equal(await page.evaluate(`document.querySelector('#ci-${name} path').getAttribute('d').length > 10`), true);
+    assert.equal(await page.evaluate("document.getElementById('ci-no-such-icon')"), null);
+  } finally {
+    await page.close();
+  }
+});

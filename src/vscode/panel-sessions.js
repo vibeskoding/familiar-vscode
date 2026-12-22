@@ -162,6 +162,7 @@ class PanelSessions {
     if (panelHistory.isNamed(rows)) this.panels.update(entry, { title: panelProtocol.cleanTitle(panelHistory.labelOf(rows), entry.state.title) });
     this.panels.badge.apply(entry);
     this.panels.updateLive(entry, rows);
+    this.panels.composer.queue.moved(entry, from);
     this.panels.sendInit(entry);
     this.panels.transcripts.follow(entry).catch(() => this.panels.transcripts.fail(entry));
     entry.poller.trigger().catch(NOOP);

@@ -126,6 +126,20 @@ class PanelQueue {
     this.changed(entry);
   }
 
+  /** The tab's job went on under a new session id (`/clear`): what was held goes with the tab, and the copy under the old id goes. */
+  moved(entry, from) {
+    const held = this.of(entry);
+    if (this.memento && from) {
+      const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+      const { items } = mergeSaved(held.base, map[from] || [], []);
+      if (items.length) map[from] = items;
+      else delete map[from];
+      this.memento.update(QUEUE_KEY, map).then(NOOP, NOOP);
+    }
+    held.base = new Map();
+    this.changed(entry);
+  }
+
   // ---------- written, not yet seen ----------
 
   /**

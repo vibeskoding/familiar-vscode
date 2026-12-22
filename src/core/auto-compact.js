@@ -100,12 +100,12 @@ function boundaryAfterError(records, key) {
   return undefined;
 }
 
-const initial = () => Object.freeze({ phase: 'idle', handled: '', seen: '', seenAt: 0, sentAt: 0, baseline: '', idleSince: 0 });
+const initial = () => Object.freeze({ phase: 'idle', handled: '', seen: '', seenAt: 0, sentAt: 0, baseline: '', idleSince: 0, queued: false });
 
 /** The state after the host itself sent a compaction (the ring, the menu, a typed `/compact`): the machine then watches for its boundary. */
 function compactionSent(state, records, now) {
   const error = findTooLong(records);
-  return { ...state, phase: 'compacting', sentAt: now, baseline: lastBoundaryKey(records), idleSince: 0, handled: error ? error.key : state.handled };
+  return { ...state, phase: 'compacting', sentAt: now, baseline: lastBoundaryKey(records), idleSince: 0, queued: false, handled: error ? error.key : state.handled };
 }
 
 /**
@@ -121,6 +121,8 @@ function step(state, { records, working, enabled, now, delayMs = DEFAULT_DELAY_M
     const error = findTooLong(records);
     if (error && error.key !== state.handled && !error.boundaryAfter) return { state: { ...state, phase: 'idle', handled: error.key, idleSince: 0 }, effects: [{ type: 'failed', reason: 'again' }] };
     if (working) return { state: { ...state, idleSince: 0 }, effects };
+    // A command typed during a turn is taken when that turn ends: from the first idle read on, what runs is the compaction.
+    state = { ...state, queued: false };
     const since = state.idleSince || now;
     if (now - since >= delayMs) return { state: { ...state, phase: 'idle', idleSince: 0 }, effects: [{ type: 'failed', reason: 'none' }] };
     return { state: { ...state, idleSince: since }, effects: [{ type: 'wait', ms: delayMs - (now - since) }] };

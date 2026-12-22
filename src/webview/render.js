@@ -268,7 +268,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
       wrap.append(list);
     }
     return wrap;

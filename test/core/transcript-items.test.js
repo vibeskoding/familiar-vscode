@@ -219,14 +219,171 @@ test('resolveTranscript: the hint first, then a search of the project folders by
   assert.equal(await resolveTranscript(SESSION, { configDir: config, hint: path.join(config, 'x.jsonl') }), moved, 'a hint with another name is ignored');
 });
 
-test('setFile restarts the index; the same file keeps it', async () => {
+test('setFile restarts the index; the same file keeps it; it waits for a window in flight (TL F-6)', async () => {
   const t = new Transcript();
   t.user('a');
   const { s, file } = await sessionOf(t);
   const epoch = s.epoch;
-  s.setFile(file);
+  await s.setFile(file);
   assert.equal(s.epoch, epoch);
-  s.setFile(`${file}.other`);
+  const pending = s.window(0, 1);
+  const moved = s.setFile(`${file}.other`);
+  assert.equal((await pending).items.length, 1, 'the window already asked for is answered from the old index');
+  await moved;
   assert.equal(s.epoch, epoch + 1);
   assert.equal(s.size, 0);
+});
+
+// ---------- fix round ----------
+
+const { MAX_ENTRY_RECORDS, MAX_STUBS, MAX_FIELD: FIELD } = require('../../src/core/transcript-items');
+const { MAX_RAW_BYTES } = require('../../src/core/transcript-session');
+
+test('shell mode: a command and its output are one user-initiated item, stdout and stderr kept apart, the command exact, nothing from a model tool call', async () => {
+  const t = new Transcript();
+  t.user('before');
+  t.add('user', { message: { role: 'user', content: '<bash-input> ls -la</bash-input>' }, promptId: 'p1', rowSource: 'local' });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout>total 0\nfile\n</bash-stdout><bash-stderr>warn: x\n</bash-stderr>' }, promptId: 'p1', rowSource: 'local' });
+  t.text('the model answers');
+  const { s } = await sessionOf(t);
+  const items = await all(s);
+  assert.deepEqual(items.map((i) => i.k), ['user', 'shell', 'assistant']);
+  const shell = items[1];
+  assert.deepEqual([shell.command, shell.stdout, shell.stderr, shell.stdoutLines, shell.stderrLines, shell.pending], [' ls -la', 'total 0\nfile\n', 'warn: x\n', 2, 1, false]);
+  assert.equal('rows' in shell, false, 'not a tool group');
+  assert.equal(await s.resultOf(1, 0), 'total 0\nfile\n');
+  assert.equal(await s.resultOf(1, 1), 'warn: x\n');
+  assert.equal(await s.resultOf(1, 2), '');
+});
+
+test('shell mode: records of different commands are not paired, a command still running is pending, an empty part stays empty', async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: '<bash-input>one</bash-input>' }, promptId: 'a' });
+  t.add('user', { message: { role: 'user', content: '<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>' }, promptId: 'b' });
+  t.add('user', { message: { role: 'user', content: '<bash-input>two</bash-input>' }, promptId: 'c' });
+  const { s } = await sessionOf(t);
+  const items = await all(s);
+  assert.deepEqual(items.map((i) => [i.k, i.pending, i.command, i.stdout]), [['shell', true, 'one', ''], ['shell', false, '', 'out'], ['shell', true, 'two', '']]);
+  assert.equal(items[1].stderr, '');
+});
+
+test('shell mode: escapes and bidi characters in the command and the output are visible tokens, markup stays text, long output is cut with the full text on request', async () => {
+  const t = new Transcript();
+  t.add('user', { message: { role: 'user', content: '<bash-input>echo \u202eevil</bash-input>' } });
+  t.add('user', { message: { role: 'user', content: `<bash-stdout>\u001b[31m<img src=x onerror=alert(1)>\u001b[0m${'o'.repeat(FIELD + 10)}</bash-stdout><bash-stderr></bash-stderr>` } });
+  const { s } = await sessionOf(t);
+  const [shell] = await all(s);
+  assert.equal(shell.command, 'echo <U+202E>evil');
+  assert.ok(shell.stdout.startsWith('<U+001B>[31m<img src=x onerror=alert(1)><U+001B>[0m'), 'visible escapes, markup as text');
+  assert.equal(shell.stdoutCut, true);
+  assert.ok(shell.stdout.length <= FIELD);
+  assert.ok((await s.resultOf(0, 0)).length > FIELD);
+  assert.doesNotMatch(await s.resultOf(0, 0), /\u001b/);
+});
+
+test('a user message that only looks like shell mode (extra text, a tag inside) stays an ordinary prompt', async () => {
+  const t = new Transcript();
+  t.user('<bash-input>ls</bash-input> and more');
+  t.user('<bash-input><bash-input>ls</bash-input></bash-input>');
+  const { s } = await sessionOf(t);
+  assert.deepEqual((await all(s)).map((i) => i.k), ['user', 'user']);
+});
+
+test('appsec F-6: file names, paths, descriptions, commands, output, hook text and diff lines show bidi and control characters as tokens; the real path still opens', async () => {
+  const t = new Transcript();
+  t.user('go');
+  const r = t.tool('Read', { file_path: '/w/repo/report\u202Efdp.exe' });
+  t.result(r.id, 'x');
+  const b = t.tool('Bash', { command: 'echo \u202e\u2066hi\u001b[1m', description: 'say \u200bhi' });
+  t.result(b.id, 'out \u001b[31mred\u202e');
+  const e = t.tool('Edit', { file_path: '/w/repo/a.js', old_string: 'a\u202eb', new_string: 'c' });
+  t.result(e.id, 'ok');
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual([rows[0].file.name, rows[0].file.path, rows[0].file.shown], ['report<U+202E>fdp.exe', '/w/repo/report<U+202E>fdp.exe', 'report<U+202E>fdp.exe']);
+  assert.equal(rows[1].desc, 'say <U+200B>hi');
+  assert.equal(rows[1].body.cmd, 'echo <U+202E><U+2066>hi<U+001B>[1m');
+  assert.equal(rows[1].body.out, 'out <U+001B>[31mred<U+202E>');
+  assert.equal(rows[2].body.rows[0].text, 'a<U+202E>b');
+  assert.doesNotMatch(JSON.stringify(rows), /[\u202e\u2066\u200b\u001b]/);
+  assert.deepEqual(await s.fileOf(1, 0), { path: '/w/repo/report\u202Efdp.exe', line: undefined }, 'the click opens the real file; the real path never goes to the page');
+  assert.equal(JSON.stringify(rows[0].file).includes('raw'), false);
+});
+
+test('TL F-2: a group of 5,000 calls parses only its first records, the rest are stubs from the index, and the message stays small', async () => {
+  const t = new Transcript();
+  t.user('go');
+  for (let i = 0; i < 5000; i += 1) {
+    const c = t.tool(i % 2 ? 'Read' : 'Bash', i % 2 ? { file_path: `/w/repo/f${i % 40}.js` } : { command: `ls ${i}` });
+    t.result(c.id, 'r'.repeat(200));
+  }
+  const { s } = await sessionOf(t);
+  const [, group] = (await s.window(0, 2)).items;
+  assert.equal(group.k, 'tools');
+  const full = group.rows.filter((r) => !r.stub);
+  assert.ok(full.length <= MAX_ENTRY_RECORDS / 2 + 1);
+  assert.equal(group.rows.length, MAX_STUBS + full.length, 'stubs are capped');
+  assert.equal(group.more, 5000 - full.length - MAX_STUBS);
+  assert.ok(JSON.stringify(group).length < 600000, `message ${JSON.stringify(group).length} bytes`);
+  const stub = group.rows.find((r) => r.stub && r.kind === 'read');
+  assert.match(stub.file.path, /^\/w\/repo\/f\d+\.js$/);
+  assert.ok(group.rows.every((r) => r.state !== 'pending'), 'a cut-off call is not shown as running');
+});
+
+test('TL F-4: the working line stays on while the newest records are ones the index skips', async () => {
+  const t = new Transcript();
+  t.user('go');
+  t.add('attachment', { attachment: {} });
+  t.add('progress', { data: {} });
+  const { s } = await sessionOf(t);
+  assert.equal(s.turnState().open, true);
+  const done = new Transcript();
+  done.user('q');
+  done.text('a');
+  done.add('system', { subtype: 'turn_duration', content: 'x' });
+  assert.equal((await sessionOf(done)).s.turnState().open, false);
+  const shell = new Transcript();
+  shell.add('user', { message: { role: 'user', content: '<bash-input>ls</bash-input>' } });
+  shell.add('user', { message: { role: 'user', content: '<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>' } });
+  assert.equal((await sessionOf(shell)).s.turnState().open, false, 'a finished shell command is not a turn in progress');
+});
+
+test('appsec F-7: "Open" reads at most MAX_RAW_BYTES of a record and says it was cut', async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.text('x'.repeat(RENDER_CAP + 10));
+  const { s } = await sessionOf(t);
+  const raw = await s.rawOf(1);
+  assert.ok(raw.length < MAX_RAW_BYTES + 200);
+  assert.ok(raw.length > RENDER_CAP, 'a record under the limit opens whole');
+  assert.doesNotMatch(raw, /\[Cut:/);
+});
+
+test('appsec F-9: a project folder that is a link to somewhere else is not followed when the file is looked up by session id', async () => {
+  const config = tempDir('transcript-');
+  const outside = path.join(tempDir('transcript-'), 'elsewhere');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, `${SESSION}.jsonl`), '');
+  const projects = path.join(config, 'projects');
+  fs.mkdirSync(projects, { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(projects, '-linked'), 'dir');
+  } catch {
+    return; // a platform without symbolic links for this account
+  }
+  assert.equal(await resolveTranscript(SESSION, { configDir: config }), undefined);
+  const real = path.join(projects, '-real', `${SESSION}.jsonl`);
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, '');
+  assert.equal(await resolveTranscript(SESSION, { configDir: config }), real);
+});
+
+test('a minimal transcript without uuids draws its prompt and reply with their text', async () => {
+  const dir = tempDir('transcript-');
+  const file = path.join(dir, `${SESSION}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'hello' } })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'hi there' }] } })}\n`);
+  const s = new TranscriptSession({ file, cwd: '/w' });
+  await s.refresh();
+  const items = (await s.window(0, 5)).items;
+  assert.deepEqual(items.map((i) => [i.k, i.text || i.md]), [['user', 'hello'], ['assistant', 'hi there']]);
 });

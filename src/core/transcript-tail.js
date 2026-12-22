@@ -149,7 +149,7 @@ class Tail {
     if (this.disposed) return;
     if (found && (!this.session.file || path.resolve(found) !== path.resolve(this.session.file))) {
       this.disarmWatcher();
-      this.session.setFile(found);
+      await this.session.setFile(found);
       this.missing = false;
       if (this.active) this.watchOnce();
       this.again = true;

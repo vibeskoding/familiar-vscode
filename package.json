@@ -179,7 +179,13 @@
       },
       {
         "command": "familiar.panel.history",
-        "title": "Show History",
+        "title": "Show Chat History",
+        "category": "Familiar",
+        "icon": "$(history)"
+      },
+      {
+        "command": "familiar.switchSession",
+        "title": "Switch Session…",
         "category": "Familiar",
         "icon": "$(history)"
       },

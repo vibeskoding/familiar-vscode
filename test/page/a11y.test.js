@@ -169,7 +169,7 @@ test('every control has a role and an accessible name in the browser\'s own tree
     const ids = await page.evaluate("(() => { const seen = new Set(); const dup = []; for (const e of document.querySelectorAll('[id]')) { if (seen.has(e.id)) dup.push(e.id); seen.add(e.id); } return dup; })()");
     assert.deepEqual(ids, [], 'no duplicate ids');
     const names = nodes.filter((n) => n.role === 'button').map((n) => n.name);
-    for (const required of ['Bookmarks', 'History', 'Send', 'Commands']) assert.ok(names.some((n) => n.startsWith(required)), `a button named ${required}`);
+    for (const required of ['Bookmarks', 'Chat history', 'Send', 'Commands']) assert.ok(names.some((n) => n.startsWith(required)), `a button named ${required}`);
     assert.ok(nodes.some((n) => n.role === 'log' && n.name), 'the transcript is a named log');
     assert.ok(nodes.some((n) => n.role === 'heading' && n.name), 'the title is a heading');
     assert.ok(nodes.some((n) => n.role === 'main'), 'the transcript is in the main landmark');
@@ -249,7 +249,7 @@ test('the History popover: Enter opens it with focus in the search, Escape retur
     assert.equal(await active(page), 'history');
     assert.equal(await page.evaluate("document.getElementById('history').getAttribute('aria-expanded')"), 'false');
     await press(page, 'Enter');
-    await page.post(protocol.message('history', { query: '', state: 'ready', total: 1, rows: [{ n: 0, label: 'Fix the parser', folder: '/w/repo', time: '2h' }] }));
+    await page.post(protocol.message('history', { query: '', state: 'ready', mode: 'recent', more: false, rows: [{ n: 0, i: 0, label: 'Fix the parser', time: '2h', role: 'you', marks: [], lead: false, trail: false, pics: 0, tip: '2026-12-22 09:05 +07:00' }] }));
     await page.waitFor("document.querySelector('.history-option')", { what: 'a row' });
     await press(page, 'Enter');
     assert.equal(await active(page), 'history', 'after choosing, focus is back on the History button');
@@ -381,7 +381,7 @@ test('target size: every control is 24 x 24 px or has no other target within 24 
     assert.deepEqual(await page.evaluate(SMALL_TARGETS), [], 'model menu');
     await page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
     await page.evaluate("document.getElementById('history').click(), true");
-    await page.post(protocol.message('history', { query: '', state: 'ready', total: 2, rows: [{ n: 0, label: 'Fix the parser', folder: '/w/repo', time: '2h' }, { n: 1, label: 'Second', folder: '/w/repo', time: '3h' }] }));
+    await page.post(protocol.message('history', { query: '', state: 'ready', mode: 'recent', more: false, rows: [{ n: 0, i: 0, label: 'Fix the parser', time: '2h', role: 'you', marks: [], lead: false, trail: false, pics: 0, tip: '2026-12-22 09:05 +07:00' }, { n: 1, i: 2, label: 'Second', time: '3h', role: 'you', marks: [], lead: false, trail: false, pics: 0, tip: '2026-12-22 09:05 +07:00' }] }));
     await page.waitFor("document.querySelector('.history-option')", { what: 'rows' });
     assert.deepEqual(await page.evaluate(SMALL_TARGETS), [], 'history');
   } finally {

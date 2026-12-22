@@ -28,6 +28,7 @@ const { safeUrl } = require('../core/panel-links');
 const { codeSizesFor } = require('./code-size');
 const { thumbnailOfBase64 } = require('./thumbnail');
 const format = require('../core/panel-format');
+const foldText = require('../core/chat-fold');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
 const { createSessionStates } = require('./session-states');
@@ -35,6 +36,11 @@ const { createSessionStates } = require('./session-states');
 const ROWS_PAGE_RECORDS = 200;
 
 const COPIED_MS = 1500;
+/** How long a message that was jumped to stays highlighted (about 1.5 s), the name of its word highlight, the gap kept under the pinned bar and how many frames a jump waits for the item. */
+const JUMP_MS = 1500;
+const HIT_HIGHLIGHT = 'familiar-hit';
+const PINNED_GAP = 8;
+const MAX_REVEAL_FRAMES = 120;
 /** How long the check of a successful copy stays before it fades out (the fade itself is the CSS token mo-dur-fade), and how long a failed copy shows its colour. */
 const CHECK_MS = 1200;
 const FADE_MS = 300;
@@ -56,6 +62,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+  let jumpTimer;
   let copy = FALLBACK_COPY;
   const t = (key, vars) => {
     const template = Object.prototype.hasOwnProperty.call(copy.strings, key) ? copy.strings[key] : key;
@@ -431,18 +438,72 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     pendingText.delete(clientId);
   }
 
-  /** Scroll to item `index` and flash it (a bookmark shown in the chat); waits for the item to arrive. */
-  function reveal(index) {
+  /** The words of a search hit are marked inside the message with the CSS Custom Highlight API (no markup is added to the message), then released. */
+  function markTerms(node, terms) {
+    if (!terms.length || !window.CSS || !CSS.highlights || typeof Highlight !== 'function') return;
+    const words = foldText.words(terms.join(' '));
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const starts = [];
+    const nodes = [];
+    let all = '';
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      starts.push(all.length);
+      nodes.push(text);
+      all += text.nodeValue;
+    }
+    const at = (offset) => {
+      let lo = 0;
+      let hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= offset) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    };
+    const ranges = foldText.ranges(foldText.foldLoose(all), words).map(([start, end]) => {
+      const first = at(start);
+      const last = at(Math.max(start, end - 1));
+      const range = document.createRange();
+      range.setStart(nodes[first], start - starts[first]);
+      range.setEnd(nodes[last], end - starts[last]);
+      return range;
+    });
+    if (ranges.length) CSS.highlights.set(HIT_HIGHLIGHT, new Highlight(...ranges));
+  }
+
+  function clearJump() {
+    window.clearTimeout(jumpTimer);
+    if (window.CSS && CSS.highlights) CSS.highlights.delete(HIT_HIGHLIGHT);
+    for (const node of el.rows.querySelectorAll('.tx-flash')) node.classList.remove('tx-flash');
+  }
+
+  /** Scroll so that the top of `node` clears the pinned prompt bar (it floats over the top of the list), when the bar covers it. */
+  function clearPinned(node) {
+    if (el.pinned.hidden) return;
+    const covered = el.pinned.getBoundingClientRect().bottom - node.getBoundingClientRect().top;
+    if (covered > 0) el.scroller.scrollTop = Math.max(0, el.scroller.scrollTop - covered - PINNED_GAP);
+  }
+
+  /**
+   * Scroll to item `index` (the list asks the host for the window around it when it is not drawn yet), keep it clear of the pinned bar, flash it for
+   * JUMP_MS and mark the words of a search hit inside it. Waits for the item to arrive. A flash is a tint of its own under reduced motion (motion.css).
+   */
+  function reveal(index, terms = []) {
+    clearJump();
     list.scrollToIndex(index);
     let frames = 0;
     const flash = () => {
       const node = list.elementAt(index);
-      if (node && node.dataset.filled) {
-        node.classList.add('tx-flash');
-        node.addEventListener('animationend', () => node.classList.remove('tx-flash'), { once: true });
-      } else if ((frames += 1) < 60) {
-        requestAnimationFrame(flash);
+      if (!(node && node.dataset.filled)) {
+        if ((frames += 1) < MAX_REVEAL_FRAMES) requestAnimationFrame(flash);
+        return;
       }
+      clearPinned(node);
+      requestAnimationFrame(() => clearPinned(node));
+      node.classList.add('tx-flash');
+      markTerms(node, terms);
+      jumpTimer = window.setTimeout(clearJump, JUMP_MS);
     };
     requestAnimationFrame(flash);
   }
@@ -570,7 +631,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       renderWorking();
     },
     'transcript.reveal'(msg) {
-      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item);
+      if (msg.epoch === epoch && msg.item < list.n) reveal(msg.item, Array.isArray(msg.terms) ? msg.terms.filter((term) => typeof term === 'string') : []);
     },
     'transcript.bookmarks'(msg) {
       ui.bookmarks = new Set(Array.isArray(msg.ids) ? msg.ids : []);

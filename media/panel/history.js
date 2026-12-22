@@ -1,29 +1,41 @@
 'use strict';
-// Familiar chat panel, webview side: the History popover (contract FC-HDR-10). A search field and a list of past sessions under the
-// title row; it is a combobox: the focus stays in the field, Up and Down move the highlighted row, Enter opens it, Escape closes.
-// The host owns the list and the session ids: this page sends the words typed and the number of the row chosen, and shows what the
-// host answers. Every string reaches the page as text (textContent, title, aria-label), never as markup.
+// Familiar chat panel, webview side: the History popover (contract FC-HDR-10), a list of the messages of THIS chat. A search field and a
+// list under the title row; it is a combobox: the focus stays in the field, Up and Down move the highlighted row, Enter jumps to the message,
+// Escape closes and gives the focus back to the History button. With no words the list holds the user's own messages, newest first; with words
+// it holds the user's messages and the assistant's replies that contain them, each with a "You" or "AI" marker and a snippet with the hit marked.
+// The host owns the index and the search (the page holds only pages of the transcript): this page sends the words typed, the number of rows it
+// wants and the entry index of the row chosen, and shows what the host answers, live. Every string reaches the page as text (textContent, title,
+// aria-label), never as markup; a hit is marked with <mark> elements built from ranges, not from the text.
 (function history() {
   const bridge = window.familiarPanel;
   if (!bridge) return;
   const byId = (id) => document.getElementById(id);
-  const el = { button: byId('history'), pop: byId('history-pop'), search: byId('history-search'), list: byId('history-list'), status: byId('history-status'), more: byId('history-more') };
-  const DEBOUNCE_MS = 120;
+  const el = { button: byId('history'), pop: byId('history-pop'), search: byId('history-search'), list: byId('history-list'), status: byId('history-status') };
+  const DEBOUNCE_MS = 150;
   const OPTION_PREFIX = 'history-option-';
+  const SVG = 'http://www.w3.org/2000/svg';
+  const ELLIPSIS = '…';
 
-  /** Rows one press of Show more adds (the host's first page is the same size); a new query starts again at the first page. */
+  /** Rows one request adds; the host's first page is the same size. The next page is asked for when the end of the list is scrolled near. */
   const PAGE_ROWS = 100;
-  let keepActive = false;
+  /** How many row heights before the end of the list the next page is asked for. */
+  const PREFETCH_ROWS = 6;
   let isOpen = false;
   let rows = [];
   let active = -1;
   let timer;
+  let shownQuery = '';
+  let asked = 0;
+  let more = false;
 
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (whole, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole));
-  const text = (name, vars = {}) => fill(el.pop.dataset[name] || '', vars);
+  const text = (name, vars = {}) => fill(el.pop.dataset[name.replace(/-(\w)/g, (_, c) => c.toUpperCase())] || '', vars);
+  const isPair = (pair) => Array.isArray(pair) && pair.length === 2 && Number.isInteger(pair[0]) && Number.isInteger(pair[1]);
+  const isRow = (row) => isObject(row) && Number.isInteger(row.n) && Number.isInteger(row.i) && (row.role === 'you' || row.role === 'ai') && typeof row.label === 'string'
+    && typeof row.time === 'string' && typeof row.tip === 'string' && Number.isInteger(row.pics) && Array.isArray(row.marks) && row.marks.every(isPair);
 
-  function setActive(index) {
+  function setActive(index, { scroll = true } = {}) {
     active = rows.length ? (index + rows.length) % rows.length : -1;
     for (const option of el.list.children) option.setAttribute('aria-selected', String(Number(option.dataset.n) === active));
     if (active < 0) {
@@ -31,58 +43,125 @@
       return;
     }
     el.search.setAttribute('aria-activedescendant', `${OPTION_PREFIX}${active}`);
-    byId(`${OPTION_PREFIX}${active}`).scrollIntoView({ block: 'nearest' });
+    if (scroll) byId(`${OPTION_PREFIX}${active}`).scrollIntoView({ block: 'nearest' });
   }
 
-  function option(row) {
+  /** The label of a row: the snippet with its marked ranges as <mark> children and an ellipsis where the text goes on. */
+  function labelOf(row) {
+    const label = document.createElement('span');
+    label.className = 'history-label';
+    if (row.lead) label.append(ELLIPSIS);
+    let at = 0;
+    for (const [start, end] of row.marks) {
+      if (start < at || end > row.label.length || end <= start) continue;
+      label.append(row.label.slice(at, start));
+      const mark = document.createElement('mark');
+      mark.textContent = row.label.slice(start, end);
+      label.append(mark);
+      at = end;
+    }
+    label.append(row.label.slice(at));
+    if (row.trail) label.append(ELLIPSIS);
+    return label;
+  }
+
+  function picsOf(row) {
+    const pics = document.createElement('span');
+    pics.className = 'history-pics';
+    const title = row.pics === 1 ? text('pics') : text('pics-n', { n: row.pics });
+    pics.title = title;
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '16');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(SVG, 'use');
+    if (bridge.ensureIcon) bridge.ensureIcon('image');
+    use.setAttribute('href', '#ci-image');
+    svg.append(use);
+    pics.append(svg);
+    return pics;
+  }
+
+  function option(row, mode) {
     const item = document.createElement('li');
     item.className = 'history-option';
     item.id = `${OPTION_PREFIX}${row.n}`;
     item.setAttribute('role', 'option');
     item.setAttribute('aria-selected', 'false');
     item.dataset.n = String(row.n);
-    item.title = row.folder;
-    item.setAttribute('aria-label', [row.label, row.folder, row.time].filter(Boolean).join(', '));
-    const label = document.createElement('span');
-    label.className = 'history-label';
-    label.textContent = row.label;
+    item.dataset.i = String(row.i);
+    item.dataset.role = row.role;
+    item.title = row.tip;
+    const who = row.role === 'you' ? text('you') : text('ai');
+    item.setAttribute('aria-label', [mode === 'search' ? who : '', row.label, row.pics ? text('pics') : '', row.time].filter(Boolean).join(', '));
+    const parts = [];
+    if (mode === 'search') {
+      const role = document.createElement('span');
+      role.className = 'history-role';
+      role.textContent = who;
+      parts.push(role);
+    }
+    parts.push(labelOf(row));
+    if (row.pics) parts.push(picsOf(row));
     const time = document.createElement('span');
     time.className = 'history-time';
     time.textContent = row.time;
-    const folder = document.createElement('span');
-    folder.className = 'history-folder';
-    folder.textContent = row.folder;
-    item.append(label, folder, time);
+    parts.push(time);
+    item.append(...parts);
     return item;
   }
 
   function statusOf(msg) {
     if (msg.state === 'loading') return text('loading');
     if (msg.state === 'error') return text('error');
-    if (msg.total === 0) return msg.query.trim() ? text('noMatch', { query: msg.query.trim() }) : text('empty');
-    const count = msg.total === 1 ? text('countOne') : text('count', { n: msg.total });
-    return msg.total > msg.rows.length ? `${count} · ${text('more', { n: msg.rows.length })}` : count;
+    if (msg.rows.length === 0 && msg.state === 'searching') return text('searching', { n: 0 });
+    if (msg.rows.length === 0) return msg.query.trim() ? text('no-match', { query: msg.query.trim() }) : text('empty');
+    if (msg.state === 'searching') return text('searching', { n: msg.rows.length });
+    if (msg.more) return text('count-more', { n: msg.rows.length });
+    return msg.rows.length === 1 ? text('count-one') : text('count', { n: msg.rows.length });
+  }
+
+  /** Ask for the next page when the end of the list is near (or the list does not fill its box), once for each size. */
+  function wantMore() {
+    if (!isOpen || !more || asked > rows.length) return;
+    const first = el.list.firstElementChild;
+    const rowHeight = first ? first.getBoundingClientRect().height : 0;
+    const near = el.list.scrollHeight - el.list.scrollTop - el.list.clientHeight <= PREFETCH_ROWS * rowHeight;
+    if (!near && el.list.scrollHeight > el.list.clientHeight) return;
+    asked = rows.length + PAGE_ROWS;
+    bridge.post('history.query', { query: el.search.value, rows: asked });
   }
 
   /** The host's answer: only the one for what the field holds now counts (an older keystroke's answer arrives late). */
   function show(msg) {
     if (!isOpen || typeof msg.query !== 'string' || msg.query !== el.search.value || !Array.isArray(msg.rows)) return;
-    rows = msg.rows.filter((row) => isObject(row) && Number.isInteger(row.n) && typeof row.label === 'string' && typeof row.time === 'string' && typeof row.folder === 'string');
-    el.list.replaceChildren(...rows.map(option));
+    const fresh = msg.query !== shownQuery;
+    const keep = !fresh && active >= 0 && rows[active] ? rows[active].i : -1;
+    const wasAt = active;
+    rows = msg.rows.filter(isRow);
+    more = msg.more === true;
+    const top = el.list.scrollTop;
+    el.list.replaceChildren(...rows.map((row) => option(row, msg.mode)));
+    el.list.scrollTop = fresh ? 0 : top;
     el.list.hidden = rows.length === 0;
     el.status.textContent = statusOf(msg);
-    el.more.hidden = !(msg.total > rows.length);
-    setActive(keepActive ? Math.min(Math.max(active, 0), rows.length - 1) : 0);
-    keepActive = false;
+    shownQuery = msg.query;
+    if (fresh) asked = 0;
+    const kept = keep < 0 ? -1 : rows.findIndex((row) => row.i === keep);
+    setActive(fresh ? 0 : kept >= 0 ? kept : Math.min(Math.max(wasAt, 0), rows.length - 1), { scroll: fresh || kept < 0 });
+    wantMore();
   }
 
   function open() {
     isOpen = true;
     rows = [];
+    more = false;
+    asked = 0;
+    shownQuery = '';
     el.search.value = '';
     el.list.replaceChildren();
     el.status.textContent = '';
-    el.more.hidden = true;
     el.pop.hidden = false;
     el.button.setAttribute('aria-expanded', 'true');
     el.search.focus();
@@ -99,13 +178,15 @@
     if (restoreFocus) el.button.focus();
   }
 
+  /** Jump to the message of row `n`: the popover closes and the host tells the transcript where to scroll. */
   function choose(n) {
-    if (!Number.isInteger(n) || n < 0 || n >= rows.length) return;
+    const row = rows.find((r) => r.n === n);
+    if (!row) return;
     isOpen = false;
     window.clearTimeout(timer);
     el.pop.hidden = true;
     el.button.setAttribute('aria-expanded', 'false');
-    bridge.post('history.choose', { n });
+    bridge.post('history.choose', { i: row.i });
     el.button.focus();
   }
 
@@ -121,18 +202,21 @@
     window.clearTimeout(timer);
     timer = window.setTimeout(() => bridge.post('history.query', { query: el.search.value }), DEBOUNCE_MS);
   });
-  el.more.addEventListener('mousedown', (event) => event.preventDefault());
-  el.more.addEventListener('click', () => {
-    keepActive = true;
-    bridge.post('history.query', { query: el.search.value, rows: rows.length + PAGE_ROWS });
-    el.search.focus();
-  });
+  el.list.addEventListener('scroll', wantMore, { passive: true });
   el.search.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') setActive(active + 1);
-    else if (event.key === 'ArrowUp') setActive(active - 1);
-    else if (event.key === 'Enter') choose(active);
-    else if (event.key === 'Escape') close(true);
-    else return;
+    if (event.isComposing) return;
+    if (event.key === 'ArrowDown') {
+      setActive(active + 1);
+      if (active === rows.length - 1) wantMore();
+    } else if (event.key === 'ArrowUp') {
+      setActive(active - 1);
+    } else if (event.key === 'Enter') {
+      choose(active);
+    } else if (event.key === 'Escape') {
+      close(true);
+    } else {
+      return;
+    }
     event.preventDefault();
   });
   el.list.addEventListener('mousedown', (event) => event.preventDefault());

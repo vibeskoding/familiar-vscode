@@ -102,7 +102,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, h
   });
   // Both start disabled: the host says in `init` which of them works (the folder button needs a live chat, and both need their backend).
   const addDir = iconButton({
-    id: 'add-dir', icon: 'root-folder', label: t('hdr.addDir.soon'),
+    id: 'add-dir', icon: 'new-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
   });
   const history = iconButton({

@@ -140,8 +140,10 @@ test('the pill: hidden without a diff, only the added figure when nothing was re
   t.host(INIT({ diff: { added: '\u2013', removed: null, aria: 'why', tip: 'why', off: true } }));
   assert.equal(t.el.pill.classes.has('off'), true);
   assert.equal(t.el.pill.attributes['aria-label'], 'why');
+  assert.equal(t.el.pill.attributes['aria-disabled'], 'true', 'the dash is announced as unavailable');
   t.host({ v: V, type: 'diff', diff: { added: '+1', removed: '\u22122', aria: 'a', tip: 't' } });
   assert.equal(t.el.pill.classes.has('off'), false);
+  assert.equal(t.el.pill.attributes['aria-disabled'], 'false');
   t.host({ v: V, type: 'diff', diff: null });
   assert.equal(t.el.pill.hidden, true);
 });

@@ -50,6 +50,7 @@
     el.removed.textContent = diff.removed ? String(diff.removed) : '';
     el.removed.hidden = !diff.removed;
     el.pill.classList.toggle('off', diff.off === true);
+    el.pill.setAttribute('aria-disabled', String(diff.off === true));
     el.pill.title = String(diff.tip);
     el.pill.setAttribute('aria-label', String(diff.aria));
   }

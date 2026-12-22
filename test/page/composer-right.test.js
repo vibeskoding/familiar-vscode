@@ -138,3 +138,17 @@ test('narrow footer at 400 px: nothing overflows the box; the mode takes its sho
   await shot(page, 400, 'cmpR-400-bypass.png');
   await page.close();
 });
+
+test('unfocused bypass is neutral; typed text enables Send; the chips row (ring, agents) keeps the 12 px footer text', { skip }, async () => {
+  const page = await open(900);
+  await page.post(SESSION({ tokens: { used: 150000, limit: 200000 }, agents: 1 }));
+  await page.frames();
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-box')).borderTopColor"), 'rgb(60, 60, 60)');
+  await shot(page, 900, 'cmpR-900-bypass-unfocused-chips.png');
+  for (const id of ['cmp-model-name', 'cmp-model-effort', 'cmp-mode-name', 'cmp-clock-text']) assert.equal(await q(page, `getComputedStyle(document.getElementById('${id}')).fontSize`), '12px', id);
+  await q(page, "(() => { const t = document.getElementById('cmp-text'); t.focus(); t.value = 'Fix the parser'; t.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
+  await page.frames();
+  assert.equal(await q(page, "document.getElementById('cmp-send').getAttribute('aria-disabled')"), 'false');
+  await shot(page, 900, 'cmpR-900-bypass-typed.png');
+  await page.close();
+});

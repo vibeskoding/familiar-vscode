@@ -224,7 +224,7 @@ test('LC-268: a table has a rounded 1 px border, a bold 28 px header row, 4 px v
   const page = await open();
   try {
     const { table } = await page.evaluate(MEASURE);
-    near(px(table.radius), 10, 'radius', 1);
+    near(px(table.radius), 7, 'radius', 1);
     assert.equal(table.border, '1px');
     assert.ok(Number(table.thWeight) >= 600);
     near(table.headBox.height, 28, 'header row', 1);

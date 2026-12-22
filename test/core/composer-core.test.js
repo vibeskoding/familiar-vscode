@@ -162,10 +162,10 @@ test('sessionPayload: a live idle session shows mode, model, effort, context, th
   assert.doesNotThrow(() => protocol.message('composer.session', payload));
 });
 
-test('sessionPayload: working hides the clock; no row means not live; drift needs a newer major or minor; bypass is offered only inside bypass', () => {
+test('sessionPayload: working keeps the clock (decision D-clock); no row means not live; drift needs a newer major or minor; bypass is offered only inside bypass', () => {
   const row = { id: 'aa000001', kind: 'background', pid: 5, state: 'working', sessionId: SID };
   const working = sessionInfo.sessionPayload({ row, records: [reply()], nowMs: T0, cli: { ok: true, version: '2.2.0' }, extensionVersion: '' });
-  assert.deepEqual([working.working, working.clock.visible, working.drift], [true, false, true]);
+  assert.deepEqual([working.working, working.clock.visible, working.clock.state, working.drift], [true, true, 'warm', true]);
   const saved = sessionInfo.sessionPayload({ row: undefined, records: [reply()], nowMs: T0, extensionVersion: '' });
   assert.deepEqual([saved.live, saved.working, saved.agentVersion, saved.drift], [false, false, null, false]);
   assert.equal(saved.clock.visible, true, 'a saved session still shows its cache clock');

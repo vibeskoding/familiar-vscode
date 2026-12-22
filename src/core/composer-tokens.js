@@ -9,6 +9,9 @@ const SIZES = Object.freeze({
   'cmp-text-top': '11px',
   'cmp-text-bottom': '5px',
   'cmp-footer-inset-x': '6px',
+  // Bypass: the send and stop fills are the danger colour at 30 % over the box fill (the reference's tinted look, by eye; the sample is pending).
+  'cmp-tint': '30%',
+  'cmp-tint-hover': '40%',
   'cmp-action-glyph': '14px',
   'cmp-stop-glyph': '12px',
   'cmp-line': '21px',

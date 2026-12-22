@@ -78,7 +78,8 @@ test('bypass at 900 px: clock glyph and 60m, crossed shield with the full name, 
   assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-mode')).color"), 'rgb(248, 81, 73)');
   assert.equal(await glyph(page, 'cmp-send'), '#ci-arrow-up');
   assert.deepEqual(await rect(page, 'cmp-send'), { w: 26, h: 26 });
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-send')).backgroundColor"), 'rgb(248, 81, 73)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-send')).color"), 'rgb(248, 81, 73)', 'danger arrow');
+  assert.notEqual(await q(page, "getComputedStyle(document.getElementById('cmp-send')).backgroundColor"), 'rgb(248, 81, 73)', 'a tinted fill, not solid');
   const box = await rect(page, 'cmp-box');
   assert.ok(box.h >= 75 && box.h <= 77, `box height ${box.h}`);
   await shot(page, 900, 'cmpR-900-bypass.png');
@@ -109,7 +110,7 @@ test('another mode keeps the plain shield and its own full name', { skip }, asyn
   await page.close();
 });
 
-test('working: the clock is hidden and Stop replaces Send as a filled square of the mode accent', { skip }, async () => {
+test('working: the clock is hidden and Stop replaces Send as a filled square, tinted in bypass', { skip }, async () => {
   const page = await open(900);
   await page.post(SESSION({ working: true, clock: { visible: false, state: 'hidden', minutes: null } }));
   await page.frames();
@@ -117,7 +118,8 @@ test('working: the clock is hidden and Stop replaces Send as a filled square of 
   assert.equal(await visible(page, '#cmp-send'), false);
   assert.equal(await glyph(page, 'cmp-stop'), '#ci-stop-fill');
   assert.deepEqual(await rect(page, 'cmp-stop'), { w: 26, h: 26 });
-  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(248, 81, 73)');
+  assert.equal(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).color"), 'rgb(248, 81, 73)');
+  assert.notEqual(await q(page, "getComputedStyle(document.getElementById('cmp-stop')).backgroundColor"), 'rgb(248, 81, 73)');
   assert.equal(await q(page, "getComputedStyle(document.querySelector('#cmp-stop .icon')).width"), '12px');
   await shot(page, 900, 'cmpR-900-working.png');
   await page.close();

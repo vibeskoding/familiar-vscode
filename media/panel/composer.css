@@ -309,13 +309,18 @@
   background: var(--familiar-cmp-button-hover);
 }
 
+.cmp-box[data-mode="bypassPermissions"] .cmp-action:hover {
+  background: color-mix(in srgb, var(--familiar-cmp-error) var(--familiar-cmp-tint-hover), var(--familiar-cmp-input-bg));
+}
+
 .cmp-queue {
   width: auto;
   padding: 0 var(--familiar-cmp-footer-gap);
 }
 
 .cmp-box[data-mode="bypassPermissions"] .cmp-action {
-  background: var(--familiar-cmp-error);
+  background: color-mix(in srgb, var(--familiar-cmp-error) var(--familiar-cmp-tint), var(--familiar-cmp-input-bg));
+  color: var(--familiar-cmp-error);
 }
 
 /* Popovers: one container, above the box, opened by a button or by typing / or @. */

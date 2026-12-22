@@ -110,7 +110,10 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     tasks,
     ctx: contextText(usage),
     ctxWords: contextWords(usage),
-    clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes },
+    clock: { visible: clock.state !== 'hidden', state: clock.state, minutes: clock.minutes, ttl: clock.ttl },
+    ttlSetting: null,
+    ttlSupported: cliversion.supportsCacheTtl(version),
+    ttlLocked: false,
     drift: Boolean(version) && cliversion.isDrift(version),
     version: String(extensionVersion || '').slice(0, 40),
     agentVersion: version,
@@ -118,4 +121,10 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
   };
 }
 
-module.exports = { CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, contextText, contextWords, sessionPayload };
+/**
+ * True when an environment variable of the host pins the cache lifetime (`FORCE_PROMPT_CACHING_5M` or `CLAUDE_CODE_PROMPT_CACHE_TTL`): it outranks the
+ * setting (https://code.claude.com/docs/en/prompt-caching.md, read 2026-12-22), so the choice would have no effect and is not offered. O(1).
+ */
+const cacheTtlLocked = (env) => Boolean(env && (env.FORCE_PROMPT_CACHING_5M || env.CLAUDE_CODE_PROMPT_CACHE_TTL));
+
+module.exports = { cacheTtlLocked, CONTEXT_LIMIT_TOKENS, LARGE_CONTEXT_LIMIT_TOKENS, modelLabel, contextLimit, modesOf, modeStep, modeOffer, ringThreshold, contextText, contextWords, sessionPayload };

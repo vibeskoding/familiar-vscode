@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { validateBlock, UNSAFE_RE, ID_RE, hasUnsafe, MAX_JSON_DEPTH, tooDeep } = require('../../src/core/digest-schema');
+const { hasDuplicateMember, validateBlock, UNSAFE_RE, ID_RE, hasUnsafe, MAX_JSON_DEPTH, tooDeep } = require('../../src/core/digest-schema');
 
 const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'digest', 'schema.json'), 'utf8'));
 const block = (items, v = 1) => JSON.stringify({ v, items });
@@ -195,4 +195,33 @@ test('deeply nested JSON is refused, not a crash', () => {
     const nested = validateBlock(`{"v":1,"items":[${'['.repeat(depth)}${']'.repeat(depth)}]}`);
     assert.ok(nested.status === 'invalid' || (nested.status === 'ok' && nested.items.length === 0));
   }
+});
+
+test('an object that holds the same member name twice rejects the whole block, wherever it is (names compared after unescaping)', () => {
+  const item = '{"kind":"question","id":"a","text":"t"}';
+  const rejected = [
+    '{"v":1,"v":1,"items":[]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","id":"b","text":"t"}]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"t","\\u0069d":"b"}]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"t","x":{"y":1,"y":2}}]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"t","x":[{"y":1},{"z":1,"z":1}]}]}',
+    '{"v":1,"items":[],"a\\"b":1,"a\\"b":2}',
+  ];
+  for (const text of rejected) assert.equal(validateBlock(text).status, 'invalid', text);
+  const kept = [
+    `{"v":1,"items":[${item},${item.replace('"a"', '"b"')}]}`,
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"t","x":{"y":1},"w":{"y":2}}]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"t","k,":1,"k":2,"\\"":3}]}',
+    '{"v":1,"items":[{"kind":"question","id":"a","text":"{\\"v\\":1,\\"v\\":2}"}]}',
+  ];
+  for (const text of kept) assert.equal(validateBlock(text).status, 'ok', text);
+  assert.equal(hasDuplicateMember('{"a":1,"a":2}'), true);
+  assert.equal(hasDuplicateMember('[{"a":1},{"a":2}]'), false);
+  const big = `{"v":1,"items":[],"x":{${Array.from({ length: 100000 }, (_, i) => `"k${i}":1`).join(',')}}}`;
+  assert.equal(validateBlock(big).status, 'ok', 'a hundred thousand different names: linear, not a duplicate');
+});
+
+test('version -0 is reported as 0', () => {
+  assert.equal(validateBlock('{"v":-0,"items":[]}').version, 0);
+  assert.ok(Object.is(validateBlock('{"v":-0,"items":[]}').version, 0));
 });

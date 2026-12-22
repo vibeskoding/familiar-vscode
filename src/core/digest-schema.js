@@ -138,6 +138,40 @@ function readItems(list) {
   return { items, invalid: invalid.sort((a, b) => a.index - b.index), skipped };
 }
 
+/**
+ * True when an object of the JSON text `source` holds the same member name twice, nested or in a field nobody reads (names are compared after unescaping,
+ * so `"id"` and `"\\u0069d"` are one name). JSON.parse keeps the last one, which would let a reply hide a member from a reviewer who reads the first (how an
+ * assistant could show one option and send another), so such a block is not a digest (decided 2026-12-22, owner rules and the shared corpus). `source` is
+ * already known to be valid JSON. One pass, O(length); a name is decoded once.
+ */
+function hasDuplicateMember(source) {
+  const stack = [];
+  const n = source.length;
+  let i = 0;
+  while (i < n) {
+    const c = source.charCodeAt(i);
+    if (c === 34) {
+      let end = i + 1;
+      while (end < n && source.charCodeAt(end) !== 34) end += source.charCodeAt(end) === 92 ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (top && top.names && top.expectName) {
+        const name = JSON.parse(source.slice(i, end + 1));
+        if (top.names.has(name)) return true;
+        top.names.add(name);
+        top.expectName = false;
+      }
+      i = end + 1;
+    } else {
+      if (c === 123) stack.push({ names: new Set(), expectName: true });
+      else if (c === 91) stack.push({ names: undefined, expectName: false });
+      else if (c === 125 || c === 93) stack.pop();
+      else if (c === 44 && stack.length && stack[stack.length - 1].names) stack[stack.length - 1].expectName = true;
+      i += 1;
+    }
+  }
+  return false;
+}
+
 /** True when the JSON text nests arrays and objects deeper than MAX_JSON_DEPTH. One pass that follows strings and escapes; O(length), O(1) space. */
 function tooDeep(source) {
   let depth = 0;
@@ -173,10 +207,10 @@ function validateBlock(source) {
   } catch {
     return { status: 'invalid', ...none };
   }
-  if (!isObject(doc) || !Number.isInteger(doc.v)) return { status: 'invalid', ...none };
-  if (doc.v !== VERSION) return { status: 'version', version: doc.v, ...none };
+  if (!isObject(doc) || !Number.isInteger(doc.v) || hasDuplicateMember(source)) return { status: 'invalid', ...none };
+  if (doc.v !== VERSION) return { status: 'version', version: doc.v === 0 ? 0 : doc.v, ...none };
   if (!Array.isArray(doc.items)) return { status: 'invalid', ...none };
   return { status: 'ok', ...readItems(doc.items) };
 }
 
-module.exports = { FENCE_TAG, VERSION, MAX_JSON_DEPTH, tooDeep, ID_RE, UNSAFE_RE, hasUnsafe, validateBlock, readItems, key };
+module.exports = { FENCE_TAG, VERSION, MAX_JSON_DEPTH, tooDeep, hasDuplicateMember, ID_RE, UNSAFE_RE, hasUnsafe, validateBlock, readItems, key };

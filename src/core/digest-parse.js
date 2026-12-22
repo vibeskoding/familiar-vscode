@@ -23,7 +23,8 @@ const MAX_NUMBER_DIGITS = 9;
 
 // No regular expression runs over the text of a reply here. Every pattern of an earlier version that could fail after a long run (a `.` that does not
 // match U+2028, `\s+` followed by `.+`, a fence marker run followed by `(.*)$`) backtracked in O(n^2) on a crafted line; the scans below read each
-// character once. The line terminators are the line feed, the carriage return, U+2028 and U+2029, and a carriage return line feed is one terminator.
+// character once. Lines end at a line feed, a carriage return or a carriage return line feed (CommonMark); U+2028 and U+2029 are ordinary characters (the shared
+// corpus pins this).
 
 /** True for the characters `\s` and `String.prototype.trim` treat as white space (the set the mobile corpus pins). */
 function isWhite(c) {
@@ -44,7 +45,7 @@ function splitLines(src) {
   let start = 0;
   for (let i = 0; i < src.length; i += 1) {
     const c = src.charCodeAt(i);
-    if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) {
+    if (c === 10 || c === 13) {
       starts.push(start);
       ends.push(i);
       if (c === 13 && src.charCodeAt(i + 1) === 10) i += 1;
@@ -93,7 +94,10 @@ function fences(src, lines) {
     if (!open) {
       const mark = fenceAt(src, s, e);
       if (!mark) continue;
-      const info = src.slice(mark.after, e).trim();
+      const rest = src.slice(mark.after, e);
+      // A line that holds U+2028 or U+2029 is not a fence opening (the shared corpus pins this; the page's renderer reads it the same way).
+      if (rest.includes('\u2028') || rest.includes('\u2029')) continue;
+      const info = rest.trim();
       // The info string of a backtick fence holds no backtick (CommonMark).
       if (mark.char === BACKTICK && info.includes('`')) continue;
       open = { char: mark.char, size: mark.size, info, bodyStart: n + 1 < lines.starts.length ? lines.starts[n + 1] : src.length, start: n };
@@ -121,11 +125,22 @@ function isHeading(src, s, e) {
   } else if (src.charCodeAt(i) === STAR && src.charCodeAt(i + 1) === STAR) {
     i += 2;
   }
-  if (src.slice(i, i + HEADING_MARK.length).toLowerCase() !== HEADING_MARK) return false;
+  if (!asciiEquals(src, i, HEADING_MARK)) return false;
   i += HEADING_MARK.length;
   if (src.charCodeAt(i) === STAR && src.charCodeAt(i + 1) === STAR) i += 2;
   if (src.charCodeAt(i) === 58) i += 1;
   return skipWhite(src, i, e) >= e;
+}
+
+/** True when `src` at `at` spells `word` (lower case ASCII) in any ASCII case; no other character folds (U+0130 and U+212A do not). */
+function asciiEquals(src, at, word) {
+  if (at + word.length > src.length) return false;
+  for (let k = 0; k < word.length; k += 1) {
+    let c = src.charCodeAt(at + k);
+    if (c >= 65 && c <= 90) c += 32;
+    if (c !== word.charCodeAt(k)) return false;
+  }
+  return true;
 }
 
 const isDigit = (c) => c >= 48 && c <= 57;
@@ -148,7 +163,15 @@ function numberedAt(src, s, e) {
   else if (!hashed) return undefined;
   const text = skipWhite(src, k, e);
   if (text === k) return undefined;
-  return { n: Number(src.slice(i, j)), text: src.slice(text, e).trim() };
+  // With nothing after the white space, the last white-space character is the text (`\\s+` needs one before it): "1. " has no text and is not an item, "1.  " has a blank one.
+  if (text >= e) {
+    const last = src.charCodeAt(e - 1);
+    return e - k >= 2 && last !== 0x2028 && last !== 0x2029 ? { n: Number(src.slice(i, j)), text: '' } : undefined;
+  }
+  const rest = src.slice(text, e);
+  // A line whose text holds U+2028 or U+2029 is not a numbered line (they may be part of the white space before the text).
+  if (rest.includes('\u2028') || rest.includes('\u2029')) return undefined;
+  return { n: Number(src.slice(i, j)), text: rest.trim() };
 }
 
 /** Decided items of the first "Decided for you" list outside a fence, or []. The last line of a number wins; a number below 1 is skipped. O(length). */

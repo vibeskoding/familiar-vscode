@@ -238,17 +238,21 @@ Finding: `NUMBERED_RE` (`\s+(.+)$`) was O(n^2) on a numbered line of spaces foll
 
 Tests: `test/core/digest-parse.test.js` (a million spaces or tabs then U+2028 or U+2029; runs of digits, dots, markers, hashes, backticks, tildes and white space; a reply of 1,000 hostile lines, each bound well under what a quadratic scan needs).
 
-### 12.7 What "duplicate key" means in the shared cases (for the mobile adapter)
+### 12.7 What "duplicate key" means (decided 2026-12-22; the corpus and the owner's rules are the arbiter)
 
-| Case | Rule of this implementation | Cases |
+| Case | Rule | Cases |
 |---|---|---|
-| The same key twice in one JSON object (`{"v":1,"v":2}`) | The last value wins, as `JSON.parse` does | `schema.json`: "duplicate JSON object key: the last value wins" |
-| Two items with the same item key (`q:<id>` or `d:<n>`) in one block, or in two blocks of one reply | Every item with that key is dropped and counted invalid (reason `duplicate`); the block itself is NOT rejected and its other items stay | `schema.json`: "same key twice...", "same key three times", "same decision number twice"; `parse.json`: "two blocks with the same key keep none of its items"; `vectors.json`: "the same key twice in one block..." |
+| The same member name twice in one JSON object, anywhere in the block, nested or in a field nobody reads (names compared after unescaping: `"id"` and `"\\u0069d"` are one name) | **The whole block is rejected** (`status: invalid`, nothing drawn). `JSON.parse` keeps the last member, which would let a reply hide a member from a reviewer who reads the first; an assistant could then show one option and send another. `hasDuplicateMember` in `digest-schema.js`, one pass | `schema.json`: "duplicate JSON object key: the whole block is rejected"; the corpus `digestParse` cases |
+| Two items with the same item key (`q:<id>` or `d:<n>`) in one block, or in two blocks of one reply | Every item with that key is dropped and counted invalid (reason `duplicate`); the block itself stays and its other items are kept | `schema.json`, `parse.json`, `vectors.json` |
 | The same item key in a later reply | A newer revision: the earlier one is superseded (not a duplicate) | `vectors.json` |
-| The same number twice in a "Decided for you" list | The last line wins (the list is prose, there is no ambiguity to reject) | `parse.json`: "heuristic repeated number last wins" |
+| The same number twice in a "Decided for you" list | The last line wins and takes the place of that line | `parse.json` |
 
-The rule "a duplicate key rejects the whole block" is not what this code does; if the mobile corpus expects it for any of the cases above, that expectation differs from the shared cases and needs the owner's decision.
+An earlier version of this note said "the last value wins" for the JSON member case and asked the owner; that is replaced by the decision above.
 
-### 12.8 Known difference between the host and the page (review L9, kept)
+### 12.8 Line terminators (decided 2026-12-22, replaces the L9 note)
 
-U+2028 and U+2029 end a line for the host scanner (`digest-parse.js`) but not for the page's Markdown renderer. A fence whose closing line is set off only by such a character is closed for the host (its items reach the chip and the dialog) and unclosed for the page (no inline card, the block stays plain code). It fails closed: nothing becomes clickable that the host does not hold. Kept as is; the mobile corpus pins the host rule (`parse.json`, "U+2028 ends a line").
+Lines end at LF, CR and CR LF only (CommonMark); U+2028 and U+2029 are ordinary characters, as in the page's Markdown renderer, so the host and the page now agree and the L9 difference is gone. A fence opening line that holds U+2028 or U+2029 is not a fence opening; a numbered "Decided for you" line whose text holds one is not a numbered line (they may be part of the white space before the text); "1. " has no text and ends the list, "1.  " has a blank text and the list goes on; the heading words fold ASCII case only (U+0130 and U+212A do not). The corpus pins all of it (`digestBlock`). The scans stay single-pass: a numbered line of a million spaces then U+2028 is linear (`test/core/digest-parse.test.js`).
+
+### 12.9 The shared conformance corpus
+
+`test/fixtures/conformance/` is the corpus of familiar-mobile `main` 45f90ba (PR #15), corpusSha256 `475db32a5c3192f18c11a6de392cbbfed3217133f596686ee806b9cdc0a1149d`, **provisional**: it moves once more (a `workingClock` function and one more `digestBlock` case are queued) and only the final one is to be pinned. The earlier areas are byte-identical to the previous pin. `test/core/conformance-digest.js` maps `digestParse`, `digestBlock` and `digestRows` to our code (shape only); all 830 cases pass. Differences found and fixed in our code: the duplicate member rule, the line terminators, `1. ` with no text, ASCII-only case folding of the heading, `-0` as version 0.

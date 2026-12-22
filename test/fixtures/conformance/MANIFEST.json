@@ -19,6 +19,18 @@
       "sha256": "539aa0863ad6cf57fb812fe7362e1baf170a78315f7868d4035839b5498ab5f6"
     },
     {
+      "path": "cases/digestBlock.json",
+      "sha256": "e9854dc0fc572d3b6f2f62aa0a641c610ed9bb3859c9ec10caff84ce87e467f3"
+    },
+    {
+      "path": "cases/digestParse.json",
+      "sha256": "8dd190b8f8e44267629601b535759264173a341db25ac53c900fc35f9077e3ab"
+    },
+    {
+      "path": "cases/digestRows.json",
+      "sha256": "b7afd1a29020325831afd4963d34f3ce207609facb52f4c6e0d70187bdddd856"
+    },
+    {
       "path": "cases/encodeProjectDir.json",
       "sha256": "32b8d2bedc02caf047b76efc3f3d88793652953855b9a933cc7a1e9edd78fa8d"
     },
@@ -51,5 +63,5 @@
       "sha256": "1acf0a53b605652b9e04f8ca63ec16e29dcd59b1dcbdf369158754b6cae3b525"
     }
   ],
-  "corpusSha256": "577362acde8e9d61f85c419318209a81e80f8a0b5507964da37d501acfb65cd5"
+  "corpusSha256": "475db32a5c3192f18c11a6de392cbbfed3217133f596686ee806b9cdc0a1149d"
 }

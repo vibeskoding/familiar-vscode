@@ -925,11 +925,10 @@
   }
  },
  {
-  "name": "duplicate JSON object key: the last value wins, as JSON.parse does",
+  "name": "duplicate JSON object key: the whole block is rejected",
   "block": "{\"v\":1,\"v\":2,\"items\":[]}",
   "expect": {
-   "status": "version",
-   "version": 2,
+   "status": "invalid",
    "items": [],
    "invalid": [],
    "skipped": 0

@@ -898,19 +898,10 @@
   }
  },
  {
-  "name": "heuristic: U+2028 ends a line, so the item before it is kept and the list ends there",
+  "name": "heuristic: a numbered line whose text holds U+2028 is not an item",
   "text": "Decided for you\n1. Use A\u2028continues",
   "expect": {
-   "items": [
-    {
-     "kind": "decision",
-     "key": "d:1",
-     "n": 1,
-     "text": "Use A",
-     "undoable": true,
-     "source": "text"
-    }
-   ],
+   "items": [],
    "invalid": [],
    "skipped": 0,
    "notes": [],

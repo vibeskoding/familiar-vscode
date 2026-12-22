@@ -5,10 +5,11 @@ const assert = require('node:assert/strict');
 const model = require('../../src/core/model');
 const shellRecord = require('../../src/core/shell-record');
 const cacheClock = require('../../src/core/cache-clock');
+const digest = require('./conformance-digest');
 const { PINNED, loadCorpus, observe } = require('./conformance-corpus');
 
-// Every function an area can map to: the model, the shell-record parser (`src/core/shell-record.js`) and the cache clock (`src/core/cache-clock.js`).
-const IMPLEMENTATIONS = { ...model, ...shellRecord, cacheClock: cacheClock.cacheClock };
+// Every function an area can map to: the model, the shell-record parser (`src/core/shell-record.js`), the cache clock (`src/core/cache-clock.js`) and the decision digest (`test/core/conformance-digest.js`, a shape adapter over `src/core/digest-*.js`).
+const IMPLEMENTATIONS = { ...model, ...shellRecord, cacheClock: cacheClock.cacheClock, ...digest };
 
 // Areas whose module is not on this branch yet: reported as `todo`, never as a pass. The guard test of each fails as soon as
 // the function exists, so a stale entry can never hide real cases.

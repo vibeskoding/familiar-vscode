@@ -135,12 +135,23 @@ test('a huge reply of many hostile numbered lines is read in linear total time',
   assert.ok(big < Math.max(small, 1) * 12, `4 times the lines took ${big} ms against ${small} ms`);
 });
 
-test('U+2028 and U+2029 end a line; the whole white space set of the language is skipped; a CR LF is one terminator', () => {
-  const r = parseMessage('Decided for you\n1. one\u2028continues\n2. two');
-  assert.deepEqual(r.items.map((i) => [i.n, i.text]), [[1, 'one']], 'the list ends at the second line');
-  assert.deepEqual(parseMessage('Decided for you\r\n1.\u00a0\u3000\u2003one\u00a0\r\n2.\u2029').items.map((i) => [i.n, i.text]), [[1, 'one']]);
+test('lines end at LF, CR and CR LF only: U+2028 and U+2029 are ordinary characters (CommonMark, the shared corpus)', () => {
+  // A numbered line whose text holds U+2028 or U+2029 is not an item; they may be part of the white space before the text.
+  assert.deepEqual(parseMessage('Decided for you\n1. one\u2028continues\n2. two').items, [], 'the first line is not a numbered line, so the list ends at once');
+  assert.deepEqual(parseMessage('Decided for you\n1.\u2028 one\n2.\u2029two').items.map((i) => [i.n, i.text]), [[1, 'one'], [2, 'two']]);
+  assert.deepEqual(parseMessage('Decided for you\r\n1. \u3000 one \r\n2. ').items.map((i) => [i.n, i.text]), [[1, 'one']], 'a number with no text ends the list');
   assert.deepEqual(parseMessage('Decided for you\r1. a\r2. b').items.map((i) => i.n), [1, 2]);
   assert.equal(parseMessage('Decided for you\n1. a').items[0].text, 'a');
+  // "1. " has no text; "1.  " has a blank one and the list goes on.
+  assert.deepEqual(parseMessage('Decided for you\n1.  \n2. b').items.map((i) => i.n), [2]);
+  assert.deepEqual(parseMessage('Decided for you\n1. \n2. b').items, []);
+  // A fence opening line that holds U+2028 is not a fence; the same line without it is.
+  const block = '{"v":1,"items":[{"kind":"question","id":"A","text":"t"}]}';
+  assert.equal(parseMessage(`\`\`\`familiar-digest\u2028\n${block}\n\`\`\``).source, 'none');
+  assert.equal(parseMessage(`\`\`\`familiar-digest\n${block}\n\`\`\``).items.length, 1);
+  // The heading words fold ASCII case only.
+  assert.equal(parseMessage('DECIDED FOR YOU\n1. a').items.length, 1);
+  assert.equal(parseMessage('Dec\u0130ded for you\n1. a').items.length, 0);
 });
 
 test('a fence body keeps its own characters: U+2028 inside a JSON string is not a break', () => {

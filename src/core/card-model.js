@@ -35,7 +35,7 @@ const HEADER_CHARS = 100;
 const MAX_MULTI_EDITS = 50;
 const STEP = /^\s*(?:\d{1,3}[.)])\s+\S/;
 
-const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent']);
+const PENDING_STATES = Object.freeze(['pending', 'sending', 'notSent', 'checking', 'unconfirmed']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lines = (value) => value.split(/\r\n|\r|\n/);
 
@@ -256,12 +256,15 @@ function outcomeText(card) {
   if (card.state === 'answered') return copy(OUTCOME_COPY[card.outcome] || 'card.state.answer');
   if (card.state === 'elsewhere') return copy('card.state.elsewhere', { client: card.client });
   if (card.state === 'expired') return copy('card.state.expired');
+  if (card.state === 'stale') return copy('card.state.stale');
+  if (card.state === 'gone') return copy('card.state.gone');
   return undefined;
 }
 
 /** The message form of a card: plain data the page draws, with every string already filled in. The stored request stays on the host. */
 function present(card) {
   const out = { id: card.id, kind: card.kind, toolName: card.toolName, state: card.state, t: card.t, subject: card.subject, ...card.view };
+  if (card.source === 'waiting') Object.assign(out, { source: 'waiting', keys: card.keys, srcLine: copy('card.src.waiting') });
   if (card.large) {
     out.large = { hidden: card.large.hidden, text: copy('card.large.hidden', { n: card.large.hidden }), locked: !card.opened };
   }
@@ -305,11 +308,17 @@ function parsePicks(picks, others) {
 const outcomeOf = (kind, answer) => (kind === 'question' ? (answer.skip === true ? 'skip' : 'answer') : answer.choice);
 
 const MOVES = Object.freeze({
-  sending: ['pending', 'notSent'],
+  sending: ['pending', 'notSent', 'unconfirmed'],
   notSent: ['sending'],
-  answered: ['pending', 'sending', 'notSent'],
+  pending: ['checking'],
+  checking: ['pending', 'unconfirmed'],
+  unconfirmed: ['sending', 'checking'],
+  answered: ['pending', 'sending', 'notSent', 'unconfirmed'],
   elsewhere: ['pending', 'sending', 'notSent'],
   expired: ['pending', 'sending', 'notSent'],
+  // A card of the key route (source 'waiting') whose prompt is no longer open: `stale` (gone, nobody's answer seen) or `gone` (its call has a result).
+  stale: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
+  gone: ['pending', 'checking', 'sending', 'notSent', 'unconfirmed'],
 });
 
 /** The cards of one session. A resolved card never becomes pending again (FC-CRD-09). */
@@ -361,6 +370,14 @@ class CardStore {
 
   expired(id) {
     return this.move(id, 'expired');
+  }
+
+  stale(id) {
+    return this.move(id, 'stale');
+  }
+
+  gone(id) {
+    return this.move(id, 'gone');
   }
 
   /** The oldest card still pending (not sending) for `tool` that began before `beforeMs`. */

@@ -31,7 +31,7 @@ The id of the trash command still says "permanently" although its label is **Del
 
 ### Settings
 
-A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
+A setting key keeps its type and keeps accepting every value in its set. Defaults are not part of the interface. The scope of a setting (where a user can set it) is: `familiar.claudePath` is `machine`, `familiar.cards.keyAnswers` is `machine`, `familiar.move.addPreviousFolder` is `application`, every other setting is `window`; a scope is never narrowed in 1.x.
 
 | Key | Type | Values |
 |---|---|---|
@@ -48,6 +48,7 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | `familiar.pollSeconds` | number | any number from 2 |
 | `familiar.hiddenPollSeconds` | number | any number from 10 |
 | `familiar.claudePath` | string | any path or program name |
+| `familiar.cards.keyAnswers` | boolean | true or false |
 | `familiar.otherFolderOpen` | string | `ask`, `currentWindow`, `folderWindow`, `move` |
 | `familiar.move.addPreviousFolder` | boolean | true or false |
 | `familiar.background.groupBy` | string | `folder`, `custom` |

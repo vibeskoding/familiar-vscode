@@ -28,10 +28,10 @@ function whenClauses() {
 const sourceFiles = () => fs.readdirSync(path.join(REPO, 'src', 'vscode')).filter((f) => f.endsWith('.js'))
   .map((f) => fs.readFileSync(path.join(REPO, 'src', 'vscode', f), 'utf8'));
 
-test('the manifest has 56 commands and 18 settings', () => {
+test('the manifest has 56 commands and 19 settings', () => {
   assert.equal(commandIds.length, 56);
   assert.equal(new Set(commandIds).size, 56, 'command ids are unique');
-  assert.equal(settingKeys.length, 18);
+  assert.equal(settingKeys.length, 19);
 });
 
 test('no default keybindings (the contract has none; users bind the commands themselves), and the panel commands show in the palette only while a Familiar tab is active', () => {

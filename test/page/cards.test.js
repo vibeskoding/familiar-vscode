@@ -252,3 +252,44 @@ test('a large request card in a real browser: the count not shown, Allow disable
     await shot(page, 'large');
   } finally { await page.close(); }
 });
+
+test('a card read from the session: buttons off while it checks, one button per offered key, a click posts the choice only, Retry and the collapsed lines', { skip }, async () => {
+  const read = (state, extra = {}) => ({ ...CARDS.command, state, source: 'waiting', srcLine: 'Read from the session. Answering sends the key for you', keys: ['once', 'no'], options: undefined, ...extra });
+  const page = await open([read('checking')]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    const labels = () => page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => [b.getAttribute('data-key'), b.textContent, b.disabled])");
+    assert.deepEqual(await labels(), [['once', 'Allow once', true], ['no', 'Deny and stop this turn', true]]);
+    assert.match(await page.evaluate("document.querySelector('.crd-sending').textContent"), /Checking the session/);
+    await page.evaluate("document.querySelector('.crd-card').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true");
+    await page.frames();
+    assert.deepEqual(posted.filter((m) => m.type === 'card.answer'), [], 'a card that is still checking sends nothing, not even Esc');
+    await page.post({ type: 'card.upsert', card: read('pending') });
+    await page.frames();
+    assert.deepEqual((await labels()).map((l) => l[2]), [false, false]);
+    assert.match(await page.evaluate("document.querySelector('.crd-hint:last-of-type, .crd-card .crd-hint').textContent"), /Read from the session/);
+    await page.evaluate("document.querySelector('.crd-btn[data-key=\"once\"]').click(), true");
+    await page.frames();
+    const answers = posted.filter((m) => m.type === 'card.answer');
+    assert.equal(answers.length, 1);
+    assert.deepEqual(Object.keys(answers[0]).sort(), ['choice', 'id', 'type', 'v'].filter((k) => k in answers[0]).sort());
+    assert.equal(answers[0].choice, 'once');
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-actions .crd-btn:not([disabled])').length"), 0, 'disabled after the click');
+    await page.post({ type: 'card.upsert', card: read('unconfirmed') });
+    await page.frames();
+    assert.match(await page.evaluate("document.querySelector('.crd-error').textContent"), /Not confirmed\. The request may still be open/);
+    await page.evaluate("document.querySelector('.crd-error .crd-btn').click(), true");
+    await page.frames();
+    assert.equal(posted.filter((m) => m.type === 'card.retry').length, 1);
+    await page.post({ type: 'card.upsert', card: read('stale', { outcome: 'This request is no longer open', resolvedAt: 1766000001000 }) });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-card .crd-btn').length"), 0, 'a stale card has no buttons');
+    assert.match(await page.evaluate("document.querySelector('.crd-done .crd-outcome').textContent"), /no longer open/);
+    await page.post({ type: 'card.upsert', card: read('gone', { outcome: 'Answered elsewhere', resolvedAt: 1766000001000 }) });
+    await page.frames();
+    assert.match(await page.evaluate("document.querySelector('.crd-done .crd-outcome').textContent"), /Answered elsewhere/);
+    assert.ok(!/in the terminal/i.test(await page.evaluate('document.body.innerText')));
+    await shot(page, 'waiting');
+  } finally { await page.close(); }
+});

@@ -14,8 +14,10 @@
   const COPY = JSON.parse((byId('familiar-card-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
   const KINDS = ['permission', 'question', 'plan'];
-  const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent'];
-  const OPEN_STATES = ['pending', 'sending', 'notSent'];
+  const STATES = ['pending', 'sending', 'answered', 'elsewhere', 'expired', 'notSent', 'checking', 'unconfirmed', 'stale', 'gone'];
+  const OPEN_STATES = ['pending', 'sending', 'notSent', 'checking', 'unconfirmed'];
+  /** The label of each choice of a card read from the session (route K); the host sends the choices it offers in `keys`. */
+  const KEY_LABELS = { once: 'card.opt.once', no: 'card.opt.deny.stop', revise: 'card.plan.revise', skip: 'card.q.skip' };
   const MAX_CARDS = 100;
   const NOTICES = { hookoff: 'card.notice.hookoff', bypass: 'card.notice.bypass' };
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -75,7 +77,7 @@
     return 'tools';
   }
 
-  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history' };
+  const STATE_GLYPHS = { answered: 'check', elsewhere: 'info', expired: 'history', stale: 'history', gone: 'info' };
 
   const list = (value) => (Array.isArray(value) ? value : []);
   const text = (value) => (typeof value === 'string' ? value : '');
@@ -158,6 +160,7 @@
     titleParts(title, card);
     const row = h('div', { cls: 'crd-head' }, [glyph(toolGlyph(card), 'crd-tool'), title]);
     if (card.state === 'sending') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.sending') })]));
+    else if (card.state === 'checking') row.append(h('span', { cls: 'crd-sending' }, [glyph('watch'), h('span', { text: t('card.state.checking') })]));
     return row;
   }
 
@@ -310,6 +313,33 @@
     return [rowsBlock(plan.rows, plan.more, 'crd-preview crd-plan'), ...largeNote, note, h('div', { cls: 'crd-actions' }, [open, approve, revise]), h('p', { cls: 'crd-hint', text: t('card.esc') })];
   }
 
+  /**
+   * The body of a card read from the session: its request is drawn by the parts above, then one button per choice the host offers in `keys`
+   * (a question's options and a plan's approval are not offered until their layout can be verified). The buttons stay off while the host checks
+   * that the same prompt is still open (`checking`) and while an answer is on its way; Esc is the first denying choice.
+   */
+  function waitingBody(card, node, busy) {
+    const out = [];
+    if (isObject(card.plan)) out.push(rowsBlock(card.plan.rows, card.plan.more, 'crd-preview crd-plan'), button(t('card.plan.open'), 'crd-btn', () => post1('card.open', card)));
+    for (const q of list(card.questions)) {
+      if (!isObject(q)) continue;
+      out.push(h('p', { cls: 'crd-meta', text: text(q.question) }), h('ul', { cls: 'crd-options-read' }, list(q.options).map((o) => h('li', { text: isObject(o) ? text(o.label) : '' }))));
+    }
+    const keys = list(card.keys).filter((key) => Object.prototype.hasOwnProperty.call(KEY_LABELS, key));
+    const buttons = keys.map((key) => {
+      const item = button(t(KEY_LABELS[key]), key === 'once' ? 'crd-btn crd-primary' : 'crd-btn', () => choose(card, node, key), { 'data-key': key });
+      item.disabled = busy || locked(card, key);
+      if (key !== 'once') item.setAttribute('aria-keyshortcuts', 'Escape');
+      return item;
+    });
+    out.push(h('p', { cls: 'crd-hint', text: t('card.src.waiting') }), h('div', { cls: 'crd-actions' }, buttons));
+    node.addEventListener('keydown', (event) => {
+      const deny = keys.find((key) => key !== 'once');
+      if (event.key === 'Escape' && deny && idle(node, busy)) choose(card, node, deny);
+    });
+    return out;
+  }
+
   /** The card as the user answers it (pending, sending, or not sent). */
   function openCard(card) {
     const busy = card.state !== 'pending';
@@ -319,10 +349,10 @@
     node.append(header, ...inputBlock(card), ...fieldBlocks(card), ...metaLine(card));
     if (isObject(card.preview)) node.append(rowsBlock(card.preview.rows, card.preview.more, 'crd-preview'));
     node.append(...editActions(card), ...riskLine(card));
-    const body = card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
+    const body = card.source === 'waiting' ? waitingBody : card.kind === 'question' ? questionBody : card.kind === 'plan' ? planBody : permissionBody;
     node.append(...body(card, node, busy));
-    if (card.state === 'notSent') {
-      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t('card.state.failed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
+    if (card.state === 'notSent' || card.state === 'unconfirmed') {
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
     }
     return node;
   }

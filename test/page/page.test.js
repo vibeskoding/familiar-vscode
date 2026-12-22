@@ -332,10 +332,10 @@ test('the working line shows with a verb and the elapsed time, hides, and the gr
     assert.ok(Math.abs(geometry.lineRight - geometry.hintRight) < 0.5, 'the stop hint is right-aligned');
     await page.evaluate("document.getElementById('tx-latest').hidden = false, document.getElementById('tx-dot').hidden = false, true");
     const button = await page.evaluate(`(() => { const b = document.getElementById('tx-latest').getBoundingClientRect(); const d = document.getElementById('tx-dot').getBoundingClientRect();
-      return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - window.innerWidth / 2) }; })()`);
+      return { size: b.width, dx: (d.left + d.width / 2) - (b.left + b.width / 2), dy: (b.top + b.height / 2) - (d.top + d.height / 2), centred: Math.abs((b.left + b.width / 2) - (() => { const c = document.getElementById('tx-spacer').getBoundingClientRect(); return c.left + c.width / 2; })()) }; })()`);
     assert.equal(button.size, 29);
     assert.ok(Math.abs(button.dx - 10.7) < 0.6 && Math.abs(button.dy - 10) < 0.6, `LC-216: dot centre 10.7 right and 10 above, got ${button.dx}, ${button.dy}`);
-    assert.ok(button.centred < 1, 'the button is centred on the column');
+    assert.ok(button.centred < 1, 'the button is centred on the column (not on the panel, which has a scrollbar gutter)');
     if (process.env.FAMILIAR_SHOT_DIR) {
       const shot = await page.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(process.env.FAMILIAR_SHOT_DIR, 'work-live-state.png'), Buffer.from(shot.data, 'base64'));

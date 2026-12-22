@@ -855,6 +855,7 @@ figure.diagram {
 }
 
 .dots i {
+  /* Period, delay and range are our own: the reference motion is unmeasured. */
   width: 3px;
   height: 3px;
   border-radius: 50%;
@@ -1000,7 +1001,7 @@ kbd {
 
 .tx-latest {
   position: absolute;
-  inset-inline-start: 50%;
+  left: var(--familiar-tx-column-centre, 50%);
   bottom: var(--familiar-tx-scroll-gap);
   display: flex;
   align-items: center;
@@ -1008,7 +1009,7 @@ kbd {
   box-sizing: border-box;
   width: var(--familiar-tx-scroll-button);
   height: var(--familiar-tx-scroll-button);
-  margin-inline-start: calc(-1 * var(--familiar-tx-scroll-button) / 2);
+  margin-left: calc(-1 * var(--familiar-tx-scroll-button) / 2);
   padding: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: 50%;

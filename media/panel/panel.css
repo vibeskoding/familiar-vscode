@@ -32,6 +32,10 @@ textarea {
 .panel {
   position: relative;
   height: 100%;
+  /* The page's own font on the panel root too: whatever the host sets on `body` (a rule or an inline style) stops here, and every control, menu,
+     popover, card and notice below inherits the stack. */
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-font-size);
 }
 
 /* Floating layout (owner decision A, 2026-12-22): the body, and with it the transcript, is as tall as the panel. The header floats over its top and

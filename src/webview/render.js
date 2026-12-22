@@ -10,6 +10,8 @@ const format = require('../core/panel-format');
 
 /** Lines of a command's output drawn before the "{n} more lines" toggle. */
 const OUTPUT_LINES = 12;
+/** The glyph under the `$` prompt on the following lines of a multi-line command. */
+const CONTINUATION = '\u21b3';
 /** Rows a click on "Show more" adds to a group. */
 const MORE_ROWS = 100;
 /** Characters of a long user message that clamp it to two lines (the clamp itself is CSS; a short text never shows the chevron). */
@@ -120,27 +122,65 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return h('div', { class: 'block diff', role: 'group' }, rows);
   }
 
+  /**
+   * A folded output of a body: the text in a code box clipped to OUTPUT_LINES with "{n} more lines", and "Show the full output" when the host cut it.
+   * `part` names what the host is asked for (`out`, or `err` for standard error); the whole text is kept in `ui.full` under `key`.
+   */
+  function outputPre(item, index, text, cut, part) {
+    const key = part === 'out' ? `${item.i}:${index}` : `${item.i}:${index}:${part}`;
+    const full = ui.full.has(key);
+    const out = full ? ui.full.get(key) : text;
+    const lines = out.split('\n');
+    const long = lines.length > OUTPUT_LINES;
+    return [
+      h('pre', { class: `out code-text${part === 'err' ? ' err' : ''}${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }),
+      long ? h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }) : undefined,
+      cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': part, 'data-row': String(index), text: t('tool.full') }) : undefined,
+    ];
+  }
+
+  /** The command box (LC-207): a `$` prompt on the first line and a continuation glyph on each following line of a multi-line command, the program name in bold. */
+  function commandLines(command) {
+    return command.split('\n').map((line, n) => {
+      const [first, ...rest] = line.split(' ');
+      const code = n === 0 ? [h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''] : [line];
+      return h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: n === 0 ? '$' : CONTINUATION }), h('code', { class: 'code-text' }, code));
+    });
+  }
+
+  /** The hook band: a bold label, the text the hook returned and a muted line with the event (LC-208). */
+  function hookBand(row, item, index) {
+    const hookFull = ui.full.has(`${item.i}:${index}:hook`);
+    return h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), hookFull ? ui.full.get(`${item.i}:${index}:hook`) : row.hook.text, h('div', { class: 'muted', text: row.hook.event }),
+      row.hook.cut && !hookFull ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'hook', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+  }
+
   function commandBody(row, item, index) {
     const body = row.body;
     const key = `${item.i}:${index}`;
     const command = ui.full.has(`${key}:cmd`) ? ui.full.get(`${key}:cmd`) : body.cmd;
-    const [first, ...rest] = command.split(' ');
-    const full = ui.full.has(key);
-    const out = full ? ui.full.get(key) : body.out || '';
-    const lines = out.split('\n');
-    const long = lines.length > OUTPUT_LINES;
-    const kids = [h('div', { class: 'cmd-line' }, h('span', { class: 'prompt', 'aria-hidden': 'true', text: '$' }), h('code', { class: 'code-text' }, h('strong', { text: first }), rest.length ? ` ${rest.join(' ')}` : ''))];
+    const kids = commandLines(command);
     if (body.cmdCut && !ui.full.has(`${key}:cmd`)) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'cmd', 'data-row': String(index), text: t('tool.fullCommand') }));
     if (row.hook) {
-      const hookFull = ui.full.has(`${key}:hook`);
-      kids.push(h('div', { class: 'hook' }, h('strong', { text: `${t('tool.hook')} ` }), hookFull ? ui.full.get(`${key}:hook`) : row.hook.text, h('div', { class: 'muted', text: row.hook.event }),
-        row.hook.cut && !hookFull ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'hook', 'data-row': String(index), text: t('tool.fullText') }) : undefined));
-    } else if (out) {
-      kids.push(h('pre', { class: `out code-text${long ? ' clipped' : ''}`, text: out.replace(/\n$/, '') }));
-      if (long) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'more-out', text: t('tool.moreLines', { n: lines.length - OUTPUT_LINES }) }));
-      if (body.outCut && !full) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'out', 'data-row': String(index), text: t('tool.full') }));
+      kids.push(hookBand(row, item, index));
+    } else {
+      if (body.out) kids.push(...outputPre(item, index, body.out, body.outCut, 'out'));
+      if (body.err) kids.push(h('div', { class: 'shell-label muted', text: t('shell.stderr') }), ...outputPre(item, index, body.err, body.errCut, 'err'));
+      if (body.exit) kids.push(h('div', { class: 'exit-state', text: t('tool.exit', { n: body.exit }) }));
     }
     return h('div', { class: 'block cmd' }, kids);
+  }
+
+  /** The result of a search or a fetch: the text as a folded output. */
+  function resultBlock(row, item, index) {
+    return h('div', { class: 'block cmd result' }, outputPre(item, index, row.body.out, row.body.outCut, 'out'));
+  }
+
+  /** The body of a tool we have no kind for: the input as key and value rows, then the result text. */
+  function keyValueBody(row, item, index) {
+    const body = row.body;
+    const list = h('dl', { class: 'kv' }, body.rows.flatMap((r) => [h('dt', { class: 'muted', text: r.k }), h('dd', { text: r.v })]));
+    return h('div', { class: 'block kvbox' }, body.rows.length ? list : undefined, body.out !== undefined ? outputPre(item, index, body.out, body.outCut, 'out') : undefined);
   }
 
   function messageBody(body, item, index) {
@@ -175,7 +215,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     }
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
-    const expandable = Boolean(r.body) || r.big;
+    const expandable = Boolean(r.body) || Boolean(r.hook) || r.big;
     const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
@@ -194,7 +234,10 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
+      else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
+      else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+      if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));
     }
     if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;

@@ -1235,3 +1235,34 @@ test('TOL-P4: a notification in the transcript ends the agent and gives its tall
     await done();
   }
 });
+
+test('tool bodies draw: a multi-line command with the continuation glyph, stderr and the exit state, a result, a key and value body and the hook band of a blocked call', { skip }, async () => {
+  const t = new Transcript();
+  t.user('go');
+  const b = t.tool('Bash', { command: 'npm test \\\n  --silent' });
+  t.result(b.id, 'Exit code 1\nok\nbad', { isError: true, extra: { toolUseResult: { stdout: 'ok', stderr: 'bad' } } });
+  const g = t.tool('Glob', { pattern: '*.js' });
+  t.result(g.id, 'a.js\nb.js');
+  const m = t.tool('mcp__db__query', { sql: 'select 1' });
+  t.result(m.id, 'rows: 1');
+  const r = t.tool('Read', { file_path: '/w/repo/.env' });
+  t.result(r.id, 'PreToolUse:Read hook blocking error from command: "guard.sh": no secrets', { isError: true });
+  const { page, done } = await open(t);
+  try {
+    await click(page, '.group-head');
+    await page.frames();
+    assert.equal(await count(page, '.hook-box .hook'), 1, 'a blocked row starts open with the hook text');
+    for (const index of [0, 1, 2]) {
+      await click(page, '.row .chev', index);
+      await page.frames();
+    }
+    assert.deepEqual(await text(page, '.cmd-line .prompt'), ['$', '↳']);
+    assert.deepEqual(await text(page, '.cmd .out'), ['ok', 'bad', 'a.js\nb.js']);
+    assert.deepEqual(await text(page, '.exit-state'), ['Exit code 1']);
+    assert.deepEqual(await text(page, '.kv dt'), ['sql']);
+    assert.deepEqual(await text(page, '.kv dd'), ['select 1']);
+    assert.match((await text(page, '.hook-box'))[0], /no secrets/);
+  } finally {
+    await done();
+  }
+});

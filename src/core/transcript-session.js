@@ -291,7 +291,7 @@ class TranscriptSession {
       const docs = await this.blockDocs(i, row);
       if (part === 'cmd') return items.fullCommand(docs);
       if (part === 'msg' || part === 'hook' || part === 'desc') return items.fullPart(docs, part);
-      return items.fullResult(docs, 0, { cwd: this.cwd });
+      return items.fullResult(docs, 0, { cwd: this.cwd }, part);
     });
   }
 

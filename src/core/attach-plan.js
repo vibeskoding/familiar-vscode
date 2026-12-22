@@ -30,6 +30,13 @@ const outer = (pty) => `PATH=${SYSTEM_PATH} stty raw -echo && /bin/cat | { ${pty
 /** The command of the new pty. The program and its arguments come from the environment; a failing `stty` ends it (never attach at another size). */
 const inner = (count, { cols, rows }) => `PATH=${SYSTEM_PATH} stty cols ${cols} rows ${rows} && exec ${Array.from({ length: count }, (_, i) => `"$${ARG}${i}"`).join(' ')}`;
 
+/** The environment of the new pty's command: `words` (the program and its arguments) at `size`. The panel's screen reader uses it too. */
+function sizedEnv(words, size) {
+  const env = { [INNER]: inner(words.length, size) };
+  words.forEach((word, i) => { env[`${ARG}${i}`] = word; });
+  return env;
+}
+
 const isSize = (size) => Boolean(size) && [size.cols, size.rows].every((n) => Number.isInteger(n) && n > 0);
 
 /**
@@ -39,10 +46,7 @@ const isSize = (size) => Boolean(size) && [size.cols, size.rows].every((n) => Nu
 function attachLaunch(launch, size, { platform = process.platform, exists = fs.existsSync } = {}) {
   if (platform === 'win32') return { file: launch.file, args: launch.args };
   if (!Object.prototype.hasOwnProperty.call(PTY, platform) || !exists(SCRIPT_BIN) || !isSize(size)) return undefined;
-  const words = [launch.file, ...launch.args];
-  const env = { [INNER]: inner(words.length, size) };
-  words.forEach((word, i) => { env[`${ARG}${i}`] = word; });
-  return { file: POSIX_SHELL, args: ['-c', outer(PTY[platform])], env };
+  return { file: POSIX_SHELL, args: ['-c', outer(PTY[platform])], env: sizedEnv([launch.file, ...launch.args], size) };
 }
 
-module.exports = { attachLaunch, POSIX_SHELL, SYSTEM_PATH, SCRIPT_BIN };
+module.exports = { attachLaunch, sizedEnv, PTY, POSIX_SHELL, SYSTEM_PATH, SCRIPT_BIN };

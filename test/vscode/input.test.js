@@ -315,7 +315,7 @@ test('dispose: terminals are disposed and the close listener is removed; the job
   }
 });
 
-test('keepWhileWorking follows the platform: on for POSIX (the attach has the session's size), off for Windows (an 80-column attach must not outlive its send)', () => {
+test('keepWhileWorking follows the platform: on for POSIX (the attach has the size of the session), off for Windows (an 80-column attach must not outlive its send)', () => {
   const posix = setup({ platform: 'linux' });
   const win = setup({ platform: 'win32' });
   try {

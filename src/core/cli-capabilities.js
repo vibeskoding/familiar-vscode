@@ -232,6 +232,8 @@ const PRIVATE_MODE = 0o700;
 /** What the CLI reads from its working folder and every parent: a folder that holds any of these is never used. */
 const PROJECT_FILES = Object.freeze(['.claude', 'CLAUDE.md', 'CLAUDE.local.md', '.mcp.json']);
 
+/** Permission bits mean nothing on Windows, where Node reports every folder as open to all; its profile folders are private by ACL. */
+const closedTo = (st, mask) => process.platform === 'win32' || (st.mode & mask) === 0;
 const ownedBy = (st) => typeof process.getuid !== 'function' || st.uid === process.getuid();
 const exists = (file) => fs.promises.lstat(file).then((st) => st, () => undefined);
 
@@ -246,14 +248,14 @@ async function prepareDiscoveryDir(dir, { home = os.homedir() } = {}) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw Object.assign(new Error('no discovery folder'), { code: 'EPRIVATE' });
   await fs.promises.mkdir(dir, { recursive: true, mode: PRIVATE_MODE });
   const st = await fs.promises.lstat(dir);
-  if (!st.isDirectory() || st.isSymbolicLink() || !ownedBy(st) || (st.mode & 0o077) !== 0) throw Object.assign(new Error('the discovery folder is not private'), { code: 'EPRIVATE' });
+  if (!st.isDirectory() || st.isSymbolicLink() || !ownedBy(st) || !closedTo(st, 0o077)) throw Object.assign(new Error('the discovery folder is not private'), { code: 'EPRIVATE' });
   for (const name of PROJECT_FILES) if (await exists(path.join(dir, name))) throw Object.assign(new Error(`the discovery folder holds ${name}`), { code: 'EPLANTED' });
   // The parents, from the folder up to the home folder (or the root): the owner's own folders, checked rather than assumed.
   let parent = path.dirname(dir);
   while (parent !== path.dirname(parent) && parent !== home) {
     for (const name of PROJECT_FILES) {
       const found = await exists(path.join(parent, name));
-      if (found && (!ownedBy(found) || (found.mode & 0o022) !== 0)) throw Object.assign(new Error(`a parent folder holds ${name} that others can write`), { code: 'EPARENT' });
+      if (found && (!ownedBy(found) || !closedTo(found, 0o022))) throw Object.assign(new Error(`a parent folder holds ${name} that others can write`), { code: 'EPARENT' });
     }
     parent = path.dirname(parent);
   }

@@ -49,8 +49,11 @@ const INBOUND = Object.freeze({
   'composer.takeBack': {},
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
   'composer.mode': { mode: { enum: MODES } },
-  'composer.model': { model: { enum: MODELS } },
-  'composer.effort': { effort: { enum: EFFORTS } },
+  // `model` is a catalogue id or `default`; the host looks it up in src/core/models.js and refuses anything else, so the page never names a CLI argument.
+  'composer.model': { model: { string: 64 } },
+  'composer.ultracode': { on: 'boolean' },
+  // The level is one the CLI reports for the current model; the host checks it against the snapshot (the levels differ by model and CLI).
+  'composer.effort': { effort: { string: 20 } },
   'composer.attach': {},
   // `ref` is the page's own name for a picture it already shows (chip and token); the host gives it back in `composer.attached`.
   'composer.pasteImage': { mime: { enum: IMAGE_MIMES }, data: { string: MAX_IMAGE_BASE64_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
@@ -77,13 +80,15 @@ const OUTBOUND = Object.freeze({
     live: 'boolean', working: 'boolean', readOnly: 'boolean', holder: { nullable: { string: 60 } },
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
-    model: { nullable: { string: 120 } }, effort: { nullable: { string: 20 } },
+    model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
     tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
   'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
-  'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS } },
+  // What the CLI says it supports (models, versions, switches, commands), from the capability snapshot or the seed catalogue; posted when the page is ready and when the snapshot changes.
+  'composer.capabilities': { picker: 'object', toggles: 'object' },
+  'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS }, info: { optional: { array: 'object', max: MAX_COMMANDS } } },
   'composer.attachments': { items: { array: { shape: { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS } } }, max: MAX_LIST } },
   'composer.attached': { id: { string: MAX_ID_CHARS }, kind: { enum: ATTACHMENT_KINDS }, name: { string: MAX_NAME_CHARS }, ref: { optional: { string: MAX_ID_CHARS } } },
   // The editor context (null: no file is open): names and counts only, never a path. `key` changes with the file and the line range.

@@ -540,6 +540,16 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 
 **Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.
 
+## D-W3-no-previous-design. The "Use the previous design" row of the command menu is removed (2026-12-22, owner rule: every row must work)
+
+**Decision.** The Settings section of the command menu has two rows, Extension settings and Focus view. The row "Use the previous design" (FC-MNU-02, copy `menu.oldLook`) is gone from the menu table, the copy table and the host. Decided by the orchestrator on 2026-12-22 on the frontend engineer's flag, under the owner's rule that a row must work.
+
+**Why.** The reference offers a switch back to an old look. Familiar has no earlier design to switch to, so the row could only be a placeholder or open an unrelated setting (`familiar.officialPanel.enabled`, tried and dropped).
+
+**Contract.** FC-MNU-02 loses the row and the total drops by one (34 rows in Familiar after the 0.4 count of 35 less this one); `spec-diff3` updates the contract rows on `docs/chat-panel-plan`.
+
+**Undo.** Restore the row `{ id: 'oldLook', ... action: { host: 'oldLook' } }` in `src/core/composer-menu.js`, its two copy keys and the host action, once there is a previous design.
+
 ## D-approvals-icon. The approvals state moves from a strip above the composer to a header button (2026-12-22, owner order, `feat/approvals-icon`)
 
 The owner asked why "Approvals appear here once you allow Familiar to watch this session" was still above the composer and asked for the information next to the bookmark icon.
@@ -581,3 +591,15 @@ The owner asked why "Approvals appear here once you allow Familiar to watch this
 **Removed with the dock.** The `.tx-todo` region and its CSS, the `tx-todo-head` and `tx-todo-max` tokens, the dock-floor term for the task list in `.dock`'s max-height and its test terms. The "Task list" rows in the transcript (kind `todo`) stay. FC-TRN-10 (focus view keeps the to-do list visible) holds because the button is in the header.
 
 **Alternatives declined.** Keep both the dock and the button (two surfaces for one list); a centred modal like Agents (the owner asked for an anchored popup); a custom hover card (the owner asked for the existing tooltip).
+
+## D-W3-cli-capabilities. Models, versions, effort levels, switches and commands come from the installed CLI; the catalogue is a seed (2026-12-22, owner order)
+
+**Decision.** The owner's order: "I don't care whether a model or version is new or taken down by Anthropic: you must always be able to adjust without coding again, including the capabilities of all the composer features." `src/core/cli-capabilities.js` asks the installed CLI (Agent SDK control protocol, `initialize` and `set_model`, https://code.claude.com/docs/en/agent-sdk/typescript.md, read 2026-12-22) and the picker, the effort slider, the Ultracode, Fast mode and flagged-message switches and the `/` menu follow that snapshot. `src/core/models.js` is only the seed: prices for a version the CLI did not describe, and the whole picker when the CLI cannot be asked.
+
+**Evidence (CLI 2.1.348, temporary HOME, 2026-12-22).** `initialize` answers in 85 to 160 ms with `models` (one row per family alias: value, resolvedModel, displayName, description with price, supportedEffortLevels, supportsFastMode), `commands` (48, with argument hints), `output_style`, `fast_mode_state`, the CLI version; no model turn, no transcript or job file (only the CLI's own plugin-store file changed). Versions are not listed: a candidate id is confirmed with `set_model`, which the CLI checks against the API ("not available on any account" for an id that does not exist; about 1 s for an id that does, 3 s for one that does not, one at a time). Without credentials `initialize` still answers and `set_model` says it cannot validate: that proves nothing and the id is left out. The owner's own account reports `/model sonnet5.6` as not found and `/model sonnet` as 5.5, which is why a seed version is never offered unless the CLI confirmed it.
+
+**Safety.** The CLI runs in `<globalStorage>/cli-discovery` (owner decision 2026-12-22, after the security finding on `os.tmpdir()`): created once with mode 0700, checked before every run (not a link, ours, closed to others, no `.claude`, `CLAUDE.md`, `.mcp.json`; no parent up to the home folder holds one that others can write), kept empty, never repaired. Flags: `--safe-mode --setting-sources user --strict-mcp-config --mcp-config {"mcpServers":{}} --tools ""` (`claude --help`, read 2026-12-22); project, plugin and user custom commands are therefore not in the snapshot and still come from the session's own command list. Nothing secret is cached: a label and a hash of the account.
+
+**Not from the CLI.** The permission modes the footer picker offers: the control answer only names the current mode, so the list stays ours (the confirmation rule of decision 25 holds). The Focus view is the panel's own switch.
+
+**Undo.** Do not construct the `CapabilityService` in `panel.js`: the seed catalogue answers as before.

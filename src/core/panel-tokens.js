@@ -445,6 +445,15 @@ const FIXED = Object.freeze({
     'cmp-placeholder': '#989899',
     'cmp-stop-fill': '#F75C66', // LC-261: the stop button's solid fill, the bypass border hue
     'cmp-stop-ink': '#121314', // LC-261: its square glyph, the panel colour
+    // LC-352 to LC-361 (spec-diff3 2026-12-22): the menu switch and the effort slider.
+    'cmp-switch-on': '#3D8CAF',
+    'cmp-switch-off': '#262728',
+    'cmp-switch-knob-off': '#989899',
+    'cmp-slider-fill': '#3D8CAF',
+    'cmp-slider-rest': '#3B3C3D',
+    'cmp-dot-fill': '#A7CBDB',
+    'cmp-dot-rest': '#636565',
+    'cmp-title-checked': '#D6D6D6',
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',

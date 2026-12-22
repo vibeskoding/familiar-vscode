@@ -19,7 +19,7 @@ const MIN = 60000;
  * (or null, an Error to reject with, or a function of the entry and the call count); `edits: false` leaves the real reader, which counts the
  * transcript. `fake` are createFake options.
  */
-function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions = {}, rows = {}, stubs = false, input: customInput, configDir: configDirOption, start, allSessions, index, cli, extension, diffOptions, gitOptions } = {}) {
+function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions = {}, rows = {}, stubs = false, input: customInput, configDir: configDirOption, start, allSessions, index, cli, extension, diffOptions, gitOptions, capabilities } = {}) {
   const fake = createFake({ folders: [DOCS], ...fakeOptions });
   const hook = installFake(fake);
   const { ChatPanels } = require('../../src/vscode/panel');
@@ -52,7 +52,7 @@ function setup({ edits = { files: 1, added: 12, removed: 3 }, fake: fakeOptions 
   // The session files of the panels' transcripts: a fake tree under .cache, never the real ~/.claude.
   const configDir = configDirOption || path.join(tempDir('test-panel-config-'), 'claude');
   if (extension) context.extension = extension;
-  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readEdits, input, starter, cli, allSessions, index, configDir, diffOptions, gitOptions });
+  const panels = new ChatPanels({ context, life, data, folders: () => fake.state.folders, readEdits, input, starter, cli, allSessions, index, configDir, diffOptions, gitOptions, capabilities });
   // The context has no secret storage, so the panel reads no key; the cards get the test pair at once (a pair the tests can check signatures against).
   panels.cards.setKeys(KEYS);
   const subscriptions = panels.register();

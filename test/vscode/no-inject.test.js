@@ -327,9 +327,9 @@ test('F2 a typed message, a menu command and an add-dir path are sent exactly as
     panel.send({ v: 1, type: 'composer.send', clientId: 'c1', text: 'check the totals', attachments: [] });
     await waitFor(() => input.calls.length === 1, 'the typed message');
     assert.deepEqual(input.calls, [['send', panelSid(1), 'check the totals', { clientId: 'c1' }]]);
-    panel.send({ v: 1, type: 'composer.model', model: 'haiku' });
+    panel.send({ v: 1, type: 'composer.model', model: 'claude-haiku-5-5' });
     await waitFor(() => input.calls.length === 2, 'the model command');
-    assert.deepEqual(input.calls[1].slice(0, 3), ['send', panelSid(1), '/model haiku']);
+    assert.deepEqual(input.calls[1].slice(0, 3), ['send', panelSid(1), '/model claude-haiku-5-5']);
     for (const call of input.calls) assert.doesNotMatch(JSON.stringify(call), ANNOUNCEMENT);
   } finally {
     t.cleanup();

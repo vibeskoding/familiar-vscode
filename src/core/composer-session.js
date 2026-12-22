@@ -5,6 +5,7 @@ const cacheClock = require('./cache-clock');
 const cliversion = require('./cliversion');
 const { MODES } = require('./composer-protocol');
 const model = require('./model');
+const models = require('./models');
 const { figure } = require('./panel-format');
 const { copy } = require('./panel-copy');
 const logic = require('./composer-logic');
@@ -75,9 +76,9 @@ function contextWords(tokens) {
 
 /**
  * `composer.session` payload. `row` is the session's `claude agents --json` row or undefined (not live); `records` the transcript tail;
- * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count.
+ * `nowMs` the time; `holder` who has the session open outside Familiar (`session-state.holderOf`), `takeover` that the user chose to continue anyway (FC-SES-06); `cli` the version probe's result (`{ ok, version }`); `extensionVersion` Familiar's; `agents` the running count; `modelInfo` (`{ key, efforts }`) is what the capability snapshot says of the current model, else the seed catalogue answers.
  */
-function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, tasks = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false }) {
+function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agents = 0, tasks = 0, modePressAt, ringAt = RING_AT_DEFAULT, holder = null, takeover = false, modelInfo = {} }) {
   const live = Boolean(row && row.id);
   const state = row ? model.stateOf({ ...row, inPanel: false, inOtherWindow: false }) : 'saved';
   const info = probes.sessionInfo(records);
@@ -98,7 +99,11 @@ function sessionPayload({ row, records = [], nowMs, cli, extensionVersion, agent
     waiting: live && Boolean(row.waitingFor || row.status === 'waiting'),
     modePending: pending,
     ...modeOffer(modesOf(mode || info.mode), mode),
-    model: modelLabel(info.model),
+    model: models.chipName(info.model),
+    modelKey: modelInfo.key !== undefined ? modelInfo.key : (models.resolve(info.model) || {}).id || null,
+    modelRaw: typeof info.model === 'string' ? info.model.slice(0, MAX_CHARS) : null,
+    ultracode: typeof info.ultracode === 'boolean' ? info.ultracode : null,
+    efforts: modelInfo.efforts ? [...modelInfo.efforts] : [...models.effortsOf(info.model)],
     effort: info.effort ? info.effort.slice(0, 20) : null,
     tokens: usage,
     ringAt: ringThreshold(ringAt),

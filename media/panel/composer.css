@@ -672,6 +672,11 @@
 }
 
 .cmp-row[aria-selected="true"] {
+  background: var(--familiar-cmp-row-hover);
+}
+
+/* The focus ring shows only after a key was used in the popover (LC-350: no outline for the mouse). */
+.cmp-pop[data-keys="true"] .cmp-row[aria-selected="true"] {
   outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
   outline-offset: calc(var(--familiar-focus-width) * -1);
 }
@@ -761,31 +766,64 @@
 
 .cmp-slider {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
+  display: inline-block;
+  flex: none;
   box-sizing: border-box;
   width: var(--familiar-cmp-slider-width);
   height: var(--familiar-cmp-slider-height);
-  padding: 0 calc((var(--familiar-cmp-slider-thumb) - var(--familiar-cmp-slider-dot)) / 2);
+  cursor: pointer;
+}
+
+/* The track: filled up to the thumb, the rest dim (LC-358). The thumb and the dots sit on the five steps, 9 from the left end, 14 apart. */
+.cmp-slider::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
+  height: var(--familiar-cmp-slider-track);
+  border-radius: var(--familiar-cmp-slider-track);
+  background: var(--familiar-cmp-slider-rest);
+}
+
+.cmp-slider-fill {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
+  width: calc(var(--familiar-cmp-slider-first) + var(--cmp-level) * var(--familiar-cmp-slider-pitch));
+  height: var(--familiar-cmp-slider-track);
+  border-radius: var(--familiar-cmp-slider-track);
+  background: var(--familiar-cmp-slider-fill);
 }
 
 .cmp-slider-dot {
+  position: absolute;
+  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-dot)) / 2);
   width: var(--familiar-cmp-slider-dot);
   height: var(--familiar-cmp-slider-dot);
+  inset-inline-start: calc(var(--familiar-cmp-slider-first) + var(--cmp-dot) * var(--familiar-cmp-slider-pitch) - var(--familiar-cmp-slider-dot) / 2);
   border-radius: 50%;
-  background: var(--familiar-divider);
+  background: var(--familiar-cmp-dot-rest);
 }
+
+.cmp-slider-dot[data-filled="true"] {
+  background: var(--familiar-cmp-dot-fill);
+}
+
 
 .cmp-slider-thumb {
   position: absolute;
   top: 50%;
-  left: calc(var(--cmp-level) * (var(--familiar-cmp-slider-width) - var(--familiar-cmp-slider-thumb)) / 4);
+  inset-inline-start: calc(var(--familiar-cmp-slider-first) + var(--cmp-level) * var(--familiar-cmp-slider-pitch) - var(--familiar-cmp-slider-thumb) / 2);
   width: var(--familiar-cmp-slider-thumb);
   height: var(--familiar-cmp-slider-thumb);
   border-radius: 50%;
-  background: var(--familiar-cmp-button-bg);
+  background: var(--familiar-cmp-button-fg);
   transform: translateY(-50%);
+}
+
+.cmp-slider[data-unknown="true"] .cmp-slider-thumb,
+.cmp-slider[data-unknown="true"] .cmp-slider-fill {
+  display: none;
 }
 
 .cmp-switch {
@@ -797,20 +835,28 @@
   padding: var(--familiar-cmp-switch-pad);
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-switch-height);
+  background: var(--familiar-cmp-switch-off);
 }
 
 .cmp-switch::before {
   content: "";
-  width: var(--familiar-cmp-switch-thumb);
-  height: var(--familiar-cmp-switch-thumb);
+  width: var(--familiar-cmp-switch-thumb-off);
+  height: var(--familiar-cmp-switch-thumb-off);
   border-radius: 50%;
-  background: var(--familiar-muted);
+  background: var(--familiar-cmp-switch-knob-off);
 }
 
+/* On: the blue track and a white knob at the right (LC-357). */
 .cmp-switch[data-on="true"] {
   justify-content: flex-end;
-  border-color: var(--familiar-cmp-button-bg);
-  background: var(--familiar-cmp-button-bg);
+  border-color: var(--familiar-cmp-switch-on);
+  background: var(--familiar-cmp-switch-on);
+}
+
+.cmp-switch[data-on="true"]::before {
+  width: var(--familiar-cmp-switch-thumb);
+  height: var(--familiar-cmp-switch-thumb);
+  background: var(--familiar-cmp-button-fg);
 }
 
 .cmp-switch[data-on="unknown"] {
@@ -829,10 +875,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.cmp-switch[data-on="true"]::before {
-  background: var(--familiar-cmp-button-fg);
 }
 
 .cmp-note-row {
@@ -1027,4 +1069,154 @@
     color: var(--familiar-dgs-chip-fg);
     text-align: center;
   }
+}
+
+/* ----- the model picker, two steps (LC-360 to LC-363, ours: families, then versions) ----- */
+
+.cmp-model-list {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--familiar-cmp-row-inset);
+}
+
+.cmp-model-list > * {
+  flex: none;
+}
+
+.cmp-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--familiar-cmp-pop-gap);
+  height: auto;
+  min-height: var(--familiar-cmp-row-height-model);
+  padding: 4px 9px 6px var(--familiar-cmp-pop-gap);
+}
+
+.cmp-model-row::before,
+.cmp-model-row::after {
+  content: none;
+}
+
+.cmp-model-title {
+  grid-column: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--familiar-cmp-pop-gap);
+  min-width: 0;
+  line-height: 20px;
+}
+
+.cmp-model-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cmp-model-row[data-current="true"] .cmp-model-name {
+  color: var(--familiar-cmp-title-checked);
+}
+
+.cmp-model-tag {
+  flex: none;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-model-hint {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.cmp-model-now {
+  grid-column: 1;
+  grid-row: 3;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+  line-height: 1.3;
+}
+
+.cmp-model-row > .icon,
+.cmp-model-row > span:last-child {
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--familiar-cmp-title-checked);
+}
+
+.cmp-model-head {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  min-height: var(--familiar-cmp-section-height);
+  padding: 0 var(--familiar-cmp-pop-gap);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--familiar-target-min);
+  height: var(--familiar-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-cmp-btn-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cmp-back:hover {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-back .icon {
+  transform: scaleX(-1);
+}
+
+.cmp-control-row::before,
+.cmp-control-row::after {
+  content: none;
+}
+
+/* The list takes the focus so the keys reach it; the highlighted row, not a frame round the whole list, shows where it is. */
+.cmp-pop .cmp-list:focus {
+  outline: 0;
+}
+
+.cmp-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: var(--familiar-cmp-row-height);
+  padding: 0 var(--familiar-cmp-pad-x) 0 var(--familiar-cmp-pop-gap);
+}
+
+/* Focus view (FC-TRN-10): the tool-call groups fold away; the to-do list and the plan stay. */
+body[data-focus="true"] .tx-item.group {
+  display: none;
+}
+
+/* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
+.cmp-pop[data-kind="wide"] .cmp-list {
+  column-gap: 0;
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+}
+
+.cmp-pop[data-kind="wide"] .cmp-row > svg {
+  width: 0;
+  visibility: hidden;
+}
+
+.cmp-pop[data-kind="wide"] .cmp-row-value {
+  margin-inline-end: 0;
 }

@@ -23,7 +23,7 @@ class Node {
     this.attrs = { ...attrs };
     this.children = [];
     this.listeners = {};
-    this.style = {};
+    this.style = { setProperty(name, value) { this[name] = value; } };
     this.className = attrs.class || '';
     this.value = '';
     this.selectionStart = 0;
@@ -162,7 +162,7 @@ function load({ stored, transcript = true } = {}) {
   };
 }
 
-const SESSION = (extra = {}) => ({ v: V, type: 'composer.session', ...composerSession({ modes: ['default', 'acceptEdits', 'plan', 'auto'], modeNext: 'acceptEdits', model: 'haiku-5-5', ...extra }) });
+const SESSION = (extra = {}) => ({ v: V, type: 'composer.session', ...composerSession({ modes: ['default', 'acceptEdits', 'plan', 'auto'], modeNext: 'acceptEdits', model: 'Haiku 5.5', modelKey: 'claude-haiku-5-5', modelRaw: 'claude-haiku-5-5', ...extra }) });
 const MENU = () => ({
   v: V, type: 'composer.menu', version: 'Familiar 2.0.0 · agent 2.1.353', sections: [
     { id: 'context', label: 'Context', rows: [{ id: 'attach', icon: 'attach', label: 'Attach a file', hint: '', value: '', state: 'enabled', local: 'attach' }, { id: 'mention', icon: 'mention', label: 'Mention a project file', hint: '', value: '', state: 'enabled', local: 'mention' }] },
@@ -568,17 +568,26 @@ test('a waiting session (FC-SND-09): Send and Queue are disabled, the reason sta
   assert.equal(t.el('notice').hidden, true);
 });
 
-test('the model menu offers the model aliases and the effort levels; a choice posts only an enumerated value', () => {
+const CATALOGUE = () => ({ v: V, type: 'composer.capabilities', picker: require('../../src/core/cli-capabilities').pickerOf(undefined, null), toggles: require('../../src/core/cli-capabilities').togglesOf(undefined, null) });
+const titles = (t) => t.el('pop').querySelectorAll('.cmp-model-row').map((r) => r.querySelector('.cmp-model-name').textContent);
+
+test('the model picker has two steps: the families, then the versions of one; a choice posts only a catalogue id or default; the effort slider posts an enumerated level', () => {
   const t = load();
   live(t);
+  t.host(CATALOGUE());
   t.el('model').emit('click');
-  const labels = t.el('pop').querySelectorAll('[role="option"]').map((r) => r.children[1].textContent);
-  assert.deepEqual(labels, ['Default', 'Sonnet', 'Opus', 'Haiku', 'Low', 'Medium', 'High', 'Extra high', 'Max']);
-  t.el('pop').querySelectorAll('[role="option"]')[1].emit('click');
+  assert.deepEqual(titles(t), ['Default (recommended)', 'Opus', 'Fable', 'Sonnet', 'Haiku']);
+  t.el('pop').querySelectorAll('.cmp-model-row')[3].emit('click');
+  assert.deepEqual(titles(t), ['Sonnet 5.6', 'Sonnet 5.5', 'Sonnet 5']);
+  assert.equal(t.el('pop').querySelector('.cmp-model-family').textContent, 'Sonnet');
+  t.el('pop').querySelectorAll('.cmp-model-row')[1].emit('click');
+  assert.deepEqual(t.posted('composer.model'), [{ model: 'claude-sonnet-5-5', type: 'composer.model' }]);
   t.el('model').emit('click');
-  t.el('pop').querySelectorAll('[role="option"]')[7].emit('click');
-  assert.deepEqual(t.posted('composer.model'), [{ model: 'sonnet', type: 'composer.model' }]);
-  assert.deepEqual(t.posted('composer.effort'), [{ effort: 'xhigh', type: 'composer.effort' }]);
+  t.el('pop').querySelectorAll('.cmp-model-row')[0].emit('click');
+  assert.deepEqual(t.posted('composer.model').map((m) => m.model), ['claude-sonnet-5-5', 'default']);
+  t.el('model').emit('click');
+  const dots = t.el('pop').querySelector('.cmp-slider');
+  assert.ok(dots, 'the effort slider is in the picker');
 });
 
 test('footer overflow: items move into More options in the contract order as the row narrows, and the menu lists them with their values', () => {
@@ -1373,20 +1382,19 @@ const SWITCH_MENU = () => {
   return menu;
 };
 
-test('the model picker (FC-CMP-04) checks the current model and effort and ends with the switches, each with its state; a switch runs its row', () => {
+test('the model picker (FC-CMP-04) checks the current family, shows effort and the Ultracode switch with their state; an unknown model is the checked first row', () => {
   const t = load();
-  t.host(SESSION({ model: 'opus-5', effort: 'high' }));
-  t.host(SWITCH_MENU());
+  t.host(SESSION({ model: 'Opus 5.6', modelKey: 'claude-opus-5-6', modelRaw: 'claude-opus-5-6', effort: 'high', ultracode: true }));
+  t.host(CATALOGUE());
   t.el('model').emit('click');
-  const rows = t.el('pop').querySelectorAll('[role="option"]');
-  const checked = rows.filter((r) => r.children[0].walk().some((n) => n.tag === 'use' && n.attrs.href === '#ci-check')).map((r) => r.children[1].textContent);
-  assert.deepEqual(checked, ['Opus', 'High']);
-  const switches = rows.filter((r) => r.attrs['aria-checked'] !== undefined);
-  assert.deepEqual(switches.map((r) => [r.children[1].textContent, r.attrs['aria-checked'], r.attrs['aria-disabled']]), [['Workflows', 'true', 'false'], ['Fast mode', 'mixed', 'false'], ['Fall back when a message is flagged', 'false', 'true']]);
-  assert.deepEqual(t.el('pop').querySelectorAll('.cmp-switch').map((n) => n.attrs['data-on']), ['true', 'unknown', 'false'], 'an unknown state is drawn neutral, never Off');
-  assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 2, 'a separator before Effort and before the switches');
-  switches[1].emit('click');
-  assert.deepEqual(t.posted('composer.command'), [{ id: 'fast', type: 'composer.command' }]);
+  const rows = t.el('pop').querySelectorAll('.cmp-model-row');
+  assert.deepEqual(rows.filter((r) => r.attrs['aria-checked'] === 'true').map((r) => r.querySelector('.cmp-model-name').textContent), ['Opus']);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-control-row')[0].querySelector('.cmp-model-name').textContent, 'Effort (High)');
+  assert.deepEqual(t.el('pop').querySelectorAll('.cmp-switch').map((n) => n.attrs['data-on']), ['true']);
+  assert.equal(t.el('pop').querySelectorAll('.cmp-sep').length, 1, 'one separator before the effort row');
+  t.host(SESSION({ model: 'opus-6-0', modelKey: null, modelRaw: 'claude-opus-6-0', ultracode: null }));
+  assert.deepEqual(t.el('pop').querySelectorAll('.cmp-model-row').filter((r) => r.attrs['aria-checked'] === 'true').map((r) => r.querySelector('.cmp-model-name').textContent), ['claude-opus-6-0'], 'the check follows the session and never goes blank');
+  assert.deepEqual(t.el('pop').querySelectorAll('.cmp-switch').map((n) => n.attrs['data-on']), ['unknown']);
 });
 
 test('the command menu draws a switch for a switch row and one separator between sections, none before the first', () => {

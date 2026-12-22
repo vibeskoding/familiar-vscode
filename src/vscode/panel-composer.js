@@ -7,6 +7,12 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const attachments = require('../core/composer-attachments');
+const claudeSettings = require('../core/claude-settings');
+const host = require('../core/host');
+const capabilities = require('../core/cli-capabilities');
+const models = require('../core/models');
+const { locateTranscript } = require('../core/panel-follow');
+const sessionExport = require('../core/session-export');
 const editorContext = require('../core/composer-context');
 const logic = require('../core/composer-logic');
 const menu = require('../core/composer-menu');
@@ -48,6 +54,11 @@ const MIME_EXTENSION = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 
 /** The note for a mode step that was not taken, by the reason of `modeStep`. */
 const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far: 'cmp.note.mode.step', same: 'cmp.note.mode.same' });
 const PRESS_KEY = 'familiar.panel.modePress';
+/** How long a model request waits for the CLI's answer in the transcript, and how much earlier than the click a record may be stamped (clocks of two processes). */
+const MODEL_ASK_MS = 60000;
+const MODEL_ASK_SLACK_MS = 2000;
+/** The note for a settings write that was refused, by its reason. */
+const SETTINGS_NOTE = Object.freeze({ parse: 'cmp.note.settings.parse', link: 'cmp.note.settings.link', write: 'cmp.note.settings.write' });
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
@@ -87,7 +98,11 @@ class PanelComposer {
    * `send`, which leaves the composer showing no live session); `cli()` the version probe's result; `extensionVersion` Familiar's; `storageDir`
    * a folder for pasted images; `folders()` the open workspace folders.
    */
-  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life }) {
+  constructor({ panels, input, status, agentsCount = async () => 0, cli = () => undefined, extensionVersion = '', images, storageDir, folders = () => [], ringAt = () => undefined, clock = Date.now, memento, life, configDir = host.configDir(), caps }) {
+    /** The CLI capability snapshot service (src/core/cli-capabilities.js); without it the seed catalogue answers. */
+    this.caps = caps;
+    this.stopCaps = caps ? caps.onChange(() => this.pushCapabilities()) : () => undefined;
+    this.configDir = configDir;
     this.panels = panels;
     this.memento = memento;
     this.images = images;
@@ -124,8 +139,9 @@ class PanelComposer {
       .on('composer.sendNow', (e) => this.sendNow(e))
       .on('composer.takeBack', (e) => this.takeBack(e))
       .on('composer.mode', (e, m) => this.setMode(e, m))
-      .on('composer.model', (e, m) => this.runCommand(e, `model ${m.model}`, 'cmp.note.model'))
-      .on('composer.effort', (e, m) => this.runCommand(e, `effort ${m.effort}`, 'cmp.note.model'))
+      .on('composer.model', (e, m) => this.setModel(e, m.model))
+      .on('composer.ultracode', (e, m) => this.setUltracode(e, m.on))
+      .on('composer.effort', (e, m) => this.setEffort(e, m.effort))
       .on('composer.attach', (e) => this.attach(e))
       .on('composer.pasteImage', (e, m) => this.pasteImage(e, m))
       .on('composer.dropUris', (e, m) => this.dropUris(e, m.uris))
@@ -164,6 +180,8 @@ class PanelComposer {
     composer.lastMenu = '';
     composer.lastCommands = '';
     this.panels.post(entry, panelProtocol.message('composer.attachments', { items: composer.attachments.list() }));
+    this.postCapabilities(entry);
+    if (this.caps) this.caps.refresh().catch(NOOP);
     this.postContext(entry);
     if (this.status) this.status.onReady(entry).catch(NOOP);
     for (const [id, item] of composer.attachments.items) if (item.kind === 'image') this.sendThumb(entry, id, item.path).catch(NOOP);
@@ -276,7 +294,17 @@ class PanelComposer {
     if (this.disposed || entry.disposed || !entry.ready) return;
     // When the job's process started: the Agents popup tells a background call of this process from one of an earlier process.
     composer.startedAt = row && row.row && Number.isFinite(row.row.startedAt) ? row.row.startedAt : undefined;
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover });
+    // A session started or a poll came round: the snapshot asks again only when it is due (a new CLI version, or 30 minutes).
+    if (this.caps) this.caps.refresh().catch(NOOP);
+    this.reportModelAnswer(entry, records);
+    const snapshot = this.snapshot();
+    const rawModel = probes.sessionInfo(records).model;
+    const modelInfo = snapshot ? { key: capabilities.pickerOf(snapshot, rawModel).current.key, efforts: capabilities.effortsFor(snapshot, rawModel) } : {};
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents, tasks, modePressAt: pressAt, ringAt: this.ringAt(), holder, takeover: composer.takeover, modelInfo });
+    composer.flags = await claudeSettings.read({ configDir: this.configDir, cwd: entry.state.cwd });
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    // The transcript's confirmation of the last switch is newer than a settings file; the file answers when the session never confirmed one.
+    if (payload.ultracode === null && typeof composer.flags.ultracode === 'boolean') payload.ultracode = composer.flags.ultracode;
     if (!holder) composer.takeover = false;
     this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
@@ -337,15 +365,25 @@ class PanelComposer {
     return counts;
   }
 
+  /** The state of the menu's switches where it was read (transcript or the CLI's settings file); a missing key is unknown. */
+  switchFacts(composer) {
+    const out = {};
+    const ultracode = (composer.facts || {}).ultracode;
+    if (typeof ultracode === 'boolean') out.workflows = ultracode;
+    // A file without the key means on: the CLI's own /config says "Switch automatically" then (spike 2026-12-22).
+    out.fallback = (composer.flags || {}).switchModelsOnFlag !== false;
+    return out;
+  }
+
   /** The menu rows with the footer's facts; posted only when it changed. */
   postMenu(entry) {
     const composer = this.state(entry);
     const facts = composer.facts || {};
     const sections = menu.build({
       handled: this.handled,
-      facts: { switches: facts.switches, agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
+      facts: { caps: capabilities.togglesOf(this.snapshot(), facts.modelRaw), efforts: facts.efforts, switches: this.switchFacts(composer), agents: (facts.agents || 0) + (facts.tasks || 0), runs: 0, model: facts.model, effort: facts.effort, live: facts.live, working: facts.working, readOnly: facts.readOnly, drift: facts.drift },
     });
-    const version = copy('menu.version', { version: this.extensionVersion || '-', agentVersion: facts.agentVersion || '-' });
+    const version = facts.agentVersion ? copy('menu.version', { agentVersion: facts.agentVersion }) : '';
     const signature = JSON.stringify([sections, version]);
     if (signature === composer.lastMenu) return;
     composer.lastMenu = signature;
@@ -366,7 +404,7 @@ class PanelComposer {
       composer.registry = list.names;
       const names = [...list.names];
       composer.lastCommands = names.join(' ');
-      this.panels.post(entry, panelProtocol.message('composer.commands', { names }));
+      this.postCommands(entry);
     } finally {
       composer.loadingCommands = false;
     }
@@ -609,6 +647,135 @@ class PanelComposer {
     this.refresh(entry).catch(NOOP);
   }
 
+  /** The capability snapshot in use, or undefined (the seed catalogue then answers). */
+  snapshot() {
+    return this.caps ? this.caps.snapshot() : undefined;
+  }
+
+  /** What the page needs to draw the picker and the toggles: from the snapshot, else the seed. The current model is not in it (the session says it). */
+  capabilitiesMessage() {
+    const snapshot = this.snapshot();
+    const { current, ...picker } = capabilities.pickerOf(snapshot, null);
+    return panelProtocol.message('composer.capabilities', { picker, toggles: capabilities.togglesOf(snapshot, null) });
+  }
+
+  /** The capabilities to one page, and (for the commands) the list the page filters. */
+  postCapabilities(entry) {
+    this.panels.post(entry, this.capabilitiesMessage());
+    this.postCommands(entry);
+  }
+
+  /** The snapshot changed (a new model, a removed one, a new command): every open page learns it, and the menu is rebuilt. */
+  pushCapabilities() {
+    if (this.disposed) return;
+    for (const entry of this.panels.entries.values()) {
+      if (!entry.ready) continue;
+      const composer = this.state(entry);
+      composer.last = '';
+      composer.lastMenu = '';
+      this.postCapabilities(entry);
+      this.refresh(entry).catch(NOOP);
+    }
+  }
+
+  /** The names the `/` menu filters: the session's own list (read by the registry) and the CLI's, with the CLI's description and argument hint when it gave one. */
+  postCommands(entry) {
+    const composer = this.state(entry);
+    const snapshot = this.snapshot();
+    const names = new Set([...(composer.registry || []), ...(snapshot ? snapshot.commands.map((c) => c.name) : [])]);
+    if (!names.size) return;
+    const info = snapshot ? snapshot.commands.filter((c) => c.description || c.hint).map((c) => ({ name: c.name, description: c.description, hint: c.hint })) : [];
+    const signature = `${[...names].join(' ')}|${info.length}`;
+    if (signature === composer.lastCommands) return;
+    composer.lastCommands = signature;
+    this.panels.post(entry, panelProtocol.message('composer.commands', { names: [...names], info }));
+  }
+
+  /** The values the CLI accepts after `/model `, from the snapshot or the seed: the page can name nothing else. */
+  modelValues() {
+    return capabilities.acceptedModelValues(this.snapshot());
+  }
+
+  /**
+   * A click on a model of the picker: the page names a value of the current snapshot (or the seed catalogue without one); the host checks that it is one and types
+   * the visible `/model <value>`. What the CLI answers (a model that fails, with its own error text) is shown in a notice when the transcript has it, and the model stays.
+   */
+  async setModel(entry, key) {
+    if (typeof key !== 'string' || !this.modelValues().has(key)) return this.note(entry, 'cmp.note.model');
+    this.state(entry).modelAsk = { at: this.clock(), value: key };
+    return this.runCommand(entry, `model ${key}`, 'cmp.note.model');
+  }
+
+  /**
+   * After a model was asked for: the CLI's answer is in the transcript (`Set model to ...`, or its own error such as "API error: 503 The model x is not available on any
+   * account"). A refusal is shown in a notice with the CLI's own words and the model stays as it was; an answer that is a success, or none within a minute, ends the wait.
+   */
+  reportModelAnswer(entry, records) {
+    const composer = this.state(entry);
+    const ask = composer.modelAsk;
+    if (!ask) return;
+    if (this.clock() - ask.at > MODEL_ASK_MS) {
+      composer.modelAsk = undefined;
+      return;
+    }
+    const answer = records.map((r) => ({ r, text: probes.commandOutput(r) })).filter((x) => x.text !== undefined && Date.parse(x.r.timestamp) >= ask.at - MODEL_ASK_SLACK_MS).pop();
+    if (!answer) return;
+    composer.modelAsk = undefined;
+    if (/^Set model to /.test(answer.text)) return;
+    this.panels.post(entry, panelProtocol.message('composer.notice', { text: answer.text.replace(/\s+/g, ' ').trim().slice(0, protocol.MAX_NOTICE_CHARS), tone: 'error' }));
+  }
+
+  /** The effort slider: a level the CLI reports for the current model, typed as `/effort <level>`. */
+  async setEffort(entry, level) {
+    const facts = this.state(entry).facts || {};
+    const allowed = facts.efforts || capabilities.effortsFor(this.snapshot(), facts.modelRaw);
+    if (!allowed.includes(level)) return this.note(entry, 'cmp.note.model');
+    return this.runCommand(entry, `effort ${level}`, 'cmp.note.model');
+  }
+
+  /** The Ultracode toggle: the CLI's own `/effort ultracode on|off`, typed visibly, only where the CLI lists it. */
+  async setUltracode(entry, on) {
+    if (!capabilities.togglesOf(this.snapshot(), (this.state(entry).facts || {}).modelRaw).ultracode) return this.note(entry, 'cmp.note.model');
+    return this.runCommand(entry, `effort ultracode ${on ? 'on' : 'off'}`, 'cmp.note.model');
+  }
+
+  /** The flagged-message switch: the CLI's `switchModelsOnFlag` setting, flipped in the user's settings file; the CLI reloads the file while it runs. */
+  async toggleFallback(entry) {
+    const flags = this.state(entry).flags || {};
+    // Unset means on: the CLI's /config shows "Switch automatically" for a file without the key (spike 2026-12-22, logs-config.txt).
+    const on = flags.switchModelsOnFlag !== false;
+    const result = await claudeSettings.write({ configDir: this.configDir, key: 'switchModelsOnFlag', value: !on });
+    if (!result.ok) this.note(entry, SETTINGS_NOTE[result.reason] || 'cmp.note.settings.write');
+    this.refresh(entry).catch(NOOP);
+  }
+
+  /** Clear: a new session, so the user is asked first, in a notification (only a mode step is a modal dialog, decision #25); the tab follows the new transcript. */
+  async clearSession(entry) {
+    if (!(await notify.confirm(copy('menu.clear.ask'), copy('menu.clear.detail'), copy('menu.clear.button'), { life: this.life }))) return;
+    await this.runCommand(entry, 'clear');
+  }
+
+  /** Export: the whole session as text or as a Markdown file, by the user's choice. */
+  async exportSession(entry) {
+    const copyText = copy('menu.export.copy');
+    const saveFile = copy('menu.export.save');
+    const choice = await vscode.window.showQuickPick([copyText, saveFile], { placeHolder: copy('menu.export') });
+    if (!choice || entry.disposed) return;
+    const file = await locateTranscript(entry.state.sessionId, { configDir: this.configDir }).catch(() => undefined);
+    const exported = file ? await sessionExport.renderFile(file, { title: entry.state.title || '' }).catch(() => undefined) : undefined;
+    if (!exported) return this.note(entry, 'cmp.note.export');
+    if (choice === copyText) {
+      await vscode.env.clipboard.writeText(exported.text);
+      return this.note(entry, 'menu.export.copied', 'info');
+    }
+    const cwd = entry.state.cwd || (this.folders()[0] && this.folders()[0].uri && this.folders()[0].uri.fsPath);
+    const name = `${(entry.state.title || 'session').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80)}.md`;
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(cwd ? path.join(cwd, name) : name), filters: { Markdown: ['md'] } });
+    if (!target || entry.disposed) return undefined;
+    await fs.promises.writeFile(target.fsPath, exported.markdown);
+    return this.note(entry, 'menu.export.saved', 'info', { file: path.basename(target.fsPath) });
+  }
+
   /** Compact: the CLI's command, only when the footer's own rule allows it (not while working, not for an ended session). */
   async compact(entry) {
     const facts = this.state(entry).facts;
@@ -676,6 +843,10 @@ class PanelComposer {
   async hostAction(entry, name) {
     if (name === 'terminal') await this.terminal(entry);
     else if (name === 'settings') await vscode.commands.executeCommand('workbench.action.openSettings', 'familiar');
+    else if (name === 'ultracode') await this.setUltracode(entry, (this.state(entry).facts || {}).ultracode !== true);
+    else if (name === 'fallback') await this.toggleFallback(entry);
+    else if (name === 'export') await this.exportSession(entry);
+    else if (name === 'clear') await this.clearSession(entry);
     else if (name === 'help') await vscode.env.openExternal(vscode.Uri.parse(HELP_URL));
     else if (name === 'report') await vscode.env.openExternal(vscode.Uri.parse(REPORT_URL));
   }
@@ -870,6 +1041,7 @@ class PanelComposer {
 
   dispose() {
     this.disposed = true;
+    this.stopCaps();
     this.editor.dispose();
     this.stopTracking();
     for (const entry of this.panels.entries.values()) this.stopTimer(entry);

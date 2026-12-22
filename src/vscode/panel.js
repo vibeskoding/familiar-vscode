@@ -11,6 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
+const { CapabilityService } = require('../core/cli-capabilities');
 const panelCopy = require('../core/panel-copy');
 const panelFollow = require('../core/panel-follow');
 const panelHistory = require('../core/panel-history');
@@ -92,7 +93,7 @@ class ChatPanels {
    * `context` (extension context), `life` (Lifecycle), `data` (the views' data: sessions, projects, visible()), `folders()` (the open
    * workspace folders). Test seams: `readEdits(entry)` (the figures of the session's edits, default `PanelDiffs.summaryOf`), `input`, `starter`, `onChange()` (called when a tab opens or closes: the views mark the rows that have one), `configDir` (the folder of the session files), `diffOptions` (see PanelDiffs), `gitOptions` (see GitInfo: a `lookup` for the pull request, `debounceMs`); `cli()` is the CLI version probe result.
    */
-  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {} }) {
+  constructor({ context, life, data, folders, cli, onChange, readEdits, input = unavailableInput, starter = unavailableStarter, allSessions, index, configDir = host.configDir(), diffOptions = {}, gitOptions = {}, capabilities }) {
     this.context = context;
     this.life = life;
     this.data = data;
@@ -173,7 +174,19 @@ class ChatPanels {
         return { live: Boolean(facts.live), working: Boolean(facts.working), since: entry.composer ? entry.composer.startedAt : undefined, model: facts.model || undefined, ctx: facts.tokens ? facts.tokens.used : undefined };
       },
     }).attach(this.router);
+    // What the CLI says it supports (models, effort levels, switches, commands): asked in the background, in the extension's own private storage folder (never a shared one:
+    // the CLI reads project settings from its working folder), kept per CLI version; without a CLI to ask, the seed catalogue answers.
+    this.caps = capabilities || (context.globalStorageUri && typeof input.claudePath === 'function' ? new CapabilityService({
+      claudePath: () => input.claudePath(),
+      discoveryDir: () => path.join(context.globalStorageUri.fsPath, 'cli-discovery'),
+      memento: context.globalState,
+      cliVersion: () => { const probe = typeof cli === 'function' ? cli() : undefined; return probe && probe.ok ? probe.version : undefined; },
+    }) : undefined);
+    // Off the activation path: one background ask per CLI version and at most one per 30 minutes after (the service decides when it is due).
+    if (this.caps) setImmediate(() => this.caps.refresh().catch(NOOP));
     this.composer = new PanelComposer({
+      caps: this.caps,
+      configDir,
       images: this.images,
       status: new PanelStatus({
         panels: { post: (entry, message) => this.post(entry, message) },
@@ -679,6 +692,7 @@ class ChatPanels {
     this.digest.dispose();
     this.images.dispose();
     this.composer.dispose();
+    if (this.caps) this.caps.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);
     this.entries.clear();

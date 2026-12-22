@@ -22,6 +22,9 @@
     api.setState(state);
   }
 
+  // The page may call acquireVsCodeApi once: the scripts that follow (the transcript, the composer) share it through this object.
+  window.familiarPanel = Object.freeze({ api, protocol: PROTOCOL, post, remember });
+
   function setLabel(button, text) {
     button.setAttribute('aria-label', text);
     button.title = text;

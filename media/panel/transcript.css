@@ -102,7 +102,12 @@
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
 .tx-item.user {
+  position: relative;
   padding-top: var(--familiar-tx-turn-gap);
+}
+
+.tx-item.reply {
+  position: relative;
 }
 
 .bubble {
@@ -157,6 +162,14 @@
   font-size: var(--familiar-tx-tiny-size);
   text-align: end;
   opacity: 0;
+}
+
+/* The time under a user bubble is an overlay: it takes no height at rest, so the gap to the next block stays 5 to 10 (LC-038). */
+.tx-item.user > .msg-time {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 100%;
+  pointer-events: none;
 }
 
 .tx-item:hover > .msg-time,
@@ -460,6 +473,13 @@ figure.diagram {
   margin-inline-start: auto;
   font-size: var(--familiar-tx-small-size);
   opacity: 1;
+}
+
+/* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
+.actions-row:not(.always) {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

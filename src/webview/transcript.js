@@ -9,6 +9,7 @@ const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
+const { createFileLinks } = require('./file-links');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { createDigestCards } = require('./digest-card');
@@ -53,9 +54,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
   };
 
+  // Paths in the text: a link that shows its short form and opens the path as written (file-links.js).
+  const files = createFileLinks({ post, t, root });
+  const filesAbort = new AbortController();
+  files.listen(filesAbort.signal);
+
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, live: false, lastIndex: -1, delivery: new Map(), pics: new Map(),
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -103,7 +109,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
   root.append(live);
 
-  const markdown = createMarkdown(t);
+  const markdown = createMarkdown(t, { files });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
@@ -390,6 +396,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    'file.paths': (msg) => files.setPaths(msg),
+    'file.stat': (msg) => files.onStat(msg),
+    'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
@@ -670,6 +679,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   };
 
   el.scroller.addEventListener('click', (event) => {
+    // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
+    if (event.target.closest('.fpath')) return;
     const link = event.target.closest('a[data-url]');
     if (link) {
       event.preventDefault();
@@ -708,7 +719,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let sideQuestion;
   const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
   const selectionBar = mountSelectionBar({
-    root, rows: el.rows, scroller: el.scroller, t, post,
+    root, rows: el.rows, scroller: el.scroller, t, post, textOf: (selection) => files.selectionText(selection),
     composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
     side: () => sideQuestion,
     ensureIcon: panel.ensureIcon,
@@ -723,6 +734,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
     selectionBar.dispose();
+    filesAbort.abort();
     themeWatcher.disconnect();
     list.dispose();
     agentSub.dispose();

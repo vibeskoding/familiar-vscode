@@ -21,7 +21,7 @@ const LABEL_KEY = Object.freeze({ copy: 'trn.copy', quote: 'trn.quote', side: 't
  * `composer()` and `side()` give the page's composer and side question handle when they exist; `ensureIcon(name)` adds a sprite symbol; `gap` and `margin` are the placement numbers
  * in pixels. Returns `{ dispose, hide, bar }`.
  */
-function mountSelectionBar({ root, rows, scroller, t, post, composer, side, ensureIcon = () => undefined, gap, margin }) {
+function mountSelectionBar({ root, rows, scroller, t, post, textOf = (selection) => selection.toString(), composer, side, ensureIcon = () => undefined, gap, margin }) {
   const abort = new AbortController();
   const { signal } = abort;
   let bar;
@@ -87,7 +87,7 @@ function mountSelectionBar({ root, rows, scroller, t, post, composer, side, ensu
     const selection = window.getSelection();
     if (!selection || !selection.rangeCount || selection.isCollapsed) return '';
     if (!rows.contains(selection.anchorNode) || !rows.contains(selection.focusNode)) return '';
-    const text = selection.toString();
+    const text = textOf(selection);
     return text.trim() ? text : '';
   }
 

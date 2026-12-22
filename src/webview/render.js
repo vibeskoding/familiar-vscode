@@ -111,17 +111,20 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return messageImages.segments(viewText(String(text)), count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, pics[part.image], undefined)]));
   }
 
+  /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
+  const pathNodes = (text) => (ui.files ? ui.files.nodes(text) : [text]);
+
   /** `text` as strings and `mention` spans: each file mention is its own chip, the rest stays text. O(length). */
   function mentions(text) {
     const out = [];
     let at = 0;
     for (const match of text.matchAll(MENTION)) {
       const start = match.index + match[1].length;
-      if (start > at) out.push(text.slice(at, start));
+      if (start > at) out.push(...pathNodes(text.slice(at, start)));
       out.push(h('span', { class: 'mention', text: match[2] }));
       at = start + match[2].length;
     }
-    if (at < text.length) out.push(text.slice(at));
+    if (at < text.length) out.push(...pathNodes(text.slice(at)));
     return out;
   }
 
@@ -309,7 +312,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const expandable = Boolean(r.body) || Boolean(r.hook) || r.big || (r.kind === 'agent' && Boolean(agentBody));
     const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
-    const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
+    const descText = descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc;
+    const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc }, ...pathNodes(descText));
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
     const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
       h('span', { class: 'dot', 'data-state': state }),

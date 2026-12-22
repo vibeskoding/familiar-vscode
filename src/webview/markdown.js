@@ -9,6 +9,7 @@ const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
+const { scanPaths, pathOf } = require('../core/path-scan');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -51,8 +52,24 @@ function fenceClosed(raw) {
   return Boolean(open && close && close[1][0] === open[1][0] && close[1].length >= open[1].length);
 }
 
-/** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam). */
-function createRenderer(t, { parse } = {}) {
+/**
+ * Escaped text with each path in it as a file link (`files.html`, file-links.js) and the rest as `protectShortWords` makes it. Without `files` (a page part
+ * that does not open paths) it is `protectShortWords` alone. O(length): one linear scan (path-scan.js).
+ */
+function withPaths(text, files) {
+  if (!files) return protectShortWords(text);
+  let out = '';
+  let at = 0;
+  for (const hit of scanPaths(text)) {
+    out += protectShortWords(text.slice(at, hit.start)) + files.html(hit, text.slice(hit.start, hit.end), false);
+    at = hit.end;
+  }
+  return at ? out + protectShortWords(text.slice(at)) : protectShortWords(text);
+}
+
+/** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in the text links. */
+function createRenderer(t, { parse, files } = {}) {
+  let inLink = false;
   const copyIcon = svg('copy');
   const codeBlock = ({ text, lang, raw }) => {
     const language = langOf(lang);
@@ -89,12 +106,22 @@ function createRenderer(t, { parse } = {}) {
       },
       text(token) {
         if (token.tokens) return this.parser.parseInline(token.tokens);
-        return token.escaped ? token.text : protectShortWords(token.text);
+        return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files);
       },
-      codespan: ({ text }) => `<code class="inline">${escapeHtml(text)}</code>`,
+      codespan: ({ text }) => {
+        const hit = files && !inLink ? pathOf(text) : undefined;
+        return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
+      },
       code: codeBlock,
       link(token) {
-        const inner = this.parser.parseInline(token.tokens);
+        // A path inside a link stays plain text: a link never holds another link.
+        inLink = true;
+        let inner;
+        try {
+          inner = this.parser.parseInline(token.tokens);
+        } finally {
+          inLink = false;
+        }
         const url = safeUrl(token.href);
         // The title shows where the link really goes (the normalised address; an internationalised host in its `xn--` form).
         return url ? `<a class="link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${inner}</a>` : inner;

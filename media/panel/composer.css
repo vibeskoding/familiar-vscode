@@ -323,6 +323,16 @@
   margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
 }
 
+/* Dots to label: tighter than the chips' own gap, so the model text keeps its place (LC-078). */
+.cmp-agents {
+  gap: var(--familiar-cmp-agent-label-gap);
+}
+
+/* The three dots are wider than the old pair: the chip pulls back by the extra, so the mark centre stays 75 from the box left (LC-078). */
+.cmp-agents {
+  margin-left: calc(-1 * var(--familiar-cmp-chip-pad) - var(--familiar-cmp-agents-pull));
+}
+
 .cmp-ring {
   width: calc(var(--familiar-cmp-icon) + 2 * var(--familiar-cmp-chip-pad));
   padding: 0;

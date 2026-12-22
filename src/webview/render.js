@@ -3,6 +3,7 @@
 // and the small rows. `render(item)` builds the element from the plain object the host sent; every string reaches the page as text,
 // except the Markdown of a reply, which `renderMarkdown` made from a closed list of tags (see markdown.js). Clicks are not bound
 // here: the list delegates them by `data-act` (a virtualised list re-creates rows all the time).
+const { COPY: REPORT } = require('../core/report-copy');
 const { h, markup } = require('./dom');
 const { quoteNodes } = require('./quote');
 const { svg } = require('../core/panel-icons');
@@ -118,7 +119,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = viewText(String(text));
     // A picture whose thumbnail is gone (the page was rebuilt) still draws as a chip, without its picture, never as the raw token.
     const count = Math.max(0, ...Object.keys(known).map(Number), ...[...shown.matchAll(/\[Image #(\d+)\]/g)].map((m) => Number(m[1])));
-    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])));
+    return quoteNodes(shown, (piece) => messageImages.segments(piece, count).flatMap((part) => (part.image === undefined ? mentions(part.text) : [chipNode(part.image, true, known[part.image], undefined)])), t('trn.quote.more'));
   }
 
   /** `text` as strings and file-link spans (file-links.js); plain strings when the page has no file links. */
@@ -144,7 +145,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       if (part.image === undefined) return mentions(part.text);
       used.add(part.image);
       return [attachChip(item, part.image, true)];
-    }));
+    }), t('trn.quote.more'));
   }
 
   function user(item) {
@@ -544,7 +545,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     else if (item.k === 'shell') el = shell(item);
     else if (item.k === 'notice') el = notice(item);
     // Too long: the row offers the compaction itself, for when nothing was sent by itself (an old error, the setting off, another window).
-    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined);
+    else if (item.k === 'error') el = note('error', 'error', item.text, TOO_LONG.test(item.text || '') ? h('button', { type: 'button', class: 'link-button', 'data-act': 'compact-now', text: t('trn.compactNow') }) : undefined,
+      h('button', { type: 'button', class: 'mini-button report-link', 'data-report': 'transcript', 'aria-label': REPORT.reportLabel }));
     else if (item.k === 'interrupted') el = note('interrupted', 'info', t('trn.interrupted'));
     else if (item.k === 'large') {
       el = note('large', 'info', t('trn.large', { size: format.size(item.size, t) }), h('button', { type: 'button', class: 'link-button', 'data-act': 'open', text: t('trn.large.open') }), ...largeBody(item, item.rec, item.size));

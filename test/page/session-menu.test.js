@@ -28,7 +28,7 @@ test.after(async () => {
   if (server) await server.close();
 });
 
-const LABELS = ['Open in Terminal', 'Rename Session', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Delete Session'];
+const LABELS = ['Open in Terminal', 'Rename Session', 'Dismiss Background', 'Change Directory', 'Add Directory', 'Manage Directory', '—', 'Compact Conversation', '—', 'Copy Title', 'Copy Session ID', 'Copy Directory', '—', 'Report Issue', 'Delete Session'];
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Home: 36, End: 35, ArrowUp: 38, ArrowDown: 40, ' ': 32 };
 const CONTROLS = { addDir: 'enabled', newChat: 'enabled', session: 'enabled', dismiss: 'enabled', terminal: 'enabled', move: 'enabled', compact: 'enabled' };
 

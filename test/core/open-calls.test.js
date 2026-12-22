@@ -10,6 +10,7 @@ const { CallTracker } = require('../../src/core/call-tracker');
 const card = require('../../src/core/card-model');
 const { pick } = require('../../src/core/waiting-request');
 const { AnswerGateway } = require('../../src/core/answer-gateway');
+const { shownDialog } = require('../support/dialog-screen');
 const { fingerprint } = require('../../src/core/pending-call');
 
 const SID = '00000000-0000-4000-8000-000000000001';
@@ -84,7 +85,7 @@ test('pick: keys only for the one open call that fits the row; the needs line ch
 test('gateway: a sub-agent call is confirmed only while it is the one open call of the whole session', async () => {
   const world = tree({ agents: { a1: { records: [use('t1', 'Bash', { command: CMD }, SIDE)] } } });
   const row = { jobId: 'aa000001', row: { status: 'waiting', waitingFor: 'permission prompt', pid: 3 } };
-  const gateway = new AnswerGateway({ channel: { row: async () => row, records: async () => [] }, needs: async () => `approve Bash: ${CMD}`, cliVersion: () => '2.1.348', open: world.open });
+  const gateway = new AnswerGateway({ channel: { row: async () => row, records: async () => [] }, signature: shownDialog, needs: async () => `approve Bash: ${CMD}`, cliVersion: () => '2.1.348', open: world.open });
   const card = { id: 'k1', kind: 'permission', callId: 't1', fingerprint: fingerprint('Bash', { command: CMD }) };
   assert.deepEqual(await gateway.check(SID, card), { ok: true, jobId: 'aa000001', identified: true });
   world.setMain([use('m9', 'Bash', { command: CMD })]);

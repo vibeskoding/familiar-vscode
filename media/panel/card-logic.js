@@ -66,30 +66,30 @@
   /** `value` as the `{ state, route, keys }` of a `card.approvals` message, or null when it has another shape. */
   function approvalsOf(value) {
     if (value === null || typeof value !== 'object' || !APPROVAL_STATES.includes(value.state) || !APPROVAL_ROUTES.includes(value.route) || typeof value.keys !== 'boolean') return null;
-    return { state: value.state, route: value.route, keys: value.keys };
+    return { state: value.state, route: value.route, keys: value.keys, attachable: value.attachable === true };
   }
 
   /**
-   * What the approvals button and its popover say for state `s` (from `approvalsOf`): `name` is the copy key of the button's name and tooltip, `watched` picks its glyph, `lines` the
-   * copy keys of the popover's paragraphs, `actions` the buttons it offers (at most two, each a message the page posts and the copy key of its label).
-   * Both settings are on unless the user turned one off, so a button exists only for a setting that is off: the first while the terminal setting is the reason
-   * the session is not watched, the second while that setting or the key route is off. A session that is not watched for any other reason (it started where
-   * Familiar cannot reach, or this computer or CLI version cannot be covered) has no button: no setting would change it. A session in a mode that asks for no
-   * approvals has no buttons and no reasons. O(1).
+   * What the approvals button and its popover say for state `s` (from `approvalsOf`): `name` is the copy key of the button's name and tooltip,
+   * `watched` picks its glyph, `lines` the copy keys of the popover's sentences (one, or two with the key route off), `actions` the one button for
+   * the next step, if there is one (the message the page posts and the copy key of its label): the terminal setting that is off, the key route
+   * that is off, or, for a session that is not watched and has a live background job Familiar can attach to, its terminal. A session in a mode
+   * that asks for no approvals has no button. O(1).
    */
   function approvalsView(s) {
-    const bypass = s.route === 'bypass';
     const watched = WATCHED_ROUTES.includes(s.route);
-    let first = watched ? 'card.appr.s.watching' : 'card.appr.s.off';
-    if (bypass) first = 'card.notice.bypass';
-    if (s.state === 'pending') first = 'card.appr.s.pending';
-    const lines = [first];
-    if (!bypass) lines.push(`card.appr.r.${s.route}`);
-    if (!bypass && !s.keys) lines.push('card.appr.keys');
-    const actions = [];
-    if (s.route === 'terminalsOff') actions.push({ type: 'approvals.turnOn', label: 'card.appr.turnOn' });
-    if (!bypass && (s.route === 'terminalsOff' || !s.keys)) actions.push({ type: 'approvals.settings', label: 'card.appr.settings' });
-    return { name: `card.appr.${s.state}`, watched, lines, actions };
+    const view = (lines, action) => ({ name: `card.appr.${s.state}`, watched, lines, actions: action ? [action] : [] });
+    if (s.route === 'bypass') return view(['card.notice.bypass']);
+    if (s.state === 'pending') return view(['card.appr.s.pending']);
+    if (watched) {
+      return s.keys ? view(['card.appr.s.watching']) : view(['card.appr.s.watching', 'card.appr.keys'], { type: 'approvals.settings', label: 'card.appr.settings' });
+    }
+    // With answering by keys on, a request of such a session may still show here as a card with few buttons.
+    const reason = s.route === 'elsewhere' && !s.keys ? 'elsewhereNoKeys' : s.route;
+    let action;
+    if (s.route === 'terminalsOff') action = { type: 'approvals.turnOn', label: 'card.appr.turnOn' };
+    else if (s.attachable) action = { type: 'approvals.openTerminal', label: 'act.openTerminal' };
+    return view([`card.appr.r.${reason}`], action);
   }
 
   return { segments, hex, optionForKey, needsBar, maskOf, approvalsOf, approvalsView };

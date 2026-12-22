@@ -377,7 +377,7 @@
     const at = press < 0 ? parts.length : press;
     node.append(header, h('div', { cls: 'crd-scroll' }, parts.slice(0, at)), ...parts.slice(at));
     if (card.state === 'notSent' || card.state === 'unconfirmed') {
-      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card))]));
+      node.append(h('p', { cls: 'crd-error', attrs: { role: 'alert' } }, [h('span', { text: t(card.state === 'notSent' ? 'card.state.failed' : 'card.state.unconfirmed') }), button(t('card.error.retry'), 'crd-btn', () => post1('card.retry', card)), h('button', { cls: 'mini-button report-link', attrs: { type: 'button', 'data-report': 'approvals', 'data-report-code': 'card.failed', 'aria-label': 'Report this problem' } })]));
     }
     return node;
   }

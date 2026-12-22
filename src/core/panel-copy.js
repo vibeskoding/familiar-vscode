@@ -17,6 +17,7 @@ const COPY = Object.freeze({
   'hdr.diff.m': '{n}M',
   'hdr.diff.tip': '{files} files changed in {folder}: {added} added, {removed} removed. Click to review',
   'hdr.diff.tip.one': '1 file changed in {folder}: {added} added, {removed} removed. Click to review',
+  'hdr.todo': 'Task list',
   'hdr.bookmark': 'Bookmarks',
   'hdr.bookmark.on': 'Hide bookmarks',
   'hdr.history': 'History',
@@ -236,8 +237,12 @@ const COPY = Object.freeze({
   'tool.kind.todo': 'Task list',
   'tool.todo': 'Task list',
   'todo.progress': '{done} of {total}',
-  'todo.expand': 'Show the task list',
-  'todo.collapse': 'Hide the task list',
+  'todo.tip.all': 'Task list: all {total} done',
+  'todo.tip': 'Task list: {done} of {total} done',
+  'todo.tip.now': 'Task list: {done} of {total} done. Now: {task}',
+  'todo.tip.next': 'Task list: {done} of {total} done. Next: {task}',
+  'todo.more': 'Show {n} more',
+  'todo.pop.aria': 'Task list',
   'todo.state.pending': 'Pending',
   'todo.state.active': 'In progress',
   'todo.state.done': 'Done',
@@ -288,7 +293,7 @@ const WORKING_VERBS = Object.freeze([
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
   ...Object.keys(composerCopy.COPY),
-  'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
+  'hdr.todo', 'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'hist.aria', 'hist.search', 'hist.empty', 'hist.noMatch', 'hist.loading', 'hist.error', 'hist.count', 'hist.count.one', 'hist.more', 'hist.showMore',
   'bm.title', 'bm.close', 'agt.title', 'agt.close',
   // ---- E3 ----

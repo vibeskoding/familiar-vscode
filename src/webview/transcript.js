@@ -15,7 +15,7 @@ const { createDigestCards } = require('./digest-card');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
-const { createTodoDock } = require('./todo');
+const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
@@ -43,8 +43,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const root = byId('transcript');
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
-  // The pinned task list is the top row of the dock that floats over the bottom of the list; the dock's measured height keeps the list and the jump button clear of it.
-  const todoDock = createTodoDock({ root: byId('tx-todo'), t: (key, vars) => t(key, vars) });
+  // The task list is a header button with a popover under it (owner order 2026-12-22); the rows it leaves in the transcript are drawn by render.js.
+  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let copy = FALLBACK_COPY;
@@ -409,10 +409,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       earlySession = undefined;
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
       renderWorking();
-      todoDock.set(msg.todos);
+      todoHeader.set(msg.todos);
     },
     'transcript.todos'(msg) {
-      todoDock.set(msg.todos);
+      todoHeader.set(msg.todos);
     },
     'transcript.items'(msg) {
       if (msg.epoch !== epoch) return;

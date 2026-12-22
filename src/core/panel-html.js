@@ -117,6 +117,10 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     id: 'add-dir', icon: 'new-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
   });
+  // The task list button: hidden until the session has a list (the page script shows it, names it with the summary and opens its popover).
+  const todo = iconButton({
+    id: 'todo', icon: 'checklist', label: t('hdr.todo'), extra: ' hidden aria-haspopup="dialog" aria-expanded="false" data-state="none"',
+  });
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
@@ -139,8 +143,10 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
 <!--sprite-->
 <div class="panel" id="panel" data-pane="closed">
   <header class="header" id="header">
+    <!-- Order: title, [context text], task list, add folder, pill, then the actions (bookmark, history, new chat). -->
     <div class="header-inner">
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
+      ${todo}
       ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
       <div class="actions">
@@ -165,7 +171,6 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
     </aside>
   </div>
   <div class="dock" id="dock">
-    <div class="tx-todo" id="tx-todo" hidden></div>
     ${cardHtml((key) => cardCopy.webviewCopy()[key])}
     ${composerHtml(t)}
   </div>

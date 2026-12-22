@@ -76,20 +76,17 @@
 
 /* Thin scrollbar, no arrow buttons (LC-006, LC-247). */
 .tx-scroller::-webkit-scrollbar,
-.tx-todo::-webkit-scrollbar,
 .table-scroll::-webkit-scrollbar {
   width: var(--familiar-scrollbar-width);
   height: var(--familiar-scrollbar-width);
 }
 
 .tx-scroller::-webkit-scrollbar-button,
-.tx-todo::-webkit-scrollbar-button,
 .table-scroll::-webkit-scrollbar-button {
   display: none;
 }
 
 .tx-scroller::-webkit-scrollbar-thumb,
-.tx-todo::-webkit-scrollbar-thumb,
 .table-scroll::-webkit-scrollbar-thumb {
   border-radius: var(--familiar-scrollbar-width);
   background: var(--familiar-scrollbar-thumb);
@@ -2064,74 +2061,7 @@ figure.diagram .diagram-source {
   overflow-wrap: anywhere;
 }
 
-/* Task list: the dock under the list and the list a task-list row opens (ours). The column edges match the transcript column. */
-.tx-todo {
-  /* It shrinks and scrolls inside itself when the dock is at its ceiling; its heading line stays in view. */
-  min-height: calc(var(--familiar-tx-todo-head) + var(--familiar-divider-width));
-  overflow-y: auto;
-  box-sizing: border-box;
-  /* The composer region's width and inset: the dock's content edge is the composer's content edge (box left + 12). */
-  width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
-  margin-inline: auto;
-  padding-inline: var(--familiar-cmp-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  font-family: var(--familiar-font-sans);
-  font-size: var(--familiar-chat-font-size);
-}
-
-.todo-head {
-  position: sticky;
-  top: 0;
-  background: var(--familiar-bg);
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-tx-working-gap);
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--familiar-tx-todo-head);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--familiar-fg);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.todo-head .glyph {
-  display: inline-flex;
-  flex: none;
-  width: var(--familiar-tx-group-chevron);
-  height: var(--familiar-tx-group-chevron);
-  color: var(--familiar-icon);
-}
-
-.todo-head:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-}
-
-.todo-title {
-  font-weight: 600;
-}
-
-.todo-count,
-.todo-current {
-  color: var(--familiar-muted);
-}
-
-.todo-current {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.todo-body {
-  max-height: var(--familiar-tx-todo-max);
-  padding-bottom: var(--familiar-tx-working-gap);
-  overflow-y: auto;
-}
-
+/* Task list: the list a task-list row opens and the header popover shows (ours; the popover itself is in panel.css). */
 .todo-items {
   margin: 0;
   padding: 0;

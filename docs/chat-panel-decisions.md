@@ -525,3 +525,23 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 **Why.** The measured count is 2.6 to 3.2 layouts per frame with the late-picture fix and 2.9 to 3.5 without it, so the count cannot tell a fixed build from a broken one; the old limit sat at the measured value and flaked under load. The metrics that do discriminate (rows reinserted, main-thread ms per frame) keep their limits. The product fix is real: the list's ResizeObserver watches the border box, so the correction runs before paint, and a new test (a real image decoded late above the view, 12 runs on a 4x slowed CPU) fails when the correction is removed. `scroll-anchor.test.js` ran 15 of 15 consecutive times without a failure. Data: the comment in the test.
 
 **Undo.** Set the limit back to 3 in `scroll-perf.test.js`; expect load flakes.
+
+## D-todo-header. The task list moves from a dock above the composer to a header button with a popover (2026-12-22, owner order, `feat/todo-header`)
+
+**Decision.** The pinned "Task list" dock above the composer (`feat/ui-todo`, decided by the builder as an interim design) is removed. The task list is a checklist icon button in the header, between the context text and the add-folder button (order: title, context text, task list, add folder, pill, bookmark, history, new chat), shown only while the session has a list. Hover shows a text summary (the tooltip, "Task list: 3 of 7 done. Now: Fixing the footer"); a click opens a popover under the button.
+
+| Part | Rule |
+|---|---|
+| Button | Our own checklist glyph (`checklist`, stroke), 16 in the 28 box, the header hover; a 6 px mark on its top right corner: the activity colour while a task runs, the done green when all are done, none otherwise. The tooltip and `aria-label` say the same in words, so colour is never the only signal |
+| Tooltip | Text only, through the existing tooltip mechanism (`title`); the running task in its present-tense form, "Next:" when none runs, "all N done" when every task is done; the task name is cut at 80 characters in the tooltip only |
+| Popover | Built on first open, `role="dialog"` named "Task list", anchored under the button with its right edge on the button's right edge when it fits, clamped 8 px inside the panel, 362 wide at most (the Bookmarks pane's width) and never wider than the panel minus 16 (304 at 320), at most 60 % of the panel high with an inner scroll; the History popover's surface, border, radius and shadow; no backdrop |
+| Content | Title and count, then the tasks (hollow ring waiting, activity ring running in its present-tense form, green check done with muted strikethrough); rows are drawn 100 at a time with "Show N more" (a rendering cost limit; every task is reachable) |
+| Live | The host's `transcript.todos` message updates an open popover in place: rows are patched, never rebuilt, so the focused row keeps the focus; a task that becomes the running one is announced politely |
+| Keyboard | Focus goes to the running task (else the first); Up, Down, Home and End move between rows; Escape closes and returns focus to the button; a click outside closes without taking focus; focus leaving the popover closes it |
+| Narrow | The icon never hides (it is an action without text); at 480 px and below the context text is hidden by its owner (`feat/header-context`); the title truncates before any button |
+
+**Why.** Owner order of 2026-12-22: the todo belongs in the header next to the context window and add-folder button, with a summary on hover and a popup on click like the Agents modal, but anchored. The dock took vertical space in the dock that the composer, cards and the Needs you bar compete for; the dock floor (heading line) is gone from the dock height rule.
+
+**Removed with the dock.** The `.tx-todo` region and its CSS, the `tx-todo-head` and `tx-todo-max` tokens, the dock-floor term for the task list in `.dock`'s max-height and its test terms. The "Task list" rows in the transcript (kind `todo`) stay. FC-TRN-10 (focus view keeps the to-do list visible) holds because the button is in the header.
+
+**Alternatives declined.** Keep both the dock and the button (two surfaces for one list); a centred modal like Agents (the owner asked for an anchored popup); a custom hover card (the owner asked for the existing tooltip).

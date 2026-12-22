@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { OpenCalls } = require('../../src/core/open-calls');
 const { CallTracker } = require('../../src/core/call-tracker');
+const card = require('../../src/core/card-model');
 const { pick } = require('../../src/core/waiting-request');
 const { AnswerGateway } = require('../../src/core/answer-gateway');
 const { fingerprint } = require('../../src/core/pending-call');
@@ -154,4 +155,9 @@ test('a request snapshot that repeats an answered call does not open it again', 
   const snapshot = (id) => ({ ...use(id, 'Bash', { command: 'a' }), type: 'api-request-blob' });
   const world = tree({ main: [use('t1', 'Bash', { command: 'a' }), result('t1'), snapshot('t1'), snapshot('t0'), use('t1', 'Bash', { command: 'a' })] });
   assert.deepEqual(await world.open.list(SID), { calls: [], complete: true });
+});
+
+test('the notice card cleans agent and tool names before they reach the card', () => {
+  const page = card.present(card.notice({ id: '1797925836528000000-1', sessionId: SID, calls: [{ name: 'Ba\u202esh', agent: 'ci\nplatforms', input: { command: 'a' } }] }));
+  assert.doesNotMatch(page.input.split(': a')[0], /\u202e|ci\nplatforms/);
 });

@@ -112,7 +112,7 @@ test('the permission card for an edit: one-line header with the tool glyph, the 
     assert.ok(order.indexOf('crd-input') < order.indexOf('crd-preview'), 'the diff follows the verbatim input');
     const input = await box(page, '.crd-input');
     const code = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--familiar-tx-code-size')");
-    assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the OD-7 code size');
+    assert.equal(`${input.fontSize}px`, code.trim(), 'the verbatim box takes the code size token');
     assert.equal(input.lineHeight, '16px');
     assert.equal(input.family, '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-option')].map((e) => e.textContent)"), ['1Allow once', '2Allow and edit freely for this session', '3DenyEsc', '4Deny and say what to do instead…']);

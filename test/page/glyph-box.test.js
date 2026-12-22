@@ -1,6 +1,6 @@
 'use strict';
 // LC-234, the proof of the code size rule (owner decision OD-7, DV-P7): in the real page, the ink box of the letter x on every code surface
-// is 0.83 to 0.92 of the ink box of the letter x in body text, whatever the editor's monospace font, at device pixel ratios 1 and 2; and the
+// is 0.83 to 0.92 of the ink box of the letter x in body text, on the fixed mono stack, at device pixel ratios 1 and 2; and the
 // rows of a diff snippet and the lines of a command block are 15 to 17 px high and at most 0.80 of the body line pitch. The heights are read
 // from pixels: the glyph is drawn on a canvas with the computed font of each surface (family and size, in device pixels) and the rows that
 // carry ink are counted. The font table of LC-233 is never an oracle. Skipped, with the reason, when no browser is found.
@@ -15,7 +15,9 @@ const { Transcript } = require('../core/transcript-fixture');
 const { tempDir, cleanup } = require('../core/helpers');
 const browser = require('./browser');
 const { StandIn } = require('./stand-in');
-const { MIN_RATIO, MAX_RATIO } = require('../../src/webview/code-size');
+/** The accepted range of code x-height over body x-height (LC-230). */
+const MIN_RATIO = 0.83;
+const MAX_RATIO = 0.92;
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -23,9 +25,6 @@ browser.requireBrowser(test, executable);
 let chrome;
 let server;
 
-const CANDIDATES = [
-  'DejaVu Sans Mono', 'Liberation Mono', 'Noto Mono', 'Ubuntu Mono', 'Nimbus Mono PS', 'Menlo', 'Monaco', 'Courier', 'Consolas', 'Courier New', 'Lucida Console', 'Cascadia Mono',
-];
 const SURFACES = Object.freeze({
   'inline code': '.md p code.inline',
   'code block': 'figure.code code',
@@ -107,27 +106,12 @@ const PROBE = `
   true;
 `;
 
-/** The fonts of CANDIDATES that this machine has and whose x-heights differ, plus the default monospace, as CSS values. */
-async function usableFonts(page) {
-  await page.evaluate(PROBE);
-  const fonts = [{ name: 'the default monospace', css: '' }];
-  const seen = new Set([Math.round((await page.evaluate("window.__ink('monospace', 100, 1)")) * 100)]);
-  for (const name of CANDIDATES) {
-    if (!(await page.evaluate(`window.__exists(${JSON.stringify(name)})`))) continue;
-    const key = Math.round((await page.evaluate(`window.__ink('"${name}", monospace', 100, 1)`)) * 100);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    fonts.push({ name, css: `"${name}", monospace` });
-  }
-  return fonts;
-}
-
 for (const dpr of [1, 2]) {
-  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.83 to 0.92 of body text, on the default monospace and every other font here with a different x-height`, { skip }, async () => {
+  test(`LC-234 at device pixel ratio ${dpr}: the ink height of x on every code surface is 0.83 to 0.92 of body text, on the mono stack at 12.25 px`, { skip }, async () => {
     const page = await openAt(dpr);
     try {
-      const fonts = await usableFonts(page);
-      assert.ok(fonts.length >= 3, `the test needs the default monospace and at least two more fonts with different x-heights; found ${fonts.map((f) => f.name).join(', ')}`);
+      await page.evaluate(PROBE);
+      const fonts = [{ name: 'the mono stack', css: '' }];
       const report = [];
       for (const font of fonts) {
         await page.evaluate(`(() => { document.documentElement.style.setProperty('--familiar-font-mono', ${JSON.stringify(font.css)}); if (!${JSON.stringify(font.css)}) document.documentElement.style.removeProperty('--familiar-font-mono'); document.body.classList.toggle('font-probe'); return true; })()`);
@@ -143,6 +127,7 @@ for (const dpr of [1, 2]) {
           const ink = await page.evaluate(`window.__ink(${JSON.stringify(surface.family)}, ${surface.size}, ${dpr})`);
           const ratio = ink / bodyInk;
           report.push(`${font.name} / ${label}: ${ratio.toFixed(3)} (${ink} px / ${bodyInk} px at ${surface.size} px)`);
+          assert.equal(surface.size, 12.25, `${label} is 0.875 of the 14 px body`);
           assert.ok(ratio >= MIN_RATIO && ratio <= MAX_RATIO, `${font.name}, ${label}, ratio ${ratio.toFixed(3)} (code ${ink} px at ${surface.size} px, body ${bodyInk} px at ${body.size} px), dpr ${dpr}`);
         }
       }

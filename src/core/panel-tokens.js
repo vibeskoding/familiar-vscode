@@ -96,6 +96,7 @@ const SIZES = Object.freeze({
   'tx-working-mark': '12.5px',
   'tx-working-gap': '8px',
   'tx-working-elapsed-gap': '7px',
+  'tx-working-lead': '3px',
   'tx-kbd-width': '26px',
   'tx-kbd-height': '17px',
   'tx-pinned-height': '28px',

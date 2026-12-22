@@ -835,7 +835,7 @@ figure.diagram {
 .working {
   display: flex;
   align-items: center;
-  padding-block: var(--familiar-tx-leadin-gap) var(--familiar-tx-working-gap);
+  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
 }
 
 .working .verb {
@@ -897,7 +897,8 @@ figure.diagram {
 .stop-hint kbd {
   display: inline-block;
   box-sizing: border-box;
-  min-width: var(--familiar-tx-kbd-width);
+  width: var(--familiar-tx-kbd-width);
+  padding-inline: 0;
   height: var(--familiar-tx-kbd-height);
   text-align: center;
   line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));

@@ -11,6 +11,7 @@ const path = require('path');
 const { cleanup } = require('../core/helpers');
 const { buildHtml } = require('../../src/core/panel-html');
 const browser = require('./browser');
+const cardModel = require('../../src/core/card-model');
 
 const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
@@ -363,4 +364,21 @@ test("a sub-agent's long command: the asker is named, the whole command scrolls,
       await shot(page, `subagent-${width}`);
     } finally { await page.close(); }
   }
+});
+
+test('a notice card from the host is drawn, and takes the place of the card with the same id', { skip }, async () => {
+  const id = ID(7);
+  const calls = [{ name: 'Bash', input: { command: 'one' }, agent: 'ci-platforms' }, { name: 'Bash', input: { command: 'two' } }];
+  const notice = cardModel.present(Object.assign(cardModel.notice({ id, sessionId: 's', calls }), { source: 'waiting', keys: [], why: 'several' }));
+  const page = await open([{ ...CARDS.command, id, source: 'waiting', keys: ['once', 'no'], options: undefined }]);
+  const posted = [];
+  page.onMessage = (m) => posted.push(m);
+  try {
+    await page.post({ type: 'card.upsert', card: notice });
+    await page.frames();
+    assert.equal(await page.evaluate("document.querySelectorAll('.crd-card').length"), 1);
+    assert.equal(await page.evaluate("document.querySelector('.crd-input').textContent"), notice.input);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.crd-actions .crd-btn')].map((b) => b.textContent)"), ['Open terminal'], 'no Allow is left behind');
+    await shot(page, 'notice');
+  } finally { await page.close(); }
 });

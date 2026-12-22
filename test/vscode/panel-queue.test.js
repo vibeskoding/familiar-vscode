@@ -8,7 +8,7 @@ const path = require('path');
 const { waitFor } = require('./harness');
 const { cleanup, tempDir } = require('../core/helpers');
 const { setup, sid, DOCS } = require('./panel-fixture');
-const { HOLD_MS, UNDO_KEEP_MS, QUEUE_KEY } = require('../../src/vscode/panel-queue');
+const { PanelQueue, HOLD_MS, UNDO_KEEP_MS, QUEUE_KEY } = require('../../src/vscode/panel-queue');
 
 test.after(cleanup);
 
@@ -621,4 +621,19 @@ test('a page rebuilt while a sent message waits gets the pictures again', async 
   } finally {
     t.cleanup();
   }
+});
+
+test('a message held for a draft is kept when the draft becomes a session', async () => {
+  const stored = new Map();
+  const memento = { get: (k) => stored.get(k), update: async (k, v) => { stored.set(k, v); } };
+  const queue = new PanelQueue({ composer: { panels: { post: () => {} } }, memento });
+  const entry = { state: { draftId: 'n1' } };
+  queue.of(entry).queue.add({ id: 'd1', text: 'held for the draft', files: [], named: [] });
+  await queue.save(entry);
+  assert.deepEqual(Object.keys(stored.get(QUEUE_KEY)), ['draft:n1']);
+  entry.state.sessionId = sid(9);
+  entry.draftKey = 'draft:n1';
+  await queue.save(entry);
+  assert.deepEqual(Object.keys(stored.get(QUEUE_KEY)), [sid(9)]);
+  assert.deepEqual(queue.of(entry).queue.list().map((i) => i.id), ['d1']);
 });

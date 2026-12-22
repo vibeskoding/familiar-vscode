@@ -61,6 +61,22 @@ async function open(dpr) {
   return page;
 }
 
+/**
+ * The fringe share of a line on a page that holds nothing else. Subpixel text is a setting of the operating system's font rasteriser: macOS
+ * has none, and a hosted Windows or Linux runner may draw greyscale only. There is then nothing to compare the panel with.
+ */
+async function plainShare(dpr) {
+  const page = await browser.openPage(chrome, server, { width: 900, height: 700, dpr, theme: 'vscode-dark' });
+  try {
+    await browser.load(page);
+    await page.evaluate(`(() => { const e = document.createElement('div'); e.id = 'lcd-probe'; e.textContent = 'The quick brown fox jumps over the lazy dog. '.repeat(3); Object.assign(e.style, { color: '#cccccc', font: '13px sans-serif', whiteSpace: 'nowrap' }); document.body.replaceChildren(e); document.body.style.background = '#1f1f1f'; return true; })()`);
+    await page.frames();
+    return await share(page, '#lcd-probe');
+  } finally {
+    await page.close();
+  }
+}
+
 /** The fringe share of a strip of the first text line of `selector`'s element. */
 async function share(page, selector) {
   const r = JSON.parse(await page.evaluate(`JSON.stringify((() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) => { const b = n.getBoundingClientRect(); return b.top > 100 && b.bottom < 560; }) || document.querySelector(${JSON.stringify(selector)}); const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, width: Math.min(b.width, 400), height: Math.min(b.height, 20) }; })())`));
@@ -69,7 +85,9 @@ async function share(page, selector) {
 }
 
 for (const dpr of [1, 2]) {
-  test(`DPR ${dpr}: transcript body text and bubble text carry subpixel colour fringes, like the header`, { skip }, async () => {
+  test(`DPR ${dpr}: transcript body text and bubble text carry subpixel colour fringes, like the header`, { skip }, async (t) => {
+    const plain = await plainShare(dpr);
+    if (plain.share < MIN_SHARE * 0.5) return t.skip(`this ${process.platform} machine renders greyscale text only (plain line: ${JSON.stringify(plain)})`);
     const page = await open(dpr);
     try {
       const header = await share(page, '#dir-name');

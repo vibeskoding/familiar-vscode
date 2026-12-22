@@ -21,9 +21,12 @@ function fingerprint(name, input) {
   return crypto.createHash('sha256').update(canonical({ name, input })).digest('hex');
 }
 
-/** The content blocks of a record's message, or an empty list. In the session's own file a sidechain record is skipped; `side` reads a sub-agent's file, where every record is one. */
+/** The record types that are the conversation itself; other types (request snapshots such as `api-request-blob`) repeat old messages and prove nothing. */
+const CONVERSATION = new Set(['assistant', 'user']);
+
+/** The content blocks of a conversation record's message, or an empty list. In the session's own file a sidechain record is skipped; `side` reads a sub-agent's file, where every record is one. */
 function blocksOf(record, side = false) {
-  if (!isObject(record) || (!side && record.isSidechain === true) || !isObject(record.message) || !Array.isArray(record.message.content)) return [];
+  if (!isObject(record) || !CONVERSATION.has(record.type) || (!side && record.isSidechain === true) || !isObject(record.message) || !Array.isArray(record.message.content)) return [];
   return record.message.content.filter(isObject);
 }
 
@@ -63,4 +66,4 @@ function hasResult(records, id, { side = false } = {}) {
 const sameCall = (current, card) => Boolean(current) && current.ambiguous !== true && Boolean(card)
   && current.id === card.callId && current.fingerprint === card.fingerprint;
 
-module.exports = { canonical, fingerprint, openCalls, pendingCall, hasResult, sameCall };
+module.exports = { blocksOf, canonical, fingerprint, openCalls, pendingCall, hasResult, sameCall };

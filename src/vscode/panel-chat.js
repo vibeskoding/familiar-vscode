@@ -96,7 +96,7 @@ class PanelChat {
 
   /** The transcript list grew or was rewritten from `result.from` on. */
   onText(entry, result) {
-    if (entry.chat) entry.chat.index.update({ from: result.from, reset: result.reset }).catch(NOOP);
+    if (entry.chat) entry.chat.index.update({ from: result.textFrom === undefined ? result.from : result.textFrom, reset: result.reset }).catch(NOOP);
   }
 
   /** A list was (re)built: an open index follows (a new epoch starts it over). */

@@ -80,10 +80,48 @@ class SendQueue {
     return waiting.length > 0;
   }
 
+  /**
+   * The compaction failed, or a reload lost track of it: what waited for it is not sent by itself (not confirmed, the user sends, edits or removes it)
+   * and no longer blocks what is behind it. True when an item did.
+   */
+  compactionFailed() {
+    const waiting = this.items.filter((i) => i.afterCompaction);
+    for (const item of waiting) {
+      delete item.afterCompaction;
+      item.unconfirmed = true;
+    }
+    return waiting.length > 0;
+  }
+
   /** The plain data to keep in saved state. */
   toJSON() {
     return this.list();
   }
 }
 
-module.exports = { SendQueue, cleanItem, MAX_ITEMS };
+/** True when an item was written, or tried, by some window. */
+const written = (item) => item.sentAt !== undefined || item.unconfirmed === true;
+
+/**
+ * One window's save of a session's held queue over what is stored, which other windows write too. `base` is what this window last stored
+ * (`Map id -> written`), `theirs` what is stored now, `mine` what this window holds. Another window's additions are kept, what this window
+ * removed goes, and an item another window removed or wrote leaves this one (`lost`, the ids to drop). Resolves `{ items, lost, base }`:
+ * what to store and the base of the next save. O(items).
+ */
+function mergeSaved(base, theirs, mine) {
+  const stored = new Map(theirs.filter(isObject).map((i) => [i.id, i]));
+  const kept = [];
+  const lost = [];
+  const held = new Set();
+  for (const item of mine) {
+    held.add(item.id);
+    const other = stored.get(item.id);
+    if (other ? written(other) && !written(item) && !base.get(item.id) : base.has(item.id)) lost.push(item.id);
+    else kept.push(item);
+  }
+  const gone = new Set(lost);
+  const others = [...stored.values()].filter((i) => (held.has(i.id) ? gone.has(i.id) : !base.has(i.id)));
+  return { items: [...kept, ...others], lost, base: new Map(kept.map((i) => [i.id, written(i)])) };
+}
+
+module.exports = { SendQueue, cleanItem, mergeSaved, MAX_ITEMS };

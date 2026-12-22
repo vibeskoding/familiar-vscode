@@ -149,6 +149,23 @@ test('a rewind (a prompt whose parent is an older record) switches to the new br
   assert.equal(ix.entries.length, 3);
 });
 
+test('a task notification changes the launching entry, and says separately from where the text changed', async () => {
+  const t = new Transcript();
+  t.user('start it');
+  const call = t.tool('Bash', { command: 'sleep 60', run_in_background: true });
+  t.result(call.id, 'started', { extra: { toolUseResult: { backgroundTaskId: 'b123' } } });
+  t.text('running');
+  t.user('something else');
+  t.text('done');
+  const { ix, file } = await indexOf(t);
+  t.lines = [];
+  t.user('<task-notification><task-id>b123</task-id><status>completed</status><summary>ok</summary></task-notification>');
+  fs.appendFileSync(file, t.text_());
+  const r = await ix.update(file);
+  assert.equal(r.from, 1, 'the group that launched the task is sent again');
+  assert.ok(r.textFrom > 1, `the text changed only from the newest turn, not from ${r.textFrom}`);
+});
+
 test('parallel tool calls with a shared parent are not a rewind', async () => {
   const t = new Transcript();
   const u = t.user('go');

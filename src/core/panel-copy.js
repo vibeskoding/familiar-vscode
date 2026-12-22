@@ -128,6 +128,7 @@ const COPY = Object.freeze({
   'new.err.folder': 'That folder is not available, so no session was started',
   'new.err.cli': 'The session could not start: {reason}',
   'new.err.unlisted': 'The session started but is not listed yet. Find it under Background',
+  'new.err.interrupted': 'The window reloaded before the session started',
   'err.action': 'The panel could not do that',
   'err.render': 'This item could not be drawn',
   // ---- E3 ----
@@ -136,6 +137,8 @@ const COPY = Object.freeze({
   'st.loading': 'Loading this session…',
   'st.retry': 'Retry',
   'st.loading.aria': 'Loading chat',
+  'st.boot.failed': 'The panel could not load.',
+  'st.boot.reload': 'Reload panel',
   'st.error': 'The transcript could not be read',
   'st.loading.starting': 'Starting the session…',
   'st.loading.slow': 'Still starting. This is taking longer than usual',
@@ -383,7 +386,7 @@ const WEBVIEW_KEYS = Object.freeze([
   // ---- E3 ----
   'trn.list.aria', 'trn.scrollEnd',
   // ---- opening ----
-  'st.loading.aria',
+  'st.loading.aria', 'st.loading', 'st.loading.starting', 'st.boot.failed', 'st.boot.reload',
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */

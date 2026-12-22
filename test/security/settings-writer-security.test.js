@@ -94,7 +94,7 @@ test('control: other keys, indent, CRLF, final newline and mode are kept; a back
   assert.deepEqual(await settings.write({ configDir: config, key: 'promptCacheTtl', value: '1h' }), { ok: true, changed: true });
   const text = readText(file);
   assert.ok(text.startsWith('{\r\n\t"permissions"') && text.endsWith('}\r\n'), JSON.stringify(text));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o640);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o640);
   const backup = `${file}.familiar-bak`;
   assert.equal(readText(backup), '{\r\n\t"permissions": { "allow": ["Read"] },\r\n\t"hooks": {}\r\n}\r\n');
   fs.writeFileSync(backup, 'MINE');

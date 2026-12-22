@@ -37,6 +37,8 @@ const STATES = {
   notCovered: { state: 'off', route: 'elsewhere', keys: true },
   terminalsOff: { state: 'off', route: 'terminalsOff', keys: true },
   unsupported: { state: 'off', route: 'terminalsUnsupported', keys: true },
+  noKey: { state: 'off', route: 'nokey', keys: true },
+  noSpool: { state: 'off', route: 'nospool', keys: true },
   keysOff: { state: 'watching', route: 'hook', keys: false },
   bypass: { state: 'watching', route: 'bypass', keys: true },
 };
@@ -131,6 +133,8 @@ const WORDS = {
   notCovered: { lines: [C['card.appr.s.off'], C['card.appr.r.elsewhere']], buttons: [] },
   terminalsOff: { lines: [C['card.appr.s.off'], C['card.appr.r.terminalsOff']], buttons: ['Turn on for terminals', 'Open settings'] },
   unsupported: { lines: [C['card.appr.s.off'], C['card.appr.r.terminalsUnsupported']], buttons: [] },
+  noKey: { lines: [C['card.appr.s.off'], C['card.appr.r.nokey']], buttons: [] },
+  noSpool: { lines: [C['card.appr.s.off'], C['card.appr.r.nospool']], buttons: [] },
   keysOff: { lines: [C['card.appr.s.watching'], C['card.appr.r.hook'], C['card.appr.keys']], buttons: ['Open settings'] },
   bypass: { lines: [C['card.notice.bypass']], buttons: [] },
 };

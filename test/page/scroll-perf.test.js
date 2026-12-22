@@ -16,7 +16,9 @@ const executable = browser.findBrowser();
 const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
 browser.requireBrowser(test, executable);
 const FACTOR = Number(process.env.FAMILIAR_BUDGET_FACTOR) || 1;
-const LIMIT = Object.freeze({ p95FrameMs: 50 * FACTOR, mainMsPerFrame: 8 * FACTOR, longTaskMs: 100 * FACTOR, layoutsPerFrame: 3, fastBlank: 3 });
+// Layouts per frame: the measured range is 2.6 to 3.2 on the fixed list and 2.9 to 3.5 before the fixes (a streamed append and a scroll can each lay out once in a
+// frame, and a slow machine puts more of them in one), so this count cannot tell the two apart; the reinserted-rows and main-thread-per-frame checks do. 4 only catches a runaway.
+const LIMIT = Object.freeze({ p95FrameMs: 50 * FACTOR, mainMsPerFrame: 8 * FACTOR, longTaskMs: 100 * FACTOR, layoutsPerFrame: 4, fastBlank: 3 });
 let out;
 
 test.before(async () => {

@@ -1,5 +1,5 @@
 'use strict';
-// The editor side of the terminal cards: the setting default, the first-run question, the stop command, the notes after a change.
+// The editor side of the terminal cards: the setting default, the one-time notice, the stop command, the notes after a change.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -30,11 +30,13 @@ function load({ version = '2.1.348' } = {}) {
   return { fake, context, panels, cfg, wired, calls, synced, storage, messages, terminalCards, done: hook.uninstall };
 }
 
-test('the setting is a boolean, machine scope, default off; the stop command is in the manifest and registered', () => {
+test('the setting is a boolean, machine scope, default on (owner order 2026-12-22); the stop command is in the manifest and registered', () => {
   const prop = MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'];
   assert.equal(prop.type, 'boolean');
-  assert.equal(prop.default, false);
+  assert.equal(prop.default, true);
   assert.equal(prop.scope, 'machine');
+  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].default, true);
+  assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.keyAnswers'].scope, 'machine');
   assert.ok(MANIFEST.contributes.commands.some((c) => c.command === 'familiar.stopTerminalCards'));
   const t = load();
   try {
@@ -44,9 +46,10 @@ test('the setting is a boolean, machine scope, default off; the stop command is 
   }
 });
 
-test('off by default: apply sets nothing and says nothing', async () => {
+test('switched off by the user: apply sets nothing and says nothing', async () => {
   const t = load();
   try {
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
     assert.equal(await t.wired.apply(), 'off');
     assert.deepEqual(t.calls.filter((c) => c === 'prepend'), []);
     assert.deepEqual(t.messages(), []);
@@ -111,67 +114,60 @@ test('the stop command turns the setting off, removes the variable and the folde
   }
 });
 
-test('first run: the question explains it in plain words, is asked once, and Turn On writes the user setting', async () => {
+test('first run: one information notice, shown once, with nothing to answer and no setting written', async () => {
   const t = load();
   try {
-    t.fake.state.answers.push('Turn On');
     await t.panels.cards.onTab();
-    const asked = t.fake.state.messages[0];
-    assert.equal(asked.message, 'Familiar will add one environment variable to the terminals it opens so that approval requests from Claude Code sessions started there can be answered in the Familiar panel. You can turn it off at any time.');
-    assert.deepEqual(asked.items, ['Turn On', 'Not Now']);
-    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], true);
+    assert.equal(t.fake.state.messages.length, 1);
+    assert.equal(t.fake.state.messages[0].message, 'Familiar now watches approval requests of Claude Code sessions started in Visual Studio Code terminals. Turn off in settings.');
+    assert.deepEqual(t.fake.state.messages[0].items || [], [], 'a notice, not a question');
+    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], undefined, 'the default is not written into the user settings');
     await t.panels.cards.onTab();
-    assert.equal(t.fake.state.messages.length, 1, 'asked once');
+    assert.equal(t.fake.state.messages.length, 1, 'told once');
   } finally {
     t.done();
   }
 });
 
-test('first run: Not Now, closing the question and an already-on setting turn nothing on and are not asked again', async () => {
-  for (const answer of ['Not Now', undefined]) {
-    const t = load();
-    try {
-      if (answer) t.fake.state.answers.push(answer);
-      await t.panels.cards.onTab();
-      assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true);
-      await t.panels.cards.onTab();
-      assert.equal(t.fake.state.messages.length, 1);
-    } finally {
-      t.done();
-    }
-  }
-  const on = load();
+test('first run: nothing is said when the user switched it off, or when this profile was told before', async () => {
+  const off = load();
   try {
-    on.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
-    await on.panels.cards.onTab();
-    assert.equal(on.fake.state.messages.length, 0);
+    off.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
+    await off.panels.cards.onTab();
+    assert.equal(off.fake.state.messages.length, 0);
   } finally {
-    on.done();
+    off.done();
+  }
+  const told = load();
+  try {
+    await told.context.globalState.update(told.terminalCards.ASKED_KEY, true);
+    await told.panels.cards.onTab();
+    assert.equal(told.fake.state.messages.length, 0);
+  } finally {
+    told.done();
   }
 });
 
-test('a workspace cannot turn it on: the setting is machine scope, read from the user value', () => {
+test('a workspace cannot change it: the setting is machine scope, read from the user value (default on)', () => {
   const t = load();
   try {
     assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].scope, 'machine');
-    assert.equal(t.cfg().get('cards.terminalSessions'), false);
+    assert.equal(t.cfg().get('cards.terminalSessions'), true);
   } finally {
     t.done();
   }
 });
 
-test('APPROVALS BUTTON: Turn on for terminals runs the same consent question (exact text, Turn On and Not Now), even after the first-run question was answered, and writes only on Turn On', async () => {
-  const { CONSENT_TEXT } = require('../../src/vscode/terminal-env');
+test('APPROVALS BUTTON: Turn on for terminals (for a user who turned the setting off) asks the consent question (exact text, Turn On and Not Now) and writes only on Turn On', async () => {
+  const CONSENT_TEXT = 'Familiar will add one environment variable to the terminals it opens so that approval requests from Claude Code sessions started there can be answered in the Familiar panel. You can turn it off at any time.';
   const t = load();
   try {
-    t.fake.state.answers.push('Not Now');
-    await t.panels.cards.onTab();
-    assert.equal(t.fake.state.messages.length, 1);
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
     t.fake.state.answers.push('Not Now');
     await t.panels.cards.onTurnOn();
-    assert.equal(t.fake.state.messages.length, 2, 'asked again on the click');
-    assert.equal(t.fake.state.messages[1].message, CONSENT_TEXT, 'the consent text is not bypassed or reworded');
-    assert.deepEqual(t.fake.state.messages[1].items, ['Turn On', 'Not Now']);
+    assert.equal(t.fake.state.messages.length, 1, 'asked on the click');
+    assert.equal(t.fake.state.messages[0].message, CONSENT_TEXT, 'the consent text is the one of O-4d');
+    assert.deepEqual(t.fake.state.messages[0].items, ['Turn On', 'Not Now']);
     assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true, 'Not Now writes nothing');
     t.fake.state.answers.push(undefined);
     await t.panels.cards.onTurnOn();
@@ -190,6 +186,7 @@ test('APPROVALS BUTTON: Turn on for terminals runs the same consent question (ex
 test('APPROVALS BUTTON: the cards read the terminal setting and its state live, and every change of either recomputes the tabs', async () => {
   const t = load({ version: '2.1.100' });
   try {
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = false;
     assert.deepEqual([t.panels.cards.terminals.enabled(), t.panels.cards.terminals.state()], [false, 'off']);
     t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
     assert.equal(t.panels.cards.terminals.enabled(), true);

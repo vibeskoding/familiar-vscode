@@ -518,6 +518,22 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 
 **How.** The panel no longer passes the working state to `cacheClock`, so a working session is read like an idle one: the latest real reply sets the lifetime and the minutes. `cacheClock` itself keeps its `sessionState: 'working'` branch, because the shared conformance corpus (also used by the mobile app) tests it. The per-record lifetime, the warm, cooling and cold states and the accessible names are unchanged. During a long turn the figure counts from the last written reply, so it can reach cooling or cold before the new reply is recorded; that is the reference's behaviour too **[UNVERIFIED]**. The clock text is still the first item to overflow into the menu at narrow widths (FC-CMP-11).
 
+## D-W3-scroll-perf-threshold. The layouts-per-frame limit of the scroll-perf test goes from 3 to 4 (2026-12-22)
+
+**Decision.** `test/page/scroll-perf.test.js` allows 4 layouts per frame (was 3). Decided by the orchestrator on 2026-12-22 on the wave3-int integrator's flag, under the rule that a check must measure what it was meant to measure.
+
+**Why.** The measured count is 2.6 to 3.2 layouts per frame with the late-picture fix and 2.9 to 3.5 without it, so the count cannot tell a fixed build from a broken one; the old limit sat at the measured value and flaked under load. The metrics that do discriminate (rows reinserted, main-thread ms per frame) keep their limits. The product fix is real: the list's ResizeObserver watches the border box, so the correction runs before paint, and a new test (a real image decoded late above the view, 12 runs on a 4x slowed CPU) fails when the correction is removed. `scroll-anchor.test.js` ran 15 of 15 consecutive times without a failure. Data: the comment in the test.
+
+**Undo.** Set the limit back to 3 in `scroll-perf.test.js`; expect load flakes.
+
+## D-9c. Both approval settings default on in the development line (2026-12-22, owner order)
+
+**Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": true` (machine scope stays). The terminal setting's first-run question (O-4d) became one information notice, shown once per profile. The key route is as built and reviewed: closed key table, identity from the job-file `needs` line (one-line Bash, Read, WebFetch), CLI 2.1.348 up to below 2.2.0, fail closed.
+
+**Why.** The owner is the risk owner and accepted the dogfood period that the independent review required for default-on ("then fix it", after being told the approvals icon would often read "not watched").
+
+**Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.
+
 ## D-approvals-icon. The approvals state moves from a strip above the composer to a header button (2026-12-22, owner order, `feat/approvals-icon`)
 
 The owner asked why "Approvals appear here once you allow Familiar to watch this session" was still above the composer and asked for the information next to the bookmark icon.
@@ -528,3 +544,4 @@ The owner asked why "Approvals appear here once you allow Familiar to watch this
 - **States** (one source, `src/core/approvals.js`; the tab badge's `cards` source uses the same `needsYou`/`pendingCount`): watching (shield with a check, no dot), not watching (shield with a slash, warning dot 6), a request waits (amber card-accent dot 8, glyph by whether the session is watched). Name and tooltip say it in words. Unseen until the host sends `card.approvals` (no claim on a guess).
 - **Popover** (lazy, History surface): what the session is, why (hook active; started where Familiar cannot reach; CLI older than 2.1.280 or Windows; the terminal setting off), and the key route line when `familiar.cards.keyAnswers` is off. Buttons only for a setting that is off: "Turn on for terminals" (runs the first-run consent question with its exact text; writes only on Turn On) and "Open settings" (filtered to `familiar.cards`). Never more than two, never a hidden write.
 - **Real time:** `card.approvals` is sent on ready, on every card change, on covered/mode changes, on a change of the terminal state and of the two settings; no polling.
+- **Fail closed (round 10, F-12; `fix/approvals-button-safe`):** "watching" needs the hook armed for the session (a settings file that names this window's signing key and the shared spool folder, or the user-scope hook), a signing key in this window and a running spool; otherwise the state is "not watching" with route `nokey` or `nospool` (words in the popover, no button). A waiting request still shows as pending; bypass keeps its own words. A start or restart of the spool and a key that arrives late recompute every tab at once. The terminal route never gives "watching" by itself: only a hook file or the user-scope hook does. "Turn on for terminals" asks the O-4d consent text (kept in `terminal-cards.js`) for a user who turned the setting off.

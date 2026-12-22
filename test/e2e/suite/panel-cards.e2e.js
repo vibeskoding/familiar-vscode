@@ -84,7 +84,7 @@ describe('Chat panel: approval cards (E5)', needs('e2', 'e3', 'e4', 'e5', 'e7'),
       session_id: newestSession().sessionId, cwd: cwdOf(LOGIN), permission_mode: 'default', tool_name: 'Edit',
       tool_input: { file_path: file, old_string: 'const a = 2;', new_string: 'const a = 3;' },
     });
-    fs.writeFileSync(path.join(spool, 'req', `${requestId}.tmp`), body);
+    fs.writeFileSync(path.join(spool, 'req', `${requestId}.tmp`), body, { mode: 0o600 }); // as the real hook does: the host refuses a request file that group or others can write
     fs.renameSync(path.join(spool, 'req', `${requestId}.tmp`), path.join(spool, 'req', `${requestId}.json`));
   };
   /**

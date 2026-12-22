@@ -71,7 +71,7 @@ const THEME = {
   '--vscode-focusBorder': '#0078d4', '--vscode-toolbar-hoverBackground': '#2a2d2e', '--vscode-icon-foreground': '#c5c5c5', '--vscode-progressBar-background': '#0e70c0',
   '--vscode-editorWidget-border': '#454545', '--vscode-widget-border': '#454545', '--vscode-quickInput-background': '#252526', '--vscode-widget-shadow': '#00000080',
   '--vscode-list-hoverBackground': '#2a2d2e', '--vscode-list-activeSelectionBackground': '#04395e', '--vscode-list-activeSelectionForeground': '#ffffff',
-  '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-errorForeground': '#f48771', '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace',
+  '--vscode-textCodeBlock-background': '#2b2b2b', '--vscode-errorForeground': '#f48771', '--vscode-charts-green': '#5fb983', '--vscode-font-family': 'sans-serif', '--vscode-font-size': '13px', '--vscode-editor-font-family': 'monospace',
 };
 
 const applyTheme = (page) => page.evaluate(`Object.entries(${JSON.stringify(THEME)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
@@ -138,7 +138,7 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     await openDialog(page);
     assert.deepEqual(kinds(sent, 'agents.open').map((m) => m.open), [true]);
     assert.deepEqual(await page.evaluate("(() => { const d = document.querySelector('.agt-dialog'); return [d.getAttribute('role'), d.getAttribute('aria-modal'), d.getAttribute('aria-labelledby'), document.getElementById('agents-title').textContent]; })()"), ['dialog', 'true', 'agents-title', 'Agents']);
-    assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents']);
+    assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents, 2 running'], 'the count says how many run');
     assert.deepEqual(await text(page, '.agt-name'), ['Session', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', 'npm run build', 'npm run lint'], 'the main row carries the session name; an agent row shows its description only');
     assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished', 'shell', 'shell']);
     assert.deepEqual(await text(page, '.agt-time'), ['', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens; none for the main agent');
@@ -163,12 +163,64 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.deepEqual(geometry, [520, true, true, true, '1px', '1px', 16, '600', true], 'width 520, 8.3 under the header, centred, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
     const pitch = await page.evaluate("(() => { const r = [...document.querySelectorAll('.agt-item[data-kind=\"agent\"]')].map((e) => e.getBoundingClientRect()); return Math.round((r[1].top - r[0].top) * 10) / 10; })()");
     assert.ok(pitch >= 50 && pitch <= 52, `the pitch of two plain agent rows is 51, got ${pitch}`);
+    // Measures of the references (spec comparison N-74 to N-81), from the dialog's outer left or right edge, within 1.5 px.
+    const m = await page.evaluate(`(() => {
+      const d = document.querySelector('.agt-dialog').getBoundingClientRect();
+      const L = (r) => r.left - d.left; const R = (r) => d.right - r.right;
+      const row = document.querySelectorAll('.agt-row')[1]; const rr = row.getBoundingClientRect();
+      const mk = row.querySelector('.agt-mark').getBoundingClientRect(); const nm = row.querySelector('.agt-name').getBoundingClientRect();
+      const fig = row.querySelector('.agt-fig').getBoundingClientRect(); const ch = row.querySelector('.agt-chev svg').getBoundingClientRect();
+      const main = document.querySelectorAll('.agt-row')[0]; const mm = main.querySelector('.agt-mark').getBoundingClientRect(); const mn = main.querySelector('.agt-name').getBoundingClientRect();
+      const tick = parseFloat(getComputedStyle(document.querySelectorAll('.agt-item[data-kind="agent"]')[0], '::before').insetInlineStart);
+      const sec = document.querySelector('.agt-section').getBoundingClientRect();
+      const title = document.getElementById('agents-title').getBoundingClientRect();
+      return { band: [L(rr), R(rr)], dotCentre: L(mk) + mk.width / 2, titleStart: L(nm), figEnd: R(fig), chevEnd: R(ch) + 4.65, tree: tick, mainMark: [L(mm), mm.width], mainTitle: L(mn), divider: [L(sec), R(sec)], headStart: L(title) };
+    })()`);
+    const near = (a, b, tol = 1.6) => Math.abs(a - b) <= tol;
+    assert.ok(near(m.band[0], 7.8) && near(m.band[1], 16.1, 2.2), `hover band from the edges ${JSON.stringify(m.band)}`);
+    assert.ok(near(m.dotCentre, 39.5), `dot centre ${m.dotCentre}`);
+    assert.ok(near(m.titleStart, 52.2), `title start ${m.titleStart}`);
+    assert.ok(near(m.figEnd, 44, 2), `figures end ${m.figEnd} from the right`);
+    assert.ok(near(m.chevEnd, 28.9, 2), `chevron right edge ${m.chevEnd}`);
+    assert.ok(near(m.tree, 20.0 - 0, 1.6), `tree line ${m.tree}`);
+    assert.ok(near(m.mainMark[0], 13.9) && near(m.mainTitle, 32.2), `main mark ${m.mainMark} title ${m.mainTitle}`);
+    assert.ok(near(m.divider[0], 15.6) && near(m.headStart, 16.1), `divider ${m.divider} header ${m.headStart}`);
     const dot = await page.evaluate("(() => { const r = document.querySelectorAll('.agt-row')[1]; const m = r.querySelector('.agt-mark').getBoundingClientRect(); const n = r.querySelector('.agt-line').getBoundingClientRect(); return Math.abs((m.top + m.height / 2) - (n.top + n.height / 2)) < 1.5; })()");
     assert.equal(dot, true, 'the status dot is centred on the title line, not between the two lines');
     assert.equal(await page.evaluate("document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i') !== null && getComputedStyle(document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i')).display"), 'block', 'the main row has its three-dot mark');
     assert.equal(await count(page, '.agt-dialog .agt-dialog, .agt-scroll .agt-scroll'), 0);
     await clean(page);
     await shot(page, 'dialog-1000');
+  } finally {
+    await done();
+  }
+});
+
+test('every state has its word and look: running, finished, failed, stopped and "No result"; finished rows are muted, running ones come first; the main mark clears its title', { skip }, async () => {
+  const { page, done } = await open(plain());
+  try {
+    const rows = [
+      ROWS[0],
+      { ref: 'b1', kind: 'agent', depth: 1, label: 'x', task: 'Running one', state: 'running', ms: 5000 },
+      { ref: 'b2', kind: 'agent', depth: 1, label: 'x', task: 'Finished one', state: 'done', ms: 5000, tokens: 1000 },
+      { ref: 'b3', kind: 'agent', depth: 1, label: 'x', task: 'Failed one', state: 'failed', ms: 5000 },
+      { ref: 'b4', kind: 'agent', depth: 1, label: 'x', task: 'Stopped one', state: 'stopped', ms: 5000 },
+      { ref: 'b5', kind: 'agent', depth: 1, label: 'x', task: 'Never answered', state: 'unknown' },
+      { ref: 'b6', kind: 'command', depth: 0, label: 'c', task: 'npm run old', state: 'unknown' },
+    ];
+    await openDialog(page, rows);
+    assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Finished', 'Failed', 'Stopped', 'No result', 'shell']);
+    assert.deepEqual(await text(page, '.agt-subtitle'), ['5 agents, 1 running']);
+    assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-row .agt-mark')].map((m) => m.dataset.state)"), ['working', 'running', 'done', 'failed', 'stopped', 'unknown', 'unknown']);
+    assert.deepEqual(await text(page, '.agt-time'), ['', '5s', '5s', '5s', '5s', '', ''], 'an absent time is left out');
+    const ink = await page.evaluate("(() => { const c = (i) => getComputedStyle(document.querySelectorAll('.agt-name')[i]).color; return [c(1) !== c(2), c(2) === c(4), c(2) === c(5)]; })()");
+    assert.deepEqual(ink, [true, true, true], 'a running title is brighter than a finished, stopped or unanswered one');
+    const gap = await page.evaluate("(() => { const m = document.querySelector('.agt-item[data-kind=\"main\"] .agt-mark i:last-child').getBoundingClientRect(); const n = document.querySelector('.agt-item[data-kind=\"main\"] .agt-name').getBoundingClientRect(); return Math.round((n.left - m.right) * 10) / 10; })()");
+    assert.ok(gap >= 2, `the three dots of the main row clear its title by ${gap} px`);
+    const left = await page.evaluate("Math.round(document.querySelector('.agt-item[data-kind=main] .agt-mark').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)");
+    assert.ok(left >= 13 && left <= 15, `the main mark starts 13.9 from the dialog edge, not on its border (${left})`);
+    await shot(page, 'states-1000');
+    await clean(page);
   } finally {
     await done();
   }
@@ -211,7 +263,7 @@ test('the agent detail: back arrow, mark, title, status and figures, type, model
     assert.equal(await page.evaluate("document.querySelector('.agt-back').matches(':focus-visible')"), false);
     assert.equal(await page.evaluate("document.querySelector('.agt-back').getAttribute('aria-label')"), 'Back');
     assert.equal(await count(page, '.agt-head-detail .agt-mark'), 1);
-    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-meta').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)"), 17, 'the meta lines start at the left padding (16.3 plus the border), under the back arrow');
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-meta').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)"), 16, 'the meta lines start at the left padding, under the back arrow');
     await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
     assert.equal(await count(page, '.agt-report h1'), 1, 'Markdown is drawn');
     assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), true, 'a long report starts clamped');

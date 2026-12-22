@@ -63,7 +63,7 @@ class FakeLife {
 }
 
 /** A card host whose start-up work (sweep, hook programs, spool listening) is awaited by `sim.ready()`; tests await it once before using the spool. */
-function setup({ storage = true, sessionId = SID, draftId } = {}) {
+function setup({ storage = true, sessionId = SID, draftId, keys = KEYS } = {}) {
   const storageDir = h.tempDir('test-cards-');
   const life = new FakeLife();
   const posted = [];
@@ -75,7 +75,7 @@ function setup({ storage = true, sessionId = SID, draftId } = {}) {
     entries, post: (entry, message) => posted.push(message), fire: (e) => events.push(e), onEmit: (l) => { listeners.push(l); return { dispose() { listeners.splice(listeners.indexOf(l), 1); } }; },
   };
   const cards = new PanelCards({
-    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys: KEYS, life,
+    panels, storageDir: storage ? storageDir : undefined, hookDir: path.resolve(__dirname, '..', '..', 'media', 'hook'), keys, life,
     openTerminal: (id) => calls.terminal.push(id), openPlan: (md) => calls.plan.push(md), openText: (text) => calls.text.push(text), spoolOptions: { scanMs: 3600000, renewMs: 3600000 },
   });
   const router = new Router();
@@ -157,7 +157,32 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   await assert.rejects(sim.cards.sessionSettings(SID), /not available/);
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[0].notice, 'none', 'no strip above the composer any more');
-  assert.deepEqual(sim.posted[1], { v: 1, type: 'card.approvals', state: 'off', route: 'terminalsOff', keys: false });
+  assert.deepEqual(sim.posted[1], { v: 1, type: 'card.approvals', state: 'off', route: 'nospool', keys: false });
+  sim.dispose();
+});
+
+test('no signing key (the secret storage never answered): the panel says approvals are unavailable, no hook is made, and a key that arrives late turns the cards on', async () => {
+  const sim = setup({ keys: null });
+  await sim.cards.onReady(sim.entry);
+  assert.equal(sim.posted[0].notice, 'none', 'before the wait is over there is no notice');
+  assert.equal(sim.posted[1].route, 'nokey', 'and the button already does not say watching');
+  sim.cards.setKeysUnavailable();
+  assert.deepEqual(sim.posted.filter((m) => m.type === 'card.notice').map((m) => m.notice), ['nokey']);
+  await assert.rejects(sim.cards.sessionSettings(sim.key), /not available/);
+  assert.equal(sim.cards.spool, undefined, 'no spool and no lease without a key');
+  await sim.cards.setKeys(KEYS);
+  assert.equal(sim.posted.filter((m) => m.type === 'card.notice').pop().notice, 'none', 'the note goes when the key arrives');
+  assert.equal(sim.posted.filter((m) => m.type === 'card.approvals').pop().route, 'terminalsOff', 'the key is there, the session still has no hook');
+  const made = await sim.cards.sessionSettings(sim.key);
+  assert.equal(made.args[0], '--settings');
+  sim.dispose();
+});
+
+test('setKeysUnavailable after a key exists changes nothing', async () => {
+  const sim = setup();
+  await sim.cards.onReady(sim.entry);
+  sim.cards.setKeysUnavailable();
+  assert.deepEqual(sim.posted.filter((m) => m.type === 'card.notice'), []);
   sim.dispose();
 });
 
@@ -183,6 +208,7 @@ test('a session started with the settings gets its spool: notice none, lease fre
 
 test('the approvals state follows the settings: a tab with none is not watched, and one whose session got its settings is', async () => {
   const sim = setup();
+  await sim.cards.ready;
   await sim.cards.onReady(sim.entry);
   assert.equal(sim.posted[1].state, 'off');
   await sim.cards.sessionSettings(sim.key);
@@ -192,6 +218,7 @@ test('the approvals state follows the settings: a tab with none is not watched, 
 
 test('with the hook installed for every session (user scope) a session needs no settings file and every tab is covered', async () => {
   const sim = setup();
+  await sim.cards.ready;
   await sim.cards.onReady(sim.entry);
   sim.cards.setUserHook(true);
   assert.deepEqual([sim.posted.at(-1).state, sim.posted.at(-1).route], ['watching', 'hook']);
@@ -649,6 +676,7 @@ test('APPROVALS BUTTON: the terminal setting and the key route are read live: a 
   let keys = false;
   sim.cards.terminals = { enabled: () => terminals, state: () => envState };
   sim.cards.keyAnswers = () => keys;
+  await sim.cards.ready;
   await sim.cards.onReady(sim.entry);
   const last = () => approvalsOf(sim).at(-1);
   assert.deepEqual([last().state, last().route, last().keys], ['off', 'terminalsOff', false]);
@@ -665,6 +693,56 @@ test('APPROVALS BUTTON: the terminal setting and the key route are read live: a 
   const count = approvalsOf(sim).length;
   sim.cards.syncAllApprovals();
   assert.equal(approvalsOf(sim).length, count, 'no change, no message');
+  sim.dispose();
+});
+
+test('F-12, FAIL CLOSED: a hook settings file without a signing key is not "watching" (route nokey); the key arriving late turns it to watching', async () => {
+  const sim = setup({ keys: null });
+  fs.mkdirSync(sim.cards.settingsRoot, { recursive: true });
+  const other = spoolAuth.generateKeys();
+  fs.writeFileSync(path.join(sim.cards.settingsRoot, `${SID}.json`), JSON.stringify({ hooks: { x: [{ args: [sim.cards.sharedDir, other.publicKey] }] } }));
+  await sim.cards.onReady(sim.entry);
+  assert.deepEqual([approvalsOf(sim).at(-1).state, approvalsOf(sim).at(-1).route], ['off', 'nokey'], 'a hook file is present, but no decision can be signed');
+  sim.cards.setKeysUnavailable();
+  assert.equal(approvalsOf(sim).at(-1).route, 'nokey');
+  await sim.cards.setKeys(KEYS);
+  const made = await sim.cards.sessionSettings(sim.key);
+  assert.ok(made.file);
+  assert.deepEqual([approvalsOf(sim).at(-1).state, approvalsOf(sim).at(-1).route], ['watching', 'hook'], 'key and spool are there now');
+  sim.dispose();
+});
+
+test('F-12, FAIL CLOSED: the spool is not running (down, or not started yet): not watching with route nospool; when it runs again, watching', async () => {
+  const sim = setup();
+  await sim.start();
+  assert.equal(approvalsOf(sim).at(-1).state, 'watching');
+  const spool = sim.cards.spool;
+  await spool.stop();
+  sim.cards.syncAllApprovals();
+  assert.deepEqual([approvalsOf(sim).at(-1).state, approvalsOf(sim).at(-1).route], ['off', 'nospool']);
+  sim.cards.spool = undefined;
+  await sim.cards.startSpool();
+  assert.ok(sim.cards.spool.running, 'the spool restarted');
+  assert.deepEqual([approvalsOf(sim).at(-1).state, approvalsOf(sim).at(-1).route], ['watching', 'hook'], 'a restart is announced at once');
+  sim.dispose();
+});
+
+test('F-12, FAIL CLOSED: a settings file written for another key (an older window or profile) or another spool folder does not arm this window; a reload finds only a file that fits', async () => {
+  const sim = setup();
+  await sim.cards.ready;
+  fs.mkdirSync(sim.cards.settingsRoot, { recursive: true });
+  const file = path.join(sim.cards.settingsRoot, `${SID}.json`);
+  const write = (key, dir) => fs.writeFileSync(file, JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ args: [dir, key] }] }] } }));
+  write(spoolAuth.generateKeys().publicKey, sim.cards.sharedDir);
+  assert.equal(await sim.cards.hasSettingsFile(sim.entry), false, 'another key');
+  write(KEYS.publicKey, path.join(sim.storageDir, 'elsewhere'));
+  assert.equal(await sim.cards.hasSettingsFile(sim.entry), false, 'another spool folder');
+  fs.writeFileSync(file, 'not json');
+  assert.equal(await sim.cards.hasSettingsFile(sim.entry), false, 'unreadable');
+  write(KEYS.publicKey, sim.cards.sharedDir);
+  assert.equal(await sim.cards.hasSettingsFile(sim.entry), true, 'this key and this spool');
+  await sim.cards.onReady(sim.entry);
+  assert.equal(approvalsOf(sim).at(-1).state, 'watching');
   sim.dispose();
 });
 

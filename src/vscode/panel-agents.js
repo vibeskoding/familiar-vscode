@@ -131,7 +131,7 @@ class PanelAgents {
     }
     const now = this.clock();
     const nodes = st.ledger
-      ? buildRows({ ledger: st.ledger, side: st.side.agents, now, live: facts.live, working: facts.working, main: st.main })
+      ? buildRows({ ledger: st.ledger, side: st.side.agents, now, live: facts.live, working: facts.working, since: facts.since, main: st.main })
       : buildRows({ ledger: { calls: new Map(), noteOf: () => undefined }, side: new Map(), now, live: facts.live, working: facts.working });
     st.nodes = new Map(nodes.map((n) => [n.key, n]));
     st.rows = nodes.map((n) => ({ ...n, ref: st.refs.refOf(n.key) }));

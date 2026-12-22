@@ -135,11 +135,19 @@ class PanelCards {
   /** The key pair that signs decisions arrived (after the host read its secret storage): the cards of the open tabs start. */
   setKeys(keys) {
     this.signer = spoolAuth.signerOf(keys);
+    this.keysUnavailable = false;
     this.ready = this.ready.then(() => this.startSpool()).then(() => {
       for (const entry of this.panels.entries.values()) this.refresh(entry);
       if (this.onKeys) this.onKeys();
     });
     return this.ready;
+  }
+
+  /** The secret storage did not give a signing key (it never answered, or failed): no hook can print a signed decision, so cards stay off and the panel says so. A key that arrives later (`setKeys`) turns them on. */
+  setKeysUnavailable() {
+    if (this.signer) return;
+    this.keysUnavailable = true;
+    for (const entry of this.panels.entries.values()) this.refresh(entry);
   }
 
   /**
@@ -249,9 +257,21 @@ class PanelCards {
     if (!this.storageDir) return false;
     for (const key of [entry.state.sessionId, entry.state.draftId, await this.boundKey(entry.state.sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
-      if (await fs.promises.access(path.join(this.settingsRoot, `${key}.json`)).then(() => true, () => false)) return true;
+      if (await this.settingsArmed(path.join(this.settingsRoot, `${key}.json`))) return true;
     }
     return false;
+  }
+
+  /** True when the settings file at `file` arms the hook for THIS window: it names this window's signing key and the shared spool folder (a file of an older key or another storage would leave a request unanswerable). O(file size). */
+  async settingsArmed(file) {
+    if (!this.signer) return false;
+    try {
+      const text = JSON.stringify(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+      const escaped = (value) => JSON.stringify(value).slice(1, -1);
+      return text.includes(escaped(this.signer.publicKey)) && text.includes(escaped(this.sharedDir));
+    } catch {
+      return false;
+    }
   }
 
   /** The settings key that `adopt` linked to `sessionId`, or undefined. O(1): one small read. */
@@ -327,6 +347,7 @@ class PanelCards {
       }
     })().finally(() => {
       this.starting = undefined;
+      this.syncAllApprovals();
     });
     await this.starting;
   }
@@ -356,7 +377,14 @@ class PanelCards {
   }
 
   noticeOf(rec) {
-    return rec.mode === BYPASS ? 'bypass' : 'none';
+    if (rec.mode === BYPASS) return 'bypass';
+    return this.keysUnavailable && !this.signer ? 'nokey' : 'none';
+  }
+
+  /** Why this window cannot answer a request now (`nokey`, `nospool`), or undefined: the button says "watching" only when it can. */
+  unavailable() {
+    if (!this.signer) return 'nokey';
+    return this.spool && this.spool.running ? undefined : 'nospool';
   }
 
   /** The payload of the header button of `rec`'s tab: what the session is, why, and whether the key route is on. O(1). */
@@ -365,6 +393,7 @@ class PanelCards {
       pending: rec.store.pendingCount(),
       bypass: rec.mode === BYPASS,
       covered: this.userHook || rec.covered === true,
+      unavailable: this.unavailable(),
       terminals: approvals.terminalsOf(this.terminals.enabled(), this.terminals.state()),
       keys: this.keyAnswers(),
     });

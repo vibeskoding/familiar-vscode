@@ -24,6 +24,7 @@ const COPY = Object.freeze({
   'agt.state.done': 'Finished', // ours (the reference's word)
   'agt.state.failed': 'Failed', // ours
   'agt.state.stopped': 'Stopped', // ours
+  'agt.state.unknown': 'No result', // ours: no result and no sign of life
   'agt.row.aria': '{label}, {state}', // ours
   'agt.last': 'Last: {text}', // ours
   'agt.terminal': 'Stop it in the terminal', // ours
@@ -35,6 +36,8 @@ const COPY = Object.freeze({
   'agt.back': 'Back', // ours
   'agt.count': '{n} agents', // ours
   'agt.count.one': '1 agent', // ours
+  'agt.count.running': '{n} agents, {m} running', // ours
+  'agt.count.one.running': '1 agent, {m} running', // ours
   'agt.bg.count': '{n} background tasks', // ours
   'agt.bg.count.one': '1 background task', // ours
   'agt.tokens': '{n} tokens', // ours
@@ -70,6 +73,7 @@ const COPY = Object.freeze({
   'agt.cmd.state.done': 'done', // ours
   'agt.cmd.state.failed': 'failed', // ours
   'agt.cmd.state.stopped': 'stopped', // ours
+  'agt.cmd.state.unknown': 'no result', // ours
 });
 
 module.exports = { COPY };

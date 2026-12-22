@@ -60,7 +60,7 @@
   }
 
   const APPROVAL_STATES = ['watching', 'off', 'pending'];
-  const APPROVAL_ROUTES = ['hook', 'bypass', 'terminalsOff', 'terminalsUnsupported', 'elsewhere'];
+  const APPROVAL_ROUTES = ['hook', 'bypass', 'nokey', 'nospool', 'terminalsOff', 'terminalsUnsupported', 'elsewhere'];
   const WATCHED_ROUTES = ['hook', 'bypass'];
 
   /** `value` as the `{ state, route, keys }` of a `card.approvals` message, or null when it has another shape. */

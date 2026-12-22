@@ -329,11 +329,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('div', { class: 'sys-note' }, line, open ? h('pre', { class: 'block notice-detail code-text', text: note.text }) : undefined);
   }
 
-  /** Focus view closes every default of the transcript; `aside` marks a group drawn elsewhere (the Agents pane), which it leaves alone. */
+  /** Focus view closes every default group of the transcript; `aside` marks a group drawn elsewhere (the Agents pane), which is its view's content and stays. */
   const collapsing = (item) => ui.focus && !item.aside;
 
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30), closed in focus view. */
-  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true && !collapsing(item));
+  const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true && !ui.focus);
 
   function row(item, r, index) {
     if (r.kind === 'think') {

@@ -78,6 +78,8 @@ const INBOUND = Object.freeze({
   'composer.terminal': {},
   // Focus view was switched in this tab; the host keeps it for every tab.
   'composer.focusView': { on: 'boolean' },
+  // The page starts with Focus view on from its own saved state.
+  'composer.focusSaved': {},
   // A click on the header's folder or git tags: the host holds the folder, the branch name and the URL, so the page names only the action.
   'header.act': { action: { enum: GIT_ACTIONS } },
 });

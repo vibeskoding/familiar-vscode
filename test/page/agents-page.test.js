@@ -796,3 +796,22 @@ test('a very large report is drawn in parts near the view, never in one go, and 
     await done();
   }
 });
+
+test('in Focus view a row of the agent trace that is open by default (an edit, a failure) starts closed, and opens on a click', { skip }, async () => {
+  const { page, done } = await open(plain(), { width: 1600, height: 900 });
+  try {
+    await page.evaluate("(document.body.dataset.focus = 'true', window.familiarTranscript.setFocus(true), true)");
+    await openAgent(page, { detail: DETAIL });
+    await click(page, '.agt-action');
+    await page.waitFor("document.querySelector('.agt-dialog').dataset.view === 'trace'", { what: 'the trace view' });
+    await post(page, 'agents.traceRows', { ref: 'a2', state: 'ok', total: 1, from: 0, rows: [toolRow(0, { open: true })] });
+    await page.waitFor("document.querySelector('.agt-trace .chev')", { what: 'the tool row' });
+    const isOpen = () => page.evaluate("document.querySelector('.agt-trace .chev').getAttribute('aria-expanded')");
+    assert.equal(await isOpen(), 'false');
+    await click(page, '.agt-trace .row .chev');
+    await page.frames();
+    assert.equal(await isOpen(), 'true');
+  } finally {
+    await done();
+  }
+});

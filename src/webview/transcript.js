@@ -98,7 +98,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), pics: new Map(), focus: document.body.dataset.focus === 'true',
+    files, bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), large: new Map(), limit: new Map(), working: null, hope: null, compacting: false, ownCompactions: new Set(), contextLimit: undefined, live: false, lastIndex: -1, delivery: new Map(), unfolded: new Set(), openBubbles: new Set(), openTables: new Set(), owners: new Map(), pics: new Map(), focus: document.body.dataset.focus === 'true',
     /**
      * The thumbnail of picture `n` of item `item` as a data URL, or undefined while it is not there (not asked, on its way, or not in the transcript).
      * The first call asks the host for the picture; the answer is turned into a small thumbnail and the page keeps only that, never the bytes.
@@ -270,11 +270,24 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
    * items around it still draw.
    */
   function safeRender(item) {
+    claim(item);
     try {
       return enhance(itemRenderer.render(item), item);
     } catch {
       return itemRenderer.render({ i: item.i, k: 'error', text: t('err.render') });
     }
+  }
+
+  /**
+   * What the reader opened is kept by item index. Another conversation in the same page (a rewrite, a followed session) puts another item at
+   * an index: what was opened there is dropped, or that item would be open without a click. O(entries held), only when the item changed.
+   */
+  function claim(item) {
+    const owner = ui.owners.get(item.i);
+    if (owner !== undefined && item.id !== undefined && owner !== item.id) {
+      for (const state of [ui, beforeFocus]) if (state) forgetIndex(state, item.i);
+    }
+    if (item.id !== undefined) ui.owners.set(item.i, item.id);
   }
 
   /** What the formats do to a drawn item (Markdown made them as plain blocks): renderers/registry.js. */
@@ -649,11 +662,20 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     requestAnimationFrame(flash);
   }
 
+  /** Drop what is held for item `index`: the keys that are the index, or text whose first number is it (`3:0` a row, `n3` a notice). */
+  function forgetIndex(state, index) {
+    const held = (key) => (typeof key === 'number' ? key === index : Number((/\d+/.exec(key) || [])[0]) === index);
+    for (const name of ['openGroups', 'closedGroups', 'openRows', 'unfolded', 'openBubbles', 'openTables']) {
+      if (state[name]) for (const key of [...state[name].keys()]) if (held(key)) state[name].delete(key);
+    }
+  }
+
   /** `shift` older items now stand before the ones on screen: the drawn pictures and what the reader opened keep their item. O(entries held). */
   function shiftItemState(shift) {
     // A key is an item index, or text whose first number is one (`3:0` a row, `n3` a notice).
     const moved = (key) => (typeof key === 'number' ? key + shift : key.replace(/\d+/, (i) => String(Number(i) + shift)));
     ui.pics = new Map([...ui.pics].map(([key, value]) => [moved(key), value]));
+    ui.owners = new Map([...ui.owners].map(([key, value]) => [moved(key), value]));
     for (const state of [ui, beforeFocus]) {
       if (!state) continue;
       for (const name of ['openGroups', 'closedGroups', 'unfolded', 'openBubbles', 'openTables']) if (state[name]) refill(state[name], [...state[name]].map(moved));

@@ -60,7 +60,7 @@ test('ready: the page gets the list: epoch, every height, the last window, the s
   }
 });
 
-test('a session whose file cannot be found says so; a new chat is empty; neither reads the real session folder', async () => {
+test('a session whose file cannot be found says so; a new chat tab says it is starting; neither reads the real session folder', async () => {
   const t = setup();
   try {
     const panel = await t.open(7);
@@ -69,8 +69,8 @@ test('a session whose file cannot be found says so; a new chat is empty; neither
     t.panels.openDraft();
     const draft = t.all[t.all.length - 1];
     ready(draft);
-    await waitFor(() => inits(draft).length, 'the empty init');
-    assert.deepEqual([init(draft).status, init(draft).n, init(draft).epoch], ['empty', 0, 0]);
+    await waitFor(() => inits(draft).length, 'the starting init');
+    assert.deepEqual([init(draft).status, init(draft).n, init(draft).epoch], ['starting', 0, 0]);
   } finally {
     t.cleanup();
   }

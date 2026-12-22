@@ -110,8 +110,8 @@ const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000
 const PARTS = Object.freeze(['out', 'cmd', 'msg', 'hook', 'desc']);
 const EPOCH = { int: [0, 2147483647] };
 const ITEM = { epoch: EPOCH, item: { int: [0, MAX_INDEX] } };
-/** The states of the transcript area: a list, nothing yet, loading, the file not found, or unreadable. */
-const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'missing', 'error']);
+/** The states of the transcript area: a list, nothing yet, loading, a new session starting, the session gone, or unreadable. */
+const TRANSCRIPT_STATUS = Object.freeze(['ready', 'empty', 'loading', 'starting', 'missing', 'error']);
 const WORKING = { since: { int: [0, 8640000000000000] }, phase: { enum: ['think', 'run', 'read', 'edit', 'wait', 'compact', 'none'] } };
 
 /** Webview to host: the payload schema of each type. No schema here may use the opaque `object`: the page is not trusted (E2 open item O-1). */
@@ -140,6 +140,10 @@ const INBOUND = Object.freeze({
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
+  'session.tour': {},
+  'session.goSessions': {},
+  'session.takeover': {},
   // ---- E7b (Bookmarks pane) ----
   ...BOOKMARK_INBOUND,
   ...card.INBOUND,

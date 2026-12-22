@@ -27,12 +27,19 @@
 
 .tx-status {
   position: absolute;
-  inset-inline: 0;
-  top: var(--familiar-tx-status-pad);
+  inset: var(--familiar-tx-status-pad) var(--familiar-column-margin);
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   color: var(--familiar-muted);
   pointer-events: none;
+}
+
+.tx-status[hidden] {
+  display: none;
 }
 
 .status-title {
@@ -1414,5 +1421,133 @@ figure.diagram .diagram-source {
 @container (max-width: 400px) {
   .row-line {
     flex-wrap: wrap;
+  }
+}
+
+/* Session-level states (src/webview/session-states.js): the welcome, the starting and loading lines, the deleted state, and the slot above
+   the composer (read-only line, live-switch line, deleted box; LC-189, LC-190). Colours and measures come from session-tokens.js only. */
+.tx-status .status-title,
+.tx-status .status-body {
+  font-size: var(--familiar-ses-text-size);
+}
+
+.tx-status .ses-art {
+  margin-bottom: var(--familiar-ses-art-gap);
+  color: var(--familiar-ses-muted);
+  stroke-width: var(--familiar-ses-art-stroke);
+}
+
+.tx-status .status-body {
+  margin-top: var(--familiar-ses-text-gap);
+}
+
+.ses-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-ses-spinner-gap);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-spinner {
+  flex: none;
+  stroke-width: 2.5;
+  animation: familiar-ses-turn var(--familiar-ses-spinner-turn) linear infinite;
+}
+
+@keyframes familiar-ses-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tx-status .ses-glyph {
+  margin-bottom: var(--familiar-ses-glyph-gap);
+}
+
+.ses-sentence {
+  margin-bottom: var(--familiar-ses-button-gap);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-button {
+  box-sizing: border-box;
+  height: var(--familiar-ses-button-height);
+  padding: 0 var(--familiar-ses-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-button-radius);
+  background: transparent;
+  color: var(--familiar-ses-fg);
+  font-family: inherit;
+  font-size: var(--familiar-ses-small-size);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ses-button:hover {
+  background: var(--familiar-ses-button-hover);
+}
+
+.ses-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-ses-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.ses-link {
+  margin-top: var(--familiar-ses-link-gap);
+  padding: 0;
+  border: 0;
+  color: var(--familiar-ses-link);
+  text-decoration: underline;
+}
+
+.ses-link:hover {
+  background: transparent;
+}
+
+.composer-region[data-slot]:not([data-slot="composer"]) .cmp-box {
+  display: none;
+}
+
+.ses-slot {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--familiar-ses-slot-gap);
+  min-height: var(--familiar-ses-slot-height);
+  padding: calc(var(--familiar-ses-slot-pad) / 2) var(--familiar-ses-slot-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-ses-border);
+  border-radius: var(--familiar-ses-slot-radius);
+  color: var(--familiar-ses-muted);
+  font-size: var(--familiar-ses-text-size);
+}
+
+.ses-slot[hidden] {
+  display: none;
+}
+
+.ses-slot .ses-glyph {
+  flex: none;
+}
+
+.ses-slot-text {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ses-slot-note {
+  font-size: var(--familiar-ses-small-size);
+}
+
+.ses-slot .ses-button {
+  margin-inline-start: auto;
+}
+
+@media (forced-colors: active) {
+  .ses-slot,
+  .ses-button {
+    border-color: ButtonText;
   }
 }

@@ -13,6 +13,7 @@ const mentions = require('../core/composer-mentions');
 const protocol = require('../core/composer-protocol');
 const session = require('../core/composer-session');
 const probes = require('../core/input-probe');
+const { HOLDER_POLL_MS } = require('../core/session-state');
 const { copy } = require('../core/panel-copy');
 const panelProtocol = require('../core/panel-protocol');
 const { NOOP } = require('./lifecycle');
@@ -44,6 +45,10 @@ class ComposerState {
     this.lastMenu = '';
     this.lastCommands = '';
     this.facts = undefined;
+    /** The user chose Continue here on the read-only line (FC-SES-06); it ends when the holder lets go. */
+    this.takeover = false;
+    /** The footer is read at the holder poll rate while the session is read-only (FC-SES-07). */
+    this.fast = false;
     this.timer = undefined;
     this.commandsAt = 0;
     this.loadingCommands = false;
@@ -97,6 +102,7 @@ class PanelComposer {
       .on('composer.command', (e, m) => this.command(e, m))
       .on('composer.compact', (e) => this.compact(e))
       .on('composer.terminal', (e) => this.terminal(e))
+      .on('session.takeover', (e) => this.takeover(e))
       .on('transcript.rewind', (e) => this.rewind(e));
     return this;
   }
@@ -135,7 +141,23 @@ class PanelComposer {
     const composer = this.state(entry);
     this.stopTimer(entry);
     if (this.disposed || entry.disposed) return;
-    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: REFRESH_MS * 3 }).catch(NOOP), REFRESH_MS);
+    const every = composer.fast ? HOLDER_POLL_MS : REFRESH_MS;
+    composer.timer = setInterval(() => this.refresh(entry, { maxAgeMs: composer.fast ? HOLDER_POLL_MS : REFRESH_MS * 3 }).catch(NOOP), every);
+  }
+
+  /** Read-only sessions are read at the holder poll rate, others at the slow one; the timer restarts only when that changes. */
+  pace(entry, fast) {
+    const composer = this.state(entry);
+    if (composer.fast === fast) return;
+    composer.fast = fast;
+    if (composer.timer !== undefined) this.startTimer(entry);
+  }
+
+  /** Continue here on the read-only line: the box comes back for as long as the holder stays (the user's own choice). */
+  async takeover(entry) {
+    const composer = this.state(entry);
+    composer.takeover = true;
+    await this.refresh(entry);
   }
 
   stopTimer(entry) {
@@ -166,10 +188,12 @@ class PanelComposer {
     const sessionId = entry.state.sessionId;
     let row;
     let records = [];
+    let holder = null;
     if (sessionId && typeof this.input.agentRow === 'function') {
       row = await this.input.agentRow(sessionId, { maxAgeMs }).catch(() => undefined);
       records = await this.input.records(sessionId, { cwd: entry.state.cwd, maxAgeMs }).catch(() => []);
     }
+    if (sessionId && typeof this.input.holder === 'function') holder = await this.input.holder(sessionId, { maxAgeMs }).catch(() => null);
     if (this.disposed || entry.disposed || !entry.ready) return;
     // A prompt written after a Shift+Tab shows the mode again: the lock ends.
     let pressAt = sessionId ? this.pressedAt(sessionId) : undefined;
@@ -177,7 +201,9 @@ class PanelComposer {
       await this.setPress(sessionId, undefined);
       pressAt = undefined;
     }
-    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt });
+    const payload = session.sessionPayload({ row: row && row.row, records, nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, modePressAt: pressAt, holder, takeover: composer.takeover });
+    if (!holder) composer.takeover = false;
+    this.pace(entry, payload.readOnly);
     payload.live = payload.live && this.active;
     payload.working = payload.working && payload.live;
     composer.facts = payload;

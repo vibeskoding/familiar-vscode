@@ -137,6 +137,7 @@ const COPY = Object.freeze({
   'menu.shell': 'Shell command',
   'menu.shell.hint': 'Runs without the agent',
   'cmp.shell': 'Shell',
+  'shell.announce': 'Shell command',
   'cmp.shell.queued': 'Runs when the turn ends',
   'cmp.shell.idle': 'Runs as a shell command, without the agent',
   'cmp.shell.paste': 'This text starts with ! and will run as a shell command',

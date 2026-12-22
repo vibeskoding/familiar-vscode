@@ -85,7 +85,7 @@ test('every icon button has an accessible name and a tooltip, its glyph is decor
   }
   const header = page.split('<footer')[0];
   assert.equal([...header.matchAll(/<svg class="icon"[^>]*aria-hidden="true"/g)].length, 9);
-  assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" hidden>/);
+  assert.match(page, /<aside class="pane" id="pane" aria-labelledby="pane-title" tabindex="-1" hidden>/);
   assert.match(page, /<aside class="pane agents-pane" id="agents-pane" aria-labelledby="agents-title" hidden>/, 'the Agents pane has its own name and starts hidden');
   assert.match(page, /id="agents-close"[^>]*aria-label="Close Agents"/);
   assert.match(page, /id="bookmark"[^>]*aria-pressed="false"[^>]*aria-controls="pane"/);

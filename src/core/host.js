@@ -99,6 +99,35 @@ async function resolveProgramAsync(configured, name, { platform = process.platfo
   return name;
 }
 
+const PATH_TTL_MS = 5 * 60 * 1000;
+const pathAnswers = new Map();
+
+/** Forget the remembered PATH lookups (tests, and a changed PATH is a new key anyway). */
+const forgetPathAnswers = () => pathAnswers.clear();
+
+/**
+ * `resolveOnPath` without a blocking call, for a bare program name: each candidate is asked with `existsWithin` (a dead PATH entry costs its
+ * limit once, in the background), and the answer is remembered per (platform, PATH, name) for 5 minutes, so the next spawn does not look again.
+ * With `exists` (a synchronous test seam) nothing is cached and nothing is limited. O(entries) the first time, O(1) after.
+ */
+async function resolveOnPathAsync(name, { platform = process.platform, env = process.env, exists, access, timeoutMs, now = Date.now } = {}) {
+  if (exists) return resolveOnPath(name, { platform, env, exists });
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const key = `${platform}\0${name}\0${typeof env.PATH === 'string' ? env.PATH : env.Path}`;
+  const known = pathAnswers.get(key);
+  if (known && now() - known.at < PATH_TTL_MS) return known.found;
+  let found;
+  for (const dir of pathEntries(env, p)) {
+    for (const candidate of candidatesOf(name, win).map((c) => p.join(dir, c))) {
+      if (!found && await existsWithin(candidate, { access, timeoutMs })) found = candidate;
+    }
+    if (found) break;
+  }
+  pathAnswers.set(key, { found, at: now() });
+  return found;
+}
+
 /** A Windows system tool from `%SystemRoot%\System32`, so no planted program in the working directory or PATH can stand in. */
 function windowsTool(relative, env = process.env) {
   return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', relative);
@@ -129,7 +158,9 @@ async function planShim(file, args, { readFile, exists, env }) {
   const entry = shimEntry(text);
   const dir = w.dirname(file);
   if (entry && /\.exe$/i.test(entry)) return { file: w.join(dir, entry), args, options: {} };
-  const node = [w.join(dir, 'node.exe')].find((c) => exists(c)) || resolveOnPath('node', { platform: 'win32', env, exists });
+  const local = w.join(dir, 'node.exe');
+  const here = exists ? exists(local) : await existsWithin(local);
+  const node = here ? local : await resolveOnPathAsync('node', { platform: 'win32', env, exists });
   if (!entry || !node) throw spawnRefused('This .cmd launcher cannot be run without cmd.exe; install the native claude.exe or set a .exe path in the settings.', 'ESHIM');
   return { file: node, args: [w.join(dir, entry), ...args], options: {} };
 }
@@ -139,13 +170,13 @@ async function planShim(file, args, { readFile, exists, env }) {
  * entries and refused with `ENOENT` when absent); never a shell. A `.cmd` shim on Windows becomes `node <entry.js>`;
  * a shim whose entry is a native `.exe` runs that file; a shim that cannot be resolved, or a `.bat`, is refused with code `ESHIM` (CVE-2024-27980: Node cannot spawn it safely).
  */
-async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists = fs.existsSync, readFile = fs.promises.readFile } = {}) {
+async function spawnPlan(file, args, { platform = process.platform, env = process.env, exists, readFile = fs.promises.readFile } = {}) {
   const p = platform === 'win32' ? path.win32 : path.posix;
   if (typeof file !== 'string' || !file || file.includes('\0') || !Array.isArray(args) || args.some((a) => typeof a !== 'string' || a.includes('\0'))) {
     throw spawnRefused('Invalid program or argument', 'EINVAL');
   }
   const bare = !/[\\/]/.test(file);
-  const target = p.isAbsolute(file) ? file : (bare && resolveOnPath(file, { platform, env, exists }));
+  const target = p.isAbsolute(file) ? file : (bare && await resolveOnPathAsync(file, { platform, env, exists }));
   if (!target) throw spawnRefused(`${file} was not found`, 'ENOENT');
   if (platform !== 'win32' || !WINDOWS_SHIM_EXT.test(target)) return { file: target, args, options: {} };
   if (!/\.cmd$/i.test(target)) throw spawnRefused('A .bat launcher cannot be run safely; set a .exe path in the settings.', 'ESHIM');
@@ -181,6 +212,17 @@ function isDirectorySync(dir) {
     return fs.statSync(dir).isDirectory();
   } catch {
     return false;
+  }
+}
+
+/** `isDirectory` that gives up after `timeoutMs` (a dead share, an asleep NAS): a folder that does not answer is "no". */
+async function isDirectoryWithin(dir, timeoutMs = EXISTS_TIMEOUT_MS) {
+  let handle;
+  const limit = new Promise((resolve) => { handle = timers.setTimeout(() => resolve(false), timeoutMs); });
+  try {
+    return await Promise.race([isDirectory(dir), limit]);
+  } finally {
+    timers.clearTimeout(handle);
   }
 }
 
@@ -546,6 +588,6 @@ async function readTail(file, bytes) {
 }
 
 module.exports = {
-  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveProgramAsync, existsWithin, EXISTS_TIMEOUT_MS, resolveOnPath, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
+  EXEC_TIMEOUT_MS, HEAD_BYTES, configDir, resolveProgram, resolveProgramAsync, existsWithin, EXISTS_TIMEOUT_MS, resolveOnPath, resolveOnPathAsync, forgetPathAnswers, isDirectoryWithin, spawnPlan, shimEntry, windowsTool, run, isMissingProgram, isMissingFolder, isDirectory, isDirectorySync, ProcessTable, parseProcStat, parsePsOutput,
   parseCimJson, cimQueryFor, isExtensionHost: model.isExtensionHost, alive, waitForExit, sameProcess, killProcess, readHead, readTail, readRange,
 };

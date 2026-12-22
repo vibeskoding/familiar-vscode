@@ -66,6 +66,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
   }
 
+  /** The Rewind and Edit icons of a user bubble: built when the pointer or the keyboard first reaches the bubble, so a long list does not carry 9 elements per message. */
+  const userActs = () => h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit'));
+
   /**
    * One attachment chip (LC-035): a thumbnail box and its label. The box holds a real `<img>` once the page has the picture (`ui.picture` asks the
    * host for it the first time and answers a data URL when it is ready); until then, and for a picture the transcript does not hold, it is an empty box.
@@ -93,8 +96,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     const shown = text.trim() !== '';
     const long = shown && (text.length > CLAMP_MIN_CHARS || text.includes('\n'));
     const loose = Array.from({ length: item.images || 0 }, (_, n) => n + 1).filter((n) => !used.has(n)).map((n) => attachChip(item, n, false));
-    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', 'aria-label': t('trn.message.aria') },
-      h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit')),
+    const bubble = h('div', { class: `bubble${long ? ' clampable' : ''}`, role: 'group', tabindex: '0', 'aria-label': t('trn.message.aria') },
       loose.length ? h('div', { class: 'chips' }, loose) : undefined,
       shown ? h('div', { class: `bubble-text${SLASH_COMMAND.test(text) ? ' slash' : ''}` }, ...parts) : undefined,
       long ? h('button', { type: 'button', class: 'icon-button bubble-chev', 'data-act': 'bubble', 'aria-expanded': 'false', 'aria-label': t('trn.expandMsg'), title: t('trn.expandMsg') }, icon('chevron-down')) : undefined);
@@ -435,7 +437,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     return el;
   }
 
-  return { render, clock };
+  return { render, clock, userActs };
 }
 
 module.exports = { createItemRenderer, tallyText, MORE_ROWS, OUTPUT_LINES, CLAMP_MIN_CHARS };

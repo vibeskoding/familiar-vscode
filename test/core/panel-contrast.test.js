@@ -1,0 +1,62 @@
+'use strict';
+// WCAG 2.2 AA contrast (1.4.3 text 4.5:1, 1.4.11 graphics and UI 3:1) of every colour in the FIXED table of src/core/panel-tokens.js against the surface
+// it is drawn on. The dark kind is checked on both dark panel fills (2026 Dark #121314, Dark Modern #1F1F1F), the composer and input fills and the code
+// block fill; the light kind (code colours only) on the Light Modern code block fill (textCodeBlock.background #DCDCDC at 40 % over white) and on white.
+// Surfaces are the theme's own values (VS Code 1.151.1 theme files and colour registry); the other theme kinds use theme variables, which the host resolves.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { FIXED } = require('../../src/core/panel-tokens');
+
+const channel = (hex, at) => parseInt(hex.slice(at, at + 2), 16) / 255;
+const linear = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const luminance = (hex) => 0.2126 * linear(channel(hex, 1)) + 0.7152 * linear(channel(hex, 3)) + 0.0722 * linear(channel(hex, 5));
+/** Contrast ratio of two #RRGGBB colours (WCAG 2.2, relative luminance). */
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+const DARK = FIXED['body.vscode-dark:not(.vscode-high-contrast)'];
+const LIGHT = FIXED['body.vscode-light:not(.vscode-high-contrast-light)'];
+const PANELS = { '2026 Dark panel': '#121314', 'Dark Modern panel': '#1F1F1F', 'composer fill': '#1D1E1F', 'input fill': '#191A1B', 'code block fill': '#2B2B2B', 'table fill': DARK['table-fill'] };
+const TEXT_ON_PANELS = ['text', 'text-strong', 'code-text', 'muted', 'meta', 'ref-muted', 'cmp-clock-ink', 'cmp-placeholder', 'inline-code-text'];
+const SYNTAX = ['hl-keyword', 'hl-string', 'hl-number', 'hl-function', 'hl-type', 'hl-variable', 'hl-property', 'hl-meta', 'hl-comment'];
+const LIGHT_CODE_FILL = '#F1F1F1';
+
+test('dark kind: every text colour reaches 4.5:1 on every fill it can sit on', () => {
+  for (const name of TEXT_ON_PANELS) {
+    for (const [surface, fill] of Object.entries(PANELS)) assert.ok(ratio(DARK[name], fill) >= 4.5, `${name} ${DARK[name]} on ${surface} ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
+  }
+});
+
+test('dark kind: code colours reach 4.5:1 on the code block and on the panel', () => {
+  for (const name of SYNTAX) {
+    for (const fill of ['#2B2B2B', '#1F1F1F', '#121314']) assert.ok(ratio(DARK[name], fill) >= 4.5, `${name} ${DARK[name]} on ${fill}: ${ratio(DARK[name], fill).toFixed(2)}`);
+  }
+});
+
+test('light kind: code colours reach 4.5:1 on the code block fill and on white', () => {
+  for (const name of SYNTAX) {
+    for (const fill of [LIGHT_CODE_FILL, '#FFFFFF']) assert.ok(ratio(LIGHT[name], fill) >= 4.5, `${name} ${LIGHT[name]} on ${fill}: ${ratio(LIGHT[name], fill).toFixed(2)}`);
+  }
+});
+
+test('dark kind: borders and glyphs that carry meaning reach 3:1; the bypass text on its fill reaches 4.5:1', () => {
+  for (const fill of ['#121314', '#1F1F1F', '#1D1E1F', '#191A1B']) {
+    assert.ok(ratio(DARK['inline-code-border'], fill) >= 3, `inline code border on ${fill}: ${ratio(DARK['inline-code-border'], fill).toFixed(2)}`);
+    assert.ok(ratio(DARK['cmp-bypass-border'], fill) >= 3, `bypass border on ${fill}`);
+    assert.ok(ratio(DARK['scrollbar-thumb'], fill) >= 3, `scrollbar thumb on ${fill}`);
+  }
+  assert.ok(ratio(DARK['cmp-bypass-ink'], DARK['cmp-bypass-fill']) >= 4.5, 'bypass label on its fill');
+  assert.ok(ratio(DARK['inline-code-text'], DARK['inline-code-bg']) >= 4.5, 'inline code text on its fill');
+});
+
+test('known conflict kept for the owner: the send arrow in bypass mode is the measured reference colour, 2.6:1 on its fill (3:1 needed); #BD5961 would reach 3.06:1', () => {
+  const now = ratio(DARK['cmp-bypass-arrow'], DARK['cmp-bypass-fill']);
+  assert.ok(now > 2.5 && now < 3, `the conflict is as reported: ${now.toFixed(2)}`);
+  assert.ok(ratio('#BD5961', DARK['cmp-bypass-fill']) >= 3);
+});
+
+test('the fills themselves are surfaces, not information: table fill, table border and inline code fill need no 3:1 against the panel', () => {
+  assert.ok(ratio(DARK['table-fill'], '#121314') < 3);
+});

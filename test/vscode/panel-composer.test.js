@@ -246,22 +246,20 @@ test('send now: asks the channel once, says nothing when it went out, and a refu
   }
 });
 
-test('send now with a send in flight reaches the channel after that send', async () => {
+test('send now reaches the channel at once, even while a send is stuck: the host never waits behind it (the channel orders the two)', async () => {
   const input = makeInput();
   const order = [];
   let release;
-  input.send = async (sessionId, text) => { await new Promise((r) => { release = r; }); order.push('send'); return { status: 'queued' }; };
-  input.sendNow = async () => { order.push('sendNow'); return { status: 'sent' }; };
+  input.send = async () => { await new Promise((r) => { release = r; }); order.push('send'); return { status: 'queued' }; };
+  input.sendNow = async () => { order.push('sendNow'); return { status: 'pending' }; };
   const { t, panel } = await open({ input });
   try {
     panel.send({ v: 1, type: 'composer.send', text: 'later', clientId: 'c1', attachments: [] });
     panel.send({ v: 1, type: 'composer.sendNow' });
-    await flush();
-    await flush();
-    assert.deepEqual(order, [], 'send now waits for the send');
+    await waitFor(() => order.length === 1, 'send now');
+    assert.deepEqual(order, ['sendNow'], 'not held behind the send');
     release();
     await waitFor(() => order.length === 2, 'both');
-    assert.deepEqual(order, ['send', 'sendNow']);
   } finally {
     t.cleanup();
   }

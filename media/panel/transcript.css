@@ -536,6 +536,10 @@
 .link,
 .file-link,
 .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--familiar-target-min);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: none;
@@ -560,6 +564,7 @@
 .file-link:focus-visible,
 .link-button:focus-visible,
 .icon-button:focus-visible,
+.bubble:focus-visible,
 .group-head:focus-visible,
 .seg:focus-visible,
 .diagram-box:focus-visible {
@@ -861,6 +866,7 @@ figure.code:focus-within .code-copy,
 /* The two icons share one column, so they can never overlap; they show on hover of the message or while one of them has keyboard focus (:has(:focus-visible), not :focus-within: a mouse click leaves focus on the button and must not pin the icons), and
    at rest they take no clicks. Edit and resend (ours, FC-TRN-20) sits under Rewind to here. */
 .tx-item:hover .msg-acts,
+.bubble:focus-visible .msg-acts,
 .msg-acts:has(:focus-visible) {
   opacity: 1;
   pointer-events: auto;

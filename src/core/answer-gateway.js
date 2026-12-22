@@ -37,10 +37,10 @@ class AnswerGateway {
    * something else), `call` (no single unresolved call, or not the one the card shows), `identity` (the key grants and the job file does not confirm which request is open),
    * `signature`. On success `identified` says whether the open request was confirmed (the card offers Allow only then).
    */
-  async preflight(sessionId, pre, { maxAgeMs }) {
+  async preflight(sessionId, pre, { maxAgeMs, fresh }) {
     let row;
     try {
-      row = await this.channel.row(sessionId, { maxAgeMs });
+      row = await this.channel.row(sessionId, { maxAgeMs, fresh });
     } catch {
       return { ok: false, reason: 'unreadable' };
     }

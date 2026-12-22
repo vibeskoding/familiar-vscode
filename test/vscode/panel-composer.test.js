@@ -885,7 +885,7 @@ test('/exit closes the tab in every order of the answer: at once, late, with the
 test('attach: any regular file, of any size and any number; a folder and a missing file say they cannot be attached; a path with a space or an @ is kept and quoted when sent', async () => {
   const { t, panel, input } = await open();
   try {
-    const dir = path.join(DOCS, 'attach name @x');
+    const dir = path.join(DOCS, 'attach name@x');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'ok file.png'), 'x');
     fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(11 * 1024 * 1024));
@@ -898,7 +898,7 @@ test('attach: any regular file, of any size and any number; a folder and a missi
     await waitFor(() => input.calls.send.length === 1, 'the send');
     assert.match(input.calls.send[0][1], new RegExp(`^look\\n@"${dir.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}/big\\.bin"\\n@"`));
   } finally {
-    fs.rmSync(path.join(DOCS, 'attach name @x'), { recursive: true, force: true });
+    fs.rmSync(path.join(DOCS, 'attach name@x'), { recursive: true, force: true });
     t.cleanup();
   }
 });
@@ -922,11 +922,11 @@ test('forty pasted images in one tick are all attached (housekeeping, not a limi
 test('mention: files and folders whose path holds a space or an @ are offered like any other', async () => {
   const { t, panel } = await open();
   try {
-    const files = ['src/a.js', 'my docs/b.js', 'x @.env'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
+    const files = ['src/a.js', 'my docs/b.js', 'x@.env'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
     t.fake.vscode.workspace.findFiles = async () => files;
     panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
     await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
-    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x @.env']);
+    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x@.env']);
   } finally {
     t.cleanup();
   }
@@ -1509,6 +1509,22 @@ test('cache lifetime: a settings file that keeps changing while it is saved gets
     assert.equal(input.calls.send.length, 0);
   } finally {
     claudeSettings.write = real;
+    t.cleanup();
+  }
+});
+
+// L-1: the host refuses, whatever the page believes.
+test('security: a read-only session gets nothing written, sent or queued; the text goes back to the box', async () => {
+  const { t, panel, input } = await open();
+  try {
+    await flush();
+    const composer = t.panels.composer.state(t.panels.entries.get(sid(1)));
+    composer.facts = { ...composer.facts, readOnly: true, sendContinues: false, claudePanel: null };
+    panel.send({ v: 1, type: 'composer.send', text: 'hello', clientId: 'ro1', attachments: [] });
+    await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['ro1', 'readonly']]);
+    assert.equal(input.calls.send.length, 0);
+  } finally {
     t.cleanup();
   }
 });

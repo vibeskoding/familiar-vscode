@@ -91,12 +91,19 @@ class AgentsSource {
   /**
    * The sessions as the CLI lists them, with no process snapshot, no other-window read and no state-file or transcript reads (audit B6): what the
    * input channel needs to type into a session (`id`, `sessionId`, `kind`, `pid`, `cwd`, `state`, `status`, `waitingFor`). A full listing younger
-   * than `maxAgeMs` is used as it is; concurrent calls share one run. O(sessions) and one external command; on Windows it avoids a PowerShell query.
+   * than `maxAgeMs` is used as it is; concurrent calls share one run. `fresh` is the read before a write: a run already in flight began before this
+   * call and cannot show a prompt that opened since, so it is waited out. O(sessions) and one external command; on Windows it avoids a PowerShell query.
    */
-  listLight({ maxAgeMs = 0 } = {}) {
+  listLight({ maxAgeMs = 0, fresh = false } = {}) {
     const young = (at) => maxAgeMs > 0 && this.clock() - at < maxAgeMs;
     if (this.last && young(this.last.at)) return Promise.resolve(this.last.rows);
     if (this.lastLight && young(this.lastLight.at)) return Promise.resolve(this.lastLight.rows);
+    const earlier = fresh ? this.flight.running.get('light') : undefined;
+    return earlier ? earlier.catch(() => undefined).then(() => this.runLight()) : this.runLight();
+  }
+
+  /** The light listing in flight, or a new one. */
+  runLight() {
     return this.flight.run('light', async () => {
       const raw = model.parseAgents(await this.runner(this.claudePath(), ['agents', '--json', '--all'], { cwd: os.homedir() }));
       const rows = model.withHiddenJobs(raw, model.dedupeBySession(raw));

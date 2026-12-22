@@ -4,6 +4,7 @@
 // tested with injected timers in test/core/side-question.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
 
 const { waitFor } = require('./harness');
 const { cleanup } = require('../core/helpers');
@@ -244,6 +245,20 @@ test('extra keys of a question are dropped by the protocol (the host owns the se
     panel.send({ v: 1, type: 'sq.ask', text: 'x'.repeat(100000) });
     await waitFor(() => calls.length === 2, 'the long question is asked');
     assert.ok(calls[1].args.at(-1).endsWith('x'.repeat(100000)));
+  } finally {
+    t.cleanup();
+  }
+});
+
+// R-5: `-p` skips the CLI's trust dialog, so the folder must be covered by the window's trust.
+test('security: a session whose folder lies outside the trusted workspace folders starts no process and says why', async () => {
+  const { t, panel, calls } = await open(async () => ok('A'));
+  try {
+    t.fake.state.folders = [path.resolve('another-folder')];
+    panel.send({ v: 1, type: 'sq.ask', text: 'q1' });
+    await waitFor(() => last(panel) && last(panel).reason === 'offline', 'the reason');
+    await flush();
+    assert.equal(calls.length, 0);
   } finally {
     t.cleanup();
   }

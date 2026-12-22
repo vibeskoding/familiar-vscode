@@ -468,3 +468,21 @@ test('AgentsSource.listLight: a failing CLI rejects (the caller bounds it) and l
   fail = false;
   assert.deepEqual(await src.listLight({ maxAgeMs: 5000 }), []);
 });
+
+test('security: a fresh light listing waits out a run already in flight and reads again; other callers share a run', async () => {
+  const pending = [];
+  const src = new sources.AgentsSource(() => 'claude', { table: tableOf([]), runner: () => new Promise((resolve) => pending.push(resolve)) });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const row = (state) => JSON.stringify([{ id: 'aa000001', sessionId: SID, kind: 'background', pid: 42, cwd: '/w', state }]);
+  const older = src.listLight();
+  const fresh = [src.listLight({ fresh: true }), src.listLight({ fresh: true })];
+  const shared = src.listLight();
+  await tick();
+  assert.equal(pending.length, 1);
+  pending[0](row('working'));
+  await tick();
+  assert.equal(pending.length, 2, 'one new run for both fresh reads');
+  pending[1](row('blocked'));
+  assert.deepEqual([(await older)[0].state, (await shared)[0].state], ['working', 'working']);
+  assert.deepEqual((await Promise.all(fresh)).map((rows) => rows[0].state), ['blocked', 'blocked']);
+});

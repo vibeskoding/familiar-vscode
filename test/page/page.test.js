@@ -1327,6 +1327,9 @@ test('tool bodies draw: a multi-line command with the continuation glyph, stderr
     assert.deepEqual(await text(page, '.kv dt'), ['sql']);
     assert.deepEqual(await text(page, '.kv dd'), ['select 1']);
     assert.match((await text(page, '.hook-box'))[0], /no secrets/);
+    assert.equal(await count(page, '.group-head .mark.warn'), 1, 'a group with a blocked call leads with the amber mark');
+    assert.deepEqual([await count(page, '.row[data-state="blocked"] .dot'), await count(page, '.badge.blocked')], [1, 1], 'a blocked row has its dot and the pill');
+    assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');
   } finally {
     await done();
   }

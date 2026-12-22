@@ -99,7 +99,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   function fileParts(row, item, index) {
     const parts = [h('button', { type: 'button', class: 'file-link', 'data-act': 'file', 'data-row': String(index), text: row.file.name })];
     if (row.range) parts.push(h('span', { class: 'muted', text: t('tool.range', { from: row.range.from, to: row.range.to === undefined ? '\u2026' : row.range.to }) }));
-    parts.push(h('span', { class: 'path', title: row.file.path, text: row.file.shown || row.file.path }));
+    if (row.kind !== 'read') parts.push(h('span', { class: 'path', title: row.file.path, text: row.file.shown || row.file.path }));
     return parts;
   }
 
@@ -242,6 +242,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       (r.kind === 'edit' || r.kind === 'write') && r.id ? h('button', { type: 'button', class: 'icon-button row-diff', 'data-act': 'diff', 'data-id': r.id, 'aria-label': t('tool.openEditor'), title: t('tool.openEditor') }, icon('go-to-file')) : undefined,
       expandable ? h('button', { type: 'button', class: `icon-button chev${r.state === 'blocked' ? ' ghost' : ''}`, 'data-act': 'row', 'data-row': String(index), 'aria-expanded': String(open), 'aria-label': t(`tool.kind.${r.kind}`) }, icon(open && !(r.body && r.body.t === 'msg') ? 'chevron-down' : 'chevron-right')) : undefined);
     const wrap = h('div', { class: 'row', role: 'listitem', 'data-state': state, 'data-kind': r.kind, 'data-bg': r.bg ? '' : undefined }, line);
+    // A read row's path sits on its own line under the row, from the label start (LC-205); edit and write rows keep it on the row line.
+    if (r.kind === 'read' && r.file) wrap.append(h('div', { class: 'path path-line', title: r.file.path, text: r.file.shown || r.file.path }));
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
@@ -310,7 +312,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const waiting = view.remainingCalls;
       const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, at.length ? at[i] : i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
-      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
+      if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group' }, t('tool.collapse'), icon('chevron-down')));
       wrap.append(list);
     }
     wrap.append(...after);

@@ -729,7 +729,7 @@ figure.diagram {
   width: var(--familiar-tx-group-mark);
   height: var(--familiar-tx-group-mark);
   margin-inline: calc(var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2) calc(var(--familiar-tx-group-text-start) - var(--familiar-tx-group-mark-center) - var(--familiar-tx-group-mark) / 2);
-  background: var(--familiar-muted);
+  background: var(--familiar-green);
 }
 
 .mark.warn,
@@ -901,6 +901,11 @@ figure.diagram {
   text-overflow: ellipsis;
 }
 
+.path-line {
+  margin-inline-start: var(--familiar-tx-label-start);
+  line-height: var(--familiar-tx-path-line);
+}
+
 .meta {
   display: inline-flex;
   color: var(--familiar-meta);
@@ -949,7 +954,17 @@ figure.diagram {
 }
 
 .collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-tx-chevron-gap);
   margin-inline-start: var(--familiar-tx-group-text-start);
+  color: var(--familiar-muted);
+}
+
+.collapse svg {
+  width: var(--familiar-tx-group-chevron);
+  height: var(--familiar-tx-group-chevron);
+  transform: rotate(180deg);
 }
 
 /* ----- bodies of rows (LC-206 to LC-214) ----- */

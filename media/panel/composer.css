@@ -1220,3 +1220,26 @@ body[data-focus="true"] .tx-item.group {
 .cmp-pop[data-kind="wide"] .cmp-row-value {
   margin-inline-end: 0;
 }
+
+/* The context popover: the figures on the left, a compact Compact now button on the right of the same row, the bar under them (owner, 2026-12-22). */
+.cmp-ctx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-cmp-pop-gap);
+  margin-block-end: var(--familiar-cmp-pop-gap);
+}
+
+.cmp-ctx-figures {
+  min-width: 0;
+}
+
+.cmp-ctx-head .cmp-pop-button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* While a compaction runs the ring turns (the arc keeps its share); motion.css owns the animation. */
+.cmp-ring[data-compacting="true"] .cmp-ring-svg {
+  transform-origin: center;
+}

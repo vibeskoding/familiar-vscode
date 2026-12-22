@@ -299,27 +299,66 @@ test('the footer shows model and effort, the mode name, the agents chip (singula
   assert.equal(t.el('ring').title, '50% of context used');
 });
 
-test('the context popover: percentage, token figures and Compact now; disabled with its reason while working or when not live', () => {
+test('the context popover: figures left, a compact Compact now beside them, the bar under; never blocked by a running turn (it queues), off only when not live', () => {
   const t = load();
   t.host(SESSION({ tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
   const text = t.el('pop').textContent;
   assert.match(text, /84% of context used/);
   assert.match(text, /168k of 200k tokens/);
+  const head = t.el('pop').querySelectorAll('.cmp-ctx-head')[0];
+  assert.deepEqual([...head.children].map((c) => c.className.split(' ')[0]), ['cmp-ctx-figures', 'cmp-pop-button'], 'the button is beside the figures, in the same row');
+  assert.equal(t.el('pop').children[1].className.split(' ')[0], 'cmp-bar', 'the bar is under the row');
   const button = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
   assert.equal(button.getAttribute('aria-disabled'), 'false');
+  assert.equal(button.title || '', '');
   button.emit('click');
   assert.equal(t.posted('composer.compact').length, 1);
   assert.equal(t.el('pop').hidden, true);
+  // While a turn works the button is not disabled; its tooltip says it queues; no "Wait for the turn to end" line exists.
   t.host(SESSION({ working: true, tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
-  assert.match(t.el('pop').textContent, /Wait for the turn to end/);
-  t.el('pop').querySelectorAll('.cmp-pop-button')[0].emit('click');
-  assert.equal(t.posted('composer.compact').length, 1);
-  t.el('ring').emit('click');
+  assert.doesNotMatch(t.el('pop').textContent, /Wait for the turn to end/);
+  const busy = t.el('pop').querySelectorAll('.cmp-pop-button')[0];
+  assert.equal(busy.getAttribute('aria-disabled'), 'false');
+  assert.equal(busy.title, 'Queued: runs when the turn ends');
+  busy.emit('click');
+  assert.equal(t.posted('composer.compact').length, 2);
   t.host(SESSION({ live: false, tokens: { used: 168000, limit: 200000 } }));
   t.el('ring').emit('click');
   assert.match(t.el('pop').textContent, /Not available in this session/);
+  t.el('pop').querySelectorAll('.cmp-pop-button')[0].emit('click');
+  assert.equal(t.posted('composer.compact').length, 2);
+});
+
+test('compacting: the ring shows even below its threshold with the compacting state and name; the transcript is told; the popover button waits', () => {
+  const t = load();
+  const calls = [];
+  t.window.familiarTranscript = { setCompacting: (on) => calls.push(['compacting', on]), setContextLimit: (n) => calls.push(['limit', n]) };
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 } }));
+  assert.equal(t.el('ring').hidden, true, 'below the threshold');
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, compacting: true }));
+  assert.equal(t.el('ring').hidden, false);
+  assert.equal(t.el('ring').dataset.compacting, 'true');
+  assert.equal(t.el('ring').getAttribute('aria-label'), 'Compacting conversation');
+  assert.deepEqual(calls.slice(-2), [['limit', 200000], ['compacting', true]]);
+  t.el('ring').emit('click');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].textContent, 'Compacting conversation');
+  assert.equal(t.el('pop').querySelectorAll('.cmp-pop-button')[0].getAttribute('aria-disabled'), 'true');
+  t.host(SESSION({ tokens: { used: 20000, limit: 200000 }, compacting: false }));
+  assert.equal(t.el('ring').hidden, true, 'back below the threshold once it ends');
+});
+
+test('a failed compaction notice stays with a Compact now button that asks the host again', () => {
+  const t = load();
+  t.host(SESSION());
+  t.host({ v: V, type: 'composer.notice', text: 'Compaction did not finish', tone: 'error', action: 'compact' });
+  assert.equal(t.el('notice').hidden, false);
+  const retry = t.el('notice').querySelectorAll('.link-button')[0];
+  assert.equal(retry.textContent, 'Compact now');
+  retry.emit('click');
+  assert.equal(t.posted('composer.compact').length, 1);
+  assert.equal(t.el('notice').hidden, true);
 });
 
 test('the commands button opens the menu with the host sections, a filter and the version line; the filter narrows rows by words', () => {

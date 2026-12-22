@@ -7,6 +7,7 @@ const { h, markup } = require('./dom');
 const { svg } = require('../core/panel-icons');
 const { summarize } = require('../core/tool-summary');
 const format = require('../core/panel-format');
+const { waveSpan } = require('./wave');
 const messageImages = require('../core/message-images');
 const { todoItems } = require('./todo');
 
@@ -439,13 +440,28 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       h('div', { class: 'shell-head muted' }, icon('terminal'), h('span', { text: t('shell.label') }), stamp(item.ts)), body, parts);
   }
 
+  /** The context window a compaction's "before" figure is a share of: the session's own window, or the large one when the figure does not fit it. */
+  const windowOf = (before) => format.windowFor(before, ui.contextLimit);
+
+  /** The divider of a compaction (owner, 2026-12-22): a wavy rule, the label "Compacted . 97% of 1M context . 14:32" ("Auto-compacted" for the CLI's own), the summary folded under it. */
   function compact(item) {
-    const figures = item.before === undefined ? undefined : { before: format.figure(item.before, t), after: item.after === undefined ? '?' : format.figure(item.after, t) };
-    const label = figures ? t(item.auto ? 'trn.compact.auto' : 'trn.compact', figures) : t('trn.compact.plain');
+    const stampOf = format.localStamp(item.ts);
+    const win = item.before === undefined ? undefined : windowOf(item.before);
+    const suffix = item.auto ? '.auto' : '';
+    let label;
+    if (win && stampOf) label = t(`trn.compact${suffix}`, { pct: Math.round((item.before / win) * 100), window: format.figure(win, t), time: stampOf.hm });
+    else if (stampOf) label = t(`trn.compact.time${suffix}`, { time: stampOf.hm });
+    else label = t(`trn.compact.plain${suffix}`);
     const open = ui.openGroups.has(`c${item.i}`);
-    const head = h('div', { class: 'divider', 'data-act': item.summary ? 'compact' : undefined }, h('span', { class: 'rule' }), h('span', { class: 'label', text: label }),
+    const labelNode = h('span', { class: 'label', text: label });
+    if (stampOf) {
+      const vars = { when: stampOf.full, utc: stampOf.utc };
+      if (item.before === undefined) labelNode.title = t('trn.compact.tip.time', vars);
+      else labelNode.title = t(item.after === undefined ? 'trn.compact.tip.before' : 'trn.compact.tip', { ...vars, before: format.figure(item.before, t), after: item.after === undefined ? '' : format.figure(item.after, t) });
+    }
+    const head = h('div', { class: 'divider wavy', 'data-act': item.summary ? 'compact' : undefined }, waveSpan('rule'), labelNode,
       item.summary ? h('button', { type: 'button', class: 'icon-button', 'data-act': 'compact', 'aria-expanded': String(open), 'aria-label': t(open ? 'trn.compact.hide' : 'trn.compact.show'), title: t(open ? 'trn.compact.hide' : 'trn.compact.show') }, icon(open ? 'chevron-down' : 'chevron-right')) : undefined,
-      h('span', { class: 'rule' }));
+      waveSpan('rule'));
     const wrap = h('div', { class: 'tx-item compact' }, head);
     if (open && item.summary) markup(wrap.appendChild(h('div', { class: 'block md summary' })), renderMarkdown(item.summary));
     return wrap;

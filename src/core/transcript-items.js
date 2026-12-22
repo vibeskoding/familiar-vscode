@@ -471,7 +471,7 @@ function compaction(docs) {
   const meta = isObject(docs[0].doc.compactMetadata) ? docs[0].doc.compactMetadata : {};
   const summary = docs[1] && docs[1].doc ? contentText(isObject(docs[1].doc.message) ? docs[1].doc.message.content : undefined).text : '';
   const num = (v) => (Number.isInteger(v) && v >= 0 ? v : undefined);
-  const out = { auto: meta.trigger === 'auto', ...capped('summary', summary) };
+  const out = { auto: meta.trigger === 'auto', ...(docs[0].time ? { ts: docs[0].time } : {}), ...capped('summary', summary) };
   if (num(meta.preTokens) !== undefined) out.before = meta.preTokens;
   if (num(meta.postTokens) !== undefined) out.after = meta.postTokens;
   return out;

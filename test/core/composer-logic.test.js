@@ -66,9 +66,9 @@ test('ring: tone at 79, 80, 94 and 95 percent; visible from the threshold; unkno
   assert.equal(logic.ringVisible(30, 25), true);
 });
 
-test('compact is blocked while working and for an ended or read-only session (FC-CMP-14)', () => {
+test('compact is blocked only for an ended or read-only session; a running turn queues it instead (FC-CMP-14, owner rule 2026-12-22)', () => {
   assert.equal(logic.compactBlocked({ working: false, live: true, readOnly: false }), undefined);
-  assert.equal(logic.compactBlocked({ working: true, live: true, readOnly: false }), 'busy');
+  assert.equal(logic.compactBlocked({ working: true, live: true, readOnly: false }), undefined);
   assert.equal(logic.compactBlocked({ working: false, live: false, readOnly: false }), 'off');
   assert.equal(logic.compactBlocked({ working: true, live: true, readOnly: true }), 'off');
 });

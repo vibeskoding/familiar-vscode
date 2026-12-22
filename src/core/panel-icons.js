@@ -52,6 +52,7 @@ const ICONS = Object.freeze({
   'copy-sheets': { stroke: true, d: 'M3.5 10.5V4A1.5 1.5 0 0 1 5 2.5H10.5M7 5.5H12A1.5 1.5 0 0 1 13.5 7V12A1.5 1.5 0 0 1 12 13.5H7A1.5 1.5 0 0 1 5.5 12V7A1.5 1.5 0 0 1 7 5.5Z' },
   // Our own: a checklist, a tick on the first line and a short rule at the start of the next two, a 1.25 stroke, no fill (the header's task list button).
   checklist: { stroke: true, d: 'M1.75 3.5L2.9 4.65L4.75 2.35M7 3.5H14M2 8H4.5M7 8H14M2 12.5H4.5M7 12.5H14' },
+  wrap: { stroke: true, d: 'M2.5 3.5H13.5M2.5 8H12A2.25 2.25 0 0 1 12 12.5H8M9.75 10.75L8 12.5L9.75 14.25M2.5 12.5H5' },
   'go-to-file': { evenodd: true, d: 'M8.58594 1.00098C8.98394 1.00098 9.36646 1.15943 9.64746 1.44043L12.5605 4.35352C12.8415 4.63552 13.001 5.01704 13.001 5.41504V13.001C13.001 14.106 12.106 15.001 11.001 15.001H5.00098C3.89599 15.001 3.00098 14.106 3.00098 13.001V6.00098H4.00098V13.001C4.00098 13.553 4.44899 14.001 5.00098 14.001H11.001C11.553 14.001 12.001 13.553 12.001 13.001V6.00098H9.50098C8.67299 6.00096 8.00098 5.32897 8.00098 4.50098V2.00098C7.99198 1.97699 7.98265 1.9527 7.97266 1.92871C7.89674 1.74704 7.78717 1.5812 7.64746 1.44238L7.20605 1.00098H8.58594ZM9 4.5C9 4.776 9.224 5 9.5 5H11.793L9 2.20703V4.5Z' },
   // Our own outline glyphs of the queue item (drawn here, not copied): a bin, a pencil, and an arrow up (the arrow sits in a filled square the style draws).
   'queue-trash': { stroke: true, d: 'M2.75 4H13.25M6 4V2.5H10V4M3.75 4L4.5 13.1C4.55 13.65 5 14 5.5 14H10.5C11 14 11.45 13.65 11.5 13.1L12.25 4M6.5 6.75V11.25M9.5 6.75V11.25' },

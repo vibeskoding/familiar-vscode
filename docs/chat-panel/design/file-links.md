@@ -3,7 +3,18 @@
 Status: built on `feat/file-links` (2026-12-22, owner request). Code: `src/core/path-scan.js` (scan and display), `src/core/file-target.js` (host
 resolution, stat cache), `src/webview/file-links.js` (page), `src/vscode/panel-transcript.js` (`file.open`, `file.stat`, `file.notice`).
 
-A path in the text is a link. **What is shown differs from what is clicked, and what is copied follows the transcript.**
+A path in the text that exists is a link. **What is shown differs from what is clicked, and what is copied follows the transcript.**
+
+## Opening, and the three looks (owner, 2026-12-22)
+
+| Aspect | Rule |
+|---|---|
+| Modifier | Ctrl+click on Linux and Windows, Cmd+click on macOS; Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`. This is what VS Code does for terminal links (`terminalLinkManager.ts` at tag 1.151.0, read 2026-12-22). A plain click does nothing. Enter on a focused link opens it. Holding the modifier shows the pointer and a solid underline; the tooltip names the modifier. One gate on the window covers every link (`src/webview/link-gesture.js`): paths, addresses, footnotes and tool row file names. |
+| Plain inline code | Material pink chip, no underline. |
+| Local path | Material teal, dotted underline (chip when it is inline code). |
+| Web address | Material blue, solid underline and an arrow (no arrow inside a code block, which keeps its columns). |
+| Existence | The page asks in batches after drawing (`file.stat { paths }`); only a path the host found is a link, `data-linked` `file` or `dir`. Missing paths are asked again when new content arrives, on hover and when the window gets the focus. |
+| Code blocks | Paths and `http`/`https` addresses are links after highlighting (`src/webview/code-links.js`); only text nodes are split, so Copy and the text are unchanged. A block over 2,000 characters is not highlighted but is still linked. |
 
 | Aspect | Rule |
 |---|---|
@@ -15,7 +26,7 @@ A path in the text is a link. **What is shown differs from what is clicked, and 
 ## Where a path is linked
 
 Assistant text (paragraphs, headings, list items, table cells, bold and italic), inline code that is one path (the chip itself is the link: no extra
-element), user bubbles, and tool-row descriptions. Never inside a fenced code block, an existing link, or an image's alt text. One `span` (or the `code`
+element; any one word with a slash is asked about, so a folder such as `src/vscode` links), user bubbles, and tool-row descriptions. Also inside fenced code blocks (below). Never inside an existing link or an image's alt text. One `span` (or the `code`
 chip) per path, `role="link"`, `tabindex="0"`, no `href`, no `file:` address.
 
 ## The scan (`scanPaths`)
@@ -41,7 +52,7 @@ known extension (`model.js`) or a well-known file name (`Dockerfile`, `Makefile`
 | a word longer than 32,767 characters | longer than any operating system accepts |
 
 Limits of the judgement: a name with a dot and a known extension is a link even when it is not a file (`config.json` in prose); a path with spaces is not
-found unless it is in backticks and is one path. The cost of a false positive is a link that says "Not found" on click.
+found unless it is in backticks and is one path. A false positive costs one stat call and stays plain text.
 
 ## The host (`file.open`)
 
@@ -55,8 +66,8 @@ found unless it is in backticks and is one path. The cost of a false positive is
 5. A path that does not exist gives an inline notice (not a dialog): `Not found: <display path>`, or `Not created yet: <display path>` when a Write, Edit,
    MultiEdit or NotebookEdit call of this session names it.
 
-`file.stat { path }` (sent on hover or focus, at most once per path per 4 seconds) answers `exists`, `dir` or `missing`, plus `real` for a symlink. The
-host caches answers 4 seconds, keeps 2,000 entries, and runs 4 lookups at a time. The state only styles the link (a missing path is underlined, dotted).
+`file.stat { paths }` (sent after drawing, at most 100 paths a message and not again for a path within 4 seconds) answers one `{ path, state, real? }` for each, `state` being `exists`, `dir` or `missing`. The
+host caches answers 4 seconds, keeps 2,000 entries, and runs 4 lookups at a time.
 
 Security: the page can ask the host to open only through `file.open` with a string path (and positive integers); the host validates type and size. No `command:`
 URI, no `file:` link in the HTML, no execution. The user's own click opens a text document for reading; Workspace Trust is VS Code's to enforce. The tool-row

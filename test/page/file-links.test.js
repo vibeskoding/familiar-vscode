@@ -38,6 +38,8 @@ async function open(transcript, { width = 600, height = 700, states } = {}) {
   page.onMessage = stand.attach(page);
   await browser.load(page);
   await page.waitFor("document.querySelectorAll('.tx-item[data-filled]').length > 0", { what: 'the first items' });
+  // The host's answers arrive in batches after the draw; a transcript with no path has nothing to wait for.
+  await page.waitFor("!document.querySelector('.fpath') || (document.querySelector('.fpath[data-linked]') && !document.querySelector('.fpath:not([data-linked]):not([data-path*=\"gone\"]):not([data-path*=\"model\"])'))", { what: 'the answers' });
   await page.frames();
   return { page, stand, done: () => page.close() };
 }
@@ -75,14 +77,16 @@ function story() {
 test('paths in prose, chips, lists, tables, headings and bubbles are links; negatives, fences and links are not', { skip }, async () => {
   const { page, done } = await open(story());
   try {
-    const all = await links(page);
+    // The pieces inside a code block (test/page/code-block.test.js) keep the code's own text and have no `data-orig`.
+    const all = (await links(page)).filter((l) => l.orig !== undefined);
     const text = all.map((l) => l.orig);
     for (const want of ['src/webview/list.js:44', '~/notes/todo.md', 'src/core/model.js', 'src/core/model.js:12:5', 'docs/chat-panel/design/decision-digest.md', '/w/repo/src/webview/list.js', '~/x/y.md', '/etc/passwd',
       'test/page/page.test.js#L10-20', '../../../../etc/shadow', 'package.json', '/w/repo/media/panel/panel.js']) assert.ok(text.includes(want), `${want} is a link: ${text.join(' | ')}`);
-    for (const not of ['1.2.3', 'example.com', 'Node.js', 'e.g.', 'and/or', 'https://example.com/a/b.js', 'me@example.com', 'npm run build', 'src/in/fence.js', 'src/in/anchor.js', '\\\\host\\share\\a.txt']) {
+    for (const not of ['1.2.3', 'example.com', 'Node.js', 'e.g.', 'and/or', 'https://example.com/a/b.js', 'me@example.com', 'npm run build', 'src/in/anchor.js', '\\\\host\\share\\a.txt']) {
       assert.ok(!text.some((o) => o.includes(not)), `${not} is not a link`);
     }
-    assert.equal(await q(page, "document.querySelectorAll('pre .fpath, a .fpath, .fpath .fpath').length"), 0);
+    assert.equal(await q(page, "document.querySelectorAll('a .fpath, .fpath .fpath').length"), 0);
+    assert.deepEqual(await q(page, "[...document.querySelectorAll('pre .fpath')].map((e) => e.textContent)"), ['src/in/fence.js']);
     assert.ok(all.every((l) => l.kids === 0), 'one element per path, with no child elements');
     const chip = all.find((l) => l.orig === 'docs/chat-panel/design/decision-digest.md');
     assert.deepEqual([chip.tag, chip.cls], ['CODE', 'inline fpath']);
@@ -96,12 +100,12 @@ test('shown relative to the session folder, posted as written; the tooltip has t
   try {
     const by = async (orig) => (await links(page)).find((l) => l.orig === orig);
     const inside = await by('/w/repo/src/webview/list.js');
-    assert.deepEqual([inside.text, inside.path, inside.title], ['src/webview/list.js', '/w/repo/src/webview/list.js', '/w/repo/src/webview/list.js']);
+    assert.deepEqual([inside.text, inside.path, inside.title], ['src/webview/list.js', '/w/repo/src/webview/list.js', '/w/repo/src/webview/list.js\nCtrl+click to open']);
     assert.equal((await by('~/x/y.md')).text, '~/x/y.md');
     assert.equal((await by('/etc/passwd')).text, '/etc/passwd');
     assert.equal((await by('../../../../etc/shadow')).text, '../../../../etc/shadow');
     const rel = await by('src/core/model.js:12:5');
-    assert.deepEqual([rel.text, rel.path, rel.line, rel.col, rel.title], ['src/core/model.js:12:5', 'src/core/model.js', '12', '5', '/w/repo/src/core/model.js:12']);
+    assert.deepEqual([rel.text, rel.path, rel.line, rel.col, rel.title], ['src/core/model.js:12:5', 'src/core/model.js', '12', '5', '/w/repo/src/core/model.js:12\nCtrl+click to open']);
     const home = await by('/w/repo/media/panel/panel.js');
     assert.equal(home.text, 'media/panel/panel.js');
   } finally {
@@ -161,6 +165,7 @@ test('a path in a tool row description is a link; a click opens the path and doe
     await page.waitFor("document.querySelectorAll('.row .desc').length > 0", { what: 'the row' });
     assert.deepEqual(await q(page, "[...document.querySelectorAll('.row .desc .fpath')].map((e) => [e.dataset.path, e.textContent])"), [['src/core/model.js', 'src/core/model.js']]);
     const before = await q(page, "document.querySelector('.row .chev') ? document.querySelector('.row .chev').getAttribute('aria-expanded') : 'none'");
+    await page.waitFor("document.querySelector('.row .desc .fpath[data-linked]')", { what: 'the link' });
     await q(page, "document.querySelector('.row .desc .fpath').click()");
     await page.frames();
     assert.deepEqual(sent(stand, 'file.open').map((m) => m.path), ['src/core/model.js']);
@@ -170,23 +175,24 @@ test('a path in a tool row description is a link; a click opens the path and doe
   }
 });
 
-test('hover and focus ask the host whether the path exists; a missing path is underlined dotted, others are not', { skip }, async () => {
+test('the paths are asked about in batches after the draw; a missing one stays plain text, a found one is a link', { skip }, async () => {
   const { page, stand, done } = await open(story(), { states: { 'src/core/model.js': 'missing' } });
   try {
-    await q(page, "[...document.querySelectorAll('.fpath')].find((e) => e.dataset.orig === 'src/core/model.js:12:5').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
-    await q(page, "[...document.querySelectorAll('.fpath')].find((e) => e.dataset.orig === '~/x/y.md').dispatchEvent(new FocusEvent('focusin', { bubbles: true }))");
-    await page.waitFor("document.querySelectorAll('.fpath[data-state]').length >= 2", { what: 'the stat answers' });
-    assert.deepEqual(sent(stand, 'file.stat').map((m) => m.path), ['src/core/model.js', '~/x/y.md']);
-    const styles = await q(page, "[...document.querySelectorAll('.fpath[data-state]')].map((e) => [e.dataset.path, e.dataset.state, getComputedStyle(e).textDecorationStyle, getComputedStyle(e).textDecorationLine])");
-    const model = styles.filter((s) => s[0] === 'src/core/model.js');
-    assert.ok(model.length >= 1 && model.every((s) => s[1] === 'missing' && s[2] === 'dotted' && s[3].includes('underline')));
-    const fine = styles.find((s) => s[0] === '~/x/y.md');
-    assert.deepEqual([fine[1], fine[3]], ['exists', 'none']);
-    const again = sent(stand, 'file.stat').length;
-    await q(page, "document.querySelector('.fpath').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
-    await q(page, "document.querySelector('.fpath').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
+    const asked = sent(stand, 'file.stat').flatMap((m) => m.paths);
+    assert.ok(asked.includes('src/core/model.js') && asked.includes('~/x/y.md'), asked.join(' '));
+    assert.equal(new Set(asked).size, asked.length, 'each path once');
+    assert.ok(sent(stand, 'file.stat').length <= 3, `batched, not one message a path: ${sent(stand, 'file.stat').length}`);
+    for (const message of sent(stand, 'file.stat')) assert.equal(protocol.parseInbound({ v: 1, ...message }).ok, true);
+    const looks = await q(page, "[...document.querySelectorAll('.fpath')].filter((e) => ['src/core/model.js', '~/x/y.md'].includes(e.dataset.path)).map((e) => [e.dataset.path, e.dataset.linked || '', e.getAttribute('role'), e.getAttribute('tabindex'), getComputedStyle(e).textDecorationLine])");
+    for (const [name, linked, role, tab, line] of looks) {
+      assert.deepEqual([linked, role, tab, line], name === '~/x/y.md' ? ['file', 'link', '0', 'underline'] : ['', null, null, 'none'], name);
+    }
+    await q(page, "[...document.querySelectorAll('.fpath')].find((e) => e.dataset.path === 'src/core/model.js').click()");
+    const before = sent(stand, 'file.stat').length;
+    await q(page, "document.querySelector('.fpath[data-linked]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
     await page.frames();
-    assert.ok(sent(stand, 'file.stat').length <= again + 1, 'a path already asked about is not asked again at once');
+    assert.equal(sent(stand, 'file.stat').length, before, 'a path asked about a moment ago is not asked again');
+    assert.equal(sent(stand, 'file.open').length, 0, 'plain text does not open');
   } finally {
     await done();
   }
@@ -243,14 +249,14 @@ test('DOM budget: a reply with 200 paths costs one element per path and nothing 
   }
 });
 
-test('a path in prose rests in the link colour with no underline; a chip keeps its own colour', { skip }, async () => {
+test('a found path is teal with a dotted underline, in prose and in a chip; plain inline code keeps its own colour and no underline', { skip }, async () => {
   const { page, done } = await open(story());
   try {
-    const looks = await q(page, "(() => { document.body.style.setProperty('--familiar-link', 'rgb(1, 2, 3)'); const prose = [...document.querySelectorAll('span.fpath')][0]; const chip = document.querySelector('code.fpath'); const c = (e) => getComputedStyle(e); return { prose: c(prose).color, around: c(prose.parentElement).color, proseLine: c(prose).textDecorationLine, chip: c(chip).color, plainChip: c(document.querySelector('code.inline:not(.fpath)')).color }; })()");
-    assert.notEqual(looks.prose, looks.around, 'not the text colour');
-    assert.equal(looks.prose, 'rgb(1, 2, 3)', 'the link colour role');
-    assert.equal(looks.chip, looks.plainChip, 'a chip path keeps the chip colour');
-    assert.equal(looks.proseLine, 'none');
+    const looks = await q(page, "(() => { const c = (e) => { const s = getComputedStyle(e); return [s.color, s.textDecorationLine, s.textDecorationStyle]; }; return { prose: c(document.querySelector('span.fpath[data-linked]')), chip: c(document.querySelector('code.fpath[data-linked]')), plain: c(document.querySelector('code.inline:not(.fpath)')) }; })()");
+    assert.deepEqual(looks.prose, looks.chip);
+    assert.deepEqual(looks.prose.slice(1), ['underline', 'dotted']);
+    assert.notEqual(looks.plain[0], looks.chip[0]);
+    assert.equal(looks.plain[1], 'none');
   } finally {
     await done();
   }

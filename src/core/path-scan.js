@@ -156,7 +156,7 @@ function plausible(base) {
  * Judge one word. `word` has no delimiter in it and no trailing punctuation. Returns `{ path, line, col, suffix }` (`path` as written, `suffix` the
  * text after it: `:12:5`, `#L10-20`, `#install`) or undefined when the word is not a path.
  */
-function judge(word) {
+function judge(word, accept = plausible) {
   if (word.length < 2 || word.length > MAX_WORD || hasUnsafe(word)) return undefined;
   let base = word;
   let line;
@@ -175,7 +175,7 @@ function judge(word) {
       col = found.col;
     }
   }
-  if (!plausible(base)) return undefined;
+  if (!accept(base)) return undefined;
   const out = { path: base, suffix: word.slice(base.length) };
   if (line !== undefined) out.line = line;
   if (col !== undefined) out.col = col;
@@ -262,6 +262,29 @@ function below(abs, base) {
 }
 
 /**
+ * A candidate the word rules above do not accept (`src/vscode`, `docs/chat-panel`): one word with a slash or backslash, a letter or digit, and no URL,
+ * network or device form. The panel links a candidate only when the host finds it (file-links.js), so a wrong guess stays plain text. O(length).
+ */
+function loosePlausible(base) {
+  if (isNetworkPath(base) || (base.indexOf('/') < 0 && base.indexOf('\\') < 0)) return false;
+  const colon = base.indexOf(':');
+  if (colon >= 0 && !(colon === 1 && hasDrive(base))) return false;
+  for (let i = 0; i < base.length; i++) if (isAlnum(base[i]) || base.charCodeAt(i) > 0x7f) return true;
+  return false;
+}
+
+/** `pathOf` for an inline code span: the same answer, else a loose candidate. O(length). */
+function codePathOf(text) {
+  const found = pathOf(text);
+  if (found) return found;
+  const t = String(text).trim();
+  if (t.length > MAX_WORD) return undefined;
+  for (let i = 0; i < t.length; i++) if (DELIMITERS.has(t[i])) return undefined;
+  const hit = judge(t, loosePlausible);
+  return hit ? { start: 0, end: t.length, ...hit } : undefined;
+}
+
+/**
  * How the panel shows `written` (a path as the text wrote it): relative to `cwd` when it lies inside it, `~/…` when it lies under `home` but
  * outside the project, else exactly as written. A relative path is never changed. Pure; O(length).
  */
@@ -293,4 +316,4 @@ function absoluteOf(written, { cwd, home } = {}) {
   return root ? `${root}${sep}${rest.join(sep)}` : `/${rest.join('/')}`;
 }
 
-module.exports = { scanPaths, pathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };
+module.exports = { scanPaths, pathOf, codePathOf, displayPath, absoluteOf, isAbsolute, isNetworkPath, hasUnsafe, MAX_WORD, KNOWN_EXT };

@@ -43,7 +43,7 @@ function markRanges(el, ranges) {
 }
 
 /** `{ colour(codeElement, word), clear() }`; `assets` is the folder URL of the bundled files, `nonce` the page's. */
-function createColourer({ assets, nonce, now = () => performance.now(), later = (fn) => setTimeout(fn, 0) }) {
+function createColourer({ assets, nonce, done = () => {}, now = () => performance.now(), later = (fn) => setTimeout(fn, 0) }) {
   const jobs = [];
   let scheduled = false;
 
@@ -62,6 +62,7 @@ function createColourer({ assets, nonce, now = () => performance.now(), later = 
         // A block the highlighter cannot read stays plain text.
       }
       el.dataset.coloured = '1';
+      done(el);
     }
     if (jobs.length) schedule();
   };
@@ -72,16 +73,22 @@ function createColourer({ assets, nonce, now = () => performance.now(), later = 
   };
 
   return {
-    /** Colour the code of `el` as the fence word `word` says; a language not built, or a block that is too long, stays plain. */
+    /**
+     * Colour the code of `el` as the fence word `word` says; a language not built, or a block that is too long, stays plain. `done(el)` is called once
+     * the element has its final content, at once for a plain one.
+     */
     colour(el, word) {
       const language = languageFor(word);
-      if (!language || el.textContent.length > MAX_CHARS) return;
+      if (!language || el.textContent.length > MAX_CHARS) {
+        done(el);
+        return;
+      }
       const enqueue = () => {
         jobs.push({ el, language });
         schedule();
       };
       if (hljs.getLanguage(language)) enqueue();
-      else loadScript(`${assets}/lang/${language}.js`, nonce).then(enqueue, () => undefined);
+      else loadScript(`${assets}/lang/${language}.js`, nonce).then(enqueue, () => done(el));
     },
     clear() {
       jobs.length = 0;

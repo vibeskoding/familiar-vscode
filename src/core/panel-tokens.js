@@ -125,6 +125,8 @@ const SIZES = Object.freeze({
   // the value until then.
   'tx-inline-code-size': '0.89em',
   'tx-code-line': '16px',
+  // Lines a long code block shows before "Show more" (markdown.js CODE_LINES).
+  'tx-code-collapse-lines': '20',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',
@@ -383,6 +385,10 @@ const COLOURS = Object.freeze({
   'inline-code-bg': 'var(--vscode-textPreformat-background)',
   'inline-code-border': 'var(--vscode-editorLineNumber-foreground)',
   'inline-code-text': 'var(--vscode-foreground)',
+  // The two kinds of link (owner request 2026-12-22): a local path and an internet address never share a colour with each other or with plain inline code
+  // (Material palette, FIXED below for the four theme kinds); these variables stand in only when the body carries no kind.
+  'path-ink': 'var(--vscode-foreground)',
+  'url-ink': 'var(--vscode-textLink-foreground)',
   link: 'var(--vscode-textLink-foreground)',
   'quote-border': 'var(--vscode-textBlockQuote-border)',
   'line-number': 'var(--vscode-editorLineNumber-foreground)',
@@ -456,7 +462,9 @@ const FIXED = Object.freeze({
     'diff-del-mark': '#E7A3A2', // LC-213: the marker of a removed line
     'inline-code-bg': '#3A3D42', // 1.5:1 on the dark panel, text 9.7:1 on it
     'inline-code-border': '#6A6F78', // 3.3:1 on the dark panel
-    'inline-code-text': '#F2F2F2',
+    'inline-code-text': '#F48FB1', // Material pink 200: 4.7:1 on the chip fill
+    'path-ink': '#80CBC4', // Material teal 200: 5.9:1 on the chip fill, 9.3:1 on the panel
+    'url-ink': '#64B5F6', // Material blue 300: 8.4:1 on the panel
     'table-border': '#323334',
     'table-divider': '#333334', // LC-286: row dividers
     'table-head-divider': '#3A3B3C', // LC-286: the line under the header row
@@ -484,16 +492,16 @@ const FIXED = Object.freeze({
     'cmp-dot-rest': '#636565',
     'cmp-title-checked': '#D6D6D6',
     'cmp-level-ink': '#A1A2A2',
-    // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
-    // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
-    'hl-keyword': '#569CD6',
-    'hl-string': '#CE9178',
-    'hl-number': '#B5CEA8',
-    'hl-function': '#DCDCAA',
-    'hl-type': '#4EC9B0',
-    'hl-variable': '#9CDCFE',
-    'hl-property': '#9CDCFE',
-    'hl-meta': '#4EC9B0',
+    // Code colours of a reply (owner, 2026-12-22): the Material palette of the inline code chip, keyword in its pink. No teal and no blue, which are the
+    // two link colours a code block also holds. The theme variables (the fallback) draw keywords and strings in the plain text colour.
+    'hl-keyword': '#F48FB1',
+    'hl-string': '#C5E1A5',
+    'hl-number': '#FFCC80',
+    'hl-function': '#CE93D8',
+    'hl-type': '#FFE082',
+    'hl-variable': '#EEEEEE',
+    'hl-property': '#B39DDB',
+    'hl-meta': '#B0BEC5',
     // Mermaid box and drawing (colour-samples LC-285, pixel-sampled in 2026 Dark): no theme variable is within dE 3 of the edge grey or the underline.
     'dg-bg': '#1C1D1E',
     'dg-border': '#323334',
@@ -529,7 +537,7 @@ const FIXED = Object.freeze({
     'dg-s4': '#3C3F44',
     'dg-s5': '#1F3A57',
     'dg-s6': '#5A4540',
-    'hl-comment': '#739F5F', // 4.6:1 on the Dark Modern code block fill #2B2B2B (Dark+ #6A9955 gave 4.25)
+    'hl-comment': '#90A4AE',
     // Activity role: the mascot's own fill (media/chat-panel-dark.svg). 8.8:1 on #121314, dE00 19.9 and 23 degrees of CIELAB hue from the reference's brand orange.
     // The owner may swap the hue by changing this one value and the light one below; panel-brand.test.js keeps both away from the terracotta.
     activity: '#FF9A1F',
@@ -555,7 +563,7 @@ const FIXED = Object.freeze({
     'agt-underline': '#838383',
     'agt-scroll-thumb': '#767676',
   }),
-  // The same for the light kind, from Light+ (light_vs.json, light_plus.json): the other kinds keep the theme variables.
+  // The same for the light kind.
   'body.vscode-light:not(.vscode-high-contrast-light)': Object.freeze({
     // Charts in a light theme: dark steel-blue fills with light text read on a light box as well (4.5:1 text, 3:1 borders); no capture (ours).
     'dg-bar-fill': '#2F4A6B',
@@ -575,19 +583,51 @@ const FIXED = Object.freeze({
     'dg-s4': '#4B4F55',
     'dg-s5': '#6A6D72',
     'dg-s6': '#34506E',
-    'hl-keyword': '#0000FF',
-    'hl-string': '#A31515',
-    'hl-number': '#087B51',
-    'hl-function': '#795E26',
-    'hl-type': '#23758D',
-    'hl-variable': '#001080',
-    'hl-property': '#001080',
-    'hl-meta': '#23758D',
-    'hl-comment': '#008000',
+    'hl-keyword': '#AD1457',
+    'hl-string': '#33691E',
+    'hl-number': '#6D4C41',
+    'hl-function': '#6A1B9A',
+    'hl-type': '#5D4037',
+    'hl-variable': '#212121',
+    'hl-property': '#4527A0',
+    'hl-meta': '#455A64',
+    'hl-comment': '#546E7A',
     // Activity role in light: the mascot's light fill #E86A00 reaches only 3.2:1 on white and 2.9:1 on #F3F3F3, so a darker amber: 4.0:1 on white,
     // 3.6:1 on #F3F3F3, dE00 17.0 from the terracotta.
     activity: '#BA6C00',
     'crd-accent': '#8A6D00',
+    'inline-code-text': '#880E4F', // Material pink 900: 7:1 on the chip fill
+    'path-ink': '#004D40', // Material teal 900: 7:1 on the chip fill
+    'url-ink': '#0D47A1', // Material blue 900
+  }),
+  // High contrast: the code and link colours (a light one carries both classes, so the dark selector excludes it).
+  'body.vscode-high-contrast:not(.vscode-high-contrast-light)': Object.freeze({
+    'inline-code-text': '#F8BBD0', // Material pink 100
+    'path-ink': '#A7FFEB', // Material teal A100
+    'url-ink': '#90CAF9', // Material blue 200
+    'hl-keyword': '#F8BBD0',
+    'hl-string': '#DCEDC8',
+    'hl-number': '#FFE0B2',
+    'hl-function': '#E1BEE7',
+    'hl-type': '#FFECB3',
+    'hl-variable': '#FFFFFF',
+    'hl-property': '#D1C4E9',
+    'hl-meta': '#CFD8DC',
+    'hl-comment': '#B0BEC5',
+  }),
+  'body.vscode-high-contrast-light': Object.freeze({
+    'inline-code-text': '#880E4F', // Material pink 900
+    'path-ink': '#004D40', // Material teal 900
+    'url-ink': '#0D47A1', // Material blue 900
+    'hl-keyword': '#880E4F',
+    'hl-string': '#1B5E20',
+    'hl-number': '#4E342E',
+    'hl-function': '#4A148C',
+    'hl-type': '#3E2723',
+    'hl-variable': '#000000',
+    'hl-property': '#311B92',
+    'hl-meta': '#263238',
+    'hl-comment': '#37474F',
   }),
 });
 

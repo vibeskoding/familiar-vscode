@@ -134,6 +134,8 @@ const MAX_URL_CHARS = 2048;
 /** A path written in the transcript: the longest path any supported operating system takes (Windows extended-length, 32,767 characters), a wire bound against a corrupt message. */
 const MAX_PATH_CHARS = 32767;
 const PATH = { string: MAX_PATH_CHARS };
+/** Paths asked about in one message (the page sends more in further messages): a wire bound, not a limit on what is linked. */
+const MAX_PATHS_PER_MESSAGE = 500;
 const LINE_NO = { optional: { int: [1, 2147483647] } };
 /** A search query: a wire bound against a corrupt message; nothing is refused for its length. */
 const MAX_TEXT_CHARS = 67108864;
@@ -185,10 +187,12 @@ const INBOUND = Object.freeze({
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
   'transcript.link': { url: { string: MAX_URL_CHARS } },
-  // A path as the text wrote it (never resolved by the page) and its line and column; the host resolves it against the session folder. `file.stat` asks whether it exists (hover and focus).
+  // A path as the text wrote it (never resolved by the page) and its line and column; the host resolves it against the session folder. `file.stat` asks which of the paths on the page exist, in batches.
   'file.open': { path: PATH, line: LINE_NO, col: LINE_NO },
-  'file.stat': { path: PATH },
+  'file.stat': { paths: { array: PATH, max: MAX_PATHS_PER_MESSAGE } },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
+  // Open the text of a code block as an untitled document (nothing runs, nothing is written): the text and the fence's language word.
+  'code.open': { text: { string: MAX_CLIP_CHARS }, language: { optional: { string: 24 } } },
   // A diagram to open in the separate panel: its drawing as the page's `data:` URL and its source; the host checks the URL again (diagram-viewer.js) and derives the tab title itself.
   'diagram.open': { url: { string: MAX_CLIP_CHARS }, source: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
@@ -214,8 +218,8 @@ const OUTBOUND = Object.freeze({
   init: { state: 'object', diff: { nullable: 'object' }, controls: { shape: CONTROLS } },
   diff: { diff: { nullable: 'object' } },
   // The session folder and the user's home, for showing a path relative to them (the page never resolves a path), sent with the transcript and when the folder changes.
-  'file.paths': { cwd: { optional: PATH }, home: { optional: PATH } },
-  'file.stat': { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } },
+  'file.paths': { cwd: { optional: PATH }, home: { optional: PATH }, multiCursor: { optional: { enum: ['alt', 'ctrlCmd'] } } },
+  'file.stat': { results: { array: { shape: { path: PATH, state: { enum: ['exists', 'dir', 'missing'] }, real: { optional: PATH } } }, max: MAX_PATHS_PER_MESSAGE } },
   'file.notice': { kind: { enum: ['missing', 'pending', 'refused'] }, path: PATH },
   title: { title: { string: MAX_TITLE_CHARS } },
   // The state the page keeps for a reload changed on the host (a folder moved, a job id found): the page saves it, nothing else happens.

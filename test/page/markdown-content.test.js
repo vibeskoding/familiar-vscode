@@ -114,15 +114,11 @@ async function open(width = 900, theme = 'vscode-light', reply = REPLY) {
 
 const MD = "[...document.querySelectorAll('.md')].pop()";
 
-test('a code block shows its copy button on hover or focus only, and its body scrolls sideways and is reachable by keyboard', { skip }, async () => {
+test('a code block has its buttons in the header at rest, and its body scrolls sideways and is reachable by keyboard', { skip }, async () => {
   const page = await open();
   try {
-    // Headless Chrome has no pointer, so the page matches (hover: none) and the button stays shown; the rules for a hover device are read from the sheet.
-    const rules = await page.evaluate(`(() => { const out = []; const walk = (list, inHover) => { for (const r of list) { if (r.cssRules && r.media) walk(r.cssRules, r.media.mediaText.includes('hover: none')); else if (r.selectorText && r.selectorText.includes('.code-copy')) out.push({ sel: r.selectorText, opacity: r.style.opacity, inHover }); } }; for (const sheet of document.styleSheets) walk(sheet.cssRules, false); return out; })()`);
-    assert.ok(rules.some((r) => r.sel === '.code-copy' && r.opacity === '0' && !r.inHover), 'hidden at rest on a hover device');
-    assert.ok(rules.some((r) => r.sel.includes('figure.code:hover .code-copy') && r.opacity === '1'), 'shown on hover');
-    assert.ok(rules.some((r) => r.sel.includes('figure.code:focus-within .code-copy') && r.opacity === '1'), 'shown on focus');
-    assert.ok(rules.some((r) => r.inHover && r.opacity === '1'), 'shown where there is no hover');
+    const buttons = await page.evaluate(`[...${MD}.querySelectorAll('figure.code .code-head button')].map((b) => [b.getAttribute('aria-label'), getComputedStyle(b).opacity, b.getBoundingClientRect().width > 0])`);
+    assert.deepEqual(buttons.slice(0, 3), [['Copy code', '1', true], ['Wrap lines', '1', true], ['Open in editor', '1', true]]);
     const body = await page.evaluate(`(() => { const b = ${MD}.querySelector('.code-body'); return { scrolls: b.scrollWidth > b.clientWidth, overflow: getComputedStyle(b).overflowX, tab: b.tabIndex, column: ${MD}.getBoundingClientRect().width, fig: ${MD}.querySelector('figure.code').getBoundingClientRect().width }; })()`);
     assert.equal(body.overflow, 'auto');
     assert.ok(body.scrolls, 'a long line scrolls inside the block');

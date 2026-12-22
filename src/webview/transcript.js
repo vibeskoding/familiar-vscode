@@ -11,6 +11,7 @@ const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
 const { mountSelectionBar } = require('./selection-bar');
 const { createFileLinks } = require('./file-links');
+const { createLinkGesture } = require('./link-gesture');
 const { mountAgents } = require('./agents');
 const { mountDigest } = require('./digest');
 const { mountSessionMenu } = require('./session-menu');
@@ -22,6 +23,8 @@ const { createItemRenderer, COLLAPSE_ABOVE_LINES } = require('./render');
 const { createTodoHeader } = require('./todo');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
+const { linkCode } = require('./code-links');
+const { createCodeBlocks } = require('./code-block');
 const { createDiagrams } = require('./diagram');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
@@ -59,7 +62,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const el = { scroller: byId('tx-scroller'), spacer: byId('tx-spacer'), rows: byId('tx-rows'), status: byId('tx-status'), latest: byId('tx-latest'), dot: byId('tx-dot'), pinned: byId('tx-pinned') };
   const assets = root.dataset.assets;
   // The task list is a header button with a popover under it (owner order 2026-12-22); the rows it leaves in the transcript are drawn by render.js.
-  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars) });
+  const todoHeader = createTodoHeader({ button: byId('todo'), header: byId('header'), panel: byId('panel'), t: (key, vars) => t(key, vars), nodesOf: (text) => files.nodes(text) });
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
   let jumpTimer;
@@ -69,10 +72,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return vars ? template.replace(/\{(\w+)\}/g, (whole, name) => (vars[name] === undefined ? whole : String(vars[name]))) : template;
   };
 
-  // Paths in the text: a link that shows its short form and opens the path as written (file-links.js).
-  const files = createFileLinks({ post, t, root });
+  // Every link opens with the modifier or the keyboard only (link-gesture.js); a path the host finds is a link that opens it as written (file-links.js).
   const filesAbort = new AbortController();
+  const gesture = createLinkGesture({ t });
+  gesture.listen(filesAbort.signal);
+  const files = createFileLinks({ post, t, root, hint: gesture.hint });
   files.listen(filesAbort.signal);
+  const codeBlocks = createCodeBlocks({ post, t, pinned: el.pinned, scroller: el.scroller });
+  codeBlocks.listen(filesAbort.signal);
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
@@ -131,7 +138,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
-    colourer = createColourer({ assets, nonce });
+    colourer = createColourer({ assets, nonce , done: (code) => { if (code.closest('figure.code')) linkCode(code, files); } });
     diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
     agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
@@ -195,7 +202,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     let ordinal = 0;
     // A decision block of a reply of this session becomes a card (the Bookmarks pane and the side question draw replies of other sessions: plain code there).
     if (item.k === 'assistant' && digestCards) for (const figure of node.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
+    let block = 0;
     for (const figure of node.querySelectorAll('figure.code')) {
+      codeBlocks.restore(figure, `${item.id || item.i}:${block++}`);
       const code = figure.querySelector('code');
       if (code) colourer.colour(code, figure.dataset.lang);
     }
@@ -573,7 +582,10 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
-    'file.paths': (msg) => files.setPaths(msg),
+    'file.paths': (msg) => {
+      gesture.setMultiCursor(msg.multiCursor);
+      files.setPaths(msg);
+    },
     'file.stat': (msg) => files.onStat(msg),
     'file.notice': (msg) => files.onNotice(msg),
     'agents.subItems': (msg) => agentSub.onItems(msg),
@@ -941,7 +953,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   el.scroller.addEventListener('click', (event) => {
     // A file link opens its path (file-links.js); the row or bubble around it does not also toggle.
-    if (event.target.closest('.fpath')) return;
+    if (event.target.closest('.fpath[data-linked]')) return;
     const link = event.target.closest('a[data-url]');
     if (link) {
       event.preventDefault();

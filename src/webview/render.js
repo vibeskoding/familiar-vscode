@@ -128,7 +128,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     for (const match of text.matchAll(MENTION)) {
       const start = match.index + match[1].length;
       if (start > at) out.push(...pathNodes(text.slice(at, start)));
-      out.push(h('span', { class: 'mention', text: match[2] }));
+      out.push(ui.files ? ui.files.mention(match[2]) : h('span', { class: 'mention', text: match[2] }));
       at = start + match[2].length;
     }
     if (at < text.length) out.push(...pathNodes(text.slice(at)));
@@ -343,7 +343,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
-      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));
+      else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t, pathNodes)));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }), ...largeBody(item, r.bigRec, r.big));
       else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
       if (r.hook && !(r.body && r.body.t === 'cmd')) wrap.append(h('div', { class: 'block hook-box' }, hookBand(r, item, index)));

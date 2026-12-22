@@ -12,23 +12,23 @@ const icon = (name) => markup(h('span', { class: 'glyph', 'aria-hidden': 'true' 
 const PAGE_ROWS = 100;
 
 /** One task as a list item: a mark per state (hollow ring waiting, activity ring running, check done), the text (present tense while running), the state in words for a screen reader. */
-function itemParts(item, t) {
+function itemParts(item, t, nodesOf = (text) => [text]) {
   return [
     h('span', { class: 'todo-mark', 'aria-hidden': 'true' }, item.state === 'done' ? icon('check') : undefined),
     h('span', { class: 'sr-only', text: `${t(`todo.state.${item.state}`)}: ` }),
-    h('span', { class: 'todo-text', text: item.state === 'active' && item.active ? item.active : item.text }),
+    h('span', { class: 'todo-text' }, ...nodesOf(item.state === 'active' && item.active ? item.active : item.text)),
   ];
 }
 
 const signature = (item) => `${item.state}|${item.active}|${item.text}`;
 
 /** `<ul>` of tasks (the list a task-list row opens in the transcript). */
-function todoItems(items, t) {
-  return h('ul', { class: 'todo-items' }, items.map((item) => h('li', { class: 'todo-item', 'data-state': item.state }, itemParts(item, t))));
+function todoItems(items, t, nodesOf) {
+  return h('ul', { class: 'todo-items' }, items.map((item) => h('li', { class: 'todo-item', 'data-state': item.state }, itemParts(item, t, nodesOf))));
 }
 
 /** Bring the children of `ul` (items of `todoItems`) to `items` in place: a row that did not change is left alone, so the focus stays. O(items). */
-function patchItems(ul, items, t) {
+function patchItems(ul, items, t, nodesOf) {
   items.forEach((item, n) => {
     let li = ul.children[n];
     if (!li) {
@@ -38,7 +38,7 @@ function patchItems(ul, items, t) {
     if (li.dataset.sig === signature(item)) return;
     li.dataset.sig = signature(item);
     li.dataset.state = item.state;
-    li.replaceChildren(...itemParts(item, t));
+    li.replaceChildren(...itemParts(item, t, nodesOf));
   });
   while (ul.children.length > items.length) ul.lastElementChild.remove();
 }
@@ -47,7 +47,7 @@ function patchItems(ul, items, t) {
  * The header button and its popover. `button` is the (hidden when there is no list) header button, `header` the positioned header the popover
  * lives in, `panel` the whole panel (the popover stays inside it). Real time: `set` is called by the host's `transcript.todos` message.
  */
-function createTodoHeader({ button, header, panel, t }) {
+function createTodoHeader({ button, header, panel, t, nodesOf }) {
   let todos = [];
   let isOpen = false;
   let shown = PAGE_ROWS;
@@ -82,7 +82,7 @@ function createTodoHeader({ button, header, panel, t }) {
     if (!pop) return;
     const sum = summary(todos);
     pop.querySelector('.todo-pop-count').textContent = t('todo.progress', { done: sum.done, total: sum.total });
-    patchItems(pop.querySelector('.todo-items'), todos.slice(0, shown), t);
+    patchItems(pop.querySelector('.todo-items'), todos.slice(0, shown), t, nodesOf);
     const rest = todos.length - shown;
     const more = pop.querySelector('.todo-more');
     more.hidden = rest <= 0;

@@ -9,13 +9,16 @@ const { Marked } = require('marked');
 const { safeUrl } = require('../core/panel-links');
 const { svg } = require('../core/panel-icons');
 const { footnotes } = require('./footnotes');
-const { scanPaths, pathOf } = require('../core/path-scan');
+const { scanPaths, codePathOf, pathOf } = require('../core/path-scan');
+const { fenceInfo } = require('../core/code-language');
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 const LANG = /^[A-Za-z0-9_+#.-]{1,24}$/;
 /** The info string of a decision digest block (src/core/digest-schema.js `FENCE_TAG`). */
 const DIGEST_TAG = 'familiar-digest';
+/** Lines a code block shows before "Show more" (the stylesheet's `--familiar-tx-code-collapse-lines` holds the same number). */
+const CODE_LINES = 20;
 /** Body rows of a table drawn before "Show all" (FC-TRN-25); the rest stay as text in `data-more` until asked for. */
 const TABLE_ROWS = 50;
 /** A word of at most this many characters that holds a hyphen or slash between letters or digits (an id such as Q-D1, `fix/no-limits`) never breaks inside: Chrome would split it at the hyphen. Longer ones may break. */
@@ -70,19 +73,25 @@ function withPaths(text, files) {
 /** The Markdown renderer with the page's copy lookup `t(key, vars)`. `parse` replaces the parser (a test seam); `files` (file-links.js) makes paths in the text links. */
 function createRenderer(t, { parse, files } = {}) {
   let inLink = false;
-  const copyIcon = svg('copy');
+  const icons = { copy: svg('copy'), wrap: svg('wrap'), open: svg('go-to-file') };
+  const copyIcon = icons.copy;
+  const button = (cls, attrs, key, icon) => `<button type="button" class="icon-button ${cls}" ${attrs} aria-label="${escapeHtml(t(key))}" title="${escapeHtml(t(key))}">${icon}</button>`;
   const codeBlock = ({ text, lang, raw }) => {
-    const language = langOf(lang);
-    if (language === 'mermaid') {
+    if (langOf(lang) === 'mermaid') {
       // A fence that is still open (the reply is streaming) is marked: the page shows its source and draws only once the fence has closed.
       return `<figure class="diagram"${fenceClosed(raw) ? '' : ' data-open'}><pre class="diagram-source"><code>${escapeHtml(text)}</code></pre></figure>\n`;
     }
-    const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : '<span class="code-lang"></span>';
+    const { language, file } = fenceInfo(lang);
+    const hit = file && files ? pathOf(file) : undefined;
+    const label = `<span class="code-lang">${hit ? files.html(hit, file, false) : escapeHtml(file || language)}</span>`;
     // A closed fence whose info string is exactly the digest tag (the host's rule, case and all) may become a decision card; anything else is code.
     const digest = String(lang || '').trim() === DIGEST_TAG && fenceClosed(raw);
-    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}${digest ? ' data-digest="1"' : ''}><figcaption class="code-head">${label}`
-      + `<button type="button" class="icon-button code-copy" data-act="code-copy" aria-label="${escapeHtml(t('code.copy'))}" title="${escapeHtml(t('code.copy'))}">${copyIcon}</button></figcaption>`
-      + `<pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre></figure>\n`;
+    const long = text.split('\n', CODE_LINES + 1).length > CODE_LINES;
+    const actions = button('code-copy', 'data-act="code-copy"', 'code.copy', icons.copy) + button('code-wrap', 'data-code="wrap" aria-pressed="false"', 'code.wrap', icons.wrap)
+      + button('code-open', 'data-code="open"', 'code.open', icons.open);
+    const more = long ? `<button type="button" class="link-button code-more" data-code="more" aria-expanded="false">${escapeHtml(t('code.more'))}</button>` : '';
+    return `<figure class="code"${language ? ` data-lang="${escapeHtml(language)}"` : ''}${digest ? ' data-digest="1"' : ''}${long ? ' data-long="1"' : ''}><figcaption class="code-head">${label}`
+      + `<span class="code-actions">${actions}</span></figcaption><pre class="code-body" tabindex="0"><code>${escapeHtml(text)}</code></pre>${more}</figure>\n`;
   };
   const marked = new Marked({
     gfm: true,
@@ -109,7 +118,7 @@ function createRenderer(t, { parse, files } = {}) {
         return token.escaped ? token.text : withPaths(token.text, inLink ? undefined : files);
       },
       codespan: ({ text }) => {
-        const hit = files && !inLink ? pathOf(text) : undefined;
+        const hit = files && !inLink ? codePathOf(text) : undefined;
         return hit ? files.html(hit, text.trim(), true) : `<code class="inline">${escapeHtml(text)}</code>`;
       },
       code: codeBlock,
@@ -157,4 +166,4 @@ function fallback(text) {
   return `<p class="md-fallback">${escapeHtml(text)}</p>\n`;
 }
 
-module.exports = { createRenderer, escapeHtml, langOf, fenceClosed, tooDeep, TABLE_ROWS, MAX_NESTING };
+module.exports = { createRenderer, escapeHtml, langOf, fenceClosed, tooDeep, TABLE_ROWS, CODE_LINES, MAX_NESTING };

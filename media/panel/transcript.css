@@ -727,21 +727,50 @@ figure.code {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-/* The copy button of a code block shows on hover or focus (LC-044); where there is no hover it stays shown. */
-.code-copy {
-  opacity: 0;
+/* The header of a code block: the language or file name, then Copy, Wrap and Open in editor. It stays in view while a long block scrolls, under
+   the pinned prompt; the fill is laid over the panel fill so a translucent theme colour never lets the code show through. */
+.code-head {
+  position: sticky;
+  top: var(--familiar-pinned-h, 0px);
+  z-index: 1;
+  gap: var(--familiar-tx-chip-pad-x);
+  border-radius: var(--familiar-tx-code-radius) var(--familiar-tx-code-radius) 0 0;
+  background: linear-gradient(var(--familiar-code-bg), var(--familiar-code-bg)), var(--familiar-bg);
 }
 
-figure.code:hover .code-copy,
-figure.code:focus-within .code-copy,
-.code-copy:focus-visible {
-  opacity: 1;
+.code-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@media (hover: none) {
-  .code-copy {
-    opacity: 1;
-  }
+.code-actions {
+  display: flex;
+  flex: none;
+}
+
+.code-wrap[aria-pressed='true'] {
+  background: var(--familiar-pressed);
+}
+
+figure.code.wrap .code-body,
+figure.code.wrap .code-body code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+figure.code[data-long]:not(.open) .code-body {
+  max-height: calc(var(--familiar-tx-code-line) * var(--familiar-tx-code-collapse-lines));
+  overflow-y: hidden;
+}
+
+.code-more.link-button {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-block: 0;
+  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
 }
 
 .icon-button {
@@ -767,7 +796,14 @@ figure.code:focus-within .code-copy,
   display: inline-flex;
 }
 
+/* A code block's text is never bold, whatever a token class would ask. */
+.code-body code,
+.code-body code * {
+  font-weight: var(--familiar-tx-inline-code-weight);
+}
+
 .hljs-keyword,
+.hljs-template-tag,
 .hljs-selector-tag,
 .hljs-literal,
 .hljs-doctag,
@@ -785,6 +821,7 @@ figure.code:focus-within .code-copy,
 }
 
 .hljs-number,
+.hljs-char.escape_,
 .hljs-symbol,
 .hljs-bullet {
   color: var(--familiar-hl-number);
@@ -809,6 +846,8 @@ figure.code:focus-within .code-copy,
 }
 
 .hljs-attr,
+.hljs-selector-attr,
+.hljs-selector-pseudo,
 .hljs-property,
 .hljs-selector-class,
 .hljs-selector-id {
@@ -2330,34 +2369,56 @@ figure.diagram .diagram-source {
   }
 }
 
-/* ----- file links: a path in the text shows a short form and opens the full one (file-links.js). The text keeps its colour (an inline code chip stays a
-   chip); the link shows on hover and focus. A path the host found missing is underlined faintly, dotted. ----- */
-.fpath {
-  cursor: pointer;
+/* ----- links: three looks that cannot be confused. Plain inline code is a chip in its own colour with no underline; a local path the host found
+   (file-links.js) is teal with a dotted underline; an internet address is blue with a solid underline and an arrow. A link opens only with the
+   modifier or the keyboard (link-gesture.js), so the pointer and the stronger underline show while the modifier is held. ----- */
+a.link[data-url],
+a.code-url,
+.fpath,
+.file-link {
+  -webkit-user-drag: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
-/* A path in prose is drawn in the link colour at rest, like a Markdown link and a tool row's file name; no underline at rest. A chip keeps the chip look. */
-span.fpath {
-  color: var(--familiar-link);
-}
-
-.fpath:hover {
-  text-decoration: underline;
+body a.link[data-url],
+body a.code-url[data-url] {
+  color: var(--familiar-url-ink);
+  cursor: auto;
+  text-decoration: underline solid;
   text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+/* The arrow of an address that leaves the editor; the empty alternative keeps it out of the accessible name, and generated text is never copied. */
+a.link[data-url]::after {
+  content: '\2197' / '';
+}
+
+.fpath[data-linked],
+code.inline.fpath[data-linked],
+.mention.fpath[data-linked],
+.file-link {
+  color: var(--familiar-path-ink);
+  cursor: auto;
+  text-decoration: underline dotted;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+body.link-mod a.link[data-url]:hover,
+body.link-mod a.code-url:hover,
+body.link-mod .fpath[data-linked]:hover,
+body.link-mod .file-link:hover {
+  cursor: pointer;
+  text-decoration-style: solid;
+  text-decoration-thickness: 2px;
+}
+
+body:not(.link-mod) .file-link:hover {
+  text-decoration-style: dotted;
 }
 
 .fpath:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
-}
-
-.fpath[data-state='missing'] {
-  text-decoration: underline dotted;
-  text-decoration-color: var(--familiar-muted);
-  text-underline-offset: var(--familiar-tx-underline-offset);
-}
-
-.fpath[data-state='missing']:hover {
-  text-decoration-style: solid;
 }
 
 /* The inline notice of a path that is gone, not created yet or refused: not a dialog, over the bottom of the list, dismissed by its button or Esc. */

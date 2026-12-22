@@ -109,7 +109,8 @@ const MEASURE_CHIP = `(() => {
 // Minimum ratios: the chip fill is a visible step from the panel (1.3), its border is a 3:1 non-text edge (WCAG 1.4.11), its text meets AAA 7:1 on the fill.
 const MIN_FILL = 1.3;
 const MIN_BORDER = 3;
-const MIN_TEXT = 7;
+// The dark chip's text is a Material 200 colour (owner, 2026-12-22: code, path and address each in its own colour, at least 4.5:1).
+const MIN_TEXT = { dark: 4.5, light: 7, 'high contrast': 7 };
 
 for (const theme of Object.keys(THEMES)) {
   test(`inline code stands out in the ${theme} theme: fill against the panel, border, text against the fill`, { skip }, async () => {
@@ -124,7 +125,7 @@ for (const theme of Object.keys(THEMES)) {
       // High contrast has no fill step (the default fill is 10 % white on black); its edge is the white border.
       if (theme !== 'high contrast') assert.ok(fill >= MIN_FILL, `${theme} fill ${m.fill} on ${panel}: ${fill.toFixed(2)}:1`);
       assert.ok(border >= MIN_BORDER, `${theme} border ${m.border} on ${panel}: ${border.toFixed(2)}:1`);
-      assert.ok(text >= MIN_TEXT, `${theme} text ${m.text} on ${m.fill}: ${text.toFixed(2)}:1`);
+      assert.ok(text >= MIN_TEXT[theme], `${theme} text ${m.text} on ${m.fill}: ${text.toFixed(2)}:1`);
       assert.equal(m.borderWidth, '1px');
       assert.ok(parseFloat(m.padX) === 2 && parseFloat(m.radius) >= 4, `padding ${m.padX}, radius ${m.radius}`);
       assert.equal(m.size, m.bodySize === m.size ? m.size : m.size, 'monospace size is the code size token');

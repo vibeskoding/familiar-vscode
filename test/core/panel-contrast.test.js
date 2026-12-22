@@ -88,3 +88,41 @@ test('dark kind: the blocked amber, the diff numbers and the removed marker reac
     assert.ok(ratio(DARK[name], DARK['diff-add-word']) >= 2.7, `${name} on the word highlight: ${ratio(DARK[name], DARK['diff-add-word']).toFixed(2)}`);
   }
 });
+
+// The three looks of the transcript (plain inline code, local path, internet address): each at least 4.5:1 on every fill it sits on, in all four theme
+// kinds, and three hues at least 30 degrees apart. Chip fills: the fixed dark one; elsewhere the theme's textPreformat.background over the panel.
+const HC_DARK = FIXED['body.vscode-high-contrast:not(.vscode-high-contrast-light)'];
+const HC_LIGHT = FIXED['body.vscode-high-contrast-light'];
+const LOOKS = ['inline-code-text', 'path-ink', 'url-ink'];
+// The code block's own fill in each kind (textCodeBlock.background of the theme over the panel).
+const BLOCK_FILLS = { dark: ['#2B2B2B', '#121314'], light: ['#F1F1F1', '#FFFFFF'], 'high contrast dark': ['#000000', '#1A1A1A'], 'high contrast light': ['#FFFFFF', '#F1F1F1'] };
+const KINDS = {
+  dark: [DARK, ['#121314', '#1F1F1F', DARK['table-fill'], DARK['bubble-bg'], DARK['inline-code-bg']]],
+  light: [LIGHT, ['#FFFFFF', '#F3F3F3', '#E0E0E0']],
+  'high contrast dark': [HC_DARK, ['#000000', '#1A1A1A']],
+  'high contrast light': [HC_LIGHT, ['#FFFFFF', '#E0E0E0']],
+};
+const hue = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => channel(hex, at));
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+};
+
+test('inline code, path and address colours reach 4.5:1 in every theme kind and are three separate hues', () => {
+  for (const [kind, [values, fills]] of Object.entries(KINDS)) {
+    for (const name of LOOKS) for (const fill of fills) assert.ok(ratio(values[name], fill) >= 4.5, `${kind} ${name} ${values[name]} on ${fill}: ${ratio(values[name], fill).toFixed(2)}`);
+    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+      const gap = Math.abs(hue(values[LOOKS[a]]) - hue(values[LOOKS[b]]));
+      assert.ok(Math.min(gap, 360 - gap) >= 30, `${kind}: ${LOOKS[a]} and ${LOOKS[b]} are ${Math.min(gap, 360 - gap).toFixed(0)} degrees apart`);
+    }
+  }
+});
+
+test('the code block syntax and link colours reach 4.5:1 in every theme kind, and no syntax colour is a link colour', () => {
+  for (const [kind, [values]] of Object.entries(KINDS)) {
+    for (const name of [...SYNTAX, 'path-ink', 'url-ink']) for (const fill of BLOCK_FILLS[kind]) assert.ok(ratio(values[name], fill) >= 4.5, `${kind} ${name} ${values[name]} on ${fill}: ${ratio(values[name], fill).toFixed(2)}`);
+    for (const name of SYNTAX) assert.ok(![values['path-ink'], values['url-ink']].includes(values[name]), `${kind} ${name}`);
+  }
+});

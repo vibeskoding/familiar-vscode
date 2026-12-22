@@ -19,9 +19,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Focus view no longer hides tool calls and thoughts: it collapses all of them. Each stays as its one-line header and can be opened, items that arrive while it is on arrive closed, and turning it off brings back what was open or closed before.
 
 ### Changed
+- Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
+- Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
 
 ### Added
+- Chat panel code blocks have a header with the language or file name and Copy, Wrap lines and Open in editor (an untitled document; nothing is run or written). A block over 20 lines shows "Show more", and its header stays in view while it scrolls. Paths and web addresses inside a block are links.
 - Chat panel session menu (three dots at the end of the header): Open in Terminal, Rename Session, Dismiss Background (asks first, then `claude rm`; a refusal is shown and nothing more happens), Change Directory, Add Directory, Manage Directory, Copy Title, Copy Session ID, Copy Directory and Delete Session.
 - Manage Directory: the primary and added directories of a session, updating live; the sidebar's session menu has Add Directory and Manage Directory for a session with a running process.
 - Up and Down in the chat panel's message box walk through the messages this chat has sent, as in a shell, newest first and all the way back to the first one (messages sent from the terminal or another device count, slash commands too). Up works on the first line of the text or in an empty box, Down on the last line; your unsent draft and its attachments come back when you step past the newest. It never waits for the host, works at key-repeat speed, and leaves the arrows to an open slash menu or mention list and to an IME composition.

@@ -27,3 +27,15 @@ test('safeUrl: the length limit, at the boundary', () => {
   assert.ok(safeUrl(base + 'x'.repeat(MAX_URL_CHARS - base.length)));
   assert.equal(safeUrl(base + 'x'.repeat(MAX_URL_CHARS - base.length + 1)), undefined);
 });
+
+test('scanUrls: http and https addresses in code, without the sentence punctuation or an unopened bracket; hostile and unsafe ones are left alone', () => {
+  const { scanUrls } = require('../../src/core/panel-links');
+  const found = (text) => scanUrls(text).map((u) => text.slice(u.start, u.end));
+  assert.deepEqual(found("see https://a.test/x_(y)). and ('http://b.test/p?q=1&r=2'), <https://c.test/>;"), ['https://a.test/x_(y)', 'http://b.test/p?q=1&r=2', 'https://c.test/']);
+  assert.deepEqual(found('https://[::1]:8080/a] https://d.test/...'), ['https://[::1]:8080/a', 'https://d.test/']);
+  for (const no of ['', 'http://', 'xhttps://a.test', 'ftp://a.test', 'javascript:alert(1)', 'https://user@evil.test/', 'https://a.test/\u202e']) assert.deepEqual(found(no), [], no);
+  const started = Date.now();
+  scanUrls(`https://a.test/${')'.repeat(200000)}`);
+  scanUrls('http://'.repeat(100000));
+  assert.ok(Date.now() - started < 1000, 'linear');
+});

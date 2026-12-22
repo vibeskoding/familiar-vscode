@@ -1487,7 +1487,7 @@ function hoping() {
   return { t, hopes, stop: () => !t.el('stop').hidden };
 }
 
-test('promised work: a message sent to an idle session shows Stop and the working promise at once, and the next message queues behind it', () => {
+test('promised work: a message sent to an idle session shows Stop and the working promise at once, and Enter writes the next one behind it', () => {
   const { t, hopes, stop } = hoping();
   assert.equal(stop(), false);
   t.type('first');
@@ -1496,8 +1496,8 @@ test('promised work: a message sent to an idle session shows Stop and the workin
   assert.equal(t.el('text').placeholder, 'Type to queue another message…');
   t.type('second');
   t.key('Enter');
-  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending'], 'the second is the host\'s to hold or to write: the page draws no bubble for it');
-  assert.equal(t.posted('composer.send').length, 2);
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending', 'sending'], 'Enter writes at once, as in the CLI: the second has its own bubble');
+  assert.deepEqual(t.posted('composer.send').map((m) => m.queue), [undefined, undefined]);
   assert.deepEqual(hopes, [true], 'one promise, not one per message');
 });
 
@@ -1549,18 +1549,17 @@ test('promised work: it ends when the message fails, is refused, or is seen with
 
 // ---------- the held queue: no bubble for a held message, and its item is the host's ----------
 
-test('a message sent behind held ones is held too: no bubble from the page even when the session looks idle', () => {
+test('the Queue button holds behind held messages with no bubble; Enter writes past them at once', () => {
   const t = load();
-  live(t);
+  live(t, { working: true });
   t.host({ v: V, type: 'queue.items', items: [{ id: 'q1', text: 'held', files: [] }] });
   t.type('behind');
-  t.key('Enter');
-  assert.equal(t.posted('composer.send').length, 1);
+  t.el('queue').emit('click');
+  assert.deepEqual(t.posted('composer.send').map((m) => m.queue), [true]);
   assert.deepEqual(t.transcriptCalls, []);
-  t.host({ v: V, type: 'queue.items', items: [] });
-  t.type('free');
+  t.type('now');
   t.key('Enter');
-  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending'], 'the queue is empty again: a normal send');
+  assert.deepEqual(t.transcriptCalls.map((c) => c[1]), ['sending'], 'Enter does not wait behind the held queue');
 });
 
 test('a bubble the page drew for a message the host held after all is taken away, and a message the host sends later comes back with its text', () => {

@@ -11,6 +11,7 @@ const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { createDiagrams } = require('./diagram');
+const { jump: footnoteJump } = require('./footnotes');
 const { codeSizeFor } = require('./code-size');
 const { safeUrl } = require('../core/panel-links');
 const format = require('../core/panel-format');
@@ -493,6 +494,12 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       event.preventDefault();
       const url = safeUrl(link.dataset.url);
       if (url) post('transcript.link', { url });
+      return;
+    }
+    const note = event.target.closest('a[data-fn], a[data-fn-back]');
+    if (note) {
+      event.preventDefault();
+      footnoteJump(note);
       return;
     }
     const target = event.target.closest('[data-act]');

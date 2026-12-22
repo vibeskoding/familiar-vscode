@@ -137,6 +137,19 @@ test('SideFiles summarises each agent file: tools, context size, times, last act
   assert.equal((await new SideFiles({ dir: path.join(dir, 'nope') }).update()).size, 0);
 });
 
+test('a background agent that hands its report back with SubagentHandback has that message as its report, and the call is not counted (CLI 2.1.348)', async () => {
+  const { dir } = fixture();
+  writeSide(dir, 'sideH1', [
+    sideUser('sideH1', 'The prompt'),
+    sideAssistant('sideH1', [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }], { at: 2, mid: 'h1' }),
+    sideUser('sideH1', [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok' }]),
+    sideAssistant('sideH1', [{ type: 'tool_use', id: 'tu2', name: 'SubagentHandback', input: { message: '1. The report' } }], { at: 5, mid: 'h2' }),
+    sideUser('sideH1', [{ type: 'tool_result', tool_use_id: 'tu2', content: 'delivered' }]),
+  ]);
+  const detail = await readDetail(path.join(dir, 'agent-sideH1.jsonl'));
+  assert.deepEqual([detail.report, detail.reportAt, detail.total], ['1. The report', T0 + 5000, 1]);
+});
+
 test('readDetail gives the prompt, the report and the call count; readTrace pages the tool rows; readTranscript pages the items', async () => {
   const { dir } = fixture();
   const blocks = (n) => [{ type: 'tool_use', id: `tu${n}`, name: 'Bash', input: { command: `echo ${n}` } }];

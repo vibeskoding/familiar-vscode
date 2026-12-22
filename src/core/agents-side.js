@@ -159,9 +159,13 @@ async function readMeta(file) {
   }
 }
 
+/** The tool a background agent hands its report back with. */
+const HANDBACK = 'SubagentHandback';
+
 /**
  * The detail of one agent file: `{ prompt, report, reportAt, total }`. The prompt is the first user record; the report is the agent's last
- * text (its final answer once it has ended); `total` counts its tool calls. Streams the file once; O(bytes) time, O(prompt + report) space.
+ * text (its final answer once it has ended), or the message it handed back with `SubagentHandback` (a background agent of CLI 2.1.348 ends with that
+ * call and no text); `total` counts its other tool calls. Streams the file once; O(bytes) time, O(prompt + report) space.
  */
 async function readDetail(file) {
   let prompt;
@@ -184,9 +188,11 @@ async function readDetail(file) {
     }
     if (doc.type !== 'assistant') continue;
     for (const block of blocksOf(doc)) {
-      if (block.type === 'tool_use') seen.add(block.id);
-      else if (block.type === 'text' && str(block.text).trim()) {
-        report = block.text.trim();
+      const handed = block.type === 'tool_use' && block.name === HANDBACK;
+      if (block.type === 'tool_use' && !handed) seen.add(block.id);
+      const text = handed ? str(isObject(block.input) ? block.input.message : '') : block.type === 'text' ? str(block.text) : '';
+      if (text.trim()) {
+        report = text.trim();
         reportAt = stamp(doc);
       }
     }

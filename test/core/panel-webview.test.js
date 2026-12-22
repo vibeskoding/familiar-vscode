@@ -114,7 +114,7 @@ test('init shows the title, the pane state, the pill and the buttons, and rememb
   t.clear();
   t.host(INIT({ state: { ...INIT().state, bookmarksOpen: true }, diff: { added: '+12', removed: '\u22123', aria: 'a', tip: 'tip' } }));
   assert.equal(t.el.title.textContent, 'Docs sweep');
-  assert.equal(t.el.title.title, 'Docs sweep');
+  assert.equal(t.el.panel.getAttribute('aria-label'), 'Docs sweep', 'the region carries the session name (the heading is not drawn)');
   assert.equal(t.el.panel.dataset.pane, 'open');
   assert.equal(t.el.pane.hidden, false);
   assert.equal(t.el.bookmark.getAttribute('aria-pressed'), 'true');
@@ -257,7 +257,7 @@ test('a title message updates the shown title and the remembered state', () => {
   const t = load();
   t.host(INIT());
   t.host({ v: V, type: 'title', title: 'Renamed' });
-  assert.deepEqual([t.el.title.textContent, t.el.title.title, t.state().title], ['Renamed', 'Renamed', 'Renamed']);
+  assert.deepEqual([t.el.title.textContent, t.el.panel.getAttribute('aria-label'), t.state().title], ['Renamed', 'Renamed', 'Renamed']);
   assert.equal(t.state().sessionId, '00000000-0000-4000-8000-000000000001', 'the rest of the state stays');
 });
 

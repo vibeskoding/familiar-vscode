@@ -301,6 +301,7 @@ class PanelComposer {
   onVisible(entry, visible) {
     if (visible) {
       this.state(entry).waitNotified = false;
+      if (this.status) this.status.onShown(entry);
       this.startTimer(entry);
       if (this.state(entry).held) this.refresh(entry, { maxAgeMs: 0 }).catch(NOOP);
     } else this.stopTimer(entry);

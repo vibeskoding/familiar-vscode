@@ -106,7 +106,7 @@
 
   function showTitle(text) {
     el.title.textContent = text;
-    el.title.title = text;
+    el.panel.setAttribute('aria-label', text);
     remember({ title: text });
   }
 

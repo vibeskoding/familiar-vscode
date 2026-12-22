@@ -19,8 +19,7 @@
   padding-bottom: var(--familiar-cmp-footer-pad);
 }
 
-.cmp-notice,
-.cmp-status {
+.cmp-notice {
   flex: none;
 }
 
@@ -976,70 +975,6 @@
   .cmp-row[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
   }
-}
-
-/* Status row under the box: branch, pull request, background tasks, the context figures at the right. One line, never wraps (FC-CMP-11);
-   the branch name is cut with an ellipsis first, and what still does not fit is dropped by the page (composer.js, layoutStatus). */
-.cmp-status {
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-cmp-status-gap);
-  box-sizing: border-box;
-  height: var(--familiar-cmp-status-height);
-  margin-top: var(--familiar-cmp-footer-pad);
-  padding: 0 var(--familiar-cmp-pad-x);
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-cmp-small-size);
-}
-
-.cmp-stat {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: var(--familiar-cmp-quote-gap);
-  min-width: 0;
-  height: var(--familiar-cmp-status-height);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cmp-stat:hover {
-  color: var(--familiar-fg);
-}
-
-.cmp-stat:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: calc(-1 * var(--familiar-focus-width));
-}
-
-.cmp-stat .icon {
-  flex: none;
-  width: var(--familiar-cmp-status-glyph);
-  height: var(--familiar-cmp-status-glyph);
-}
-
-.cmp-branch {
-  flex: 0 1 auto;
-}
-
-.cmp-stat-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cmp-pr[data-state="MERGED"] .icon {
-  color: var(--familiar-cmp-activity);
-}
-
-.cmp-status[data-fit="natural"] .cmp-branch {
-  flex: none;
 }
 
 /* ----- the model picker, two steps (LC-360 to LC-363, ours: families, then versions) ----- */

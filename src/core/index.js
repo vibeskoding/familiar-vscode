@@ -59,6 +59,7 @@ module.exports = {
   'digest-wire': require('./digest-wire'),
   'file-target': require('./file-target'),
   'git-head': require('./git-head'),
+  'header-dir': require('./header-dir'),
   grouping: require('./grouping'),
   'hook-protocol': require('./hook-protocol'),
   'hook-settings': require('./hook-settings'),

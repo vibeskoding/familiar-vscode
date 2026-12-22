@@ -10,7 +10,7 @@
   const { api, protocol, post, remember } = shared;
   const byId = (id) => document.getElementById(id);
   const el = Object.fromEntries(['box', 'chips', 'shell', 'shell-live', 'shell-note', 'text', 'size', 'footer', 'add', 'cmds', 'agents', 'agents-label', 'ring', 'ring-fill', 'model', 'model-name', 'model-effort',
-    'clock', 'clock-text', 'status', 'branch', 'branch-text', 'pr', 'pr-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
+    'clock', 'clock-text', 'tasks', 'tasks-label', 'mode', 'mode-name', 'mode-short', 'more', 'stop', 'queue', 'send', 'pop', 'notice'].map((k) => [k, byId(`cmp-${k}`)]));
   // The strings of the page: one JSON data block written by the host (never executed), so no string is built into a script.
   const COPY = JSON.parse((byId('familiar-copy') || { textContent: '{}' }).textContent);
   const t = (key, vars) => String(Object.prototype.hasOwnProperty.call(COPY, key) ? COPY[key] : key).replace(/\{(\w+)\}/g, (w, n) => (vars && n in vars ? vars[n] : w));
@@ -457,7 +457,6 @@
   }
 
   function renderAll() {
-    renderStatus();
     renderChips();
     renderSize();
     renderButtons();
@@ -469,30 +468,47 @@
     layoutFooter();
   }
 
-  // ---------- status row and running agents ----------
+  // ---------- the header's folder and git tags ----------
 
-  /** The host's last word on the branch and the pull request (`composer.git`). */
-  let git = { branch: null, pr: null };
+  /**
+   * The session's folder and its git tags live in the header (owner, 2026-12-22): the folder home-relative, its parent muted and its last name strong; the
+   * branch (or the short sha of a detached HEAD), a linked worktree and the pull request as tags after it. The host decides what is shown and holds the path,
+   * the branch name and the URL: a click names an action (`reveal`, `copy`, `pr`), never a path. The composer shows none of it.
+   */
+  const head = Object.fromEntries(['dir', 'dir-parent', 'dir-name', 'gtags', 'gt-branch', 'gt-branch-text', 'gt-wt', 'gt-pr', 'gt-pr-text'].map((k) => [k, byId(k)]));
+  let headerDir = null;
+  let headerGit = { branch: null, linked: false, pr: null };
 
-  /** Branch and pull request in one line under the box; the branch name is cut with an ellipsis by the style. */
-  function renderStatus() {
-    const { branch, pr } = git;
-    el.branch.hidden = !branch;
+  function renderHeaderDir() {
+    if (!head.dir) return;
+    head.dir.hidden = !headerDir;
+    if (!headerDir) return;
+    head['dir-parent'].textContent = headerDir.parent;
+    head['dir-name'].textContent = headerDir.name;
+    head.dir.title = headerDir.full;
+    head.dir.setAttribute('aria-label', t('hdr.dir.aria', { path: headerDir.full }));
+  }
+
+  function renderHeaderGit() {
+    if (!head.gtags) return;
+    const { branch, linked, pr } = headerGit;
+    head['gt-branch'].hidden = !branch;
     if (branch) {
-      el['branch-text'].textContent = branch.name;
+      head['gt-branch-text'].textContent = branch.name;
       const label = t(branch.detached ? 'cmp.git.detached.aria' : 'cmp.git.aria', { name: branch.name });
-      el.branch.setAttribute('aria-label', label);
-      el.branch.title = label;
+      head['gt-branch'].setAttribute('aria-label', label);
+      head['gt-branch'].title = label;
     }
-    el.pr.hidden = !pr;
+    head['gt-wt'].hidden = !(branch && linked);
+    head['gt-pr'].hidden = !(branch && pr);
     if (pr) {
-      el['pr-text'].textContent = t('cmp.pr', { n: pr.number });
-      el.pr.dataset.state = pr.state;
-      const label = t('cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
-      el.pr.setAttribute('aria-label', label);
-      el.pr.title = label;
+      head['gt-pr-text'].textContent = t('hdr.pr', { n: pr.number });
+      head['gt-pr'].dataset.state = pr.draft ? 'DRAFT' : pr.state;
+      const label = t(pr.draft ? 'cmp.pr.aria.draft' : 'cmp.pr.aria', { n: pr.number, state: t(`cmp.pr.${pr.state}`) });
+      head['gt-pr'].setAttribute('aria-label', label);
+      head['gt-pr'].title = label;
     }
-    el.status.hidden = [el.branch, el.pr].every((node) => node.hidden);
+    head.gtags.hidden = head['gt-branch'].hidden;
   }
 
   // ---------- notices ----------
@@ -1424,11 +1440,15 @@
       if (popKind === 'ttl') openTtlMenu();
       if (waitChanged) notice('', 'info');
     },
-    'composer.git': (msg) => {
+    'header.dir': (msg) => {
+      headerDir = isObject(msg.dir) && typeof msg.dir.name === 'string' && typeof msg.dir.parent === 'string' && typeof msg.dir.full === 'string' ? { parent: msg.dir.parent, name: msg.dir.name, full: msg.dir.full } : null;
+      renderHeaderDir();
+    },
+    'header.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;
-      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state } : null;
-      git = { branch, pr };
-      renderStatus();
+      const pr = isObject(msg.pr) && Number.isInteger(msg.pr.number) && typeof msg.pr.state === 'string' ? { number: msg.pr.number, state: msg.pr.state, draft: msg.pr.draft === true } : null;
+      headerGit = { branch, linked: msg.linked === true, pr };
+      renderHeaderGit();
     },
     'composer.capabilities': (msg) => {
       if (!isObject(msg.picker) || !Array.isArray(msg.picker.families) || !isObject(msg.picker.default)) return;
@@ -1620,8 +1640,11 @@
   el.more.addEventListener('click', () => (popKind === 'more' ? closePop(true) : openMoreMenu()));
   el.agents.addEventListener('click', () => post('composer.command', { id: 'agents' }));
   el.tasks.addEventListener('click', () => post('composer.command', { id: 'agents', text: 'tasks' }));
-  el.branch.addEventListener('click', () => post('composer.git', { action: 'copy' }));
-  el.pr.addEventListener('click', () => post('composer.git', { action: 'pr' }));
+  if (head.dir) {
+    head.dir.addEventListener('click', () => post('header.act', { action: 'reveal' }));
+    head['gt-branch'].addEventListener('click', () => post('header.act', { action: 'copy' }));
+    head['gt-pr'].addEventListener('click', () => post('header.act', { action: 'pr' }));
+  }
   el.pop.addEventListener('keydown', popKey);
   el.pop.addEventListener('pointermove', () => delete el.pop.dataset.keys);
   document.addEventListener('keydown', onPageKey);

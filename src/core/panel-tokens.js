@@ -46,6 +46,15 @@ const SIZES = Object.freeze({
   'header-ctx-size': '12px',
   'header-ctx-gap': '8px',
   'header-ctx-gap-after': '6px',
+  // The session folder and its git tags in the header (owner, 2026-12-22): the folder 14 px like the title it replaces; the tags 12 px, as high as the pill, 6 apart, the
+  // branch tag at most 40 % of the header, the folder cut before the tags give way.
+  'header-gtag-size': '12px',
+  'header-gtag-gap': '6px',
+  'header-gtag-pad': '6px',
+  'header-gtag-radius': '5px',
+  'header-gtag-lead': '8px',
+  'header-gtag-max': '40cqw',
+  'header-dir-min': '48px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',
@@ -318,6 +327,8 @@ const COLOURS = Object.freeze({
   'pill-border': 'var(--vscode-editorWidget-border)',
   // LC-276, LC-277: the header's own divider, the pill's edge and its added figure; measured values in FIXED (dark), these variables for the other kinds.
   'header-divider': 'var(--vscode-panel-border)',
+  // The session folder in the title's place (OD-12, spec-diff3): #D6D6D6 in 2026 Dark.
+  'header-dir': 'var(--vscode-foreground)',
   'header-pill-border': 'var(--vscode-editorWidget-border)',
   'pill-added': 'var(--vscode-gitDecoration-addedResourceForeground)',
   added: 'var(--vscode-gitDecoration-addedResourceForeground)',
@@ -421,6 +432,7 @@ const FIXED = Object.freeze({
     muted: '#989899', // SR-08: descriptionForeground #8C8C8C is dE 4.1 away
     meta: '#989899', // F5: ref meta text of a tool row
     'ref-muted': '#989899', // F5: action row glyphs and time; placeholderForeground is the fallback
+    'header-dir': '#D6D6D6', // OD-12: the header's folder name, as the title it replaces was drawn
     'header-divider': '#252526', // LC-276: the reference header divider; panel-border #2A2B2C is dE > 3 away
     'header-pill-border': '#252526', // LC-276
     'pill-added': '#86C69D', // LC-276: the added figure of the pill; gitDecoration #73C991 measured darker

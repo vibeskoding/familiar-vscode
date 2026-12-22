@@ -324,7 +324,7 @@ test('rows and folder groups carry a label for screen readers that starts with t
     const roots = await t.settled('background', 2);
     assert.equal(roots.some((n) => n.label === path.basename(FOLDER)), false, 'this window\'s folder has no node in a one-folder window');
     const other = roots.find((n) => n.label === 'proj-a');
-    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 stopped, 1 working, ${t.projectA}`);
+    assert.equal(other.accessibilityInformation.label, `proj-a, other folder, 2 sessions: 1 killed, 1 running, ${t.projectA}`);
     const row = roots[0];
     assert.equal(row.session.name, 'Chat 1', 'the top-level row of this window\'s folder comes first');
     assert.equal(row.accessibilityInformation.role, 'treeitem');

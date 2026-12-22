@@ -3,6 +3,7 @@
 // value, its contrast (WCAG 2.2 1.4.11: 3:1 for UI marks) and its distance from the reference's brand orange, so nobody drifts into it by accident.
 // The distance is CIEDE2000 (Sharma, Wu, Dalal 2005) between sRGB (D65) colours; the hue angle is the CIELAB hue h_ab.
 const test = require('node:test');
+const { PALETTE } = require('../../tools/status-icons/generate');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -118,12 +119,11 @@ test('the running marks read the one token: no stylesheet names the activity amb
   assert.match(read('agents.css'), /\.agt-mark i \{[^}]*background: var\(--familiar-activity\)/, 'the three dots of a running agent (LC-326)');
 });
 
-test('the card accent (pending permission, question and plan cards) is the activity colour in step, and reaches 3:1 on the card surface', () => {
-  for (const key of [DARK_KEY, LIGHT_KEY]) assert.equal(FIXED[key]['crd-accent'], FIXED[key].activity, key);
-  assert.equal(COLOURS['crd-accent'], COLOURS.activity, 'high contrast and other kinds: the theme contrast colour, else the progress bar');
+test('the card accent (pending permission, question and plan cards) is the needs-input yellow of the bullets, not the running orange, and reaches 3:1 on the card surface', () => {
+  assert.equal(FIXED[DARK_KEY]['crd-accent'], PALETTE.dark.input);
+  assert.equal(FIXED[LIGHT_KEY]['crd-accent'], PALETTE.light.input);
+  for (const key of [DARK_KEY, LIGHT_KEY]) assert.notEqual(FIXED[key]['crd-accent'], FIXED[key].activity, key);
+  assert.equal(COLOURS['crd-accent'], 'var(--vscode-editorWarning-foreground)', 'high contrast and other kinds: the theme warning colour');
   for (const surface of ['#202122', '#202020', '#1F1F1F', '#121314']) assert.ok(ratio(FIXED[DARK_KEY]['crd-accent'], surface) >= 3, `dark on ${surface}`);
   for (const surface of ['#F3F3F3', '#FFFFFF']) assert.ok(ratio(FIXED[LIGHT_KEY]['crd-accent'], surface) >= 3, `light on ${surface}`);
-  // High contrast: the theme's own contrastActiveBorder of the built-in themes (#F38518 on black, #B5200D on white) against their card surfaces.
-  assert.ok(ratio('#F38518', '#000000') >= 3);
-  assert.ok(ratio('#B5200D', '#FFFFFF') >= 3);
 });

@@ -26,6 +26,7 @@ const { createStopJob } = require('./stopjob');
 const { ClaudeHold } = require('./claude-hold');
 const { Handoff, EXIT_TIMEOUT_MS, UNRESOLVABLE_KEY, panelRefused } = require('./handoff');
 const { Heartbeat, NO_START_KEY } = require('./heartbeat');
+const { createStatusIcons } = require('./status-icons');
 const { stableRows } = require('./stable-rows');
 const { Tabs } = require('./tabs');
 const switches = require('./switches');
@@ -173,13 +174,8 @@ function activate(context) {
       light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-light.svg')),
       dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'chat-panel-dark.svg')),
     } : undefined,
-    // The working bullet: an animated ring of the size of the dot and ring bullets (a codicon cannot be sized); Uris only, no file is read here.
-    statusAssets: context.extensionPath ? {
-      working: {
-        light: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-light.svg')),
-        dark: vscode.Uri.file(path.join(context.extensionPath, 'media', 'working-dark.svg')),
-      },
-    } : undefined,
+    // The bullet images (media/status): Uris only, no file is read here.
+    statusIcon: createStatusIcons(context.extensionPath),
   };
   // The Familiar chat panel (E2): one webview tab per session. Its titles and buttons follow the views' redraws.
   const panelInput = new PanelInput({
@@ -241,7 +237,7 @@ function activate(context) {
     views.background.badge = waiting.size ? { value: waiting.size, tooltip: `${waiting.size} session(s) need input` } : undefined;
     if (first || !cfg().get('notify')) return;
     for (const s of fresh) {
-      notify.info(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
+      notify.warn(`"${text.forNotice(model.labelOf(s))}" needs input${s.summary ? `: ${text.forNotice(s.summary)}` : ''}`, 'Open')
         .then((c) => { if (c === 'Open' && !life.disposed) handoff.open(s); });
     }
   };
@@ -529,7 +525,11 @@ function activate(context) {
       const hit = data.visible().find((s) => s.inPanel && s.name === tab.label && filter(s));
       if (hit) return hit;
     }
-    const items = data.visible().filter(filter).map((s) => ({ label: model.labelOf(s), description: model.describe(s), s }));
+    const snapshot = store.get();
+    const items = data.visible().filter(filter).map((s) => ({
+      label: model.labelOf(s), description: model.describe(s), s,
+      iconPath: data.statusIcon(model.iconNameOf(s, { folders: folders(), archived: s.kind === 'background' && data.archived(s, snapshot) })),
+    }));
     if (!items.length) {
       notify.info('No matching session.');
       return undefined;

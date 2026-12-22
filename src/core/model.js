@@ -13,23 +13,36 @@ const HOURS_SHOWN_AS_HOURS = 48;
 const HOURS_PER_DAY = 24;
 const UNGROUPED = 'Ungrouped';
 
-// Bullets (owner decision 2026-12-19). Colour = state: blue = in the Claude Code chat panel (a session open in a Familiar panel tab keeps its own state colour; it is marked in the tooltip), yellow = needs input, spinning blue = working,
-// green = completed, bright red = stopped or failed, white = saved conversation, white with a state word = stopped by the
-// user (`interrupted`), grey = the original of a rewound or forked chat (`rewound`). A session outside this window's folders
-// is purple when its folder contains one of them (they overlap) and bright orange when it is unrelated (owner decision 2026-12-19),
-// except in Background and Archived, where the bullet is always the state colour (owner decision D3, 2026-12-21). Shape = process: a full dot while it runs, a ring once it stopped or the supervisor retired it.
+// Session states (the shared conformance corpus tests these keys). A row's bullet is not the state itself but its status and
+// place, see `statusOf`, `locationOf` and `isForked` below.
 const STATES = {
-  panel: { label: 'In Claude Code panel', icon: 'circle-filled', color: 'charts.blue' },
-  waiting: { label: 'Needs input', icon: 'circle-filled', color: 'familiar.needsInput' },
-  // `asset`: the name of the own animated ring (media/working-<light|dark>.svg), the same size and weight as the dot and ring bullets; `icon` is the fallback where the files are unknown.
-  working: { label: 'Working', icon: 'loading~spin', color: 'charts.blue', asset: 'working' },
-  done: { label: 'Completed', icon: 'circle-filled', color: 'charts.green' },
-  stopped: { label: 'Stopped or failed', icon: 'circle-filled', color: 'familiar.failed' },
-  saved: { label: 'Saved conversation', icon: 'circle-filled', color: 'foreground' },
-  interrupted: { label: 'Interrupted by you', icon: 'circle-filled', color: 'foreground' },
-  rewound: { label: 'Rewound or forked', icon: 'circle-filled', color: 'descriptionForeground' },
+  panel: { label: 'In Claude Code panel' },
+  waiting: { label: 'Needs input' },
+  working: { label: 'Working' },
+  done: { label: 'Completed' },
+  stopped: { label: 'Stopped or failed' },
+  saved: { label: 'Saved conversation' },
+  interrupted: { label: 'Interrupted by you' },
+  rewound: { label: 'Rewound or forked' },
 };
-const RING = 'circle-outline';
+// The bullet (owner's sheet, 2026-12-22): colour = status, shape = where the session's folder lies and whether it was forked.
+// Running is one spinning arc for every shape. The colours and the drawings are in tools/status-icons/generate.js.
+const STATUSES = {
+  idle: { label: 'Idle' },
+  running: { label: 'Running' },
+  input: { label: 'Needs input' },
+  done: { label: 'Done' },
+  killed: { label: 'Killed' },
+  archived: { label: 'Archived' },
+};
+const LOCATIONS = {
+  root: { label: 'This window\'s folder' },
+  inside: { label: 'Below this window\'s folder' },
+  outside: { label: 'Outside this window\'s folders' },
+};
+// Statuses as the status sort and a folder's tooltip order them: what needs you first.
+const STATUS_ORDER = ['input', 'killed', 'running', 'done', 'idle', 'archived'];
+const STATUS_OF_STATE = { waiting: 'input', done: 'done', stopped: 'killed' };
 const TOOLTIP_VALUE_CHARS = 120;
 const ELLIPSIS = '…';
 
@@ -77,30 +90,60 @@ function backgroundStateOf(s) {
   return hasPid(s) ? 'working' : 'stopped';
 }
 
-const OUTSIDE = { label: 'Folder not open in this window', icon: 'circle-filled', color: 'familiar.otherFolder' };
-const OVERLAP = { label: 'Parent folder of this window\'s folder', icon: 'circle-filled', color: 'charts.purple' };
+/**
+ * The status a bullet shows. `archived` is the caller's knowledge (the archive is a store mark, not a field of the row); a
+ * superseded original is archived too. An open chat panel is not a status: the row shows what its process does (waiting,
+ * busy) or else how its last turn ended. A live process with nothing pending is idle. O(1).
+ */
+function statusOf(s, { archived = false } = {}) {
+  if (archived) return 'archived';
+  const key = stateOf(s && { ...s, inPanel: false, inOtherWindow: false });
+  if (key === 'rewound') return 'archived';
+  if (s && s.kind !== 'background' && hasPid(s)) {
+    if (s.status === 'waiting' || isNonEmptyString(s.waitingFor)) return 'input';
+    if (s.status === 'busy') return 'running';
+    // Without an `idle` from the CLI, an unfinished last turn of a live process may still be in flight: not called killed.
+    if (key === 'stopped' && s.status !== 'idle') return 'idle';
+  }
+  if (key === 'working') return s.state === 'working' || s.status === 'busy' ? 'running' : 'idle';
+  return STATUS_OF_STATE[key] || 'idle';
+}
 
-/** Where a session's folder lies: `inside` an open folder, `overlap` (it contains one), or `outside` (unrelated). */
+/** Where a session's folder lies: `root` (an open folder itself), `inside` (below one), else `outside` (also with no folder). O(folders). */
+function locationOf(s, folders, p = path) {
+  const cwd = s && typeof s.cwd === 'string' ? s.cwd : '';
+  if (!cwd || !folders || !folders.length) return 'outside';
+  if (folders.some((f) => sameFolder(cwd, f, p))) return 'root';
+  return isInside(cwd, folders, p) ? 'inside' : 'outside';
+}
+
+/**
+ * The session this conversation was forked from, else undefined: the last one its transcript's `forkedFrom` records name
+ * (projects.js `forkParentsIn`, which drops the session's own id), else the source of an unmarked copy (`copiedFrom`,
+ * forks.js). A continuation after a compaction has neither, so it is not a fork.
+ */
+function forkSourceOf(s) {
+  if (!s) return undefined;
+  const marked = Array.isArray(s.forkedFrom) ? s.forkedFrom.filter((id) => ids.isSessionId(id)) : [];
+  return marked.at(-1) || (ids.isSessionId(s.copiedFrom) ? s.copiedFrom : undefined);
+}
+
+/** True when the conversation was forked from another one (`forkSourceOf`). */
+function isForked(s) {
+  return Boolean(forkSourceOf(s));
+}
+
+/** Name of the bullet's image (media/status/<name>-<light|dark>.svg): `running`, or `<location>[-fork]-<status>`. */
+function iconNameOf(s, { folders = [], archived = false, p = path } = {}) {
+  const status = statusOf(s, { archived });
+  if (status === 'running') return status;
+  return `${locationOf(s, folders, p)}${isForked(s) ? '-fork' : ''}-${status}`;
+}
+
+/** Where a session's folder lies for the wording of a screen reader and the tooltip: `inside`, `overlap` (it contains an open folder) or `outside`. */
 function relationOf(s, folders, p = path) {
   if (!s || !s.cwd || !folders || !folders.length || isInside(s.cwd, folders, p)) return 'inside';
   return folders.some((f) => isInside(f, [s.cwd], p)) ? 'overlap' : 'outside';
-}
-
-/** A state bullet, as a ring when the session has no process any more. */
-function withShape(s, base) {
-  const noProcess = Boolean(s) && !hasPid(s) && (s.kind === 'background' || Boolean(s.endState));
-  return noProcess && base.icon === 'circle-filled' ? { ...base, icon: RING } : base;
-}
-
-/** Bullet of a session by its state alone, whatever its folder: the state colour, a ring once its process is gone. */
-function stateIconOf(s) {
-  return withShape(s, STATES[stateOf(s)]);
-}
-
-/** Bullet of a session: its state colour inside this window's folders, purple when overlapping, bright orange when unrelated; a ring once its process is gone. */
-function iconOf(s, folders, p = path) {
-  const relation = relationOf(s, folders, p);
-  return relation === 'inside' ? stateIconOf(s) : withShape(s, relation === 'overlap' ? OVERLAP : OUTSIDE);
 }
 
 /** The last real turn in a transcript chunk: a user or assistant message, not meta lines or slash-command echoes. */
@@ -231,25 +274,47 @@ function clip(value, max) {
   return line.length <= max ? line : `${text.cleanDisplay(line.slice(0, max - 1))}${ELLIPSIS}`;
 }
 
-/** The State line of a row's tooltip: the state's label; a rewound original also names the newer chat (its first 8 characters). */
-function stateTextOf(s) {
-  const state = stateOf(s);
-  if (state !== 'rewound') return STATES[state].label;
-  const how = isFlag(s.continued) ? 'Continued in a newer chat after compaction' : 'Rewound or forked into a newer chat';
-  return `${how} (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})`;
+/** What the status alone does not say: how an idle or killed conversation ended, or which newer chat superseded an archived one. */
+function stateDetailOf(s) {
+  const state = stateOf({ ...s, inPanel: false, inOtherWindow: false });
+  if (state === 'rewound') {
+    const how = isFlag(s.continued) ? 'continued in a newer chat after compaction' : 'rewound or forked into a newer chat';
+    return `${how} (${String(s.rewoundTo).slice(0, SHORT_ID_CHARS)})`;
+  }
+  if (state === 'saved') return 'saved conversation';
+  if (state === 'interrupted') return 'interrupted by you';
+  if (state === 'stopped') return s.state === 'failed' || s.endState === 'failed' ? 'failed' : 'stopped';
+  return '';
+}
+
+/** The State line of a row's tooltip: the status, then its detail. */
+function stateTextOf(s, archived) {
+  const status = statusOf(s, { archived });
+  const detail = status === 'running' || status === 'input' || status === 'done' ? '' : stateDetailOf(s);
+  return detail ? `${STATUSES[status].label}: ${detail}` : STATUSES[status].label;
+}
+
+/** The tooltip facts that the bullet's shape and the panel flags stand for, as `[key, value]` pairs (empty values are dropped later). */
+function factRows(s, folders) {
+  const source = forkSourceOf(s);
+  return [
+    ['Location', folders && folders.length ? LOCATIONS[locationOf(s, folders)].label : ''],
+    ['Forked', source ? `from session ${source.slice(0, SHORT_ID_CHARS)}` : ''],
+    ['Claude Code panel', inAPanel(s) ? 'open' : ''],
+  ];
 }
 
 /**
  * What a row's tooltip shows, as data: `{ title, rows }` with `rows` = `[key, value]` pairs of clean single lines (at most
- * 120 characters each), in the order State, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary;
+ * 120 characters each), in the order State, Location, Forked, Claude Code panel, Folder, Session id, Job id, Process, Last active, Started, Prompt, Summary;
  * a field without a value is left out. Never raw JSON or transcript text beyond the first prompt line. O(1).
  */
-function tooltipRows(s, now = Date.now()) {
+function tooltipRows(s, now = Date.now(), { folders = [], archived = false } = {}) {
   const last = lastActive(s, now);
   const started = Number.isFinite(s.startedAt) ? localStamp(s.startedAt) : '';
   const process = hasPid(s) ? `pid ${s.pid}${isFlag(s.inOtherWindow) ? ' (another VS Code window)' : ''}` : 'not running';
   const rows = [
-    ['State', stateTextOf(s)], ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
+    ['State', stateTextOf(s, archived)], ...factRows(s, folders), ['Folder', s.cwd], ['Session id', s.sessionId], ['Job id', s.kind === 'background' ? s.id : ''],
     ['Process', process], ['Last active', last ? `${localStamp(last)} (${age(last, now)} ago)` : ''], ['Started', started],
     ['Prompt', firstLine(s.firstPrompt)], ['Summary', s.summary],
   ];
@@ -278,25 +343,23 @@ function agoWords(ms, now = Date.now()) {
 }
 
 /**
- * What a screen reader says for a session row: `<title>, <state>, <process>[, open in Familiar panel][, folder not open in this window | parent folder of
+ * What a screen reader says for a session row: `<title>, <status>, <process>[, forked][, in Claude Code panel][, open in Familiar panel][, folder not open in this window | parent folder of
  * this window's folder][, in <subpath>], last active <n> <unit> ago`. It starts with the visible label.
  */
-function accessibleLabel(s, { folders = [], subpath = '', familiar = false, now = Date.now() } = {}) {
+function accessibleLabel(s, { folders = [], subpath = '', familiar = false, archived = false, now = Date.now() } = {}) {
   const relation = relationOf(s, folders);
   const where = relation === 'outside' ? ['folder not open in this window'] : relation === 'overlap' ? ['parent folder of this window\'s folder'] : [];
   const last = lastActive(s, now);
   const ago = agoWords(last, now);
-  return [labelOf(s), STATES[stateOf(s)].label.toLowerCase(), hasPid(s) ? 'process running' : 'no process', ...(familiar ? ['open in Familiar panel'] : []), ...where,
+  return [labelOf(s), STATUSES[statusOf(s, { archived })].label.toLowerCase(), hasPid(s) ? 'process running' : 'no process', ...(isForked(s) ? ['forked'] : []), ...(inAPanel(s) ? ['in Claude Code panel'] : []), ...(familiar ? ['open in Familiar panel'] : []), ...where,
     ...(subpath ? [`in ${subpath}`] : []), ...(ago ? [`last active ${ago} ago`] : [])].join(', ');
 }
 
-const STATE_NOUN = { waiting: 'needs input', stopped: 'stopped', working: 'working', panel: 'in Claude Code panel', done: 'done', interrupted: 'interrupted', saved: 'saved', rewound: 'rewound' };
-
-/** `[state noun, count]` per state present in `sessions`, most urgent state first (the order of the status sort). O(n). */
+/** `[status noun, count]` per status present in `sessions`, most urgent first. O(n). */
 function stateCounts(sessions) {
   const counts = new Map();
-  for (const s of sessions) counts.set(stateOf(s), (counts.get(stateOf(s)) || 0) + 1);
-  return STATUS_ORDER.filter((k) => counts.has(k)).map((k) => [STATE_NOUN[k], counts.get(k)]);
+  for (const s of sessions) counts.set(statusOf(s), (counts.get(statusOf(s)) || 0) + 1);
+  return STATUS_ORDER.filter((k) => counts.has(k)).map((k) => [STATUSES[k].label.toLowerCase(), counts.get(k)]);
 }
 
 /** True when `cwd` lies inside one of `folders` (absolute paths, in path module `p`). O(folders). */
@@ -582,12 +645,9 @@ function byLastActive(a, b) {
   return (lastActive(b) - lastActive(a)) || byName(a, b);
 }
 
-// Status order: what needs you first. Same status: by name.
-const STATUS_ORDER = ['waiting', 'stopped', 'working', 'panel', 'done', 'interrupted', 'saved', 'rewound'];
-
-/** By status (needs input, failed, working, in Claude Code panel, completed, interrupted, saved, rewound), then by name. */
+/** By status (needs input, killed, running, done, idle, archived: `STATUS_ORDER`), then by name. */
 function byStatus(a, b) {
-  return (STATUS_ORDER.indexOf(stateOf(a)) - STATUS_ORDER.indexOf(stateOf(b))) || byName(a, b);
+  return (STATUS_ORDER.indexOf(statusOf(a)) - STATUS_ORDER.indexOf(statusOf(b))) || byName(a, b);
 }
 
 // Sort modes of setting `sortBy`; `name` and `lastActive` are the values of versions before 2.0.
@@ -596,8 +656,8 @@ const SORTS = {
   nameDesc: { label: 'Name Z → A', compare: (a, b) => byName(b, a) },
   timeDesc: { label: 'Last active, newest first', compare: byLastActive },
   timeAsc: { label: 'Last active, oldest first', compare: (a, b) => byLastActive(b, a) },
-  statusAsc: { label: 'Status: needs input → failed → working → in panel → completed → interrupted → saved → rewound', compare: byStatus },
-  statusDesc: { label: 'Status: rewound → saved → interrupted → completed → in panel → working → failed → needs input', compare: (a, b) => byStatus(b, a) },
+  statusAsc: { label: 'Status: needs input → killed → running → done → idle → archived', compare: byStatus },
+  statusDesc: { label: 'Status: archived → idle → done → running → killed → needs input', compare: (a, b) => byStatus(b, a) },
 };
 const SORT_ALIASES = { name: 'nameAsc', lastActive: 'timeDesc' };
 
@@ -698,7 +758,7 @@ function countSessions(node) {
 }
 
 module.exports = {
-  STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
+  STATES, STATUSES, LOCATIONS, UNGROUPED, isOpenChat, stateOf, statusOf, locationOf, isForked, iconNameOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
   tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, isWorkingJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents, hasPid, isFlag, inAPanel, exceedsNesting, MAX_JSON_DEPTH,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,

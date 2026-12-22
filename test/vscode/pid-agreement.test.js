@@ -35,7 +35,7 @@ test('model: a wrong-typed pid on a job with no listed state is no process every
     assert.equal(model.stateOf(row), 'stopped', why);
     assert.equal(model.isRunningJob(row), false, why);
     assert.equal(model.runsElsewhere(row, 1), false, why);
-    assert.equal(model.stateIconOf(row).icon, 'circle-outline', why);
+    assert.equal(model.statusOf(row), 'killed', why);
     assert.equal(model.runsInUnknownPlace({ ...row, kind: 'interactive' }), false, why);
   }
 });

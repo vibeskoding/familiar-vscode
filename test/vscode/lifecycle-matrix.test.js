@@ -748,12 +748,8 @@ test('LC-W01 bullets and menus for one folder seen from this window: same folder
     await w.refresh();
     await waitFor(async () => (await sessionsOf(w.view('background'))).length === 4, 'four rows');
     const by = Object.fromEntries((await sessionsOf(w.view('background'))).map((i) => [i.label, i]));
-    // A working row draws the own amber ring (media/working-*.svg) whatever the folder; no folder colour (purple, orange) replaces it.
-    const colour = (name) => path.basename(by[name].iconPath.dark.path) === 'working-dark.svg' && path.basename(by[name].iconPath.light.path) === 'working-light.svg' ? 'charts.blue' : 'other';
-    assert.equal(colour('same'), 'charts.blue');
-    assert.equal(colour('sub'), 'charts.blue', 'inside this window\'s folder: its state colour, not a warning colour');
-    assert.equal(colour('parent'), 'charts.blue', 'Background shows the state colour, not the purple of a parent folder');
-    assert.equal(colour('unrelated'), 'charts.blue', 'Background shows the state colour, not the orange of an unrelated folder');
+    // Running is the one arc whatever the folder.
+    for (const name of ['same', 'sub', 'parent', 'unrelated']) assert.equal(path.basename(by[name].iconPath.dark.path), 'running-dark.svg', name);
     assert.equal(by.same.contextValue.endsWith('.elsewhere'), false, 'the chat panel resumes it');
     for (const name of ['sub', 'parent', 'unrelated']) assert.equal(by[name].contextValue.endsWith('.elsewhere'), true, `${name}: Move to This Folder applies`);
   } finally {
@@ -761,7 +757,7 @@ test('LC-W01 bullets and menus for one folder seen from this window: same folder
   }
 });
 
-test('LC-W02 Archived shows the state colour whatever the folder (a ring, as no process runs)', async () => {
+test('LC-W02 Archived rows are grey, their shape saying where the folder lies', async () => {
   const w = openWindow();
   try {
     const unrelated = path.join(w.run.scratch, 'elsewhere');
@@ -772,7 +768,8 @@ test('LC-W02 Archived shows the state colour whatever the folder (a ring, as no 
     await w.refresh();
     await waitFor(async () => (await sessionsOf(w.view('archived'))).length === 3, 'three archived rows');
     for (const item of await sessionsOf(w.view('archived'))) {
-      assert.deepEqual([item.iconPath.id, item.iconPath.color.id], ['circle-outline', 'charts.green'], item.label);
+      const shape = item.label === 'same' ? 'root' : 'outside';
+      assert.equal(path.basename(item.iconPath.dark.path), `${shape}-archived-dark.svg`, item.label);
     }
   } finally {
     w.cleanup();

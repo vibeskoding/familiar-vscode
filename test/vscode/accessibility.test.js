@@ -169,8 +169,8 @@ test('a stopped job says "stopped" in words, a completed one says nothing, a fai
     assert.match(stopped.description, /^stopped /, stopped.description);
     assert.doesNotMatch(done.description, /stopped|failed|needs input/, done.description);
     assert.match(failed.description, /^failed /, failed.description);
-    assert.match(stopped.accessibilityInformation.label, /^Job 1, stopped or failed, no process/, 'a screen reader says it too');
-    assert.notEqual(stopped.iconPath.id, 'loading~spin');
+    assert.match(stopped.accessibilityInformation.label, /^Job 1, killed, no process/, 'a screen reader says it too');
+    assert.doesNotMatch(stopped.iconPath.dark.fsPath, /running/);
   } finally {
     t.done();
   }

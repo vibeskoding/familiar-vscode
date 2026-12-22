@@ -331,8 +331,8 @@ test('Open on an earlier "needs input" notice after Remove opens the Familiar pa
   const t = window({ restoreWindowMs: WINDOW_MS });
   try {
     const clicks = [];
-    const original = t.run.fake.vscode.window.showInformationMessage;
-    t.run.fake.vscode.window.showInformationMessage = (message, ...items) => (items.includes('Open') && /needs input/.test(message)
+    const original = t.run.fake.vscode.window.showWarningMessage;
+    t.run.fake.vscode.window.showWarningMessage = (message, ...items) => (items.includes('Open') && /needs input/.test(message)
       ? new Promise((resolve) => clicks.push(resolve))
       : original(message, ...items));
     t.rows.push(running(1));

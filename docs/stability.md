@@ -76,9 +76,9 @@ Override them with `workbench.colorCustomizations`.
 
 | Id | Used for |
 |---|---|
-| `familiar.otherFolder` | The bullet of a session whose folder is not open in this window and does not overlap it (Chat Panel group and Search) |
-| `familiar.needsInput` | The bullet of a session that waits for your input |
-| `familiar.failed` | The bullet of a session that stopped or failed |
+| `familiar.otherFolder` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
+| `familiar.needsInput` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
+| `familiar.failed` | No longer used: the session bullets are images since the status shapes of 2026-12-22. Kept so existing settings stay valid |
 
 ### Context keys
 

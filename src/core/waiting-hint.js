@@ -42,10 +42,13 @@ const str = (value) => (typeof value === 'string' ? value : '');
  * 2026-12-22, CLI 2.1.348: `echo one > a.txt` + `echo two > b.txt` gave `echo one > a.txt echo two > b.txt`), which is another command when it is run, so a
  * line that cannot be told from it is not an identity (security review F-2). A multi-line command gives '' (never confirmed; the card is Deny only).
  */
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const oneLine = (value) => {
   const text = str(value).trim();
-  return /[\r\n]/.test(text) ? '' : text;
+  return CONTROLS.test(text) ? '' : text;
 };
+/** A path or URL as the line shows it: any control or line-separator character makes it unconfirmable, in case the CLI collapses those too. */
+const plain = (value) => oneLine(value);
 
 /**
  * The `needs` lines that have been OBSERVED, one closed pattern per tool (job file `state.json`, CLI 2.1.348, own haiku sessions,
@@ -56,10 +59,8 @@ const oneLine = (value) => {
  */
 const CONFIRMABLE = Object.freeze({
   Bash: { label: 'Bash', request: (input) => oneLine(input.command) },
-  Write: { label: 'Write', request: (input) => str(input.file_path) },
-  Edit: { label: 'Update', request: (input) => str(input.file_path) },
-  Read: { label: 'Read', request: (input) => str(input.file_path) },
-  WebFetch: { label: 'Fetch', request: (input) => str(input.url) },
+  Read: { label: 'Read', request: (input) => plain(input.file_path) },
+  WebFetch: { label: 'Fetch', request: (input) => plain(input.url) },
 });
 const NEEDS = new RegExp(`^approve (${Object.values(CONFIRMABLE).map((c) => c.label).join('|')}): (.+)$`, 's');
 

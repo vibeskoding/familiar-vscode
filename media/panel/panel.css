@@ -6,14 +6,23 @@ body {
   height: 100%;
 }
 
-body {
+/* `html body` outranks the host's default `body` rule (it sets the editor's UI font), whichever sheet comes last. */
+html body {
   margin: 0;
   padding: 0;
   overflow: hidden;
   color: var(--familiar-fg);
   background: var(--familiar-bg);
-  font-family: var(--familiar-font-family);
+  font-family: var(--familiar-font-sans);
   font-size: var(--familiar-font-size);
+}
+
+/* A control takes the user agent's own font unless told otherwise: every one draws in the stack of the page, at the size its rule sets. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 [hidden] {

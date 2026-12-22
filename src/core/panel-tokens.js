@@ -6,11 +6,14 @@
 
 /** Lengths and other plain values. */
 const SIZES = Object.freeze({
-  'font-family': 'var(--vscode-font-family)',
-  'font-size': 'var(--vscode-font-size)',
-  // Body text of the transcript (LC-030): the host's chat font settings win; an older host that lacks them gets the editor chrome font.
-  'chat-font-family': 'var(--vscode-chat-font-family, var(--vscode-font-family))',
-  'chat-font-size': 'var(--vscode-chat-font-size, var(--vscode-font-size))',
+  // The two font stacks (LC-TYPE-01 to LC-TYPE-03, spec-font 2026-12-22, provisional): the chat text and every control draw in an Arial-metric sans, code in a plain
+  // monospace, and neither follows the host's UI or editor font. System and generic families only (no font file ships); Arial on Windows and macOS,
+  // Liberation Sans and Arimo (metric-compatible) on Linux, the generic family last. The host font variables are not part of a stack.
+  'font-sans': 'Arial, "Liberation Sans", Arimo, Helvetica, sans-serif',
+  'font-mono': '"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace',
+  // Body size (LC-TYPE-04, spec-font 2026-12-22): 14 on a 21 pitch (LC-030), no longer the host's 13.
+  'font-size': '14px',
+  'chat-font-size': '14px',
   'divider-width': '1px',
   'focus-width': '1px',
   // The smallest target of a control (WCAG 2.5.8, 24 x 24): a text button shorter than this gets it by padding that its negative margin takes back.
@@ -97,7 +100,6 @@ const SIZES = Object.freeze({
   // Code text (OD-7): the starting size before the page measures the fonts (LC-233, UNVERIFIED), and the fixed pitch (LC-231).
   'tx-code-size': '11px',
   'tx-code-line': '16px',
-  'code-font': 'var(--vscode-editor-font-family, monospace)',
   'tx-block-pad-x': '11px',
   'tx-block-pad-y': '6px',
   'tx-block-radius': '5px',

@@ -180,16 +180,17 @@ test('LC-002, 003, 031, 275: the column is capped at 767 and centred; paragraphs
   }
 });
 
-test('the body font and size come from the chat font variables of the host, with the editor font as the fallback', { skip }, async () => {
+test('LC-TYPE-04: the body is 14 on a 21 pitch whatever the host sets; the family is the sans stack token, never the host font', { skip }, async () => {
   const page = await open();
   try {
     const before = (await page.evaluate(MEASURE)).md;
-    assert.equal(before.size, '13px');
+    assert.equal(before.size, '14px');
     assert.equal(before.line, '21px');
     await page.evaluate("document.documentElement.style.setProperty('--vscode-chat-font-size', '15px'), document.documentElement.style.setProperty('--vscode-chat-font-family', 'Georgia, serif'), true");
     const after = (await page.evaluate(MEASURE)).md;
-    assert.equal(after.size, '15px');
-    assert.match(after.family, /Georgia/);
+    assert.equal(after.size, '14px', 'the host chat font size does not reach the page');
+    assert.doesNotMatch(after.family, /Georgia/, 'the host chat font family does not reach the page');
+    assert.match(after.family, /^Arial, "Liberation Sans"/);
     assert.equal(after.line, '21px', 'the line pitch stays the contract value');
   } finally {
     await page.close();
@@ -417,6 +418,50 @@ test('colour pass: under a light theme the theme variables stand in (foreground 
     assert.equal(c.muted, 'rgb(157, 157, 157)');
     assert.equal(c.tableFill, 'rgb(25, 26, 27)');
     assert.equal(c.tableBorder, 'rgb(69, 69, 69)');
+  } finally {
+    await page.close();
+  }
+});
+
+test('LC-TYPE-01 to 03: body, bold, heading, table cell, header and buttons draw in the sans stack, code and inline code in the mono stack, whatever the host fonts are', { skip }, async () => {
+  const page = await open();
+  try {
+    const got = await page.evaluate(`(() => {
+      const md = [...document.querySelectorAll('.md')].pop();
+      const f = (el) => (el ? getComputedStyle(el).fontFamily : null);
+      const heading = md.querySelector('h1, h2, h3, h4');
+      return {
+        body: f(md.querySelector('p')), strong: f(md.querySelector('strong')), heading: f(heading), cell: f(md.querySelector('tbody td')),
+        inline: f(md.querySelector('p code.inline')), block: f(md.querySelector('pre code')),
+        title: f(document.querySelector('.hdr-title, .header-title, header')), button: f(document.querySelector('button')),
+        textarea: f(document.querySelector('textarea, .cmp-text')),
+      };
+    })()`);
+    const sans = /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif$/;
+    const mono = /^"DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace$/;
+    for (const key of ['body', 'strong', 'heading', 'cell', 'title', 'button', 'textarea']) {
+      if (got[key] !== null) assert.match(got[key], sans, key);
+    }
+    for (const key of ['inline', 'block']) assert.ok(got[key] !== null, `${key} exists`), assert.match(got[key], mono, key);
+    assert.ok(got.body && got.cell, 'body text and a table cell exist');
+  } finally {
+    await page.close();
+  }
+});
+
+test('LC-TYPE-01: the host default `body` rule (its UI font and size), even when it comes after our sheet, does not change the page font', { skip }, async () => {
+  const page = await open();
+  try {
+    const got = await page.evaluate(`(() => {
+      const s = document.createElement('style');
+      s.textContent = "body { font-family: Ubuntu, system-ui, sans-serif; font-size: 13px; }";
+      document.head.append(s);
+      const read = (el) => getComputedStyle(el).fontFamily + '|' + getComputedStyle(el).fontSize;
+      return { body: read(document.body), title: read(document.querySelector('#title')) };
+    })()`);
+    for (const [name, value] of Object.entries(got)) {
+      assert.match(value, /^Arial, "Liberation Sans", Arimo, Helvetica, sans-serif\|14px$/, name);
+    }
   } finally {
     await page.close();
   }

@@ -269,7 +269,7 @@
 
 .agt-output {
   max-height: var(--familiar-agt-output-max);
-  font-family: var(--vscode-editor-font-family, monospace);
+  font-family: var(--familiar-font-mono);
   font-size: var(--familiar-agt-small-size);
 }
 

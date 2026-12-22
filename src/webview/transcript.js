@@ -691,7 +691,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** Set the size of code text from the x-height of the two fonts (LC-230): the token keeps its starting value when a font cannot be measured. */
   function calibrate() {
     const style = getComputedStyle(el.scroller);
-    const mono = getComputedStyle(document.documentElement).getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
+    const mono = getComputedStyle(document.documentElement).getPropertyValue('--familiar-font-mono').trim() || 'monospace';
     const canvas = document.createElement('canvas');
     const size = codeSizeFor({ bodyFamily: style.fontFamily, bodySize: Number.parseFloat(style.fontSize), codeFamily: mono, canvas });
     const root = document.documentElement.style;

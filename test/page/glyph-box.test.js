@@ -130,7 +130,7 @@ for (const dpr of [1, 2]) {
       assert.ok(fonts.length >= 3, `the test needs the default monospace and at least two more fonts with different x-heights; found ${fonts.map((f) => f.name).join(', ')}`);
       const report = [];
       for (const font of fonts) {
-        await page.evaluate(`(() => { document.documentElement.style.setProperty('--vscode-editor-font-family', ${JSON.stringify(font.css)}); if (!${JSON.stringify(font.css)}) document.documentElement.style.removeProperty('--vscode-editor-font-family'); document.body.classList.toggle('font-probe'); return true; })()`);
+        await page.evaluate(`(() => { document.documentElement.style.setProperty('--familiar-font-mono', ${JSON.stringify(font.css)}); if (!${JSON.stringify(font.css)}) document.documentElement.style.removeProperty('--familiar-font-mono'); document.body.classList.toggle('font-probe'); return true; })()`);
         await page.waitFor('true');
         await page.frames();
         await new Promise((r) => setTimeout(r, 150));
@@ -157,7 +157,7 @@ test('LC-231: the rows of a diff snippet and the lines of a command block are 15
   for (const dpr of [1, 2]) {
     const page = await openAt(dpr);
     try {
-      await page.evaluate("document.documentElement.style.setProperty('--vscode-editor-font-family', '\"Liberation Mono\", monospace'), document.body.classList.toggle('font-probe'), true");
+      await page.evaluate("document.documentElement.style.setProperty('--familiar-font-mono', '\"Liberation Mono\", monospace'), document.body.classList.toggle('font-probe'), true");
       await page.frames();
       const bodyPitch = await page.evaluate("parseFloat(getComputedStyle(document.querySelector('.md p')).lineHeight)");
       const rows = await page.evaluate("[...document.querySelectorAll('.diff-row')].filter((r) => !r.querySelector('.diff-more')).map((r) => r.getBoundingClientRect().height)");

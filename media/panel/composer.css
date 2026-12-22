@@ -177,7 +177,7 @@
 
 /* Shell state: the text is a shell command, drawn in the editor's monospace font smaller than body text (LC-230, LC-231). */
 .cmp-box[data-shell="true"] .cmp-text {
-  font-family: var(--vscode-editor-font-family);
+  font-family: var(--familiar-font-mono);
   font-size: 0.85em;
   line-height: var(--familiar-cmp-code-line);
 }

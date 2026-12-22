@@ -37,9 +37,10 @@ All folders are under `src/webview/renderers/`; tests under `test/webview/render
 |---|---|
 | `index.js` | the definition (below) |
 | `detect.js` | pure detection table, listed in `renderers/detect.js` |
-| `copy.js` | strings, keys `render.<folder>.*` (merged into the panel copy) |
 | `style.css` | optional; concatenated into `dist/webview/renderers.css`; `--familiar-*` tokens only, no literal colour |
 | `build.js` | optional: `{ copy: [[fromNodeModules, fileName]], licenses: [[name, licenseFile]] }` |
+
+Strings live in `src/core/render-strings/<folder>.js`, keys `render.<folder>.*` (merged into the panel copy; core loads nothing outside itself).
 
 ```js
 module.exports = {
@@ -77,7 +78,7 @@ module.exports = {
 
 ## Checklist for a package
 - [ ] `detect.js` agrees with `renderDetect.json`
-- [ ] `index.js` with `preview`, `markdown` or `page`; `copy.js`, `style.css`, `build.js` as needed
+- [ ] `index.js` with `preview`, `markdown` or `page`; its strings file, `style.css`, `build.js` as needed
 - [ ] unit tests: valid, invalid, empty, huge, Unicode input
 - [ ] page test in Chrome at 320 px: light, dark, high contrast, keyboard
 - [ ] hostile case: no request, no script, no markup from the content

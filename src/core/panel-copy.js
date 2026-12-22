@@ -6,7 +6,7 @@ const composerCopy = require('./composer-copy');
 const agentsCopy = require('./agents-copy');
 const digestCopy = require('./digest-copy');
 const sqCopy = require('./sq-copy');
-const renderCopy = require('../webview/renderers/copy');
+const renderCopy = require('./render-copy');
 
 const COPY = Object.freeze({
   ...renderCopy,

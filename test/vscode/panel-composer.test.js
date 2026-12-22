@@ -361,7 +361,10 @@ test('mode: the host asks the user about every step and presses only after the a
     await waitFor(() => input.calls.press.length === 1, 'the press');
     const asked = t.fake.state.messages.find((m) => /Switch this session to Edit freely\?/.test(m.message));
     assert.ok(asked, 'the question names the step');
-    assert.match(asked.message, /Edits workspace files without asking/, 'and its effect');
+    assert.equal(asked.modal, true, 'a modal dialog of the host, not a notification (FC-CMP-16)');
+    assert.equal(asked.level, 'warning');
+    assert.match(asked.detail, /Edits workspace files without asking/, 'and its effect, as the dialog detail');
+    assert.deepEqual(asked.items, ['Switch']);
     await waitFor(() => modeOf(panel).modePending, 'the unknown mode');
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modeNext], [null, null]);
     mode(t, panel, 'plan');
@@ -373,6 +376,21 @@ test('mode: the host asks the user about every step and presses only after the a
     await t.panels.composer.refresh(t.panels.entries.get(sid(1)));
     assert.deepEqual([modeOf(panel).mode, modeOf(panel).modePending, modeOf(panel).modeNext], ['acceptEdits', false, 'plan']);
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'a prompt that shows the mode ends the lock');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mode: while the press is being written the page is already told a mode change is in progress (modePending), so the picker is held with its reason', async () => {
+  const input = makeInput();
+  input.state.records = [{ type: 'permission-mode', permissionMode: 'default' }];
+  input.state.pressDelay = 300;
+  const { t, panel } = await open({ input });
+  try {
+    mode(t, panel, 'acceptEdits');
+    await waitFor(() => input.calls.press.length === 1, 'the press to start');
+    await waitFor(() => modeOf(panel).modePending, 'the lock to reach the page before the press ended');
+    assert.equal(modeOf(panel).modeNext, null, 'no second step can start');
   } finally {
     t.cleanup();
   }
@@ -483,12 +501,12 @@ test('mode: leaving Plan and Bypass go through the same question; Bypass is neve
     input.state.pressResult = 'noLive';
     mode(t, panel, 'auto');
     await waitFor(() => notices(panel).length === 2, 'a second note');
-    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).message, /may be Bypass/, 'the question for leaving Plan names Bypass');
+    assert.match(t.fake.state.messages.find((m) => /Auto/.test(m.message)).detail, /may be Bypass/, 'the question for leaving Plan names Bypass');
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined, 'the failed press released the lock');
     input.state.pressResult = 'waiting';
     mode(t, panel, 'auto');
     await waitFor(() => notices(panel).length === 3, 'the waiting note');
-    assert.equal(notices(panel)[2], 'The session is waiting for an answer. Answer it in the terminal first');
+    assert.equal(notices(panel)[2], 'Answer the request first');
     assert.equal(t.context.globalState.get(PRESS)[sid(1)], undefined);
   } finally {
     t.cleanup();
@@ -710,7 +728,7 @@ test('a send into a waiting session: the panel shows the waiting strip with the 
     panel.send({ v: 1, type: 'composer.send', text: 'looks fine', clientId: 'w1', attachments: [] });
     await waitFor(() => notices(panel).length > 0, 'the note');
     const strip = panel.got('composer.notice')[0];
-    assert.deepEqual([strip.text, strip.tone, strip.action], ['The session is waiting for an answer. Answer it in the terminal first', 'wait', 'terminal']);
+    assert.deepEqual([strip.text, strip.tone, strip.action], ['Answer the request first', 'wait', 'terminal']);
     assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['w1', 'waiting']]);
     assert.equal(t.fake.state.messages.length, 0, 'visible panel: no host notification');
     assert.equal(input.calls.reveal.length, 0);

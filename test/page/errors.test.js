@@ -45,7 +45,7 @@ test('the waiting strip is muted, 12 px, 12 glyph, with the terminal step; a pla
   await page.waitFor("document.getElementById('cmp-box') && window.familiarComposerLogic", { what: 'the composer' });
   await paint(page);
   try {
-    await page.post({ type: 'composer.notice', text: 'The session is waiting for an answer. Answer it in the terminal first', tone: 'wait', action: 'terminal' });
+    await page.post({ type: 'composer.notice', text: 'Answer the request first', tone: 'wait', action: 'terminal' });
     await page.frames();
     const m = JSON.parse(await page.evaluate(`JSON.stringify((() => {
       const n = document.getElementById('cmp-notice');
@@ -60,7 +60,7 @@ test('the waiting strip is muted, 12 px, 12 glyph, with the terminal step; a pla
     assert.deepEqual(m.glyph, [12, 12]);
     assert.equal(m.gap, 6);
     assert.equal(m.action, 'Open terminal');
-    assert.match(m.text, /waiting for an answer/);
+    assert.match(m.text, /Answer the request first/);
     await page.evaluate("document.querySelector('#cmp-notice .link-button').click(), true");
     await page.frames();
     assert.ok(posted.includes('composer.terminal'), 'the link asks the host for the terminal');

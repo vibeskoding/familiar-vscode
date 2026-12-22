@@ -472,7 +472,7 @@ class PanelComposer {
   }
 
   /**
-   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a notification
+   * One step of Shift+Tab, only from a mode the transcript showed, only to the next mode, and only after the HOST asked the user (a modal dialog
    * the page cannot answer; nothing the page sends can stand for the answer). A press cannot be confirmed (the transcript shows the mode with the
    * next prompt), so the press is remembered in the editor's state and the mode is unknown until a prompt written after it shows the mode: no
    * second press from another click, another tab, a reload or another window.
@@ -488,12 +488,15 @@ class PanelComposer {
     composer.stepping = true;
     try {
       const question = copy('cmp.mode.modal', { mode: copy(`mode.${step.next}`) });
-      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life }))) return undefined;
+      if (!(await notify.confirm(question, this.modeEffect(facts.mode, step.next), copy('cmp.mode.modal.button'), { life: this.life, modal: true }))) return undefined;
       if (this.disposed || entry.disposed || composer.facts !== facts) return this.note(entry, 'cmp.note.mode.unknown');
       await this.setPress(sessionId, this.clock());
+      // The page shows "A mode change is in progress" and holds the picker from here, while the press is written.
+      this.refresh(entry).catch(NOOP);
       const result = await this.input.pressMode(sessionId);
       if (result !== 'sent') {
         await this.setPress(sessionId, undefined);
+        this.refresh(entry).catch(NOOP);
         if (result === 'waiting') {
           this.note(entry, 'cmp.note.waiting', 'wait');
           return this.offerTerminal(entry);

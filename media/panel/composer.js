@@ -256,7 +256,7 @@
 
   function renderButtons() {
     const hasText = el.text.value.trim().length > 0 || visibleChips().length > 0;
-    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly });
+    const state = logic.buttons({ hasText, working: session.working, sendable: session.live && !session.readOnly, held: session.waiting === true });
     el.send.hidden = state.send === 'off';
     el.stop.hidden = state.stop === 'off';
     el.queue.hidden = state.queue === 'off';
@@ -417,6 +417,12 @@
   /** The notice line. A waiting strip (FC-SND-10) is muted with an info glyph and the terminal step as a link (G-12); other tones are plain text. */
   function notice(text, tone, action) {
     clearTimeout(noticeTimer);
+    // While the session waits, the reason stays under the box (FC-SND-09) whenever no other note is shown.
+    if (!text && session.waiting === true) {
+      text = t('cmp.note.waiting');
+      tone = 'wait';
+      action = 'terminal';
+    }
     el.notice.hidden = !text;
     el.notice.dataset.tone = tone || 'info';
     if (tone === 'wait' && text) {
@@ -424,7 +430,7 @@
       open.addEventListener('click', () => post('composer.terminal'));
       el.notice.replaceChildren(icon('info'), h('span', { cls: 'cmp-notice-text', text }), ...(action === 'terminal' ? [open] : []));
     } else el.notice.textContent = text;
-    if (text) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
+    if (text && (tone !== 'wait' || !session.waiting)) noticeTimer = setTimeout(() => notice('', 'info'), NOTICE_MS);
   }
 
   // ---------- popovers ----------
@@ -603,7 +609,7 @@
   /** Why a mode row is off: a step is pending, the mode is unknown, or it is not the one next step (modes change one step at a time). */
   function modeRowHint(mode) {
     if (mode === session.mode) return t(`mode.${mode}.hint`);
-    if (session.modePending) return t('cmp.mode.pending');
+    if (session.modePending) return t('mode.locked');
     return !session.mode ? t('cmp.mode.unknown') : t('cmp.mode.step');
   }
 
@@ -1038,8 +1044,10 @@
     },
     'composer.session': (msg) => {
       if (!validSession(msg)) return;
+      const waitChanged = (session.waiting === true) !== (msg.waiting === true);
       session = msg;
       renderAll();
+      if (waitChanged) notice('', 'info');
     },
     'composer.git': (msg) => {
       const branch = isObject(msg.branch) && typeof msg.branch.name === 'string' ? { name: msg.branch.name, detached: msg.branch.detached === true } : null;

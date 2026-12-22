@@ -208,6 +208,7 @@ class PanelSessions {
     entry.panel.title = entry.state.title;
     this.panels.updateLive(entry, rows);
     this.panels.sendInit(entry);
+    this.panels.transcripts.follow(entry).catch(() => this.panels.transcripts.fail(entry));
     entry.poller.trigger().catch(NOOP);
     this.panels.events.fire(panelProtocol.event(panelProtocol.EVENTS.sessionFollowed, { from, to: change.sessionId, jobId: change.jobId }));
   }

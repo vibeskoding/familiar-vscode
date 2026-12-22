@@ -393,7 +393,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
-    this.cards.onReady(entry);
+    this.cards.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */

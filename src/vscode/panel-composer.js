@@ -21,6 +21,9 @@ const { NOOP } = require('./lifecycle');
 const { EditorContext } = require('./panel-context');
 const notify = require('./notify');
 
+/** A footer state that has not been posted when the CLI reads take this long is posted without them. */
+const FIRST_STATE_MS = 100;
+const nodeTimers = require('timers');
 const REFRESH_MS = 20000;
 const TRACK_MS = 1000;
 const INDEX_TTL_MS = 30000;
@@ -209,8 +212,35 @@ class PanelComposer {
     composer.pending.clear();
   }
 
-  /** Read the session and post what changed: the footer facts, and the menu built from them. At most one read per call; failures leave the last facts. */
-  async refresh(entry, { maxAgeMs } = {}) {
+  /**
+   * Read the session and post what changed: the footer facts, and the menu built from them. At most one read per call; failures leave the last
+   * facts. The page never waits for the CLI (audit N1): when no footer state has been posted yet and the reads take longer than FIRST_STATE_MS,
+   * an optimistic one that allows typing and sending goes out first, and the real one follows when the reads end.
+   */
+  async refresh(entry, options = {}) {
+    if (this.disposed || entry.disposed || !entry.ready) return;
+    const composer = this.state(entry);
+    const run = this.readAndPost(entry, options);
+    if (!composer.facts) {
+      // A one-shot of 100 ms, not one of the panel's clocks: it is cleared the moment the reads end and holds nothing open.
+      const timer = nodeTimers.setTimeout(() => this.postOptimistic(entry), FIRST_STATE_MS);
+      run.then(() => nodeTimers.clearTimeout(timer), () => nodeTimers.clearTimeout(timer));
+    }
+    return run;
+  }
+
+  /** The footer state before the CLI has answered: nothing is known, so the box is live (typing and Send work) while the window is active. */
+  postOptimistic(entry) {
+    const composer = this.state(entry);
+    const sessionId = entry.state.sessionId;
+    if (composer.facts || this.disposed || entry.disposed || !entry.ready) return;
+    const payload = session.sessionPayload({ row: undefined, records: [], nowMs: this.clock(), cli: this.cli(), extensionVersion: this.extensionVersion, agents: 0, tasks: 0, modePressAt: undefined, ringAt: this.ringAt(), holder: null, takeover: false });
+    payload.live = Boolean(sessionId) && this.active;
+    payload.working = false;
+    this.panels.post(entry, panelProtocol.message('composer.session', payload));
+  }
+
+  async readAndPost(entry, { maxAgeMs } = {}) {
     if (this.disposed || entry.disposed || !entry.ready) return;
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;

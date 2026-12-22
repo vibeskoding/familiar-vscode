@@ -126,7 +126,7 @@ class PanelSessions {
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);
     if (!draft) return;
-    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, this.hookArgs(draft.state.draftId));
+    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, await this.hookArgs(draft.state.draftId));
     if (draft.disposed || this.life.disposed) return;
     if (!result.ok) {
       this.fail(draft, result);
@@ -140,9 +140,9 @@ class PanelSessions {
    * ignores `--session-id`, checked 2026-12-22, so the session id is linked to the draft's folder when the session is listed: `cards.adopt`.)
    * No arguments when cards are off (the terminal keeps its dialogs).
    */
-  hookArgs(draftId) {
+  async hookArgs(draftId) {
     try {
-      return this.cardSettings(draftId).args;
+      return (await this.cardSettings(draftId)).args;
     } catch {
       return [];
     }

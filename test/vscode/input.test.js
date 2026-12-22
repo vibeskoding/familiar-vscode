@@ -268,3 +268,15 @@ test('dispose: terminals are disposed and the close listener is removed; the job
     t.cleanup();
   }
 });
+
+test('keepWhileWorking follows the platform: on for POSIX (the attach is wide), off for Windows (an 80-column attach must not outlive its send)', () => {
+  const posix = setup({ platform: 'linux' });
+  const win = setup({ platform: 'win32' });
+  try {
+    assert.equal(posix.input.channel.keepWhileWorking, true);
+    assert.equal(win.input.channel.keepWhileWorking, false);
+  } finally {
+    posix.cleanup();
+    win.cleanup();
+  }
+});

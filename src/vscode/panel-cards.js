@@ -6,7 +6,11 @@
 // folder with no fresh lease is never waited on (the hook is fail-open). Cards of a session that was not started through the panel do not
 // exist; the page says "approvals appear in the terminal" for those, and "no approvals needed" in bypassPermissions.
 // Complexity: O(cards of one session) per event; memory is the pending cards plus at most MAX_HISTORY resolved ones per open tab.
-const fs = require('fs');
+// No synchronous disk call (audit B4, 2026-12-22): folders, the bind files and the spool are read and written with `fs.promises`; a tab whose
+// spool is still being found or started shows the terminal notice until it runs (`Rec.ready()` resolves then).
+const fsp = require('fs').promises;
+// A one-shot that is cleared the moment it is no longer needed and holds nothing open (not one of the panel's clocks).
+const nodeTimers = require('timers');
 const path = require('path');
 const vscode = require('vscode');
 const card = require('../core/card-model');
@@ -24,6 +28,9 @@ const GONE_GRACE_MS = 1000;
 /** Spool folders and settings files untouched for this long belong to sessions that are gone. */
 const STALE_FOLDER_MS = 14 * 24 * 60 * 60 * 1000;
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
+/** The first card state of a tab waits this long for the spool folder to be found and started (a local folder takes a few ms). */
+const READY_WAIT_MS = 200;
+const NOOP = () => {};
 const BYPASS = 'bypassPermissions';
 const PERMISSION_CHOICES = Object.freeze(['once', 'session', 'no', 'tell']);
 const PLAN_CHOICES = Object.freeze(['approve', 'revise']);
@@ -41,6 +48,15 @@ class Rec {
     this.timers = new Map();
     this.cancelled = new Set();
     this.notice = 'terminal';
+    this.finding = undefined;
+    this.findAgain = false;
+    this.starting = undefined;
+  }
+
+  /** Resolves when the spool folder has been looked for and, when there is one, the spool has started (or failed to). */
+  async ready() {
+    while (this.finding) await this.finding;
+    if (this.starting) await this.starting;
   }
 }
 
@@ -61,6 +77,7 @@ class PanelCards {
     this.now = now;
     this.spoolOptions = spoolOptions;
     this.recs = new Map();
+    this.bound = new Map();
     this.subscription = undefined;
   }
 
@@ -94,7 +111,7 @@ class PanelCards {
         if (event && event.type === 'addDir.picked') this.noteFolder(event.sessionId, event.path);
       });
     }
-    if (this.storageDir) this.sweepOld();
+    if (this.storageDir) this.sweepOld().catch(NOOP);
     return this;
   }
 
@@ -104,29 +121,35 @@ class PanelCards {
    * The settings file that puts the approval hook into the one session `key` (its session id when known, else its draft id), and the CLI
    * arguments that apply it: `{ file, args, spoolDir }`. The file is Familiar's own; the owner's settings are never touched.
    */
-  sessionSettings(key) {
+  async sessionSettings(key) {
     if (!this.storageDir) throw new Error('the approval cards are not available');
     if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the session key must be letters, digits, underscore and dash');
     const spoolDir = path.join(this.spoolRoot, key);
-    for (const dir of [this.root, this.spoolRoot, spoolDir]) ensureFolder(dir);
+    for (const dir of [this.root, this.spoolRoot, spoolDir]) await ensureFolder(dir);
     const file = hookSettings.writeSettingsFile({ dir: this.settingsRoot, key, spoolDir, hookDir: this.hookDir });
-    for (const entry of this.panels.entries.values()) if (entry.state.sessionId === key || entry.state.draftId === key) this.refresh(entry);
+    const opened = [...this.panels.entries.values()].filter((entry) => entry.state.sessionId === key || entry.state.draftId === key);
+    for (const entry of opened) this.refresh(entry);
+    for (const entry of opened) {
+      const rec = this.recs.get(entry.key);
+      if (rec) await rec.ready();
+    }
     return { file, args: hookSettings.settingsArgs(file), spoolDir };
   }
 
-  sweepOld() {
+  /** Remove spool folders, settings files and bind files of sessions that are gone (older than STALE_FOLDER_MS). */
+  async sweepOld() {
     for (const root of [this.spoolRoot, this.settingsRoot, this.bindRoot]) {
       let names = [];
       try {
-        names = fs.readdirSync(root);
+        names = await fsp.readdir(root);
       } catch {
         continue;
       }
       for (const name of names) {
         const target = path.join(root, name);
         try {
-          if (!KEY.test(name.replace(/\.json$/, '')) || this.now() - fs.lstatSync(target).mtimeMs < STALE_FOLDER_MS) continue;
-          fs.rmSync(target, { recursive: true, force: true });
+          if (!KEY.test(name.replace(/\.json$/, '')) || this.now() - (await fsp.lstat(target)).mtimeMs < STALE_FOLDER_MS) continue;
+          await fsp.rm(target, { recursive: true, force: true });
         } catch {
           // Not removable now: the next start tries again.
         }
@@ -137,13 +160,13 @@ class PanelCards {
   // ---------- tabs ----------
 
   /** The spool folder of `entry`'s session, when one was made for it (by `sessionSettings`); undefined otherwise. */
-  spoolDirOf(entry) {
+  async spoolDirOf(entry) {
     if (!this.storageDir) return undefined;
-    for (const key of [entry.state.sessionId, entry.state.draftId, this.boundKey(entry.state.sessionId)]) {
+    for (const key of [entry.state.sessionId, entry.state.draftId, await this.boundKey(entry.state.sessionId)]) {
       if (typeof key !== 'string' || !KEY.test(key)) continue;
       const dir = path.join(this.spoolRoot, key);
       try {
-        if (fs.lstatSync(dir).isDirectory()) return dir;
+        if ((await fsp.lstat(dir)).isDirectory()) return dir;
       } catch {
         // No folder for this key.
       }
@@ -151,12 +174,15 @@ class PanelCards {
     return undefined;
   }
 
-  /** The spool folder key that `adopt` linked to `sessionId`, or undefined. O(1): one small read. */
-  boundKey(sessionId) {
+  /** The spool folder key that `adopt` linked to `sessionId`, or undefined. One small read, then remembered. */
+  async boundKey(sessionId) {
     if (typeof sessionId !== 'string' || !KEY.test(sessionId)) return undefined;
+    if (this.bound.has(sessionId)) return this.bound.get(sessionId);
     try {
-      const key = fs.readFileSync(path.join(this.bindRoot, sessionId), 'utf8').trim();
-      return KEY.test(key) ? key : undefined;
+      const key = (await fsp.readFile(path.join(this.bindRoot, sessionId), 'utf8')).trim();
+      if (!KEY.test(key)) return undefined;
+      this.bound.set(sessionId, key);
+      return key;
     } catch {
       return undefined;
     }
@@ -169,12 +195,8 @@ class PanelCards {
   adopt(entry, oldKey, launchKey) {
     const sessionId = entry.state.sessionId;
     if (this.storageDir && KEY.test(sessionId || '') && KEY.test(launchKey || '')) {
-      try {
-        ensureFolder(this.bindRoot);
-        fs.writeFileSync(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 });
-      } catch {
-        // No link: after a reload this tab shows "approvals appear in the terminal"; nothing else is lost.
-      }
+      this.bound.set(sessionId, launchKey);
+      ensureFolder(this.bindRoot).then(() => fsp.writeFile(path.join(this.bindRoot, sessionId), launchKey, { mode: 0o600 })).catch(NOOP);
     }
     const rec = this.recs.get(oldKey);
     if (rec) {
@@ -184,18 +206,30 @@ class PanelCards {
     this.refresh(entry);
   }
 
-  /** The record of `entry`; its spool starts the first time a folder exists for its session. */
+  /** The record of `entry`; its spool starts, a moment later, the first time a folder exists for its session. */
   attach(entry) {
     let rec = this.recs.get(entry.key);
     if (!rec) {
       rec = new Rec(entry, this.now);
       this.recs.set(entry.key, rec);
     }
-    if (!rec.spool) {
-      const dir = this.spoolDirOf(entry);
-      if (dir) this.startSpool(rec, dir);
-    }
+    if (!rec.spool) this.find(rec, entry);
     return rec;
+  }
+
+  /** Look for the spool folder of `entry` (one look at a time; a call during a look asks for one more), and start the spool when there is one. */
+  find(rec, entry) {
+    if (rec.finding) {
+      rec.findAgain = true;
+      return;
+    }
+    rec.finding = (async () => {
+      do {
+        rec.findAgain = false;
+        const dir = await this.spoolDirOf(entry);
+        if (dir && !rec.spool && this.recs.get(entry.key) === rec) this.startSpool(rec, dir);
+      } while (rec.findAgain && !rec.spool);
+    })().catch(NOOP).finally(() => { rec.finding = undefined; });
   }
 
   startSpool(rec, dir) {
@@ -205,13 +239,13 @@ class PanelCards {
       onEvent: (event) => this.onEvent(rec, event),
       ...this.spoolOptions,
     });
-    try {
-      spool.start();
-      rec.spool = spool;
-    } catch {
+    rec.spool = spool;
+    rec.starting = spool.start().then(() => this.syncNotice(rec), () => {
       // An unsafe folder is not used: the session keeps its terminal dialogs.
-      spool.stop();
-    }
+      if (rec.spool === spool) rec.spool = undefined;
+      spool.stop().catch(NOOP);
+      this.syncNotice(rec);
+    });
   }
 
   noticeOf(rec) {
@@ -220,11 +254,24 @@ class PanelCards {
   }
 
   /** The page is ready (again): its list starts empty, so send the notice and every card. */
-  onReady(entry) {
+  async onReady(entry) {
     const rec = this.attach(entry);
+    await this.readyWithin(rec);
+    if (entry.disposed || this.recs.get(entry.key) !== rec) return;
     rec.notice = this.noticeOf(rec);
     this.panels.post(entry, panelProtocol.message('card.init', { notice: rec.notice }));
     for (const item of rec.store.all()) this.push(rec, item);
+  }
+
+  /** Wait for the spool to be found and started, but not for longer than READY_WAIT_MS: a slow disk shows the terminal notice first, and the notice follows later. */
+  async readyWithin(rec) {
+    let handle;
+    const limit = new Promise((resolve) => { handle = nodeTimers.setTimeout(resolve, READY_WAIT_MS); });
+    try {
+      await Promise.race([rec.ready(), limit]);
+    } finally {
+      nodeTimers.clearTimeout(handle);
+    }
   }
 
   /** The views redrew (a session id or a folder may be known now): start a spool that has a folder, and refresh the notice. */
@@ -249,7 +296,7 @@ class PanelCards {
     for (const item of rec.store.pending()) if (!item.terminalOnly) this.cancel(rec, item.id);
     for (const timer of rec.timers.values()) this.life.clearTimeout(timer);
     rec.timers.clear();
-    if (rec.spool) rec.spool.stop();
+    if (rec.spool) rec.spool.stop().catch(NOOP);
   }
 
   dispose() {
@@ -276,7 +323,7 @@ class PanelCards {
   cancel(rec, id) {
     try {
       rec.cancelled.add(id);
-      rec.spool.cancel(id);
+      rec.spool.cancel(id).catch(NOOP);
     } catch {
       // The hook has gone already; its timeout or lease ends the wait.
     }
@@ -307,7 +354,10 @@ class PanelCards {
     const item = rec.store.get(id);
     if (!item || item.terminalOnly) return;
     if (item.state === 'sending' && rec.spool.wrote(id)) {
-      this.finish(rec, id, fs.existsSync(rec.spool.paths.dec(id)) ? () => rec.store.expired(id) : () => rec.store.answered(id, item.pendingOutcome));
+      // A decision file still there means the hook never took it; gone means it did. Asked without blocking.
+      fsp.access(rec.spool.paths.dec(id)).then(() => true, () => false).then((untaken) => {
+        if (this.recs.get(rec.entry.key) === rec) this.finish(rec, id, untaken ? () => rec.store.expired(id) : () => rec.store.answered(id, item.pendingOutcome));
+      });
       return;
     }
     const timer = this.life.setTimeout(() => {
@@ -394,18 +444,19 @@ class PanelCards {
     item.pendingDecision = decision;
     item.pendingOutcome = card.outcomeOf(item.kind, answer);
     this.push(rec, rec.store.move(item.id, 'sending'));
-    this.write(rec, item);
+    return this.write(rec, item);
   }
 
   /** Write the decision. Of two writers only one wins; this one losing means another client answered. */
-  write(rec, item) {
+  async write(rec, item) {
     let result;
     try {
-      result = rec.spool.answer(item.id, item.pendingDecision);
+      result = await rec.spool.answer(item.id, item.pendingDecision);
     } catch {
-      this.notSent(rec, item.id);
+      if (this.recs.get(rec.entry.key) === rec) this.notSent(rec, item.id);
       return;
     }
+    if (this.recs.get(rec.entry.key) !== rec) return;
     if (result === 'lost') {
       this.finish(rec, item.id, () => rec.store.elsewhere(item.id, copyTable.copy(CLIENT.window)));
       return;
@@ -433,7 +484,7 @@ class PanelCards {
     if (!item || item.state !== 'notSent' || !item.pendingDecision) return;
     this.push(rec, rec.store.move(item.id, 'sending'));
     if (rec.spool.wrote(item.id)) this.armSend(rec, item.id);
-    else this.write(rec, item);
+    else return this.write(rec, item);
   }
 
   terminal(entry, msg) {

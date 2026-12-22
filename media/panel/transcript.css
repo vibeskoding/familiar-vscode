@@ -64,6 +64,10 @@
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
+  /* An opaque fill that scrolls with the contents (`local`): Chrome draws subpixel (LCD) text in a scrolling layer only when that layer is known to be opaque; with no
+     fill the transcript's text fell back to greyscale (at a device pixel ratio of 2, 0 of 5,570 ink pixels with a colour fringe against 0.57 with it), thinner and
+     lighter than the header and the composer (N-86). The fill is the panel's own. */
+  background: var(--familiar-bg) local;
   /* The header and the dock float over the list: the paddings keep the first and the last line clear of them, and scroll-padding keeps a focused or revealed element clear too. */
   padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);
   scroll-padding-block: var(--familiar-hdr-h, var(--familiar-header-height)) var(--familiar-cmp-h, 0px);

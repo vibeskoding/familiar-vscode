@@ -154,16 +154,17 @@ test('a task item shows a disabled checkbox and no bullet; a loose list keeps th
   }
 });
 
-test('a footnote reference jumps to its note, the note jumps back, and an image is its alt text as a link', { skip }, async () => {
+test('a footnote reference jumps to its note, the note jumps back, and an image is only its alt text', { skip }, async () => {
   const page = await open();
   try {
     await page.evaluate(`${MD}.querySelector('a[data-fn]').click(), true`);
     assert.equal(await page.evaluate('document.activeElement.dataset.fnId'), '1');
     await page.evaluate(`${MD}.querySelector('a[data-fn-back]').click(), true`);
     assert.equal(await page.evaluate('document.activeElement.dataset.fn'), '1');
-    const image = await page.evaluate(`(() => { const a = ${MD}.querySelector('a.image-link'); return { text: a.textContent, imgs: ${MD}.querySelectorAll('img').length }; })()`);
+    const image = await page.evaluate(`(() => { const a = ${MD}.querySelector('.image-alt'); return { text: a.textContent, imgs: ${MD}.querySelectorAll('img').length, links: ${MD}.querySelectorAll('a.image-link, .image-alt a').length }; })()`);
     assert.equal(image.text, 'the chart');
     assert.equal(image.imgs, 0);
+    assert.equal(image.links, 0);
   } finally {
     await page.close();
   }

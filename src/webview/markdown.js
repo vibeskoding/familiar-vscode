@@ -52,13 +52,9 @@ function createRenderer(t, { parse } = {}) {
     ...footnotes(t, escapeHtml),
     renderer: {
       html: ({ text }) => escapeHtml(text),
-      // An image is never loaded (a remote picture would tell its host that the reply was read): its alt text is shown, as a link to the
-      // picture's address when that is one the host may open.
-      image({ text, href }) {
-        const alt = escapeHtml(text || href || '');
-        const url = safeUrl(href);
-        return url ? `<a class="link image-link" href="#" role="link" title="${escapeHtml(url)}" data-url="${escapeHtml(url)}">${alt}</a>` : `<span class="image-alt">${alt}</span>`;
-      },
+      // An image is never loaded and never linked: a remote picture would tell its host that the reply was read, and a link the reader did not
+      // write is a way to dress an address up as a label. Its alt text (or its address, when there is none) is shown as muted plain text.
+      image: ({ text, href }) => `<span class="image-alt">${escapeHtml(text || href || '')}</span>`,
       checkbox: ({ checked }) => `<input type="checkbox" class="task-box" disabled${checked ? ' checked' : ''}>`,
       listitem(item) {
         return `<li${item.task ? ' class="task"' : ''}>${this.parser.parse(item.tokens)}</li>\n`;

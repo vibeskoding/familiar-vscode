@@ -2330,3 +2330,57 @@ figure.diagram .diagram-source {
     border-color: ButtonText;
   }
 }
+
+/* ----- file links: a path in the text shows a short form and opens the full one (file-links.js). The text keeps its colour (an inline code chip stays a
+   chip); the link shows on hover and focus. A path the host found missing is underlined faintly, dotted. ----- */
+.fpath {
+  cursor: pointer;
+}
+
+.fpath:hover {
+  text-decoration: underline;
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+.fpath:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.fpath[data-state='missing'] {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--familiar-muted);
+  text-underline-offset: var(--familiar-tx-underline-offset);
+}
+
+.fpath[data-state='missing']:hover {
+  text-decoration-style: solid;
+}
+
+/* The inline notice of a path that is gone, not created yet or refused: not a dialog, over the bottom of the list, dismissed by its button or Esc. */
+.tx-notice {
+  position: absolute;
+  inset-inline: var(--familiar-tx-scroll-gap);
+  bottom: calc(var(--familiar-tx-scroll-gap) + var(--familiar-cmp-h, 0px));
+  z-index: var(--familiar-sel-layer);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--familiar-sel-button-gap);
+  box-sizing: border-box;
+  padding: var(--familiar-sel-pad) var(--familiar-sel-button-pad);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
+  border-radius: var(--familiar-cmp-pop-radius);
+  background: var(--familiar-cmp-pop-bg);
+  box-shadow: var(--familiar-history-shadow) var(--familiar-cmp-pop-shadow);
+  color: var(--familiar-fg);
+  font-size: var(--familiar-tx-small-size);
+  overflow-wrap: anywhere;
+}
+
+.tx-notice[hidden] {
+  display: none;
+}
+
+.tx-notice-close {
+  flex: none;
+}

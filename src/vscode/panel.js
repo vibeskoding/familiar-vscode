@@ -239,7 +239,9 @@ class ChatPanels {
 
   /** `entry.state` with `patch` applied. */
   update(entry, patch) {
+    const moved = 'cwd' in patch && patch.cwd !== entry.state.cwd;
     entry.state = { ...entry.state, ...patch };
+    if (moved) this.transcripts.sendPaths(entry);
   }
 
   // ---------- opening ----------

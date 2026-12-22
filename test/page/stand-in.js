@@ -7,8 +7,12 @@ const protocol = require('../../src/core/panel-protocol');
 const { TranscriptSession } = require('../../src/core/transcript-session');
 
 class StandIn {
-  constructor({ file, cwd = '/w/repo', scroll = null, working = null, live = working !== null, bookmarks = [] }) {
+  constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [] }) {
     this.session = new TranscriptSession({ file, cwd });
+    this.cwd = cwd;
+    this.home = home;
+    /** The answer of `file.stat` by path as written (default: the file exists). */
+    this.states = states;
     this.scroll = scroll;
     this.working = working;
     this.live = live;
@@ -33,6 +37,7 @@ class StandIn {
     const { session } = this;
     if (msg.type === 'ready') {
       const started = Date.now();
+      await this.page.post(protocol.message('file.paths', { cwd: this.cwd, home: this.home }));
       await session.refresh();
       this.indexMs = Date.now() - started;
       await this.sendInit();
@@ -62,6 +67,8 @@ class StandIn {
       if (page) await this.page.post(protocol.message('transcript.largePage', { epoch: msg.epoch, item: msg.item, rec: msg.rec, from: msg.from, text: page.text, total: page.total, ...(page.next === undefined ? {} : { next: page.next }) }));
     } else if (msg.type === 'transcript.file') {
       this.calls.files.push(await session.fileOf(msg.item, msg.row));
+    } else if (msg.type === 'file.stat') {
+      await this.page.post(protocol.message('file.stat', { path: msg.path, state: this.states[msg.path] || 'exists' }));
     } else if (msg.type === 'transcript.open') {
       this.calls.opens.push(msg.item);
     } else if (msg.type === 'transcript.bookmark') {

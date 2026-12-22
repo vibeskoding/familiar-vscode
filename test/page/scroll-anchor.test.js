@@ -173,7 +173,8 @@ test('a picture that loads late above the view does not move the rows in view', 
     const item = await pick(page, 'in');
     // A row above the view grows by itself (as a late picture or a diagram does): no click, no refresh.
     await page.evaluate(RECORDER(item, '.group-head'));
-    await page.evaluate(`(() => {
+    // The growth happens inside an animation frame, as a picture's load does: a sample taken between a change and the frame that corrects it would show a state that is never painted.
+    await page.evaluate(`new Promise((done) => requestAnimationFrame(() => {
       const rows = [...document.querySelectorAll('#tx-rows > .tx-item')];
       const v = document.getElementById('tx-scroller').getBoundingClientRect();
       const above = rows.filter((r) => r.getBoundingClientRect().bottom < v.top).pop();
@@ -181,14 +182,68 @@ test('a picture that loads late above the view does not move the rows in view', 
       const before = [above.getBoundingClientRect().height, mine.getBoundingClientRect().top];
       above.style.paddingBottom = '180px';
       window.__grew = [before[0], above.getBoundingClientRect().height, Number(above.dataset.i) < ${item}, before[1], mine.getBoundingClientRect().top];
-      return true;
-    })()`);
+      done(true);
+    }))`);
     await page.waitFor('window.__anchor.running === false', { what: 'the frames', ms: 5000 });
     const rec = await page.evaluate('window.__anchor');
     const grew = await page.evaluate('window.__grew');
     assert.ok(grew[1] - grew[0] >= 100, `the row above grew: ${grew}`);
     assert.ok(spread(rec.tops) <= TOLERANCE_PX, `the header moved by ${spread(rec.tops).toFixed(1)} px: ${JSON.stringify(rec.tops.slice(0, 8))}`);
   } finally {
+    await done();
+  }
+});
+
+// A real picture, decoded whenever the browser gets to it, on a slowed CPU. The state that is painted is the one after the frame's layout, resize
+// observers and scroll corrections have all run: a resize observer made after the list's own is called after it in the same frame, so it
+// sees exactly that state (a sample taken in a timer between a change and its frame would see a state that is never painted).
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAQ0lEQVR4nA3LQQHAQAwCQZxEClIiBSm3TpASK+38RxIjLFZEPFFxQjJjbNbEPFNzRgoTHDYkvNBw+UeZ4rIl5ZWWKx+03y3N8IcT5wAAAABJRU5ErkJggg==';
+const LOADS = 12;
+const CPU_SLOWDOWN = 4;
+
+test(`a picture that decodes late above the view, ${LOADS} times on a CPU slowed ${CPU_SLOWDOWN}x, never moves the header in view in the frame it changes the height`, { skip }, async () => {
+  const { page, done } = await open(transcript(40));
+  try {
+    await page.evaluate("(() => { const s = document.getElementById('tx-scroller'); s.scrollTop = s.scrollHeight * 0.5; return true; })()");
+    await page.waitFor("[...document.querySelectorAll('#tx-rows > .tx-item')].every((e) => e.dataset.filled)", { what: 'the screen' });
+    await page.frames();
+    await new Promise((r) => setTimeout(r, 500));
+    const item = await pick(page, 'in');
+    await page.send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN });
+    await page.evaluate(`(() => {
+      const v = document.getElementById('tx-scroller').getBoundingClientRect();
+      const head = document.querySelector('.tx-item[data-i="${item}"] .group-head');
+      window.__baseline = head.getBoundingClientRect().top;
+      window.__seen = [];
+      const watch = new ResizeObserver(() => window.__seen.push(head.getBoundingClientRect().top));
+      [...document.querySelectorAll('#tx-rows > .tx-item')].filter((r) => r.getBoundingClientRect().bottom < v.top).forEach((r) => watch.observe(r, { box: 'border-box' }));
+      return true;
+    })()`);
+    for (let k = 0; k < LOADS; k += 1) {
+      const grew = await page.evaluate(`new Promise((done) => {
+        const v = document.getElementById('tx-scroller').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#tx-rows > .tx-item')].filter((r) => r.getBoundingClientRect().bottom < v.top);
+        const above = rows[rows.length - 1 - (${k} % 3)];
+        const before = above.getBoundingClientRect().height;
+        const old = above.querySelector('img.late');
+        if (old) old.remove();
+        const img = new Image();
+        img.className = 'late';
+        img.style.cssText = 'display:block;width:' + (200 + ${k} * 20) + 'px';
+        img.onload = () => setTimeout(() => done(above.getBoundingClientRect().height - before), ${k} % 4 * 7);
+        img.src = 'data:image/png;base64,${PNG}';
+        above.append(img);
+      })`);
+      assert.ok(Math.abs(grew) > 20, `load ${k}: the row above changed height (${grew})`);
+      await page.frames();
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    const seen = await page.evaluate('window.__seen');
+    const base = await page.evaluate('window.__baseline');
+    assert.ok(seen.length >= LOADS, `the heights changed in ${seen.length} frames`);
+    for (const [k, top] of seen.entries()) assert.ok(Math.abs(top - base) <= TOLERANCE_PX, `frame ${k}: the header is ${(top - base).toFixed(1)} px from where it was`);
+  } finally {
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await done();
   }
 });

@@ -241,16 +241,17 @@ class VirtualList {
       if (target) target.focus({ preventScroll: true });
     }
     for (const el of fresh) this.settle(el);
-    this.measure(order, first, firstVisible);
+    let seen = top + this.measure(order, first, firstVisible);
     this.watch(order);
     this.rows.style.transform = `translateY(${this.fen.prefix(first)}px)`;
     this.spacer.style.height = `${this.fen.total}px`;
-    this.holdItem();
-    this.followArrival();
+    // The view's position is read again only when this pass moved it past what is known: a read after the writes above forces a layout of its own.
+    const moved = this.holdItem() | this.followArrival();
     if (this.stick) this.scroller.scrollTop = this.scroller.scrollHeight;
+    if (moved || this.stick) seen = this.scroller.scrollTop;
     this.syncing = false;
     this.request(missing, firstVisible);
-    this.pin(firstVisible);
+    this.pin(firstVisible, seen);
   }
 
   /**
@@ -260,14 +261,14 @@ class VirtualList {
    */
   holdItem() {
     const hold = this.hold;
-    if (!hold) return;
+    if (!hold) return 0;
     const entry = this.cache.get(hold.index);
     const el = this.drawn.get(hold.index);
-    if (!entry || !el || el.__rev !== entry.rev) return;
+    if (!entry || !el || el.__rev !== entry.rev) return 0;
     this.hold = undefined;
     const target = this.lead() + this.fen.prefix(hold.index) - hold.top;
     const end = this.scroller.scrollHeight - this.scroller.clientHeight;
-    if (this.stick && target >= end - STICK_PX) return;
+    if (this.stick && target >= end - STICK_PX) return 0;
     // The reader acted on this item: the view stays on it, even at the end (the stick is let go; it comes back when the view reaches the end again).
     if (this.stick) {
       this.stick = false;
@@ -279,6 +280,7 @@ class VirtualList {
       this.stick = true;
       this.onStick(true);
     }
+    return 1;
   }
 
   /** Observe the drawn elements, and only those: a height that changes by itself (a picture, a diagram, a table settling) is caught at once. */
@@ -292,7 +294,7 @@ class VirtualList {
     }
     for (const el of order) {
       if (this.watched.has(el)) continue;
-      this.observer.observe(el);
+      this.observer.observe(el, { box: 'border-box' });
       this.watched.add(el);
     }
   }
@@ -332,13 +334,13 @@ class VirtualList {
    */
   followArrival() {
     const arrival = this.arrival;
-    if (!arrival) return;
+    if (!arrival) return 0;
     if (!this.stick) {
       this.arrival = undefined;
-      return;
+      return 0;
     }
     for (let i = arrival.from; i < arrival.n; i += 1) {
-      if (!this.measured[i]) return;
+      if (!this.measured[i]) return 0;
     }
     this.arrival = undefined;
     const view = this.scroller.clientHeight;
@@ -347,8 +349,9 @@ class VirtualList {
       this.stick = false;
       this.onStick(false);
       this.scroller.scrollTop = this.lead() + this.fen.prefix(i) - ARRIVAL_TOP_PX;
-      return;
+      return 1;
     }
+    return 0;
   }
 
   /** How far into the scrolled content the rows start (padding of the scroller under a header or above a dock); 0 when there is none. */
@@ -402,6 +405,7 @@ class VirtualList {
       this.measured[i] = 1;
     });
     if (shiftAbove) this.scroller.scrollTop += shiftAbove;
+    return shiftAbove;
   }
 
   /** Ask for the first run of missing items near the view, plus a margin, at most MAX_WANT items and not what is already asked. */
@@ -424,8 +428,7 @@ class VirtualList {
    * `onPin(item, next)`: `next` is the distance from the view top to the following prompt when that one starts inside the view, so the pin
    * can give way to it. Scans only the drawn items below the pin, so the cost is the number of items in view.
    */
-  pin(firstVisible) {
-    const top = this.scroller.scrollTop;
+  pin(firstVisible, top = this.scroller.scrollTop) {
     let next;
     for (let i = firstVisible; i >= 0 && i > firstVisible - PIN_SEARCH; i -= 1) {
       const entry = this.cache.get(i);

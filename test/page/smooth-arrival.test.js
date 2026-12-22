@@ -64,11 +64,11 @@ async function open({ reduced = false, wait = true } = {}) {
   return { page, arrive, done: () => page.close() };
 }
 
-/** The reveal of the last drawn item: its class, its animations' durations, and its layout box (not moved by the rise) now. */
+/** The reveal of the last drawn item: its class, its animations' durations, and its layout size (the rise moves it, it never resizes it) now. */
 const LAST = `(() => {
   const el = [...document.querySelectorAll('#tx-rows > .tx-item')].pop();
   const a = el.getAnimations().map((x) => x.effect.getComputedTiming().duration);
-  return { cls: el.className, text: el.textContent.slice(0, 20), durations: a, box: [el.offsetTop, el.offsetHeight, el.offsetLeft, el.offsetWidth] };
+  return { cls: el.className, text: el.textContent.slice(0, 20), durations: a, box: [el.offsetHeight, el.offsetLeft, el.offsetWidth] };
 })()`;
 
 test('a reply that arrives live is revealed, in at most 250 ms, and a longer one takes longer up to the cap', { skip }, async () => {
@@ -93,7 +93,7 @@ test('a reply that arrives live is revealed, in at most 250 ms, and a longer one
   }
 });
 
-test('the layout box is the same at frame 0 and when the reveal is over (no height animation)', { skip }, async () => {
+test('the layout size is the same at frame 0 and when the reveal is over (no height animation)', { skip }, async () => {
   const { page, arrive, done } = await open();
   try {
     await arrive((t) => t.text(`Box reply ${'word '.repeat(40)}`));
@@ -101,7 +101,7 @@ test('the layout box is the same at frame 0 and when the reveal is over (no heig
     const first = await page.evaluate(LAST);
     await page.waitFor('[...document.querySelectorAll("#tx-rows > .tx-item")].pop().getAnimations().length === 0', { what: 'the reveal done', ms: 1000 });
     const last = await page.evaluate(LAST);
-    assert.deepEqual(first.box, last.box);
+    assert.deepEqual(first.box, last.box, JSON.stringify([first, last]));
   } finally {
     await done();
   }

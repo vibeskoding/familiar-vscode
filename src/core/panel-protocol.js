@@ -210,6 +210,7 @@ const OUTBOUND = Object.freeze({
   'transcript.todos': { todos: { array: { shape: TODO }, max: MAX_INDEX } },
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
+  'transcript.copied': { ...ITEM, ok: 'boolean' },
   history: {
     query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
     rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_N },

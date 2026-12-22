@@ -14,6 +14,9 @@
 const SIZES = Object.freeze({
   // Hover and focus fades of controls that show on hover: the action row, the rewind icon, the table actions, the diff button (UNMEASURED).
   'mo-dur-hover': '100ms',
+  // How long the action row of a reply lingers after the pointer leaves it, and how long the check of a copy takes to fade out (UNMEASURED).
+  'mo-dur-linger': '150ms',
+  'mo-dur-fade': '300ms',
   // The chevron turn and the open of a tool group or tool body (UNMEASURED).
   'mo-dur-toggle': '150ms',
   // A popover, the History list and the composer menus opening (UNMEASURED; was 120 ms in the interim values of polish-menus and the History popover).

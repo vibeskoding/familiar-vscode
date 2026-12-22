@@ -957,9 +957,16 @@ figure.code:focus-within .code-copy,
 .actions-row {
   display: flex;
   align-items: center;
-  /* Glyph centres one pitch apart: the buttons are one pitch wide and touch; the first glyph's edge sits on the column edge. */
-  margin-top: var(--familiar-tx-action-gap);
+  /* Glyph centres one pitch apart: the buttons are one pitch wide and touch; the first glyph's edge sits on the column edge.
+     The gap above the glyphs is padding, not margin: it belongs to the row's own box, so the pointer crossing it still hovers the row
+     (a margin was a dead strip that dropped the hover between the text and the icons). */
+  padding-top: var(--familiar-tx-action-gap);
   margin-inline-start: calc((var(--familiar-tx-action-glyph) - var(--familiar-tx-action-pitch)) / 2);
+}
+
+/* The parts fade, not the row: a bookmarked reply keeps its green bookmark in view at rest. They linger for a moment after the pointer
+   leaves (the discrete pointer-events switch waits with them), so a diagonal move toward the icons does not lose them. */
+.actions-row > * {
   opacity: 0;
 }
 
@@ -972,7 +979,6 @@ figure.code:focus-within .code-copy,
   margin: 0;
   margin-inline-start: auto;
   font-size: var(--familiar-tx-small-size);
-  opacity: 1;
 }
 
 /* A row that shows only on hover is an overlay too: at rest it takes no height, so the turn gap stays 38 (LC-038). The last reply's row is in the flow. */
@@ -984,9 +990,22 @@ figure.code:focus-within .code-copy,
   position: absolute;
   inset-inline: 0;
   top: 100%;
+  /* Above the next item: a user bubble that follows is positioned and later in the tree, so without this its padding covered the row and took the
+     pointer (the row could be seen but not reached). Inside the list's own layer, so the header, the pinned prompt and the dock stay above. */
+  z-index: 1;
+  pointer-events: none;
 }
 
 /* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
+
+.rewind::after {
+  /* A transparent bridge over the few pixels between the bubble and the icon, so the pointer crossing them keeps the hover. */
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(-1 * var(--familiar-tx-rewind-bridge));
+  width: var(--familiar-tx-rewind-bridge);
+}
 
 .rewind {
   position: absolute;
@@ -1025,14 +1044,40 @@ figure.code:focus-within .code-copy,
 
 .actions-row.always,
 .tx-item:hover > .actions-row,
-.tx-item:focus-within > .actions-row {
+.actions-row:focus-within {
+  pointer-events: auto;
+}
+
+.actions-row.always > *,
+.tx-item:hover > .actions-row > *,
+.actions-row:focus-within > *,
+.actions-row > [data-state] {
   opacity: 1;
 }
 
-.actions-row .bookmark[aria-pressed="true"] {
-  /* The pressed look of a header toggle is the accent colour (LC-026); the reply's solid bookmark keeps the colour of the other action glyphs (LC-048). */
-  color: var(--familiar-ref-muted);
+/* A bookmarked reply shows its bookmark in the done green at rest, and it takes clicks there. */
+.actions-row .bookmark.on {
+  opacity: 1;
+  pointer-events: auto;
 }
+
+.actions-row .bookmark[aria-pressed="true"] {
+  color: var(--familiar-done-ink);
+}
+
+/* Feedback of a click: the copy glyph is a check in the done green for a moment and then fades out and back; a failed copy shows the error colour. */
+.actions-row [data-act="copy"][data-state="ok"] {
+  color: var(--familiar-done-ink);
+}
+
+.actions-row [data-act="copy"][data-state="fail"] {
+  color: var(--familiar-error);
+}
+
+.actions-row [data-act="copy"][data-state="fade"] svg {
+  opacity: 0;
+}
+
 
 .bookmark .solid,
 .bookmark.on .outline {

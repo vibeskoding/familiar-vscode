@@ -11,6 +11,8 @@ const { folderOf } = require('../core/current-folder');
 const attachments = require('../core/composer-attachments');
 const refs = require('../core/attachment-refs');
 const reuse = require('../core/reuse-message');
+const messageCopy = require('../core/message-copy');
+const { splitImageMentions } = require('../core/message-images');
 const claudeSettings = require('../core/claude-settings');
 const autoCompact = require('../core/auto-compact');
 const { isWaiting } = require('../core/input-channel');
@@ -209,8 +211,7 @@ class PanelComposer {
       .on('composer.terminal', (e) => this.terminal(e))
       .on('composer.focusView', (e, msg) => this.setFocusView(msg.on))
       .on('session.takeover', (e) => this.takeover(e))
-      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId))
-      .on('transcript.rewind', (e) => this.rewind(e));
+      .on('session.showTab', (e) => this.claudeHold && this.claudeHold.showTab(e.state.sessionId));
     this.queue.register(router);
     return this;
   }
@@ -1214,20 +1215,6 @@ class PanelComposer {
     if (result !== 'shown') this.note(entry, 'cmp.note.noLive');
   }
 
-  /** The rewind icon of a user message: Esc twice and the terminal, for an idle session only (the user picks the point in the CLI's own dialog). */
-  async rewind(entry) {
-    const sessionId = entry.state.sessionId;
-    if (!sessionId || !this.active || typeof this.input.rewind !== 'function') return this.note(entry, 'cmp.note.noLive');
-    const result = await this.input.rewind(sessionId);
-    if (result === 'busy') this.note(entry, 'cmp.note.rewind.busy');
-    else if (result === 'waiting') {
-      this.note(entry, 'cmp.note.waiting', 'wait');
-      this.offerTerminal(entry);
-    } else if (result === 'noLive') this.note(entry, 'cmp.note.noLive');
-    else if (result !== 'shown') this.note(entry, 'cmp.note.rewind.failed');
-    return undefined;
-  }
-
   /** The note after the add-folder button sent its command (FC-ADD-02): queued behind a turn, or added. */
   noteAddDir(entry, folder, result) {
     if (result.status === 'queued') this.note(entry, 'addDir.queued', 'info');
@@ -1463,32 +1450,32 @@ class PanelComposer {
    */
   async reuse(entry, { ref, i, text }) {
     const session = entry.tx && entry.tx.session;
-    const parsed = i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined);
-    const home = os.homedir();
-    const cwd = folderOf(entry);
-    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], confined: i === undefined, own: this.storageDir }) : [];
-    for (const file of files) if (file.block) Object.assign(file, await this.writeOut(session, i, file.block));
-    if (entry.disposed) return;
-    const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));
-    this.panels.post(entry, panelProtocol.message('composer.reused', { ref, ...(i === undefined ? { text: parsed.text } : {}), chips }));
-    for (const [k, file] of files.entries()) {
-      if (!file.gone) this.added(entry, this.state(entry).attachments.add(file.path, { kind: file.kind, name: file.name, own: Boolean(file.block) }), chips[k].ref);
-    }
+    // A pasted copy of a message Familiar made brings its files back; any other pasted words are read with only Familiar's own files.
+    const copied = i === undefined ? await messageCopy.recall(this.storageDir, text || '') : undefined;
+    const parsed = copied || (i === undefined ? reuse.parse(text || '', { ownOnly: true }) : session && await reuse.ofEntry(session, i).catch(() => undefined));
+    await this.takeUp(entry, ref, parsed, { i, confined: i === undefined && !copied, withText: i === undefined });
   }
 
-  /** Picture `n` of the prompt at entry `i`, saved as a new attachment file: `{ path }`, or `{ gone: true }`. */
-  async writeOut(session, i, n) {
-    const picture = await session.imageOf(i, n).catch(() => undefined);
-    const bytes = picture && Buffer.from(picture.data, 'base64');
-    const extension = bytes && attachments.imageExtension(bytes);
-    if (!extension) return { gone: true };
-    const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
-    try {
-      await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
-      await fs.promises.writeFile(file, bytes, { mode: IMAGE_FILE_MODE, flag: 'wx' });
-      return { path: file };
-    } catch {
-      return { gone: true };
+  /** The prompt at entry `i` goes back into the box, after a rewind: its words and files. */
+  async restore(entry, i) {
+    const session = entry.tx && entry.tx.session;
+    const raw = session && await session.textOf(i);
+    if (raw === undefined) return;
+    const blocks = Math.max(0, await session.imageCountOf(i) - splitImageMentions(raw).names.length);
+    await this.takeUp(entry, `host${crypto.randomBytes(4).toString('hex')}`, reuse.parse(raw, { blocks }), { i, withText: true });
+  }
+
+  /** Name the chips of `parsed` to the page under `ref` (with its words when `withText`), then attach each file that is there. */
+  async takeUp(entry, ref, parsed, { i, confined = false, withText }) {
+    const home = os.homedir();
+    const cwd = folderOf(entry);
+    const files = parsed ? await reuse.locateAll(parsed.files, { place: { cwd, home }, trusted: [cwd, home], confined, own: this.storageDir }) : [];
+    for (const file of files) if (file.block) Object.assign(file, await messageCopy.saveBlock(entry.tx.session, i, file.block, this.storageDir, IMAGE_FILE_MODE));
+    if (entry.disposed) return;
+    const chips = files.map((file, k) => ({ ref: `${ref}-${k}`, ...reuse.chipOf(file) }));
+    this.panels.post(entry, panelProtocol.message('composer.reused', { ref, ...(withText ? { text: parsed ? parsed.text : '' } : {}), chips }));
+    for (const [k, file] of files.entries()) {
+      if (!file.gone) this.added(entry, this.state(entry).attachments.add(file.path, { kind: file.kind, name: file.name, own: Boolean(file.block) }), chips[k].ref);
     }
   }
 

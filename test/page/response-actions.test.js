@@ -259,8 +259,8 @@ test('the pointer between a bubble and its row keeps the Rewind icon', { skip },
     await mouse(page, bubble.left + 10, bubble.top + 10);
     await page.waitFor("document.querySelector('.rewind') && getComputedStyle(document.querySelector('.rewind')).opacity === '1'", { what: 'the icon built and shown' });
     const icon = await rect(page, "document.querySelector('.rewind')");
-    const x = icon.left + icon.width / 2;
-    const y = (bubble.bottom + icon.top) / 2;
+    const x = (bubble.right + icon.left) / 2;
+    const y = icon.top + icon.height / 2;
     await mouse(page, x, y);
     await sleep(LINGER_PAST_MS);
     assert.equal(await page.evaluate(`!!document.elementFromPoint(${x}, ${y}).closest('.tx-item.user')`), true, 'the gap belongs to the message');

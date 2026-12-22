@@ -117,6 +117,9 @@ async function resolveTranscript(sessionId, { configDir, hint } = {}) {
   return undefined;
 }
 
+/** The tools whose calls change files the CLI can restore. */
+const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+
 class TranscriptSession {
   /** `file` is the transcript path; `cwd` the session folder (shown paths are relative to it); `alloc(n)` makes the read buffers of large records (a test seam that counts them). */
   constructor({ file, cwd, alloc = Buffer.alloc } = {}) {
@@ -595,6 +598,31 @@ class TranscriptSession {
       }
       return texts;
     });
+  }
+
+  /**
+   * What a rewind to the prompt at entry `i` needs: `{ uuid, raw, sameLater, later, edits }` (`raw` its whole text, `later` the prompts after
+   * it, `sameLater` those `same(raw, text)` calls alike, `edits` whether a file was written from it on), or undefined when it is not a
+   * prompt. O(bytes of the later messages).
+   */
+  async rewindFacts(i, same) {
+    const raw = await this.textOf(i);
+    const ix = this.index;
+    if (raw === undefined || ix.entries[i].kind !== E.USER) return undefined;
+    let later = 0;
+    let sameLater = 0;
+    for (let next = i + 1; next < ix.size; next += 1) {
+      if (ix.entries[next].kind !== E.USER) continue;
+      later += 1;
+      if (same(raw, await this.textOf(next))) sameLater += 1;
+    }
+    const edits = ix.chain.slice(ix.entries[i].a).some((r) => FILE_TOOLS.has((ix.toolMeta.get(r) || {}).name));
+    return { uuid: ix.uuid[ix.recordsOf(i)[0]], raw, later, sameLater, edits };
+  }
+
+  /** The CLI rewound to before the record `uuid` (see `TranscriptIndex.cutBefore`). */
+  cutBefore(uuid) {
+    return this.locked(() => this.index.cutBefore(uuid));
   }
 
   /**

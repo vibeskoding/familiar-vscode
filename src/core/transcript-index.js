@@ -309,6 +309,23 @@ class TranscriptIndex {
     }
   }
 
+  /**
+   * Take the record `uuid` and all after it off the chain (the CLI rewound to before it, and writes nothing until the next prompt, which then
+   * branches as usual). False when it is not on the chain. O(chain).
+   */
+  cutBefore(uuid) {
+    const rec = this.byUuid.get(uuid);
+    const pos = rec === undefined ? -1 : this.chainPos[rec];
+    if (pos < 0) return false;
+    for (let i = pos; i < this.chain.length; i += 1) this.chainPos[this.chain[i]] = -1;
+    this.chain.length = pos;
+    this.entries = [];
+    this.buildFrom(0);
+    this.markLast(0);
+    this.epoch += 1;
+    return true;
+  }
+
   /** The index of the entry that starts the last turn (the last user entry, or 0). O(entries from the end). */
   turnStart() {
     for (let i = this.entries.length - 1; i >= 0; i -= 1) if (this.entries[i].kind === E.USER) return i;

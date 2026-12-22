@@ -239,6 +239,20 @@
 
 /* ----- user bubble (LC-033, LC-045, LC-046) ----- */
 
+/* Room to the right of a sent message for Rewind and Copy. */
+.tx-item.user,
+.pinned-bar {
+  --familiar-tx-user-gutter: calc(2 * var(--familiar-tx-action-pitch) + var(--familiar-tx-note-gap));
+}
+
+.pinned-bar {
+  margin-inline-end: var(--familiar-tx-user-gutter);
+}
+
+.tx-item.user > .delivery {
+  padding-inline-end: var(--familiar-tx-user-gutter);
+}
+
 .tx-item.user {
   --familiar-tx-user-pad: var(--familiar-tx-turn-gap);
   position: relative;
@@ -270,8 +284,10 @@
   position: relative;
   box-sizing: border-box;
   width: fit-content;
-  max-width: var(--familiar-tx-bubble-max);
+  max-width: min(var(--familiar-tx-bubble-max), 100% - var(--familiar-tx-user-gutter));
   margin-inline-start: auto;
+  /* The gutter of Rewind and Copy, always reserved. */
+  margin-inline-end: var(--familiar-tx-user-gutter);
   padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
   border-radius: var(--familiar-tx-bubble-radius);
   background: var(--familiar-bubble-bg);
@@ -527,8 +543,8 @@
   opacity: 0;
 }
 
-/* Under its own bubble, right-aligned: Rewind and the time, in one row whose room the message always holds, so nothing moves when it shows and
-   it never touches the next block. The same place for every message; the reply's row is the same under a reply (actions left, time right). */
+/* The time, under its own bubble and right-aligned, in a row whose room the message always holds, so nothing moves when it shows and it never
+   touches the next block. */
 .tx-item.user {
   position: relative;
   padding-bottom: var(--familiar-tx-user-row);
@@ -544,18 +560,13 @@
   align-items: center;
   justify-content: flex-end;
   position: absolute;
-  inset-inline-end: 0;
+  inset-inline-end: var(--familiar-tx-user-gutter);
   bottom: 0;
-  height: var(--familiar-tx-user-row);
-}
-
-.user-row .rewind {
   height: var(--familiar-tx-user-row);
 }
 
 .user-row .msg-time {
   margin: 0;
-  margin-inline-start: var(--familiar-tx-note-gap);
   color: var(--familiar-ref-muted);
   font-size: var(--familiar-tx-small-size);
   line-height: var(--familiar-tx-user-row);
@@ -563,7 +574,7 @@
 
 .tx-item:hover > .user-row > .msg-time,
 .bubble:focus-visible ~ .user-row > .msg-time,
-.rewind:focus-visible ~ .msg-time {
+.bubble:has(:focus-visible) ~ .user-row > .msg-time {
   opacity: 1;
 }
 
@@ -1228,37 +1239,46 @@ figure.code[data-long]:not(.open) .code-body {
   pointer-events: none;
 }
 
-/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
+/* ----- Rewind and Copy at the right of the user bubble (LC-037, FC-TRN-11) ----- */
 
-.rewind {
+/* The same small buttons as a reply's row, centred on the bubble's right edge. The gap to the bubble is padding, so the pointer crossing it
+   keeps the hover. */
+.user-tools {
+  display: flex;
+  position: absolute;
+  inset-inline-start: 100%;
+  top: 50%;
+  translate: 0 -50%;
+  padding-inline-start: var(--familiar-tx-note-gap);
+}
+
+.user-tools .icon-button {
   color: var(--familiar-ref-muted);
   opacity: 0;
   pointer-events: none;
 }
 
-/* Shown on hover of the message and for the keyboard (the bubble or the icon with :focus-visible, never :focus: a click leaves focus on the button
-   and must not pin it); at rest it takes no clicks. */
-.tx-item:hover .rewind,
-.bubble:focus-visible ~ .user-row > .rewind,
-.rewind:focus-visible {
+/* Shown on hover of the message and for the keyboard (:focus-visible, never :focus: a click leaves focus on the button and must not pin it);
+   at rest they take no clicks. */
+.tx-item:hover .user-tools .icon-button,
+.bubble:focus-visible .user-tools .icon-button,
+.user-tools:has(:focus-visible) .icon-button,
+.user-tools .icon-button[data-state] {
   opacity: 1;
   pointer-events: auto;
 }
 
 /* The ring is the contract's focus style, drawn inside the button, and only for the keyboard; a mouse click leaves none. */
-.rewind:focus:not(:focus-visible) {
+.user-tools .icon-button:focus:not(:focus-visible) {
   outline: none;
 }
 
-.rewind:focus-visible {
+.user-tools .icon-button:focus-visible {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-.rewind:hover {
-  color: var(--familiar-fg);
-}
-
-.rewind[aria-disabled="true"] {
+.tx-item:hover .user-tools .rewind[aria-disabled="true"],
+.user-tools .rewind[aria-disabled="true"]:focus-visible {
   cursor: default;
   opacity: var(--familiar-disabled-opacity);
 }
@@ -1287,14 +1307,17 @@ figure.code[data-long]:not(.open) .code-body {
 }
 
 /* Feedback of a click: the copy glyph is a check in the done green for a moment and then fades out and back; a failed copy shows the error colour. */
+.user-tools [data-act="copy"][data-state="ok"],
 .actions-row [data-act="copy"][data-state="ok"] {
   color: var(--familiar-done-ink);
 }
 
+.user-tools [data-act="copy"][data-state="fail"],
 .actions-row [data-act="copy"][data-state="fail"] {
   color: var(--familiar-error);
 }
 
+.user-tools [data-act="copy"][data-state="fade"] svg,
 .actions-row [data-act="copy"][data-state="fade"] svg {
   opacity: 0;
 }

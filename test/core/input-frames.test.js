@@ -34,9 +34,9 @@ test('a long paste is written in pieces inside the one bracketed paste: start ma
   assert.equal(frames.pasteParts('   '), undefined);
 });
 
-test('the fixed keys are exactly Esc, Ctrl+U, Enter and Shift+Tab; there is no Ctrl+C, Ctrl+D, Ctrl+Z, Left, Up or Backspace', () => {
-  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z'].sort());
-  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[A', '\u0018\u0013']) assert.equal(frames.isKnownFrame(forbidden), false);
+test('the fixed keys are exactly Esc, Ctrl+U, Enter, Shift+Tab and Up (the rewind list); there is no Ctrl+C, Ctrl+D, Ctrl+Z, Left, Down or Backspace', () => {
+  assert.deepEqual(Object.values(frames.KEYS).sort(), ['\u0015', '\r', '\u001b', '\u001b[Z', '\u001b[A'].sort());
+  for (const forbidden of ['\u0003', '\u0004', '\u001a', '\u001b[D', '\u001b[B', '\u0018\u0013']) assert.equal(frames.isKnownFrame(forbidden), false);
 });
 
 test('isKnownFrame accepts the keys and well-formed paste frames only', () => {
@@ -47,12 +47,6 @@ test('isKnownFrame accepts the keys and well-formed paste frames only', () => {
   assert.equal(frames.isKnownFrame('\u001b[200~x\u001b[201~\u001b[201~\r'), false);
   assert.equal(frames.isKnownFrame('\u001b[200~x\u0003\u001b[201~\r'), false);
   assert.equal(frames.isKnownFrame(''), false);
-});
-
-test('rewind is Esc twice as two writes, each a known frame, with a gap inside the double-press window', () => {
-  assert.deepEqual([...frames.REWIND], ['\u001b', '\u001b']);
-  for (const piece of frames.REWIND) assert.equal(frames.isKnownFrame(piece), true);
-  assert.ok(frames.REWIND_GAP_MS > 0 && frames.REWIND_GAP_MS < 500);
 });
 
 test('a text that ends in an @ mention gets a space, so Enter submits instead of picking a file completion', () => {

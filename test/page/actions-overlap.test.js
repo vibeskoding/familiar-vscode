@@ -86,7 +86,7 @@ const COVERED = `(() => {
     for (const r of range.getClientRects()) lines.push({ r, what: n.data.trim().slice(0, 30), node: owner });
   }
   const out = [];
-  for (const part of document.querySelectorAll('.actions-row > *, .code-copy, .table-copy, .rewind, .user-row .msg-time')) {
+  for (const part of document.querySelectorAll('.actions-row > *, .code-copy, .table-copy, .user-tools .icon-button, .user-row .msg-time')) {
     const r = part.getBoundingClientRect();
     if (!r.width) continue;
     const name = part.getAttribute('data-act') || part.className;

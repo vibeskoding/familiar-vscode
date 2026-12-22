@@ -769,37 +769,33 @@ class InputChannel {
   }
 
   /**
-   * Rewind (DV-3 terminal step): only for an idle session, never while it works or waits (a second Esc then stops the turn or answers a prompt).
-   * Writes the rewind frames (Esc twice) and shows the terminal, where the user picks the point. The terminal stays until the user closes it.
-   * One rewind per session at a time (a second call while one runs is `busy`, so two pairs never interleave), and the row is read again before
-   * the second Esc (a turn that began in the gap is not stopped). UNVERIFIED: that Esc twice opens the rewind dialog, and what it does to an
-   * unsent draft at the prompt; check in a real terminal. Resolves `shown`, `busy`, `waiting`, `noLive` or `failed`.
+   * Run `drive(press)` against the session's terminal: the rewind of rewind-screen.js. Only an idle session is started on; before each key the
+   * row is read again and a turn that began stops the drive (the CLI's own dialog counts as waiting, so that is not refused). Sends queue behind
+   * it. Resolves what `drive` resolves, or `busy`, `waiting`, `noLive` or `failed`.
    */
-  async rewind(sessionId) {
+  async rewind(sessionId, drive) {
     if (this.rewinding.has(sessionId)) return 'busy';
     this.rewinding.add(sessionId);
     try {
-      return await this.using(sessionId, () => this.rewindHeld(sessionId).catch(() => 'failed'));
+      return await this.using(sessionId, () => this.serial(sessionId, () => this.rewindHeld(sessionId, drive).catch((err) => (err && err.refusal) || 'failed')));
     } finally {
       this.rewinding.delete(sessionId);
     }
   }
 
-  async rewindHeld(sessionId) {
+  async rewindHeld(sessionId, drive) {
     const got = await this.ensure(sessionId);
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
-    for (let n = 0; n < frames.REWIND.length; n += 1) {
-      if (n) await this.sleep(frames.REWIND_GAP_MS);
+    const refuse = (refusal) => Object.assign(new Error(refusal), { refusal });
+    let started = false;
+    return drive(async (bytes) => {
       const row = await this.row(sessionId, BEFORE_WRITE);
-      if (!row) return 'noLive';
-      if (isWaiting(row)) return 'waiting';
-      if (row.state === 'working') return 'busy';
-      this.write(got.entry, frames.REWIND[n]);
-    }
-    got.entry.pinned = true;
-    got.entry.terminal.show();
-    this.deps.onStep(sessionId, 'shown');
-    return 'shown';
+      if (!row) throw refuse('noLive');
+      if (row.state === 'working') throw refuse('busy');
+      if (!started && isWaiting(row)) throw refuse('waiting');
+      started = true;
+      this.write(got.entry, bytes);
+    });
   }
 
   // ---------- dialogs and folders ----------

@@ -32,6 +32,7 @@ const { PanelAgents } = require('./panel-agents');
 const { PanelCards } = require('./panel-cards');
 const { loadKeysBounded } = require('./hook-keys');
 const { openChanges } = require('./panel-changes');
+const { PanelRewind } = require('./panel-rewind');
 const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
@@ -254,6 +255,7 @@ class ChatPanels {
       memento: context.globalState, life,
     }).register(this.router);
     // The words of this chat: the History popover and the Up-arrow recall, from one text index per panel.
+    new PanelRewind({ transcripts: this.transcripts, input, composer: this.composer, post: (entry, message) => this.post(entry, message) }).register(this.router);
     this.chat = new PanelChat({ post: (entry, message) => this.post(entry, message) }).register(this.router);
     // The decision digest: counts, inline cards and the dialog's rows from the transcript, and the one-click answers through the composer's send path.
     this.digest = new PanelDigest({

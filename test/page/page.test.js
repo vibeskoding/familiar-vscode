@@ -640,7 +640,7 @@ test('the next prompt pushes the sticky one out and then replaces it; only one i
       return { hugs: bar.width < wrap.width - 100, right: Math.round(wrap.right - bar.right), chevron: !!${BAR}.querySelector('.pinned-chev'), top: Math.round((wrap.top - document.getElementById('tx-scroller').getBoundingClientRect().top + 11.7 - bar.top + document.getElementById('tx-scroller').getBoundingClientRect().top) * 10) / 10 };
     })()`);
     assert.equal(short.hugs, true, 'a short prompt hugs its text');
-    assert.equal(short.right, 0, 'right-aligned on the column edge');
+    assert.equal(short.right, 54, 'right-aligned where the bubbles end: the gutter of Rewind and Copy');
     assert.equal(short.chevron, false, 'a prompt that fits shows no chevron');
   } finally {
     await done();
@@ -1326,14 +1326,14 @@ test('action row: the bookmark glyph is filled while it is on and an outline whi
   }
 });
 
-test('user bubble: the rewind icon and the time sit in one row under the bubble, show on hover or focus, and the icon posts the rewind', { skip }, async () => {
+test('user bubble: the rewind icon is at its right and the time under it, both show on hover or focus, and the icon posts the rewind', { skip }, async () => {
   const { page, stand, done } = await open(twoReplies(), { width: 600, height: 500, timezone: 'UTC' });
   try {
     const bubble = await box(page, '.bubble', 0);
     await page.evaluate("document.querySelectorAll('.tx-item.user .bubble').forEach((b) => b.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))), true");
     const icon = await box(page, '.rewind', 0);
     assert.equal(await opacity(page, '.rewind', 0), '0');
-    assert.ok(icon.top >= bubble.bottom && icon.right <= bubble.right + 0.5, 'under its own bubble, on the right');
+    assert.ok(icon.left >= bubble.right && icon.top >= bubble.top - 1 && icon.bottom <= bubble.bottom + 1, 'at the right of its own bubble');
     assert.equal(await page.evaluate("document.querySelector('.rewind').getAttribute('aria-label')"), 'Rewind to here');
     assert.equal(await page.evaluate("document.querySelector('.rewind').hasAttribute('aria-haspopup')"), false);
     await click(page, '.rewind', 1);

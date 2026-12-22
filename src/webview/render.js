@@ -26,10 +26,7 @@ const SLASH_COMMAND = /^\/[\w:.-]+(?:[ \t][^\n]*)?$/;
 
 /** A file mention in a sent message (LC-272): `@path`, or `@"path with spaces"`, at the start or after white space; trailing punctuation stays outside it. */
 const MENTION = /(^|\s)(@(?:"[^"\n]+"|[^\s"]*[^\s".,;:!?)\]]))/g;
-/** The two lines our own paste wrapper adds around pasted text (`<pasted_content id="ac2e">` and its closing line, same id) and the blank lines around the message: not drawn (LC-273). */
-const PASTE_TAG_LINE = /^[ \t]*<\/?pasted_content id="[0-9A-Za-z]{1,16}">[ \t]*$/gm;
-const EDGE_BLANKS = /^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g;
-const viewText = (text) => text.replace(PASTE_TAG_LINE, '').replace(EDGE_BLANKS, '');
+const { viewText } = messageImages;
 
 /** A message of more rendered lines than this starts collapsed to two (Q-24); one of 4 lines or fewer is never collapsed. */
 const COLLAPSE_ABOVE_LINES = 8;
@@ -84,13 +81,16 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   }
 
   /**
-   * The row of a user message, under its bubble: Rewind and the time. It is built when the pointer or focus first reaches the message (DOM budget;
-   * a screen reader gets the time from the bubble's description); the item reserves its room at all times, so nothing moves when it shows.
+   * What a user message shows on hover or focus: Rewind and Copy at the right of its bubble, its time under it. Built when the pointer or focus
+   * first reaches the message (DOM budget; a screen reader gets the time from the bubble's description); both have their room at all times, so
+   * nothing moves when they show.
    */
   function reachUser(bubble, item) {
     const message = bubble.parentElement;
     if (message.querySelector(':scope > .user-row')) return;
-    message.append(h('div', { class: 'user-row' }, rewindButton(), item ? stamp(item.ts) : undefined));
+    const copy = h('button', { type: 'button', class: 'icon-button', 'data-act': 'copy', 'aria-label': t('trn.copy'), title: t('trn.copy') }, icon('copy'));
+    bubble.append(h('div', { class: 'user-tools' }, rewindButton(), copy));
+    message.append(h('div', { class: 'user-row' }, item ? stamp(item.ts) : undefined));
   }
 
   const sentAt = (ms) => (time(ms) ? t('trn.user.time.aria', { time: clock(ms) }) : undefined);

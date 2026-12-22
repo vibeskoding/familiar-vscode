@@ -37,7 +37,6 @@ function makeInput(records) {
     reveal: async () => 'shown',
     sendNow: async () => ({ status: 'sent' }),
     takeBack: async () => ({ status: 'nothing' }),
-    rewind: async () => 'shown',
     addDir: async () => ({ status: 'sent' }),
     poll: async () => undefined,
   };

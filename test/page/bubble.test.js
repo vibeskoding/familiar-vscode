@@ -1,6 +1,6 @@
 'use strict';
 // The user bubble (LC-033 to LC-037, LC-045, FC-TRN-21) in a real browser: attachment chips with a thumbnail box, the monospace slash command,
-// the grey waiting state, the one Rewind icon (built on first hover or focus, contract position, no ring after a click) and its Stop-the-turn-first gate.
+// the grey waiting state, Rewind and Copy at its right (built on first hover or focus, no ring after a click) and its Stop-the-turn-first gate.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -152,7 +152,7 @@ function oneBubble() {
   return t;
 }
 
-test('one Rewind icon: nothing built at rest, hidden and inert until hover, under the bubble at its right edge beside the time, no second button, and the bubble does not move', { skip }, async () => {
+test('Rewind and Copy: nothing built at rest, hidden and inert until hover, at the right of the bubble and centred on it, the time under it, and the bubble does not move', { skip }, async () => {
   const { page, done } = await open(oneBubble(), { width: 400, theme: 'vscode-dark' });
   try {
     const icon = "getComputedStyle(document.querySelector('.rewind'))";
@@ -164,11 +164,13 @@ test('one Rewind icon: nothing built at rest, hidden and inert until hover, unde
     await page.waitFor(`${icon}.opacity === '1'`, { what: 'the icon on hover' });
     assert.equal(await q(page, `${icon}.pointerEvents`), 'auto');
     const rewind = await box(page, '.rewind');
+    const copy = await box(page, '.user-tools [data-act="copy"]');
     const when = await box(page, '.user-row .msg-time');
-    assert.ok(rewind.top >= before[0].bottom, 'under the bubble');
-    assert.ok(Math.abs(when.right - before[0].right) <= 1 && rewind.right <= when.left, 'the time ends on the bubble edge, Rewind before it');
-    assert.equal(await q(page, "document.querySelectorAll('.bubble button, .tx-item.user button').length"), 1, 'one button: no Edit, no column');
-    assert.equal(await q(page, "document.querySelectorAll('.msg-act, .msg-acts, .edit').length"), 0);
+    assert.ok(before[0].right <= rewind.left && rewind.right <= copy.left + 0.5, 'bubble, Rewind, Copy');
+    assert.ok(Math.abs((copy.top + copy.bottom) / 2 - (before[0].top + before[0].bottom) / 2) <= 1, 'centred on the bubble');
+    assert.deepEqual([rewind.w, rewind.h, copy.w, copy.h], [25, 25, 25, 25], 'the size of a reply row button');
+    assert.ok(when.top >= before[0].bottom && Math.abs(when.right - before[0].right) <= 1, 'the time under the bubble, ending on its edge');
+    assert.equal(await q(page, "document.querySelectorAll('.tx-item.user button').length"), 2, 'two buttons');
     assert.deepEqual([await box(page, '.bubble'), await box(page, '.bubble-text')], before, 'the bubble and its text did not move');
     await mouse(page, 'mouseMoved', 1, 1);
     await page.waitFor(`${icon}.opacity === '0'`, { what: 'the icon hidden again' });

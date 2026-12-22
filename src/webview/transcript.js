@@ -42,6 +42,8 @@ const foldText = require('../core/chat-fold');
 const { MAX_DOM_ROWS } = require('../core/tool-summary');
 const { MORE_ROWS } = require('./render');
 const { createSessionStates } = require('./session-states');
+const { writeMessage } = require('./clipboard');
+const { mountRewind } = require('./rewind-dialog');
 /** Records of a long group asked for in one page (about 100 calls). */
 const ROWS_PAGE_RECORDS = 200;
 
@@ -851,12 +853,30 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       for (const node of el.rows.querySelectorAll('[data-act="bookmark"]')) paintBookmark(node, ui.bookmarks.has(node.dataset.id));
     },
     'transcript.copied'(msg) {
-      if (msg.epoch !== epoch) return;
-      const node = list.elementAt(msg.item);
-      const button = node && node.querySelector('[data-act="copy"]');
-      if (button) copyFeedback(button, msg.ok);
+      if (msg.epoch === epoch) copied(msg.item, msg.ok);
+    },
+    async 'transcript.clipboard'(msg) {
+      if (msg.epoch !== epoch || typeof msg.text !== 'string' || !Array.isArray(msg.pictures)) return;
+      const ok = await writeMessage(msg);
+      // The words alone, through the host, when the page may not write: the pictures are left behind.
+      if (!ok && msg.text) post('transcript.clip', { text: msg.text });
+      if (msg.epoch === epoch) copied(msg.item, ok || Boolean(msg.text));
+    },
+    'transcript.rewindAsk'(msg) {
+      if (msg.epoch === epoch) rewindDialog.ask(msg);
+    },
+    'transcript.rewindResult'(msg) {
+      rewindDialog.result(msg);
     },
   };
+
+  function copied(item, ok) {
+    const node = list.elementAt(item);
+    const button = node && node.querySelector('[data-act="copy"]');
+    if (button) copyFeedback(button, ok);
+  }
+
+  const rewindDialog = mountRewind({ root: document.getElementById('panel'), post, t, announce: (text) => { live.textContent = text; } });
 
   window.addEventListener('message', (event) => {
     const msg = event.data;

@@ -95,6 +95,8 @@ module.exports = {
   'render-copy': require('./render-copy'),
   'render-csp': require('./render-csp'),
   'reuse-message': require('./reuse-message'),
+  'message-copy': require('./message-copy'),
+  'rewind-screen': require('./rewind-screen'),
   'screen-snapshot': require('./screen-snapshot'),
   'send-queue': require('./send-queue'),
   'sent-image': require('./sent-image'),

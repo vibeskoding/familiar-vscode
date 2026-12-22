@@ -136,6 +136,7 @@ test('compaction: figures, auto flag and the summary text; unknown figures are l
   const [, c1, c2] = await all(s);
   assert.deepEqual([c1.k, c1.auto, c1.before, c1.after, c1.summary], ['compact', true, 168000, 21000, 'Summary text']);
   assert.deepEqual([c2.auto, c2.before, c2.after, c2.summary], [false, 5, undefined, '']);
+  assert.ok(Number.isFinite(c1.ts) && c1.ts > 0, 'the boundary record time travels with the item for the divider label');
 });
 
 test('an unsupported record and a large item are rows; the rest of the transcript still draws', async () => {

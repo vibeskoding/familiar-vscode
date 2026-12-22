@@ -122,6 +122,8 @@ class PanelComposer {
     this.folders = folders;
     this.ringAt = ringAt;
     this.autoCompactOn = autoCompactOn;
+    /** How long the CLI gets to compact by itself before Familiar does (a property so a test can shorten it). */
+    this.autoCompactDelayMs = autoCompact.DEFAULT_DELAY_MS;
     this.clock = clock;
     this.handled = new Set();
     /** Listeners of other panel parts (the digest): `delivery(sessionId, clientId, state)` for every delivery state, `session(entry)` after the footer facts were read. */
@@ -340,7 +342,7 @@ class PanelComposer {
     const composer = this.state(entry);
     const sessionId = entry.state.sessionId;
     if (!sessionId || !payload.live) return false;
-    const result = autoCompact.step(composer.auto, { records, working: payload.working, enabled: this.autoCompactOn() !== false, now: this.clock() });
+    const result = autoCompact.step(composer.auto, { records, working: payload.working, enabled: this.autoCompactOn() !== false, now: this.clock(), delayMs: this.autoCompactDelayMs });
     composer.auto = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'wait') {

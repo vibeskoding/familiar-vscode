@@ -267,7 +267,7 @@ test('compaction, unsupported and large items are rows; the rest of the transcri
   t.text('after the large item');
   const { page, stand, done } = await open(t);
   try {
-    assert.deepEqual(await text(page, '.divider .label'), ['Conversation compacted \u00b7 168k \u2192 21k tokens \u00b7 auto']);
+    assert.match((await text(page, '.divider .label'))[0], /^Auto-compacted \u00b7 84% of 200k context \u00b7 \d{2}:\d{2}$/);
     assert.equal(await count(page, '.compact .summary'), 0, 'the summary starts closed');
     await click(page, '[data-act="compact"]');
     await page.frames();
@@ -1478,5 +1478,55 @@ test('tool bodies draw: a multi-line command with the continuation glyph, stderr
     assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');
   } finally {
     await done();
+  }
+});
+
+test('the compaction divider: a wavy rule on both sides, the label with the share of the window and the time, the full time and the UTC time in its tooltip, the summary folded', { skip }, async () => {
+  const t = new Transcript();
+  t.user('a');
+  t.compact({ trigger: 'manual', pre: 977000, post: 15000 });
+  t.summary('A very long summary '.repeat(500));
+  t.compact({ trigger: 'auto', pre: 90000 });
+  const { page, stand, done } = await open(t);
+  try {
+    const first = await page.evaluate("(() => { const d = [...document.querySelectorAll('.divider.wavy')][0]; const l = d.querySelector('.label'); return { label: l.textContent, title: l.title, waves: d.querySelectorAll('.rule svg.wave').length, pattern: d.querySelectorAll('.rule pattern').length, stroke: getComputedStyle(d.querySelector('.rule svg path')).stroke, opacity: getComputedStyle(d.querySelector('.rule')).opacity, h: Math.round(d.querySelector('.rule').getBoundingClientRect().height), wide: Math.round(d.getBoundingClientRect().width) }; })()");
+    assert.match(first.label, /^Compacted · 98% of 1M context · \d{2}:\d{2}$/, '977k of the large window, rounded to a whole percent');
+    assert.match(first.title, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z\) · 977k tokens before, 15k after$/);
+    assert.deepEqual([first.waves, first.pattern, first.h], [2, 2, 6]);
+    assert.equal(first.opacity, '0.5');
+    assert.notEqual(first.stroke, 'none');
+    const second = await text(page, '.divider.wavy .label');
+    assert.match(second[1], /^Auto-compacted · 45% of 200k context · \d{2}:\d{2}$/);
+    assert.equal(await count(page, '.compact .summary'), 0, 'the summary is folded, never a bubble');
+    assert.equal(await count(page, '.tx-item.user'), 1, 'the summary record is not a user bubble');
+    assert.equal(await count(page, '.divider.wavy [data-act="compact"]'), 1, 'only the compaction with a summary has the chevron');
+  } finally {
+    await done();
+    assert.ok(stand);
+  }
+});
+
+test('the compacting row: a wavy line and the words replace the working line; its wave moves, and stands still under reduced motion', { skip }, async () => {
+  for (const reduced of [false, true]) {
+    const t = new Transcript();
+    t.user('a');
+    t.text('b');
+    const { page, done } = await open(t);
+    try {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+      await page.evaluate('window.familiarTranscript.setCompacting(true), true');
+      await page.frames();
+      const row = await page.evaluate("(() => { const r = document.querySelector('.compacting-row'); const f = r && r.querySelector('.wave-fill'); return r ? { text: r.textContent, role: r.getAttribute('role'), anim: getComputedStyle(f).animationName, dur: getComputedStyle(f).animationDuration, working: document.querySelectorAll('.working').length } : null; })()");
+      assert.equal(row.text, 'Compacting conversation…');
+      assert.equal(row.role, 'status');
+      assert.equal(row.working, 0, 'the working line gives way to the compacting row');
+      assert.equal(row.anim, reduced ? 'none' : 'mo-wave-slide');
+      if (!reduced) assert.equal(row.dur, '1.6s');
+      await page.evaluate('window.familiarTranscript.setCompacting(false), true');
+      await page.frames();
+      assert.equal(await count(page, '.compacting-row'), 0);
+    } finally {
+      await done();
+    }
   }
 });

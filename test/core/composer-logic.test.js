@@ -129,3 +129,8 @@ test('slash helpers: the menu opens for a slash word without a space; parts spli
   assert.deepEqual(logic.slashParts('/context'), { name: 'context', rest: '' });
   assert.equal(logic.slashParts('hello /x'), undefined);
 });
+
+test('formatCount follows the figure rules: exact below 1,000, one decimal to 9,949, whole thousands, then millions', () => {
+  const cases = [[0, '0'], [999, '999'], [1000, '1k'], [1234, '1.2k'], [6650, '6.7k'], [9949, '9.9k'], [9950, '10k'], [26000, '26k'], [168000, '168k'], [999499, '999k'], [999500, '1M'], [1000000, '1M'], [1234000, '1.2M'], [-5, '0'], [NaN, '0'], [undefined, '0']];
+  for (const [n, text] of cases) assert.equal(logic.formatCount(n), text, String(n));
+});

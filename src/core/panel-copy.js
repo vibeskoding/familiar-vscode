@@ -2,7 +2,10 @@
 // The strings of the Familiar chat panel, keyed as in the contract's copy catalogue 0.2 (no `vscode` import). Only the keys that
 // the shipped panel uses are here; a later epic adds its own. Every string reaches the user through `copy` or `webviewCopy`.
 
+const composerCopy = require('./composer-copy');
+
 const COPY = Object.freeze({
+  ...composerCopy.COPY,
   'hdr.diff.aria': '{added} lines added, {removed} lines removed in this session',
   'hdr.diff.k': '{n}k',
   'hdr.diff.m': '{n}M',
@@ -45,6 +48,7 @@ const COPY = Object.freeze({
 
 /** The keys the webview needs (it never reads the whole table). */
 const WEBVIEW_KEYS = Object.freeze([
+  ...Object.keys(composerCopy.COPY),
   'hdr.bookmark', 'hdr.bookmark.on', 'hdr.history', 'hdr.new', 'hdr.new.soon', 'hdr.addDir', 'hdr.addDir.off', 'hdr.addDir.soon',
   'bm.title', 'bm.close', 'bm.list.aria', 'bm.empty', 'bm.empty.hint',
 ]);

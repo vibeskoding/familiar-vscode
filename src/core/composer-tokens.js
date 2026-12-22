@@ -1,0 +1,65 @@
+'use strict';
+// The design tokens of the composer and its popovers (no `vscode` import): measured values of layout-contract.md LC-070 to LC-087, LC-090
+// to LC-100 and LC-181, LC-182 as CSS custom properties under `--familiar-cmp-`, and every colour as a Visual Studio Code theme variable.
+// `panel-tokens.js` merges them into the one `:root` block, so composer.css uses only names from this table.
+const SIZES = Object.freeze({
+  // Box (LC-071 to LC-074): radius 7 to 8, text left padding 12, line pitch 21, footer 26 high.
+  'cmp-radius': '8px',
+  'cmp-pad-x': '12px',
+  'cmp-text-top': '10px',
+  'cmp-line': '21px',
+  'cmp-footer-height': '26px',
+  'cmp-footer-gap': '8px',
+  'cmp-footer-pad': '5px',
+  'cmp-max-height': '40vh',
+  // Buttons (LC-075 to LC-083): 26 square actions with radius 6; glyphs 16; chips and the clock 12 px.
+  'cmp-action-size': '26px',
+  'cmp-action-radius': '6px',
+  'cmp-icon': '16px',
+  'cmp-small-size': '12px',
+  'cmp-btn-size': '24px',
+  'cmp-btn-radius': '4px',
+  // Attachment chip (LC-085) and the size strip (LC-182).
+  'cmp-chip-height': '24px',
+  'cmp-chip-radius': '5px',
+  'cmp-strip-height': '20px',
+  // Popovers (LC-090 to LC-098, LC-181): menu 612 wide at most, rows 28, filter 36, sections 26, radius 8.
+  'cmp-pop-width': '612px',
+  'cmp-pop-small': '260px',
+  'cmp-pop-gap': '6px',
+  'cmp-pop-height': '447px',
+  'cmp-pop-radius': '8px',
+  'cmp-row-height': '28px',
+  'cmp-filter-height': '36px',
+  'cmp-section-height': '26px',
+  'cmp-row-inset': '6px',
+  'cmp-hint-column': '143px',
+  'cmp-bar-height': '4px',
+  'cmp-dot': '6px',
+});
+
+const COLOURS = Object.freeze({
+  'cmp-input-bg': 'var(--vscode-input-background)',
+  'cmp-border': 'var(--vscode-input-border, var(--vscode-widget-border))',
+  'cmp-danger': 'var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground))',
+  'cmp-error': 'var(--vscode-errorForeground)',
+  'cmp-warning': 'var(--vscode-charts-orange)',
+  'cmp-placeholder': 'var(--vscode-input-placeholderForeground)',
+  'cmp-pop-bg': 'var(--vscode-quickInput-background)',
+  'cmp-pop-border': 'var(--vscode-widget-border)',
+  'cmp-pop-shadow': 'var(--vscode-widget-shadow)',
+  'cmp-row-hover': 'var(--vscode-list-hoverBackground)',
+  'cmp-row-active': 'var(--vscode-list-activeSelectionBackground)',
+  'cmp-row-active-fg': 'var(--vscode-list-activeSelectionForeground)',
+  'cmp-button-bg': 'var(--vscode-button-background)',
+  'cmp-button-fg': 'var(--vscode-button-foreground)',
+  'cmp-button-hover': 'var(--vscode-button-hoverBackground)',
+  'cmp-activity': 'var(--vscode-progressBar-background)',
+  'cmp-info': 'var(--vscode-notificationsInfoIcon-foreground)',
+  'cmp-chip-bg': 'var(--vscode-editorWidget-background)',
+  'cmp-badge-bg': 'var(--vscode-badge-background)',
+  'cmp-badge-fg': 'var(--vscode-badge-foreground)',
+  'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',
+});
+
+module.exports = { SIZES, COLOURS };

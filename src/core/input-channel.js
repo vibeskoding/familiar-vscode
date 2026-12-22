@@ -152,7 +152,8 @@ class InputChannel {
   /** R1: dispose the terminal once the session has been idle for IDLE_MS; while the agent works or a task runs the timer is set again. */
   touch(sessionId) {
     this.cancelIdle(sessionId);
-    if (this.disposed || !this.sessions.has(sessionId)) return;
+    const entry = this.sessions.get(sessionId);
+    if (this.disposed || !entry || entry.pinned) return;
     this.idle.set(sessionId, this.timers.set(() => {
       this.idle.delete(sessionId);
       this.release(sessionId).catch(() => undefined);
@@ -315,6 +316,16 @@ class InputChannel {
     } finally {
       this.touch(sessionId);
     }
+  }
+
+  /** Show the session's terminal because the user asked for it (Open in terminal): it is kept until the user closes it, never disposed as idle. Resolves `shown`, `noLive` or `failed`. */
+  async reveal(sessionId) {
+    const got = await this.ensure(sessionId);
+    if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
+    got.entry.pinned = true;
+    this.cancelIdle(sessionId);
+    got.entry.terminal.show();
+    return 'shown';
   }
 
   // ---------- dialogs and folders ----------

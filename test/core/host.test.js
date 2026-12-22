@@ -38,6 +38,30 @@ test('resolveProgram: setting, local bin, PATH, bare name; Windows prefers .exe 
   assert.equal(host.resolveProgram('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', exists: none, env: {} }), 'claude');
 });
 
+test('existsWithin: a file that is there, one that is not, and a path that never answers (a dead share) is "no" after the limit, not a wait', async () => {
+  const here = path.join(h.REPO, 'package.json');
+  assert.equal(await host.existsWithin(here), true);
+  assert.equal(await host.existsWithin(path.join(h.REPO, 'no-such-file')), false);
+  const started = Date.now();
+  assert.equal(await host.existsWithin('/dead/share/claude', { access: () => new Promise(() => {}), timeoutMs: 30 }), false);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(await host.existsWithin('/x', { access: () => { throw new Error('sync throw'); } }), false);
+});
+
+test('resolveProgramAsync: the same order as resolveProgram (setting, local bin, PATH, bare name), and a dead PATH entry is skipped after its limit', async () => {
+  const only = (...files) => async (f) => { if (!files.includes(f)) throw new Error('ENOENT'); };
+  const opts = { platform: 'linux', home: '/h', env: {} };
+  assert.equal(await host.resolveProgramAsync('  /opt/claude  ', 'claude', { ...opts, access: only() }), '/opt/claude');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { ...opts, access: only() }), 'claude');
+  assert.equal(await host.resolveProgramAsync(undefined, 'claude', { ...opts, access: only('/h/.local/bin/claude', '/usr/bin/claude') }), '/h/.local/bin/claude');
+  const env = { PATH: ['', '.', '/dead/share', '/usr/bin'].join(':') };
+  const dead = async (f) => (f.startsWith('/dead/') ? new Promise(() => {}) : only('/usr/bin/claude')(f));
+  assert.equal(await host.resolveProgramAsync(undefined, 'claude', { ...opts, env, access: dead, timeoutMs: 20 }), '/usr/bin/claude');
+  const both = only('C:\\Users\\x\\.local\\bin\\claude.exe', 'C:\\Users\\x\\.local\\bin\\claude.cmd');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', env: {}, access: both }), 'C:\\Users\\x\\.local\\bin\\claude.exe');
+  assert.equal(await host.resolveProgramAsync('', 'claude', { platform: 'win32', home: 'C:\\Users\\x', env: { Path: 'relative;..' }, access: only() }), 'claude', 'relative entries are never searched');
+});
+
 test('resolveOnPath: absolute PATH entries only, never the working directory', () => {
   const exists = (f) => ['/usr/bin/claude', 'claude', './claude', '/rel/claude'].includes(f);
   const env = { PATH: ['', '.', 'rel', '/nonexistent', '/usr/bin'].join(':') };

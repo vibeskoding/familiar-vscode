@@ -41,11 +41,12 @@ const jobCwd = (cwd) => (cwd !== undefined && host.isDirectorySync(cwd) ? cwd : 
 /**
  * A program path from a setting: empty means "use the default lookup" (undefined); anything else must be an absolute
  * path to an existing file, or the call fails with ENOENT (never a relative or PATH-searched name from a setting).
+ * `exists(file)` is a test and caching seam (the editor passes a memory lookup so no call touches the disk).
  */
-function programFromSetting(value, settingId) {
+function programFromSetting(value, settingId, { exists = fs.existsSync } = {}) {
   const configured = String(value === undefined || value === null ? '' : value).trim();
   if (!configured) return undefined;
-  if (ids.isAbsolutePath(configured) && fs.existsSync(configured)) return configured;
+  if (ids.isAbsolutePath(configured) && exists(configured)) return configured;
   const err = new Error(`${settingId} must be an absolute path to an existing file`);
   err.code = 'ENOENT';
   throw err;

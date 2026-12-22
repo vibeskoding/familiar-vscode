@@ -359,7 +359,10 @@ class PanelComposer {
     const full = attachments.withMentions(text, [...composer.attachments.paths(msg.attachments), ...named]);
     const record = { text: msg.text, state: 'sending', files: [] };
     composer.pending.set(msg.clientId, record);
-    const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
+    const sending = this.input.send(sessionId, full, { clientId: msg.clientId });
+    // The delivery clock runs from the call (Sending times out into Not sent even when the send never returns): poll from now, not from the end.
+    this.track();
+    const result = await sending;
     if (result.status === 'detach') {
       // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
       composer.pending.delete(msg.clientId);

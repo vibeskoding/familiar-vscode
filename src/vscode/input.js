@@ -2,12 +2,14 @@
 // The input channel of the Familiar chat panel on Visual Studio Code (epic E4): the thin adapter that gives the core `InputChannel` its
 // terminal, its transcript reads and its view of `claude agents --json`. All rules live in src/core/input-channel.js. The terminal is
 // created with `hideFromUser: true` and runs `claude attach <job id>` through the same spawn plan as every other terminal of Familiar
-// (no shell, a Windows shim resolved or refused); it is shown only for a terminal step (DV-3) and disposed when the session is idle.
+// (a Windows shim resolved or refused) and, on POSIX, behind a `sh` that widens its pty so the panel never shrinks another client's layout
+// (core/attach-plan.js). It lives only for the duration of a send; it is shown only for a terminal step (DV-3).
 const vscode = require('vscode');
 const { host, ids, model, sources } = require('../core');
 const { CommandRegistry, check } = require('../core/input-commands');
 const { InputChannel } = require('../core/input-channel');
 const probes = require('../core/input-probe');
+const { attachLaunch } = require('../core/attach-plan');
 const panelTrust = require('../core/panel-trust');
 const sessionState = require('../core/session-state');
 const { isTrusted, requireTrust } = require('./cli');
@@ -33,14 +35,15 @@ function wrap(terminal, closed) {
 class PanelInput {
   /**
    * `claudePath()` returns the program; `agents` is the `AgentsSource`; `configDir` the CLI's config folder; `onDelivery(sessionId, clientId,
-   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner` and `openTerminal` are test seams.
+   * state)` and `onStep(sessionId, 'shown' | 'returned')` report to the panels. `runner`, `openTerminal` and `platform` are test seams.
    */
-  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal }) {
+  constructor({ life, claudePath, agents, configDir = host.configDir(), folders = () => [], onDelivery, onStep, runner = host.run, openTerminal, platform = process.platform }) {
     this.life = life;
     this.claudePath = claudePath;
     this.agents = agents;
     this.configDir = configDir;
     this.folders = folders;
+    this.platform = platform;
     this.available = true;
     this.registry = new CommandRegistry(claudePath, { runner });
     this.closed = new WeakSet();
@@ -58,7 +61,7 @@ class PanelInput {
   /** The attached, hidden terminal of a job. Refused in Restricted Mode (a terminal runs the CLI in a folder). */
   async open({ jobId, cwd }) {
     if (!ids.isJobId(jobId) || !requireTrust('Typing into a session')) throw new Error('the session cannot be attached');
-    const launch = await host.spawnPlan(this.claudePath(), ['attach', jobId]);
+    const launch = attachLaunch(await host.spawnPlan(this.claudePath(), ['attach', jobId]), { platform: this.platform });
     const terminal = vscode.window.createTerminal({
       name: TERMINAL_NAME, shellPath: launch.file, shellArgs: launch.args, cwd: cwd && host.isDirectorySync(cwd) ? cwd : undefined, hideFromUser: true, isTransient: true,
     });

@@ -22,7 +22,7 @@ const keyOf = (editor) => crypto.createHash('sha1').update(`${editor.path}\n${ha
  */
 function describe(editor, allowed = ALL) {
   if (!validPath(editor)) return null;
-  const file = allowed.file ? { name: path.basename(editor.path).slice(0, 200) || 'file' } : null;
+  const file = allowed.file ? { name: path.basename(editor.path) || 'file' } : null;
   const selection = allowed.selection && hasRange(editor) ? { lines: editor.end - editor.start + 1 } : null;
   return file || selection ? { file, selection, key: keyOf(editor) } : null;
 }

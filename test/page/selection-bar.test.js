@@ -302,22 +302,24 @@ test('keyboard: Tab from the selection reaches the toolbar without losing the se
   }
 });
 
-test('Side question with a selection longer than the 2,000 character rule asks about the start of it, cut with an ellipsis, instead of being refused', { skip }, async () => {
+test('Side question with a very long selection (50,000 characters) sends the whole of it, never cut or refused', { skip }, async () => {
   const t = new Transcript();
   t.user('hello');
-  t.text('A long reply sentence that goes on and on without any end in sight. '.repeat(60));
+  const sentence = 'A long reply sentence that goes on and on without any end in sight. ';
+  const long = sentence.repeat(Math.ceil(50000 / sentence.length)).slice(0, 50000);
+  t.text(long);
   const { page, done } = await open(t);
   try {
     await run(page, "getSelection().selectAllChildren([...document.querySelectorAll('.tx-item.reply .md p')].pop())");
     await page.waitFor("document.querySelector('.tx-selbar') && !document.querySelector('.tx-selbar').hidden", { what: 'the toolbar' });
     await run(page, "document.querySelector('.tx-selbar [data-act=side]').click()");
     await page.frames();
-    assert.equal(await ev(page, "document.querySelector('.sq-limit').hidden"), true, 'no too-long refusal');
+    assert.equal(await ev(page, "document.querySelector('.sq-ask').getAttribute('aria-disabled')"), 'false', 'not refused');
+    await shot(page, 'side-question-long');
     await run(page, "document.querySelector('.sq-ask').click()");
     const asked = page.sent.filter((m) => m.type === 'sq.ask').pop();
-    assert.ok(Array.from(asked.text).length <= 2000, `${Array.from(asked.text).length} characters`);
-    assert.ok(asked.text.endsWith('…'));
-    assert.ok(asked.text.startsWith('A long reply sentence'));
+    assert.equal(asked.text, long.trim(), 'the whole selection arrives, uncut');
+    assert.equal(asked.text.length, 50000 - (long.length - long.trim().length));
   } finally {
     await done();
   }

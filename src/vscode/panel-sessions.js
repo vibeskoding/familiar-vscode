@@ -50,9 +50,9 @@ class PanelSessions {
   }
 
   /** The page's search field changed: the same list filtered by the words (title, folder and what the index holds of the conversation). */
-  async queryHistory(entry, query) {
+  async queryHistory(entry, query, rows) {
     if (!entry.history) return;
-    await this.answer(entry, query);
+    await this.answer(entry, query, rows);
   }
 
   /** The page closed the popover (or the tab was hidden): forget the list; a later row number means nothing. */
@@ -83,7 +83,7 @@ class PanelSessions {
   }
 
   /** Answer the page with the list for `query`; an older answer that arrives after a newer keystroke is dropped. */
-  async answer(entry, query) {
+  async answer(entry, query, rows) {
     const history = entry.history;
     const seq = history.seq + 1;
     history.seq = seq;
@@ -93,9 +93,9 @@ class PanelSessions {
       history.all = history.all || await this.historyList();
       const matching = await panelHistory.filterEntries(history.all, query, { messagesOf: (e) => this.indexed(e), isCancelled: stale });
       if (!matching || stale()) return;
-      const { shown, rows } = panelHistory.pageOf(matching);
-      history.shown = shown;
-      this.send(entry, { query, state: 'ready', total: matching.length, rows });
+      const page = panelHistory.pageOf(matching, rows);
+      history.shown = page.shown;
+      this.send(entry, { query, state: 'ready', total: matching.length, rows: page.rows });
     } catch {
       if (!stale()) this.send(entry, { query, state: 'error', total: 0, rows: [] });
     }
@@ -126,7 +126,7 @@ class PanelSessions {
     if (!folder || this.life.disposed) return;
     const draft = this.panels.openDraft(folder);
     if (!draft) return;
-    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, this.hookArgs(draft.state.draftId));
+    const result = await this.starter.start(folder, () => draft.disposed || this.life.disposed, await this.hookArgs(draft.state.draftId));
     if (draft.disposed || this.life.disposed) return;
     if (!result.ok) {
       this.fail(draft, result);
@@ -140,9 +140,9 @@ class PanelSessions {
    * ignores `--session-id`, checked 2026-12-22, so the session id is linked to the draft's folder when the session is listed: `cards.adopt`.)
    * No arguments when cards are off (the terminal keeps its dialogs).
    */
-  hookArgs(draftId) {
+  async hookArgs(draftId) {
     try {
-      return this.cardSettings(draftId).args;
+      return (await this.cardSettings(draftId)).args;
     } catch {
       return [];
     }

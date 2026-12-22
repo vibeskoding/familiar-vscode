@@ -17,9 +17,9 @@ test('parseInit returns undefined without an init event or without the field, an
   assert.deepEqual(cmd.parseInit('{"type":"system","subtype":"init","slash_commands":[1,{},null]}'), { names: [], terminal: [] });
 });
 
-test('parseInit keeps at most MAX_COMMANDS names', () => {
-  const names = Array.from({ length: cmd.MAX_COMMANDS + 50 }, (_, i) => `c${i}`);
-  assert.equal(cmd.parseInit(JSON.stringify({ type: 'system', subtype: 'init', slash_commands: names })).names.length, cmd.MAX_COMMANDS);
+test('parseInit keeps every command name, however many', () => {
+  const names = Array.from({ length: 5000 }, (_, i) => `c${i}`);
+  assert.equal(cmd.parseInit(JSON.stringify({ type: 'system', subtype: 'init', slash_commands: names })).names.length, 5000);
 });
 
 test('a stale list is returned at once and refreshed in the background; the first read is awaited; forget drops a list', async () => {

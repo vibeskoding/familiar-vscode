@@ -132,7 +132,7 @@ class ChatPanels {
         this.bookmarkPanes.onPane(entry, msg.open);
       })
       .on('history.open', (entry) => this.sessions.openHistory(entry))
-      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query))
+      .on('history.query', (entry, msg) => this.sessions.queryHistory(entry, msg.query, msg.rows))
       .on('history.choose', (entry, msg) => this.sessions.chooseHistory(entry, msg.n))
       .on('history.close', (entry) => this.sessions.closeHistory(entry))
       .on('addDir.pick', (entry) => this.pickFolder(entry))
@@ -192,7 +192,6 @@ class ChatPanels {
       ...this.diffs.register(),
       this.events,
       // ---- E3 ----
-      ...this.transcripts.register(),
       ...this.agentsPanes.register(),
     ];
   }
@@ -393,7 +392,7 @@ class ChatPanels {
     // ---- E3 ----
     this.transcripts.onReady(entry).catch(NOOP);
     this.composer.onReady(entry).catch(NOOP);
-    this.cards.onReady(entry);
+    this.cards.onReady(entry).catch(NOOP);
   }
 
   /** A hidden tab loses its page (it says `ready` again when it comes back) and stops its poll at once. */

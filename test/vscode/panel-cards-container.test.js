@@ -35,17 +35,19 @@ test('the page has the card region and loads the card scripts after the panel sc
 test('a session started with the settings gets cards in its own tab only; an answer from the page is written; closing the tab cancels the wait', async () => {
   const t = setup();
   try {
-    const { spoolDir } = t.panels.cards.sessionSettings(sid(1));
+    const { spoolDir } = await t.panels.cards.sessionSettings(sid(1));
     const panel = await t.open(1);
+    await waitFor(() => panel.got('card.init').length, 'the card state');
     const [init] = panel.got('card.init');
     assert.equal(init.notice, 'none');
     const other = await t.open(2);
+    await waitFor(() => other.got('card.init').length, 'the card state of the other tab');
     assert.equal(other.got('card.init')[0].notice, 'terminal', 'a session started elsewhere says so');
 
     const paths = hook.spoolPaths(spoolDir);
     const id = cardId();
     request(paths, id, 'Bash', { command: 'rm -rf build' });
-    t.panels.cards.recs.get(sid(1)).spool.scan();
+    await t.panels.cards.recs.get(sid(1)).spool.scan();
     await waitFor(() => panel.got('card.upsert').length, 'the card');
     assert.equal(panel.got('card.upsert')[0].card.input, 'rm -rf build');
     assert.equal(other.got('card.upsert').length, 0, 'the other tab never sees it');
@@ -57,10 +59,10 @@ test('a session started with the settings gets cards in its own tab only; an ans
 
     const second = cardId();
     request(paths, second, 'Bash', { command: 'ls' });
-    t.panels.cards.recs.get(sid(1)).spool.scan();
+    await t.panels.cards.recs.get(sid(1)).spool.scan();
     panel.dispose();
-    assert.ok(fs.existsSync(paths.cancel(second)), 'closing the tab cancels what waits, so the terminal dialog stays');
-    assert.equal(fs.existsSync(paths.lease), false, 'and the lease goes');
+    await waitFor(() => fs.existsSync(paths.cancel(second)), 'closing the tab cancels what waits, so the terminal dialog stays');
+    await waitFor(() => !fs.existsSync(paths.lease), 'and the lease goes');
   } finally {
     t.cleanup();
   }
@@ -69,12 +71,13 @@ test('a session started with the settings gets cards in its own tab only; an ans
 test('a hidden tab keeps its cards on the host and the page gets them again when it comes back', async () => {
   const t = setup();
   try {
-    const { spoolDir } = t.panels.cards.sessionSettings(sid(1));
+    const { spoolDir } = await t.panels.cards.sessionSettings(sid(1));
     const panel = await t.open(1);
+    await waitFor(() => panel.got('card.init').length, 'the card state: the spool is running');
     const paths = hook.spoolPaths(spoolDir);
     const id = cardId();
     request(paths, id, 'Bash', { command: 'ls' });
-    t.panels.cards.recs.get(sid(1)).spool.scan();
+    await t.panels.cards.recs.get(sid(1)).spool.scan();
     await waitFor(() => panel.got('card.upsert').length, 'the card');
     panel.hide();
     panel.webview.posted.length = 0;
@@ -90,10 +93,10 @@ test('a hidden tab keeps its cards on the host and the page gets them again when
 
 test('disposing the container stops the spools and removes the leases', async () => {
   const t = setup();
-  const { spoolDir } = t.panels.cards.sessionSettings(sid(1));
+  const { spoolDir } = await t.panels.cards.sessionSettings(sid(1));
   await t.open(1);
   const lease = hook.spoolPaths(spoolDir).lease;
-  assert.ok(fs.existsSync(lease));
+  await waitFor(() => fs.existsSync(lease), 'the lease of the running spool');
   t.cleanup();
-  assert.equal(fs.existsSync(lease), false);
+  await waitFor(() => !fs.existsSync(lease), 'the lease is removed');
 });

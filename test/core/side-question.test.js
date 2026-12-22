@@ -9,7 +9,7 @@ const { COPY } = require('../../src/core/sq-copy');
 
 const SID = '00000000-0000-4000-8000-000000000001';
 
-test('validate: 1 to 2,000 Unicode characters after trimming; line breaks become spaces', () => {
+test('validate: any length after trimming, an empty question is the only refusal; line breaks become spaces', () => {
   assert.deepEqual(sq.validate('  why?  '), { ok: true, text: 'why?' });
   assert.deepEqual(sq.validate('a\r\nb\n\n c'), { ok: true, text: 'a b c' });
   assert.deepEqual(sq.validate('a b'), { ok: true, text: 'a b' });
@@ -18,12 +18,12 @@ test('validate: 1 to 2,000 Unicode characters after trimming; line breaks become
   assert.deepEqual(sq.validate(undefined), { ok: false, reason: 'empty' });
   assert.deepEqual(sq.validate(null), { ok: false, reason: 'empty' });
   assert.equal(sq.validate('a'.repeat(1)).ok, true, 'lower bound');
-  assert.equal(sq.validate('a'.repeat(2000)).ok, true, 'limit');
-  assert.deepEqual(sq.validate('a'.repeat(2001)), { ok: false, reason: 'tooLong' }, 'limit + 1');
-  assert.equal(sq.validate(` ${'a'.repeat(2000)} `).ok, true, 'spaces at the ends do not count');
-  assert.equal(sq.validate('\u{1F600}'.repeat(2000)).ok, true, 'an emoji is one character');
-  assert.equal(sq.validate('\u{1F600}'.repeat(2001)).ok, false);
-  assert.equal(sq.validate('é'.repeat(1000)).ok, true, '2,000 code points with combining marks');
+  assert.equal(sq.validate('a'.repeat(2000)).ok, true, 'the old limit');
+  assert.equal(sq.validate('a'.repeat(2001)).ok, true, 'the old limit + 1');
+  assert.equal(sq.validate('a'.repeat(3000)).ok, true, '3,000 characters');
+  assert.equal(sq.validate('\u{1F600}'.repeat(3000)).ok, true);
+  assert.equal(sq.validate('a'.repeat(1024 * 1024)).text.length, 1024 * 1024, 'a megabyte is kept whole');
+  assert.equal(sq.validate(` ${'a'.repeat(2000)} `).text.length, 2000, 'spaces at the ends are trimmed');
 });
 
 test('buildArgs: a fork that is never saved, no tool, the question last and untouched', () => {
@@ -45,7 +45,7 @@ test('parseResult: the answer; an error flag, an empty answer, other JSON and no
   assert.equal(sq.parseResult('').ok, false);
   assert.equal(sq.parseResult('plain text').ok, false);
   const long = sq.parseResult(JSON.stringify({ result: `a\nb\u0007${'x'.repeat(1000)}`, is_error: true }));
-  assert.ok(long.reason.length <= sq.MAX_REASON_CHARS && !/[\n\u0007]/.test(long.reason));
+  assert.ok(long.reason.length > 1000 && !/[\n\u0007]/.test(long.reason), 'the CLI reason is not cut');
 });
 
 /** A store on fakes: `answers` are the results in order; timers are collected, never started. */
@@ -65,7 +65,6 @@ function store(answers = []) {
 test('ask: pending first, then the exchange with one announcement; a bad question changes nothing', async () => {
   const { s, changes, calls } = store();
   assert.deepEqual(await s.ask(SID, '  '), { status: 'refused', reason: 'empty' });
-  assert.deepEqual(await s.ask(SID, 'x'.repeat(2001)), { status: 'refused', reason: 'tooLong' });
   assert.equal(calls.length, 0);
   assert.equal(changes.length, 0);
   const done = s.ask(SID, 'why?', { cwd: '/w' });
@@ -90,15 +89,16 @@ test('one question at a time per session; another session is independent', async
   assert.equal(s.view(SID).pending, null);
 });
 
-test('at most 20 exchanges: the 20th stays, the 21st drops the oldest; ids keep counting', async () => {
-  const { s } = store();
-  for (let n = 1; n <= 20; n += 1) await s.ask(SID, `q${n}`);
-  assert.equal(s.view(SID).items.length, 20);
-  assert.equal(s.view(SID).items[0].q, 'q1');
-  await s.ask(SID, 'q21');
+test('every exchange is kept: 25 asked, 25 kept in order; ids keep counting; a 3,000 character question is asked whole', async () => {
+  const { s, calls } = store();
+  for (let n = 1; n <= 25; n += 1) await s.ask(SID, `q${n}`);
   const items = s.view(SID).items;
-  assert.equal(items.length, 20);
-  assert.deepEqual([items[0].q, items.at(-1).q, items.at(-1).id], ['q2', 'q21', 21]);
+  assert.equal(items.length, 25);
+  assert.deepEqual([items[0].q, items.at(-1).q, items.at(-1).id], ['q1', 'q25', 25]);
+  const before = calls.length;
+  assert.deepEqual(await s.ask(SID, 'x'.repeat(3000)), { status: 'asked' });
+  assert.equal(calls.length, before + 1);
+  assert.equal(s.view(SID).items.at(-1).q.length, 3000);
 });
 
 test('a failed answer is kept as an error row and announced as a failure; a thrown error is the same; retry replaces the row with the new try', async () => {
@@ -136,15 +136,15 @@ test('clear keeps the cleared ones for 8 seconds for Undo; Undo restores them be
   assert.equal(s.undo(SID), false, 'after the offer expired');
 });
 
-test('undo keeps the newest 20 when restoring would pass the limit', async () => {
+test('undo brings back every cleared exchange before the new ones', async () => {
   const { s } = store();
-  for (let n = 1; n <= 20; n += 1) await s.ask(SID, `q${n}`);
+  for (let n = 1; n <= 25; n += 1) await s.ask(SID, `q${n}`);
   s.clear(SID);
   await s.ask(SID, 'new');
   s.undo(SID);
   const items = s.view(SID).items;
-  assert.equal(items.length, 20);
-  assert.deepEqual([items[0].q, items.at(-1).q], ['q2', 'new']);
+  assert.equal(items.length, 26);
+  assert.deepEqual([items[0].q, items.at(-1).q], ['q1', 'new']);
 });
 
 test('answerOf: the raw Markdown of an answered exchange only', async () => {
@@ -172,7 +172,7 @@ test('dispose aborts the question in flight, clears the timers and reports nothi
   assert.equal(timers.length, 0);
 });
 
-test('protocol: the inbound messages are cleaned to their keys; sq.state fits its schema, 20 items at most', () => {
+test('protocol: the inbound messages are cleaned to their keys; sq.state fits its schema, with no item limit below the wire bound', () => {
   assert.deepEqual(protocol.parseInbound({ v: 1, type: 'sq.ask', text: 'hi', sessionId: 'x', path: '/etc' }), { ok: true, msg: { text: 'hi', v: 1, type: 'sq.ask' } });
   assert.equal(protocol.parseInbound({ v: 1, type: 'sq.ask' }).ok, false);
   assert.equal(protocol.parseInbound({ v: 1, type: 'sq.retry', id: -1 }).ok, false);
@@ -181,14 +181,14 @@ test('protocol: the inbound messages are cleaned to their keys; sq.state fits it
   const base = { open: true, items: [], pending: null, reason: null, undo: false };
   assert.equal(protocol.message('sq.state', base).type, 'sq.state');
   const item = { id: 1, q: 'q', a: 'a', err: null };
-  assert.doesNotThrow(() => protocol.message('sq.state', { ...base, items: Array.from({ length: 20 }, (u, i) => ({ ...item, id: i })) }));
-  assert.throws(() => protocol.message('sq.state', { ...base, items: Array.from({ length: 21 }, (u, i) => ({ ...item, id: i })) }));
+  assert.doesNotThrow(() => protocol.message('sq.state', { ...base, items: Array.from({ length: 500 }, (u, i) => ({ ...item, id: i, q: 'q'.repeat(3000) })) }));
+  assert.equal(protocol.parseInbound({ v: 1, type: 'sq.ask', text: 'q'.repeat(100000) }).ok, true, 'a long question reaches the host');
   assert.throws(() => protocol.message('sq.state', { ...base, reason: 'nope' }));
   assert.equal(protocol.message('sq.state', { ...base, announce: 'ok' }).announce, 'ok');
 });
 
 test('copy: every string of the catalogue 9.6 exists; the family reaches the transcript page; the strings use one ellipsis character and no brand name', () => {
-  for (const key of ['sq.title', 'sq.placeholder', 'sq.ask', 'sq.note', 'sq.copy', 'sq.copied', 'sq.clear', 'sq.cleared', 'sq.close', 'sq.empty', 'sq.ex1', 'sq.ex2', 'sq.ex3', 'sq.asking', 'sq.wait', 'sq.error', 'sq.readonly', 'sq.older', 'sq.tooLong', 'sq.announce.ok', 'sq.announce.fail']) {
+  for (const key of ['sq.title', 'sq.placeholder', 'sq.ask', 'sq.note', 'sq.copy', 'sq.copied', 'sq.clear', 'sq.cleared', 'sq.close', 'sq.empty', 'sq.ex1', 'sq.ex2', 'sq.ex3', 'sq.asking', 'sq.wait', 'sq.error', 'sq.readonly', 'sq.older', 'sq.announce.ok', 'sq.announce.fail']) {
     assert.ok(Object.hasOwn(COPY, key), key);
     assert.equal(panelCopy.COPY[key], COPY[key]);
   }

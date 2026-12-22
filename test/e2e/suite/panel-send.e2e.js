@@ -76,19 +76,23 @@ describe('Chat panel: composer and input channel (E4)', needs('e2', 'e3', 'e4'),
     assert.doesNotMatch(await page.pageText(), /Not sent|Retry/, 'the message is not marked as failed');
   });
 
-  it('attaches only for the send: the fake attach ends once the message was taken, and the next message attaches again', async () => {
+  it('attaches only while it is needed: the fake attach ends after the message was taken and the turn can no longer be stopped, and the next message attaches again', async () => {
     await openSession(BILLING);
     const sendText = async (text) => {
       await page.setText(text);
       await waitFor('Send to be enabled', async () => sendEnabled(await composer(page)));
       await page.key('Enter');
     };
+    // The wide terminal stays while a turn may run (so Stop is immediate) and is released at the next look at the session: WATCH_MS (3 s) later.
+    const WATCH_AND_LISTING_MS = 3000 + 1500;
     await sendText('First message');
     await waitFor('the first paste', () => frames().some((f) => f.frame === 'paste'), { timeoutMs: SEND_BOUND_MS });
-    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach'), { timeoutMs: SEND_BOUND_MS });
-    const at = (kind) => Date.parse(session.attachLog().find((e) => e.kind === kind).at);
-    assert.ok(at('attach') < at('bytes') && at('bytes') < at('detach'), 'attach, then the bytes, then the end');
-    assert.ok(at('detach') - at('attach') < SETTLE_AND_CONFIRM_MS + 1500, 'it lived for the settle and the confirmation, not for an idle time');
+    const bytesAt = () => Date.parse(session.attachLog().find((e) => e.kind === 'bytes').at);
+    await waitFor('the attach to end', () => session.attachLog().some((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()), { timeoutMs: SEND_BOUND_MS });
+    const attachAt = Date.parse(session.attachLog().find((e) => e.kind === 'attach').at);
+    const detachAt = Date.parse(session.attachLog().find((e) => e.kind === 'detach' && Date.parse(e.at) > bytesAt()).at);
+    assert.ok(attachAt < bytesAt() && bytesAt() < detachAt, 'attach, then the bytes, then the end');
+    assert.ok(detachAt - attachAt < SETTLE_AND_CONFIRM_MS + WATCH_AND_LISTING_MS, 'it lived for the settle, the confirmation and one look at the session, not for an idle time');
     await sendText('Second message');
     await waitFor('the second paste', () => frames().filter((f) => f.frame === 'paste').length === 2, { timeoutMs: SEND_BOUND_MS });
     await waitFor('the second attach to end', () => session.attachLog().filter((e) => e.kind === 'detach').length === 2, { timeoutMs: SEND_BOUND_MS });

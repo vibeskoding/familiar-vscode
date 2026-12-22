@@ -61,6 +61,8 @@ function main() {
 
 /** `attach <id>`: the pty-less stand-in of the session's terminal screen; ends when its input ends or on SIGTERM. */
 function attach(target) {
+  // As early as possible: bytes that arrive before raw mode are changed by the terminal (CR becomes LF), and the real CLI draws its first frame in about 45 ms.
+  if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdout.write(`attach ${target.id} ok\n`);
   const { FakeAttach } = require('./fake-attach');
   const io = { stateFile, configDir: process.env.CLAUDE_CONFIG_DIR, readState: read, writeState: write, find };

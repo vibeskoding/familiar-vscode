@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyEntries, labelOf, tabTitle, relativeTime, filterEntries, pageOf, folderOf, isNamed, MAX_ENTRIES } = require('../../src/core/panel-history');
+const { historyEntries, labelOf, tabTitle, relativeTime, filterEntries, pageOf, folderOf, isNamed } = require('../../src/core/panel-history');
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MIN = 60000;
@@ -59,15 +59,12 @@ test('historyEntries: equal times sort by label; an empty or odd input gives an 
   assert.deepEqual(historyEntries([], NOW), []);
 });
 
-test('historyEntries: capped at the maximum, keeping the newest (limit - 1, limit, limit + 1)', () => {
+test('historyEntries: every session is kept, newest first, whatever the count', () => {
   const make = (n) => Array.from({ length: n }, (_, i) => project(i + 1, `s${i}`, i));
-  assert.equal(historyEntries(make(MAX_ENTRIES - 1), NOW).length, MAX_ENTRIES - 1);
-  assert.equal(historyEntries(make(MAX_ENTRIES), NOW).length, MAX_ENTRIES);
-  const over = historyEntries(make(MAX_ENTRIES + 1), NOW);
-  assert.equal(over.length, MAX_ENTRIES);
-  assert.equal(over[0].label, 's0');
-  assert.equal(over[over.length - 1].label, `s${MAX_ENTRIES - 1}`, 'the oldest is the one dropped');
-  assert.equal(historyEntries(make(10), NOW, 3).length, 3);
+  const many = historyEntries(make(5000), NOW);
+  assert.equal(many.length, 5000);
+  assert.equal(many[0].label, 's0');
+  assert.equal(many[4999].label, 's4999', 'the oldest is kept');
 });
 
 test('labelOf: the first name of any row, else the first title, else the folder, else "session" (one rule for the list, the tab and a rename)', () => {
@@ -124,6 +121,8 @@ test('pageOf: the first 100 entries with their row number, label, age and folder
   assert.deepEqual(rows[0], { n: 0, label: 'S0', time: '1m', folder: 'f0' });
   assert.deepEqual(rows[99].n, 99);
   assert.equal(pageOf(list, 3).rows.length, 3);
+  assert.equal(pageOf(list, 150).rows.length, 150, 'a larger page when the popover asks for more');
+  assert.equal(pageOf(list, 100000).rows.length, 150);
   assert.deepEqual(pageOf([]), { shown: [], rows: [] });
   assert.equal(pageOf([entry(1, 'x'.repeat(500))]).rows[0].label.length, 200, 'a label never exceeds what the protocol allows');
 });

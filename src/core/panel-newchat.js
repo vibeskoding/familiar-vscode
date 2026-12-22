@@ -31,7 +31,7 @@ function findStarted(rows, { jobId, cwd, since }) {
  * Time: one CLI call and at most LIST_ATTEMPTS listings; space O(rows).
  */
 async function startSession({ cwd, run, list, isDirectory, sleep, args = [], isCancelled = () => false, now = Date.now, attempts = LIST_ATTEMPTS, intervalMs = LIST_INTERVAL_MS }) {
-  if (!ids.isAbsolutePath(cwd) || !isDirectory(cwd)) return { ok: false, reason: FAILURES.folder };
+  if (!ids.isAbsolutePath(cwd) || !await isDirectory(cwd)) return { ok: false, reason: FAILURES.folder };
   const since = now();
   let out;
   try {

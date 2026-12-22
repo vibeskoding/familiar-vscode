@@ -1538,6 +1538,16 @@ figure.code:focus-within .code-copy,
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
 }
 
+.tx-item.note.large {
+  flex-wrap: wrap;
+}
+
+.tx-item.note.large .large-text {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+
 .notice-detail {
   margin: var(--familiar-tx-system-gap) 0 0 calc(var(--familiar-tx-system-glyph) + var(--familiar-tx-system-gap));
   padding: var(--familiar-tx-block-pad-y) var(--familiar-tx-block-pad-x);

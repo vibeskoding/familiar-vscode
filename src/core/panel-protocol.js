@@ -91,12 +91,12 @@ const ADD_DIR_STATES = Object.freeze(['enabled', 'noLive', 'soon']);
 const NEW_CHAT_STATES = Object.freeze(['enabled', 'soon']);
 const CONTROLS = Object.freeze({ addDir: { enum: ADD_DIR_STATES }, newChat: { enum: NEW_CHAT_STATES } });
 
-/** The popover of History: what the host sends per row, and how many rows one answer holds at most (the list is the newest ones). */
+/** The popover of History: what the host sends per row. The list is drawn in pages of HISTORY_PAGE_ROWS, the newest first, and "Show more" asks for the next page; nothing is left out (FC-CGP-06). */
 const HISTORY_STATES = Object.freeze(['loading', 'ready', 'error']);
-const HISTORY_MAX_ROWS = 100;
+const HISTORY_PAGE_ROWS = 100;
 const HISTORY_MAX_N = 1000000;
 const HISTORY_ROW = Object.freeze({
-  n: { int: [0, HISTORY_MAX_ROWS - 1] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
+  n: { int: [0, HISTORY_MAX_N] }, label: { string: MAX_TITLE_CHARS }, time: { string: 16 }, folder: { string: MAX_TITLE_CHARS },
 });
 
 // ---- E3 ----
@@ -107,6 +107,8 @@ const MAX_CLIP_CHARS = 67108864;
 /** A picture to the page: base64 characters (the ceiling of one message, not a product limit; composer-protocol holds the same bound for a pasted image). */
 const MAX_PICTURE_CHARS = 2 ** 28;
 const MAX_URL_CHARS = 2048;
+/** A search query: a wire bound against a corrupt message; nothing is refused for its length. */
+const MAX_TEXT_CHARS = 67108864;
 const MAX_ITEMS_PER_MESSAGE = 100;
 /** The anchor of a restored scroll: the entry at the top of the view and how far its top lies above the view's top edge. */
 const SCROLL = { anchor: { int: [0, MAX_INDEX] }, offset: { int: [-1000000, 1000000] }, stick: 'boolean' };
@@ -127,8 +129,8 @@ const INBOUND = Object.freeze({
   'diff.open': {},
   'bookmarks.toggle': { open: 'boolean' },
   'history.open': {},
-  'history.query': { query: { string: MAX_TITLE_CHARS } },
-  'history.choose': { n: { int: [0, HISTORY_MAX_ROWS - 1] } },
+  'history.query': { query: { string: MAX_TEXT_CHARS }, rows: { optional: { int: [1, HISTORY_MAX_N] } } },
+  'history.choose': { n: { int: [0, HISTORY_MAX_N] } },
   'history.close': {},
   'addDir.pick': {},
   'chat.new': {},
@@ -142,6 +144,7 @@ const INBOUND = Object.freeze({
   'transcript.plan': { ...ITEM, row: { int: [0, MAX_INDEX] } },
   'transcript.copy': ITEM,
   'transcript.open': ITEM,
+  'transcript.large': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] } },
   'transcript.rewind': ITEM,
   'transcript.bookmark': { epoch: EPOCH, id: { string: 64 } },
   'transcript.scroll': { scroll: { shape: SCROLL } },
@@ -185,6 +188,7 @@ const OUTBOUND = Object.freeze({
   },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS } },
   'transcript.working': { working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' } },
@@ -192,8 +196,8 @@ const OUTBOUND = Object.freeze({
   'transcript.bookmarks': { ids: { array: { string: 64 }, max: MAX_INDEX } },
   'transcript.reveal': { ...ITEM },
   history: {
-    query: { string: MAX_TITLE_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
-    rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_ROWS },
+    query: { string: MAX_TEXT_CHARS }, state: { enum: HISTORY_STATES }, total: { int: [0, HISTORY_MAX_N] },
+    rows: { array: { shape: HISTORY_ROW }, max: HISTORY_MAX_N },
   },
   // The keybinding of the History command: the page opens the popover, or closes it when it is open.
   'history.toggle': {},
@@ -300,6 +304,6 @@ const keyOfState = (state) => state.sessionId || `draft:${state.draftId}`;
 const event = (type, payload) => ({ ...payload, type });
 
 module.exports = {
-  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_MAX_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
+  PROTOCOL_VERSION, STATE_VERSION, MAX_TITLE_CHARS, HISTORY_PAGE_ROWS, INBOUND, OUTBOUND, EVENTS, MIGRATIONS, ADD_DIR_STATES, NEW_CHAT_STATES,
   TRANSCRIPT_STATUS, MAX_INDEX, check, sanitize, MISFIT, message, parseInbound, parseState, migrate, cleanTitle, cleanScroll, keyOfState, event,
 };

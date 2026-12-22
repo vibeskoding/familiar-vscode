@@ -1,7 +1,8 @@
 'use strict';
 // The editor side of "Watch all sessions" (owner decision D1): the click, the question, the global setting `familiar.cards.watchAll`, the two commands and the
 // live state. The file work is src/core/watch-all.js. Nothing is written to the CLI's settings without the user's click: on "Watch all sessions" (the
-// popover button or the command, which is the consent), or, when the change comes from the setting or an earlier choice, in the question of this file.
+// popover button, whose own text is the consent), or, when the change comes from the command (any extension or task can run it), the setting or an
+// earlier choice, in the question of this file.
 // The setting mirrors that choice, so the button, the command and the Settings page stay one switch.
 const fs = require('fs');
 const path = require('path');
@@ -138,7 +139,7 @@ class WatchAll {
   }
 
   /**
-   * The click on "Watch all sessions" (popover button or command) is the consent: write the hook at once, then name the file changed and offer Undo.
+   * The click on "Watch all sessions" (the popover button) is the consent: write the hook at once, then name the file changed and offer Undo.
    * Resolves `installed`, `unavailable` or `busy`; after `installed` only when the notification is closed or answered.
    */
   async turnOn() {
@@ -281,9 +282,11 @@ function register({ context, cfg, panels, life, configDir }) {
   };
   run(() => all.refresh());
   context.subscriptions.push(all.follow(life), vscode.window.onDidChangeWindowState((state) => { if (state.focused) run(() => all.refresh()); }));
+  // Any extension, task or launch input can run a command, so the command asks; only the panel's own button installs at once.
+  const askWatchAll = () => run(() => all.askToTurnOn());
   return {
     all,
-    commands: { 'familiar.watchAll': panels.cards.onWatchAll, 'familiar.stopWatchingAll': panels.cards.onStopAll },
+    commands: { 'familiar.watchAll': askWatchAll, 'familiar.stopWatchingAll': panels.cards.onStopAll },
     onConfigChanged: (e) => { if (e.affectsConfiguration(`familiar.${SETTING}`)) run(() => all.onSettingChanged()); },
   };
 }

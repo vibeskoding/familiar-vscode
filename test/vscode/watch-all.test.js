@@ -10,7 +10,7 @@ const { KEYS, HOOK_DIR, makeSpool } = require('../core/hook-fixture');
 
 const POSIX = process.platform !== 'win32';
 installFake(createFake());
-const { WatchAll, explanation, WATCH, REVIEW, REMOVE, UNDO, SHOW_FILE } = require('../../src/vscode/watch-all');
+const { WatchAll, register, explanation, WATCH, REVIEW, REMOVE, UNDO, SHOW_FILE } = require('../../src/vscode/watch-all');
 test.after(cleanup);
 
 function world({ answers = [WATCH], notices = [], focused = true, wanted = false, platform = process.platform, signer = { publicKey: KEYS.publicKey }, risk = async () => undefined } = {}) {
@@ -53,6 +53,26 @@ test('Undo on the notification gives the settings back; Show file opens them and
   await show.all.turnOn();
   assert.deepEqual(show.log.opened, [show.file]);
   assert.equal(has(show.file), true);
+});
+
+test('security: the command, which any extension can run, writes nothing before the question is answered; the panel button stays one click', { skip: !POSIX }, async () => {
+  const w = world();
+  const cards = w.all.cards;
+  const subscriptions = [];
+  const wired = register({ context: { globalStorageUri: { fsPath: w.all.storageDir }, subscriptions }, cfg: () => ({ inspect: () => ({ globalValue: w.setting.value }), update: async (_key, on) => { w.setting.value = on === true; } }), panels: { cards }, life: { setTimeout, clearTimeout }, configDir: w.configDir });
+  let answer;
+  let asked;
+  const question = new Promise((resolve) => { asked = resolve; });
+  Object.assign(wired.all, { risk: w.all.risk, ui: { ...w.all.ui, ask: () => new Promise((resolve) => { answer = resolve; asked(); }) } });
+  const running = wired.commands['familiar.watchAll']();
+  await Promise.race([question, running]);
+  assert.equal(fs.existsSync(w.file), false, 'nothing is written while the question is open');
+  answer(undefined);
+  await running;
+  assert.equal(fs.existsSync(w.file), false, 'nor after it was closed');
+  await cards.onWatchAll();
+  assert.equal(has(w.file), true, 'the button installs at once');
+  for (const subscription of subscriptions) subscription.dispose();
 });
 
 test('the setting path asks: closing the question writes nothing and the setting goes back off', { skip: !POSIX }, async () => {

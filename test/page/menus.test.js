@@ -99,7 +99,7 @@ test('LC-090 to LC-100: the command menu is a popover above the box with the fil
     await page.evaluate("document.querySelector('.cmp-slider').scrollIntoView({ block: 'center' }), true");
     const slider = await rect(page, '.cmp-slider');
     const popNow = await rect(page, '#cmp-pop');
-    assert.deepEqual([Math.round(slider.width), Math.round(slider.height)], [76, 18], 'the effort track is 76 x 18 (LC-358)');
+    assert.deepEqual([Math.round(slider.width), Math.round(slider.height * 10) / 10], [76, 17.8], 'the effort track is 76 x 17.8 (LC-358)');
     near(popNow.right - slider.right, 17.2, 'controls end 17.2 from the right edge (LC-355)');
     const ends = await page.evaluate("[...document.querySelectorAll('.cmp-switch, .cmp-slider')].map((n) => Math.round(document.getElementById('cmp-pop').getBoundingClientRect().right - n.getBoundingClientRect().right))");
     assert.ok(ends.length >= 2 && ends.every((e) => Math.abs(e - 17.2) <= TOLERANCE), `switches and the track end 17.2 from the right (${ends})`);

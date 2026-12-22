@@ -53,6 +53,17 @@ function inputKind(record) {
   return record.rowSource === 'harness' ? undefined : 'prompt';
 }
 
+/** An image mention line the panel adds under a message that has pictures (`@/path/paste-….png`, quoted when the path has a space). */
+const IMAGE_LINE = /^\s*@(?:"[^"]+"|\S+)\.(?:png|jpe?g|gif|webp)"?\s*$/i;
+
+/**
+ * What a message says, for matching a record with the bubble that was drawn for it: the picture tokens and the image mention lines taken out, white
+ * space folded, so a message the CLI trimmed or re-flowed still matches. '' when nothing typed is left (a picture-only message). O(length).
+ */
+function matchKey(text) {
+  return String(text).replace(/\[Image #\d+\]/g, '').split('\n').filter((l) => !IMAGE_LINE.test(l)).join('\n').replace(/\s+/g, ' ').trim();
+}
+
 /** True for the record a message typed while the agent works leaves: the CLI's own queue entry (undocumented; the user record follows later). */
 const isQueueEntry = (record) => record.type === 'queue-operation' && record.operation === 'enqueue';
 
@@ -166,4 +177,4 @@ function sessionInfo(records) {
   };
 }
 
-module.exports = { commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };
+module.exports = { matchKey, commandOutput, switchOf, modeSince, parseTail, userText, inputKind, inputsSince, interruptedSince, draftMayRemain, sessionInfo };

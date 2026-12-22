@@ -194,8 +194,32 @@ test('the composer shows no branch and no pull request: they live in the header 
     assert.equal(await page.evaluate("document.querySelectorAll('#cmp-branch, #cmp-pr, #composer-region .gtag').length"), 0, 'no branch element in the composer');
     assert.equal(await page.evaluate("document.getElementById('composer-region').textContent.includes('feat/header-dir-git')"), false);
     assert.equal(await page.evaluate("document.getElementById('header').textContent.includes('feat/header-dir-git')"), true, 'the header carries the branch (regression: the tag must not silently disappear)');
-    assert.equal(await page.evaluate("document.getElementById('cmp-status').hidden"), true, 'the status row holds only the digest chip, so it is hidden without it');
+    assert.equal(await page.evaluate("document.getElementById('cmp-status')"), null, 'nothing is left under the box: the status row is gone');
   } finally {
     await page.close();
   }
 });
+
+for (const width of [320, 360, 400, 600]) {
+  test(`${width} px, every header button shown (todo, add folder, approvals, decisions and the three vendor ones): nothing overlaps, the folder keeps a place, the branch tag shows from 600 px, nothing scrolls sideways`, { skip }, async () => {
+    const { page } = await open(width);
+    try {
+      await page.evaluate("document.getElementById('todo').hidden = false, document.getElementById('decisions').hidden = false, true");
+      await page.frames();
+      const m = await page.evaluate(`(() => {
+        const box = (n) => n.getBoundingClientRect();
+        const shown = [...document.querySelectorAll('.header-inner > :not(.title), .header-inner .actions > button')].filter((n) => !n.classList.contains('actions') && !n.hidden && getComputedStyle(n).display !== 'none');
+        const items = shown.map((n) => ({ id: n.id, left: box(n).left, right: box(n).right }));
+        return { items, inner: box(document.querySelector('.header-inner')).right, dir: box(document.getElementById('dir')).width, branch: box(document.getElementById('gt-branch')).width, tagsRight: box(document.getElementById('gtags')).right, todoLeft: box(document.getElementById('todo')).left, scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth };
+      })()`);
+      for (let i = 1; i < m.items.length; i += 1) assert.ok(m.items[i].left >= m.items[i - 1].right - 0.5, `${m.items[i - 1].id} and ${m.items[i].id} overlap: ${JSON.stringify(m.items)}`);
+      assert.ok(m.items.at(-1).right <= m.inner + 8.5, 'the last button stays in the header');
+      assert.ok(m.dir >= 47.5, `the folder keeps at least 48 px: ${m.dir}`);
+      assert.ok(m.tagsRight <= m.todoLeft + 0.5, 'the tags stay left of the buttons');
+      assert.equal(m.scroll, true);
+      if (width >= 600) assert.ok(m.branch >= 24, `the branch tag shows: ${m.branch}`);
+    } finally {
+      await page.close();
+    }
+  });
+}

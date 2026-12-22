@@ -24,9 +24,9 @@ const WAITING_STATES = new Set(['open', 'sending', 'queued', 'failed']);
  * `locale` the page's, `openDialog()` opens the digest dialog. `hydrate` replaces a `figure.code[data-digest]` of the reply `item` (`item.id` is
  * the reply's id, `item.ts` its time) by the card, when the block is usable.
  */
-function createDigestCards({ post, t, locale, openDialog, schedule = (fn) => setTimeout(fn, 0) }) {
+function createDigestCards({ post, t, locale, openDialog, renderMarkdown, schedule = (fn) => setTimeout(fn, 0) }) {
   const ui = newRowUi();
-  const kit = createRowKit({ t, locale, ui });
+  const kit = createRowKit({ t, locale, ui, renderMarkdown });
   const cards = new Set();
   /** The host's latest row (or `{ state: 'missing' }`) for each watched key. */
   const host = new Map();

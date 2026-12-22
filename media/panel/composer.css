@@ -19,8 +19,7 @@
   padding-bottom: var(--familiar-cmp-footer-pad);
 }
 
-.cmp-notice,
-.cmp-status {
+.cmp-notice {
   flex: none;
 }
 
@@ -389,6 +388,11 @@
   display: inline-flex;
   align-items: center;
   flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
   gap: var(--familiar-cmp-pop-gap);
   color: var(--familiar-icon);
   font-size: var(--familiar-cmp-small-size);
@@ -559,13 +563,15 @@
 
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
 .cmp-pop[data-kind="mode"],
+.cmp-pop[data-kind="ttl"],
 .cmp-pop[data-kind="model"] {
   inset-inline: 0;
   margin-inline: auto;
   padding: var(--familiar-cmp-pop-gap) 0;
 }
 
-.cmp-pop[data-kind="mode"] {
+.cmp-pop[data-kind="mode"],
+.cmp-pop[data-kind="ttl"] {
   width: min(var(--familiar-cmp-pop-mode), 100%);
 }
 
@@ -643,6 +649,7 @@
 }
 
 .cmp-section {
+  margin-bottom: var(--familiar-cmp-section-gap);
   box-sizing: border-box;
   height: var(--familiar-cmp-section-height);
   padding: 0 calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
@@ -722,45 +729,55 @@
 }
 
 /* A row with a one-line effect under its label (the mode picker). */
-.cmp-pop[data-kind="mode"] .cmp-list {
+.cmp-pop[data-kind="mode"] .cmp-list,
+.cmp-pop[data-kind="ttl"] .cmp-list {
   grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(0, 1fr) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row {
+.cmp-pop[data-kind="mode"] .cmp-row,
+.cmp-pop[data-kind="ttl"] .cmp-row {
   grid-template-rows: auto auto;
   height: auto;
   min-height: var(--familiar-cmp-row-height-tall);
   align-content: center;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint {
+.cmp-pop[data-kind="mode"] .cmp-row-hint,
+.cmp-pop[data-kind="ttl"] .cmp-row-hint {
   white-space: normal;
 }
 
 .cmp-pop[data-kind="mode"] .cmp-row > svg,
-.cmp-pop[data-kind="mode"] .cmp-row > span:first-child {
+.cmp-pop[data-kind="ttl"] .cmp-row > svg,
+.cmp-pop[data-kind="mode"] .cmp-row > span:first-child,
+.cmp-pop[data-kind="ttl"] .cmp-row > span:first-child {
   grid-row: 1 / 3;
   grid-column: 2;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-label {
+.cmp-pop[data-kind="mode"] .cmp-row-label,
+.cmp-pop[data-kind="ttl"] .cmp-row-label {
   grid-column: 3;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row::after {
+.cmp-pop[data-kind="mode"] .cmp-row::after,
+.cmp-pop[data-kind="ttl"] .cmp-row::after {
   grid-column: 4;
   grid-row: 1;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row[data-current="true"] {
+.cmp-pop[data-kind="mode"] .cmp-row[data-current="true"],
+.cmp-pop[data-kind="ttl"] .cmp-row[data-current="true"] {
   opacity: 1;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-value {
+.cmp-pop[data-kind="mode"] .cmp-row-value,
+.cmp-pop[data-kind="ttl"] .cmp-row-value {
   display: none;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint {
+.cmp-pop[data-kind="mode"] .cmp-row-hint,
+.cmp-pop[data-kind="ttl"] .cmp-row-hint {
   grid-column: 3;
 }
 
@@ -771,6 +788,8 @@
   box-sizing: border-box;
   width: var(--familiar-cmp-slider-width);
   height: var(--familiar-cmp-slider-height);
+  border-radius: var(--familiar-cmp-slider-height);
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -779,19 +798,17 @@
   content: "";
   position: absolute;
   inset-inline: 0;
-  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
-  height: var(--familiar-cmp-slider-track);
-  border-radius: var(--familiar-cmp-slider-track);
+  top: 0;
+  height: 100%;
   background: var(--familiar-cmp-slider-rest);
 }
 
 .cmp-slider-fill {
   position: absolute;
   inset-inline-start: 0;
-  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
+  top: 0;
   width: calc(var(--familiar-cmp-slider-first) + var(--cmp-level) * var(--familiar-cmp-slider-pitch));
-  height: var(--familiar-cmp-slider-track);
-  border-radius: var(--familiar-cmp-slider-track);
+  height: 100%;
   background: var(--familiar-cmp-slider-fill);
 }
 
@@ -832,7 +849,8 @@
   box-sizing: border-box;
   width: var(--familiar-cmp-switch-width);
   height: var(--familiar-cmp-switch-height);
-  padding: var(--familiar-cmp-switch-pad);
+  padding: 0;
+  padding-inline-start: calc(var(--familiar-cmp-switch-off-inset) - var(--familiar-divider-width));
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-switch-height);
   background: var(--familiar-cmp-switch-off);
@@ -849,6 +867,7 @@
 /* On: the blue track and a white knob at the right (LC-357). */
 .cmp-switch[data-on="true"] {
   justify-content: flex-end;
+  padding-inline: 0 calc(var(--familiar-cmp-switch-on-inset) - var(--familiar-divider-width));
   border-color: var(--familiar-cmp-switch-on);
   background: var(--familiar-cmp-switch-on);
 }
@@ -864,9 +883,6 @@
   border-style: dashed;
 }
 
-.cmp-switch[data-on="unknown"]::before {
-  opacity: var(--familiar-disabled-opacity);
-}
 
 .cmp-sr {
   position: absolute;
@@ -929,6 +945,17 @@
   cursor: default;
 }
 
+.cmp-pop-note {
+  margin: 0;
+  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
+  color: var(--familiar-muted);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.cmp-pop-note[data-role="title"] {
+  color: var(--familiar-fg);
+}
+
 .cmp-pop-reason {
   margin: var(--familiar-cmp-pop-gap) 0 0;
   color: var(--familiar-muted);
@@ -947,115 +974,6 @@
 
   .cmp-row[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
-  }
-}
-
-/* Status row under the box: branch, pull request, background tasks, the context figures at the right. One line, never wraps (FC-CMP-11);
-   the branch name is cut with an ellipsis first, and what still does not fit is dropped by the page (composer.js, layoutStatus). */
-.cmp-status {
-  display: flex;
-  align-items: center;
-  gap: var(--familiar-cmp-status-gap);
-  box-sizing: border-box;
-  height: var(--familiar-cmp-status-height);
-  margin-top: var(--familiar-cmp-footer-pad);
-  padding: 0 var(--familiar-cmp-pad-x);
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-cmp-small-size);
-}
-
-.cmp-stat {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: var(--familiar-cmp-quote-gap);
-  min-width: 0;
-  height: var(--familiar-cmp-status-height);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.cmp-stat:hover {
-  color: var(--familiar-fg);
-}
-
-.cmp-stat:focus-visible {
-  outline: var(--familiar-focus-width) solid var(--familiar-focus);
-  outline-offset: calc(-1 * var(--familiar-focus-width));
-}
-
-.cmp-stat .icon {
-  flex: none;
-  width: var(--familiar-cmp-status-glyph);
-  height: var(--familiar-cmp-status-glyph);
-}
-
-.cmp-stat-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The decision digest's chip in the status row (docs/chat-panel/design/decision-digest.md section 5.2); its dialog is in agents.css. */
-.cmp-digest {
-  gap: var(--familiar-dgs-chip-gap);
-  min-width: var(--familiar-dgs-chip-min);
-  height: var(--familiar-dgs-chip-height);
-  padding-inline: 0 var(--familiar-dgs-chip-gap);
-  border-radius: var(--familiar-dgs-button-radius);
-  color: var(--familiar-fg);
-}
-
-.cmp-digest:hover {
-  background: var(--familiar-hover);
-}
-
-/* The row is a little taller while the chip shows, so its hit area is 26 high (the chip's own rule, spec 5.2). */
-.cmp-status:has(.cmp-digest:not([hidden])) {
-  height: var(--familiar-dgs-chip-height);
-}
-
-.cmp-digest .dgs-dot {
-  order: 4;
-  flex: none;
-  width: var(--familiar-dgs-dot);
-  height: var(--familiar-dgs-dot);
-  border-radius: 50%;
-  background: var(--familiar-dgs-dot-colour);
-}
-
-.cmp-digest[data-kind="decided"] {
-  color: var(--familiar-muted);
-}
-
-.cmp-digest[data-kind="decided"] .dgs-dot {
-  display: none;
-}
-
-.cmp-digest .dgs-count {
-  display: none;
-}
-
-/* Below 400 px the words drop and the count stays as a badge; the accessible name does not change. */
-@media (max-width: 399px) {
-  .cmp-digest .cmp-stat-text {
-    display: none;
-  }
-
-  .cmp-digest .dgs-count {
-    display: inline-block;
-    min-width: var(--familiar-dgs-small-size);
-    padding-inline: var(--familiar-dgs-row-gap);
-    border-radius: var(--familiar-dgs-button-radius);
-    background: var(--familiar-dgs-chip-bg);
-    color: var(--familiar-dgs-chip-fg);
-    text-align: center;
   }
 }
 
@@ -1079,7 +997,7 @@
   column-gap: var(--familiar-cmp-pop-gap);
   height: auto;
   min-height: var(--familiar-cmp-row-height-model);
-  padding: 4px 9px 6px var(--familiar-cmp-pop-gap);
+  padding: 4px var(--familiar-cmp-model-check-pad) 6px var(--familiar-cmp-pop-gap);
 }
 
 .cmp-model-row::before,
@@ -1197,7 +1115,7 @@ body[data-focus="true"] .tx-item.group {
 /* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;
-  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
 }
 
 .cmp-pop[data-kind="wide"] .cmp-row > svg {
@@ -1207,4 +1125,20 @@ body[data-focus="true"] .tx-item.group {
 
 .cmp-pop[data-kind="wide"] .cmp-row-value {
   margin-inline-end: 0;
+}
+
+/* A long label is cut with an ellipsis and never touches its hint: 12 stay free before the hint column (N-97). */
+.cmp-pop[data-kind="wide"] .cmp-row-label {
+  box-sizing: border-box;
+  padding-inline-end: calc(var(--familiar-cmp-pop-gap) * 2);
+}
+
+.cmp-row-label .cmp-level {
+  color: var(--familiar-cmp-level-ink);
+}
+
+.cmp-row-value > .icon {
+  width: 12.2px;
+  height: 12.2px;
+  color: var(--familiar-muted);
 }

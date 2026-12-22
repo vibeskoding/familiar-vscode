@@ -139,8 +139,12 @@ const SIZES = Object.freeze({
   'tx-cell-pad-x': '10.6px',
   'tx-chip-pad-x': '6px',
   'tx-chip-pad-y': '1px',
-  // N-63 (LC-040): the chip is 17 high with its 1 px border (13 + 2 + 2); the font's own line (15.3 at 13 px) made it 19.3.
-  'tx-chip-line': '13px',
+  // The chip line is 0.9 of its font size: with 1 px padding and the 1 px border the box is 0.9 x size + 4 (15.9 at 13.25 px), never taller than the body's 1.25 x size line content,
+  // and the line pitch of the paragraph does not change. The glyphs overflow the line box, inside the padding.
+  'tx-chip-line': '0.9',
+  // The chip's vertical margins are negative, so its margin box (8.6 px at 14 px) is always inside the body line: the font's own ascent and descent (they differ from face to
+  // face) never add to the line pitch. The chip draws over the line's leading, which is 4 px above and below its box.
+  'tx-chip-margin-block': '-4px',
   // Pulls the chip 1px into the word space before it (owner, 2026-12-22: too far from the text); nothing after it, so a full stop or comma keeps its own gap.
   'tx-chip-gap': '-1px',
   'tx-chip-radius': '4px',
@@ -466,6 +470,7 @@ const FIXED = Object.freeze({
     'cmp-dot-fill': '#A7CBDB',
     'cmp-dot-rest': '#636565',
     'cmp-title-checked': '#D6D6D6',
+    'cmp-level-ink': '#A1A2A2',
     // Code colours of a reply: the symbol icon colours of the theme (the fallback) are plain text colour for keywords, strings and numbers, so
     // the code would show no colour at all. These are the token colours of the built-in Dark+ theme (VS Code 1.151.1, dark_vs.json, dark_plus.json; MIT).
     'hl-keyword': '#569CD6',

@@ -202,7 +202,7 @@ function acceptedModelValues(snapshot, seed = models) {
 
 /** What the CLI and the account support, for the toggles: `{ ultracode, fast: { available, reason }, fallback }`. Unknown without a snapshot: shown as before. */
 function togglesOf(snapshot, raw) {
-  if (!snapshot) return { ultracode: true, fast: { available: true, reason: '' }, fallback: true, effort: true };
+  if (!snapshot) return { ultracode: true, fast: { available: true, reason: '', listed: false }, fallback: true, effort: true };
   const effortCommand = snapshot.commands.find((c) => c.name === 'effort');
   const fastCommand = snapshot.commands.find((c) => c.name === 'fast');
   const parsed = parseModelId(raw);

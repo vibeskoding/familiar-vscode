@@ -224,7 +224,8 @@ test('hostile text is drawn as text: markup stays text, hidden characters become
     const dom = await evaluate(page, `(() => { const c = document.querySelector('.dgs-card'); return { img: c.querySelectorAll('img, a, b, script').length, pwned: window.pwned === 1, chips: c.querySelectorAll('.dgs-esc').length, buttons: [...c.querySelectorAll('[data-act=opt]')].map((b) => b.textContent), unsafe: c.querySelectorAll('.dgs-unsafe').length, text: c.textContent }; })()`);
     assert.equal(dom.img, 0, 'no element was made from the text');
     assert.equal(dom.pwned, false);
-    assert.ok(dom.chips >= 3, `chips for the hidden characters: ${dom.chips}`);
+    assert.ok(dom.chips >= 2, `chips for the hidden characters of the labels: ${dom.chips}`);
+    assert.match(await evaluate(page, "document.querySelector('.dgs-card .dgs-text').textContent"), /⟨U\+[0-9A-F]{4,5}⟩/, 'a hidden character in the text is spelled out');
     assert.deepEqual(dom.buttons, ['<b>yes</b>']);
     assert.equal(dom.unsafe, 2);
     assert.ok(dom.text.includes('<img src=x onerror='));
@@ -342,8 +343,9 @@ test('320 px: no horizontal scroll, every target at least 24 px, long ids and la
     await state(page, [hostRow({ key: `q:${'A'.repeat(80)}`, kind: 'question', id: 'A'.repeat(80), text: 'B'.repeat(200), options: [{ label: 'C'.repeat(120), rec: false, safe: true }, { label: 'short', rec: false, safe: true }], sends: ['', ''], msg: ids[0], rev: `${ids[0]}.eeee` })]);
     await page.waitFor("document.querySelector('.dgs-card [data-act=opt]')", { what: 'the options' });
     const m = await evaluate(page, `(() => ({ detail: { doc: [document.documentElement.scrollWidth, document.documentElement.clientWidth], card: [document.querySelector('.dgs-card').scrollWidth, document.querySelector('.dgs-card').clientWidth], wide: [...document.querySelectorAll('.dgs-card *')].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className + ':' + n.scrollWidth + '/' + n.clientWidth).slice(0, 6) }, scroll: document.documentElement.scrollWidth <= document.documentElement.clientWidth, card: document.querySelector('.dgs-card').scrollWidth <= document.querySelector('.dgs-card').clientWidth + 1,
-      targets: [...document.querySelectorAll('.dgs-card button')].filter((b) => !b.hidden).map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) }))()`);
+      targets: [...document.querySelectorAll('.dgs-card button')].filter((b) => !b.hidden && !b.classList.contains('dgs-more')).map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) }))()`);
     assert.deepEqual([m.scroll, m.card], [true, true], JSON.stringify(m.detail));
+    // Show more is a link inside the running text (WCAG 2.5.8 inline exception, owner's inline placement); every other control is 24 px or more.
     for (const [w, h] of m.targets) assert.ok(w >= 24 && h >= 24, `target ${w} x ${h}`);
   } finally {
     await done();

@@ -81,6 +81,24 @@ function nameOf(text) {
   return line.length > NAME_CHARS ? `${line.slice(0, NAME_CHARS - 1)}…` : line;
 }
 
+/** `text` with every hidden character spelled out as `⟨U+XXXX⟩` (text for Markdown, where a chip element cannot go). O(length). */
+function spellHidden(text) {
+  return splitHidden(text).map((p) => (p.hex ? `⟨U+${p.hex}⟩` : p.text)).join('');
+}
+
+/** The item text is clamped to this many lines; `isLongText` is the loose test for a toggle (a measured pass hides it when nothing is cut). */
+const TEXT_LINES = 3;
+const TEXT_CHARS = 100;
+
+/** True when `text` may fill more than TEXT_LINES lines: it has more line breaks than that, or is longer than TEXT_CHARS. No layout is read. O(length). */
+function isLongText(text) {
+  const source = String(text === undefined || text === null ? '' : text);
+  if (source.length > TEXT_CHARS) return true;
+  let lines = 1;
+  for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1)) lines += 1;
+  return lines > TEXT_LINES;
+}
+
 /** Lines a text may take before "Show more" (spec 5.1), and the length that is long even on one wrapped line at the narrowest width. */
 const CLAMP_LINES = 6;
 const CLAMP_CHARS = 300;
@@ -204,5 +222,5 @@ const differs = (mine, row) => COMPARED.some((field) => !same(mine[field], row[f
 
 module.exports = {
   SECTIONS, SECTION_PAGE, OPTION_PAGE, SECOND_MS, MINUTE_MS, HOUR_MS, DAY_MS, NOW_BELOW_MS,
-  chipState, shouldAnnounce, splitHidden, nameOf, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
+  chipState, shouldAnnounce, splitHidden, spellHidden, isLongText, nameOf, isLong, draftOption, CLAMP_LINES, ageParts, formatAge, absoluteTime, bySection, page, nextLimit, optionsPage, DialogModel,
 };

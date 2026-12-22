@@ -53,7 +53,7 @@ const SIZES = Object.freeze({
   'cmp-row-inset': '6px',
   // Rows within this distance of a list's scroll edge fade (LC-262): a focused row is scrolled clear of it.
   'cmp-edge-fade': '20px',
-  'cmp-hint-column': '143px',
+  'cmp-hint-column': '142.8px',
   'cmp-value-inset': '19px',
   'cmp-sep-before': '6px',
   'cmp-sep-after': '5px',
@@ -66,7 +66,11 @@ const SIZES = Object.freeze({
   'cmp-menu-lead': '6px',
   'cmp-menu-trail': '5px',
   'cmp-slider-track': '4px',
-  'cmp-switch-thumb-off': '11px',
+  'cmp-switch-thumb-off': '10.6px',
+  'cmp-switch-off-inset': '3.9px',
+  'cmp-switch-on-inset': '1.7px',
+  'cmp-section-gap': '2.4px',
+  'cmp-model-check-pad': '1.4px',
   'cmp-slider-pitch': '14px',
   'cmp-switch-width': '32px',
   'cmp-switch-height': '18px',
@@ -74,7 +78,7 @@ const SIZES = Object.freeze({
   'cmp-switch-pad': '2px',
   'cmp-scrollbar': '5px',
   'cmp-slider-width': '76px',
-  'cmp-slider-height': '18px',
+  'cmp-slider-height': '17.8px',
   'cmp-slider-thumb': '14px',
   'cmp-slider-dot': '3px',
   'cmp-bar-height': '4px',
@@ -87,10 +91,6 @@ const SIZES = Object.freeze({
   'cmp-agent-dot-gap': '1.5px',
   'cmp-agent-label-gap': '3px',
   'cmp-model-gap': '5px',
-  // Status row under the box (branch, pull request, background tasks, context): 20 high, items 12 apart.
-  'cmp-status-height': '20px',
-  'cmp-status-gap': '12px',
-  'cmp-status-glyph': '12px',
 });
 
 const COLOURS = Object.freeze({
@@ -134,6 +134,7 @@ const COLOURS = Object.freeze({
   'cmp-dot-fill': 'var(--vscode-button-foreground)',
   'cmp-dot-rest': 'var(--vscode-descriptionForeground)',
   'cmp-title-checked': 'var(--vscode-foreground)',
+  'cmp-level-ink': 'var(--vscode-descriptionForeground)',
   'cmp-separator': 'var(--vscode-menu-separatorBackground, var(--vscode-widget-border))',
 });
 

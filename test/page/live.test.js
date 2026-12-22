@@ -271,18 +271,20 @@ test('LV-09 Agents pane: a sub-agent that changes from running to done is drawn 
   }
 });
 
-test('LV-10 decision digest: the chip appears, counts up, counts down and hides as the host sends counts, within the frame budget', { skip }, async () => {
+test('LV-10 decision digest: the header button appears, its badge counts up and down, it shows decided, and it hides, as the host sends counts, within the frame budget', { skip }, async () => {
   const t = new Transcript();
   t.user('go');
   t.text('ok');
   const { page, done } = await open(t);
   try {
-    assert.equal(await read(page, "document.getElementById('cmp-digest').hidden"), true);
-    const chip = (waiting, decided) => ({ type: 'digest.counts', waiting, decided, scanning: false, enabled: true });
-    assertLive(await liveAfter(page, chip(2, 0), "!document.getElementById('cmp-digest').hidden && document.querySelector('#cmp-digest .cmp-stat-text').textContent === '2 waiting'"), 'two waiting');
-    assertLive(await liveAfter(page, chip(1, 0), "document.querySelector('#cmp-digest .cmp-stat-text').textContent === '1 waiting'"), 'one waiting');
-    assertLive(await liveAfter(page, chip(0, 3), "document.querySelector('#cmp-digest .cmp-stat-text').textContent === '3 decided'"), 'decided');
-    assertLive(await liveAfter(page, chip(0, 0), "document.getElementById('cmp-digest').hidden"), 'hidden again');
+    // The Decisions entry is the header button (feat/digest-header d03bc81, replacing the footer chip): `#decisions`, a count badge `.dec-badge`, hidden when nothing waits or decided.
+    assert.equal(await read(page, "document.getElementById('decisions').hidden"), true);
+    const counts = (waiting, decided) => ({ type: 'digest.counts', waiting, decided, scanning: false, enabled: true });
+    const badge = "document.querySelector('#decisions .dec-badge')";
+    assertLive(await liveAfter(page, counts(2, 0), `!document.getElementById('decisions').hidden && !${badge}.hidden && ${badge}.textContent === '2' && getComputedStyle(document.getElementById('decisions')).display !== 'none'`), 'two waiting');
+    assertLive(await liveAfter(page, counts(1, 0), `${badge}.textContent === '1'`), 'one waiting');
+    assertLive(await liveAfter(page, counts(0, 3), `!document.getElementById('decisions').hidden && ${badge}.hidden && document.getElementById('decisions').dataset.state === 'decided'`), 'decided only');
+    assertLive(await liveAfter(page, counts(0, 0), "document.getElementById('decisions').hidden && getComputedStyle(document.getElementById('decisions')).display === 'none'"), 'hidden again');
   } finally {
     await done();
   }

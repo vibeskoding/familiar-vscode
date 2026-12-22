@@ -66,12 +66,13 @@ const INBOUND = Object.freeze({
   'composer.mention': { seq: { int: [0, 1e9] }, query: { string: MAX_QUERY_CHARS } },
   'composer.command': { id: { string: MAX_CLIENT_ID_CHARS }, text: { optional: { string: MAX_QUERY_CHARS } } },
   'composer.compact': {},
+  'composer.cacheTtl': { ttl: { enum: ['5m', '1h'] } },
   'composer.terminal': {},
   // A click on the header's folder or git tags: the host holds the folder, the branch name and the URL, so the page names only the action.
   'header.act': { action: { enum: GIT_ACTIONS } },
 });
 
-const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } } };
+const CLOCK = { visible: 'boolean', state: { string: 10 }, minutes: { nullable: { int: [0, 60] } }, ttl: { nullable: { enum: ['5m', '1h'] } } };
 const TOKENS = { used: { int: [0, 1e9] }, limit: { int: [1, 1e9] } };
 
 /** Host to webview. The `object` entries are built by the host from its own tables. */
@@ -81,14 +82,14 @@ const OUTBOUND = Object.freeze({
     mode: { nullable: { string: 40 } }, modes: { array: { string: 40 }, max: MODES.length },
     waiting: { optional: 'boolean' }, modePending: 'boolean', modeNext: { nullable: { string: 40 } }, modeNeedsConfirm: 'boolean',
     model: { nullable: { string: 120 } }, modelKey: { optional: { nullable: { string: 64 } } }, modelRaw: { optional: { nullable: { string: 120 } } }, ultracode: { optional: { nullable: 'boolean' } }, efforts: { optional: { array: { string: 20 }, max: 8 } }, effort: { nullable: { string: 20 } },
-    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ringAt: { int: [0, 100] },
+    tokens: { nullable: { shape: TOKENS } }, agents: { int: [0, 9999] }, tasks: { int: [0, 9999] }, ctx: { nullable: { string: 40 } }, ctxWords: { nullable: { string: 160 } }, clock: { shape: CLOCK }, ttlSetting: { nullable: { enum: ['5m', '1h'] } }, ttlSupported: 'boolean', ttlLocked: 'boolean', ringAt: { int: [0, 100] },
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   // The header's folder (the session's directory as the host wants it shown: the parent and the last name, the absolute path for the tooltip) and its git tags
   // (branch or short sha, linked worktree, pull request). Null: nothing to show (no folder; not a repository). The page never sends a path: it names an action.
   'header.dir': { dir: { nullable: { shape: { parent: { string: 4096 }, name: { string: 1024 }, full: { string: 8192 } } } } },
   'header.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, linked: 'boolean', pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES }, draft: 'boolean' } } } },
-  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
+  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 }, versionTitle: { optional: { string: 200 } } },
   // What the CLI says it supports (models, versions, switches, commands), from the capability snapshot or the seed catalogue; posted when the page is ready and when the snapshot changes.
   'composer.capabilities': { picker: 'object', toggles: 'object' },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS }, info: { optional: { array: 'object', max: MAX_COMMANDS } } },

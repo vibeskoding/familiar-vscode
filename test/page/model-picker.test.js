@@ -220,7 +220,7 @@ test('the effort slider shows the level (five dots, a thumb), a click on a step 
     assert.equal(await page.evaluate("document.querySelector('#cmp-opt-effort .cmp-model-name').textContent"), 'Effort (High)');
     assert.equal(await page.evaluate("document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot').length"), 5);
     const geometry = await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider').getBoundingClientRect(); const t = document.querySelector('#cmp-opt-effort .cmp-slider-thumb').getBoundingClientRect(); const d = [...document.querySelectorAll('#cmp-opt-effort .cmp-slider-dot')].map((n) => n.getBoundingClientRect().left + n.getBoundingClientRect().width / 2 - s.left); return { w: s.width, h: s.height, thumb: t.width, dots: d, thumbAt: t.left + t.width / 2 - s.left }; })()");
-    assert.deepEqual([geometry.w, geometry.h, geometry.thumb], [76, 18, 14]);
+    assert.deepEqual([geometry.w, Math.round(geometry.h * 10) / 10, geometry.thumb], [76, 17.8, 14]);
     assert.ok(Math.abs(geometry.dots[0] - 9) < 0.6 && Math.abs(geometry.dots[1] - geometry.dots[0] - 14) < 0.6, `dots from 9, 14 apart: ${geometry.dots}`);
     assert.ok(Math.abs(geometry.thumbAt - geometry.dots[2]) < 0.6, 'the thumb sits on the third step (High)');
     await shot(page, 'picker-effort-high');
@@ -394,6 +394,90 @@ test('models that do not parse are rows of their own and type the value the CLI 
     await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the slash list' });
     const compact = await page.evaluate("[...document.querySelectorAll('#cmp-pop .cmp-row')].filter((r) => r.querySelector('.cmp-row-label').textContent === '/compact').map((r) => r.querySelector('.cmp-row-hint').textContent)");
     assert.deepEqual(compact, ['Free up context by summarizing the conversation so far']);
+  } finally {
+    await page.close();
+  }
+});
+
+// ---------- menu polish (spec-diff3 N-95 to N-99, 2026-12-22) ----------
+
+test('N-95: the effort track is a pill 76 x 17.8 holding the dots and the thumb; N-99: the check mark ends 14.4 from the menu edge', { skip }, async () => {
+  const page = await open();
+  try {
+    await openPicker(page);
+    const slider = await page.evaluate("(() => { const s = document.querySelector('#cmp-opt-effort .cmp-slider'); const c = getComputedStyle(s); const f = getComputedStyle(document.querySelector('#cmp-opt-effort .cmp-slider-fill')); const b = getComputedStyle(s, '::before'); return { radius: parseFloat(c.borderTopLeftRadius), overflow: c.overflow, h: s.getBoundingClientRect().height, fillH: document.querySelector('#cmp-opt-effort .cmp-slider-fill').getBoundingClientRect().height, trackH: parseFloat(b.height), fillRadius: f.borderRadius }; })()");
+    assert.equal(slider.overflow, 'hidden');
+    assert.ok(slider.radius >= slider.h / 2 - 0.5, `a pill, not a thin line: radius ${slider.radius}`);
+    assert.ok(Math.abs(slider.trackH - 17.8) < 0.3 && Math.abs(slider.fillH - 17.8) < 0.3, `the track and its fill are as high as the pill (${slider.trackH}, ${slider.fillH})`);
+    const edge = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const c = document.querySelector('#cmp-pop .cmp-model-row[data-current] svg').getBoundingClientRect(); return pop.right - c.right; })()");
+    assert.ok(Math.abs(edge - 14.4) <= 1.5, `the check mark ends ${edge} from the right edge (reference 14.4)`);
+  } finally {
+    await page.close();
+  }
+});
+
+test('N-96: the off switch knob is #989899, 10.6 across, 3.9 from the left end, also when the state is unknown; N-97: the hint column starts at 142.8 and a long label never touches its hint; N-98: the footer line is only the CLI version with Familiar in its tooltip', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.body.classList.add('vscode-dark'), true");
+    await page.post({ type: 'composer.menu', sections: menu.build({ handled: new Set(), facts: { live: true, switches: { workflows: false } } }), version: 'v2.1.354', versionTitle: 'Familiar 2.0.0' });
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the menu' });
+    const knob = await page.evaluate("(() => [...document.querySelectorAll('#cmp-pop .cmp-switch')].map((s) => { const k = getComputedStyle(s, '::before'); const r = s.getBoundingClientRect(); return { on: s.dataset.on, color: k.backgroundColor, w: parseFloat(k.width), opacity: k.opacity, left: parseFloat(getComputedStyle(s).paddingLeft) + parseFloat(getComputedStyle(s).borderLeftWidth) }; }))()");
+    for (const k of knob.filter((x) => x.on !== 'true')) {
+      assert.equal(k.color, 'rgb(152, 152, 153)', `the ${k.on} knob is #989899`);
+      assert.equal(k.opacity, '1', `${k.on}: not dimmed`);
+      assert.ok(Math.abs(k.w - 10.6) < 0.2 && Math.abs(k.left - 3.9) < 0.2, `${k.on}: ${k.w} across, ${k.left} from the left`);
+    }
+    assert.ok(knob.some((x) => x.on === 'unknown') && knob.some((x) => x.on === 'false'), 'both states are drawn');
+    const columns = await page.evaluate("(() => { const pop = document.getElementById('cmp-pop').getBoundingClientRect(); const row = [...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Compact conversation')); const label = row.querySelector('.cmp-row-label'); const hint = row.querySelector('.cmp-row-hint'); const other = [...document.querySelectorAll('#cmp-pop .cmp-row')].find((r) => r.textContent.startsWith('Shell command')).querySelector('.cmp-row-hint'); const lr = label.getBoundingClientRect(); return { hintX: other.getBoundingClientRect().left - pop.left, gap: parseFloat(getComputedStyle(label).paddingRight) + (hint.getBoundingClientRect().left - lr.right), cut: label.scrollWidth > label.clientWidth, ellipsis: getComputedStyle(label).textOverflow }; })()");
+    assert.ok(Math.abs(columns.hintX - 142.8) <= 1, `the hint column starts at ${columns.hintX} (reference 142.8)`);
+    assert.ok(columns.gap >= 11.5, `at least 12 between a label and its hint: ${columns.gap}`);
+    assert.equal(columns.ellipsis, 'ellipsis');
+    const version = await page.evaluate("(() => { const v = document.querySelector('#cmp-pop .cmp-version'); return [v.textContent, v.title, getComputedStyle(v).textAlign]; })()");
+    assert.deepEqual(version.slice(0, 2), ['v2.1.354', 'Familiar 2.0.0']);
+    assert.ok(['end', 'right'].includes(version[2]));
+    await shot(page, 'menu-polish');
+  } finally {
+    await page.close();
+  }
+});
+
+test('N-101, N-103 to N-106: Effort (High) with the level muted; Open Claude in Terminal with a 12.2 glyph at the right; Connected tools; 26.4 from a header to its first row; every row a 28 pitch, the toggle rows too', { skip }, async () => {
+  const page = await open();
+  try {
+    await page.evaluate("document.body.classList.add('vscode-dark'), true");
+    await page.post({ type: 'composer.menu', sections: menu.build({ handled: new Set(), facts: { live: true, effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], caps: { ultracode: true, fallback: true, effort: true, fast: { available: true, reason: '', listed: false } } } }), version: 'v2.1.354' });
+    await page.evaluate("document.getElementById('cmp-cmds').click(), true");
+    await page.waitFor("document.querySelector('#cmp-pop .cmp-row')", { what: 'the menu' });
+    const info = await page.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('#cmp-pop .cmp-list > li')];
+      const centre = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+      const byText = (t) => rows.find((r) => r.textContent.startsWith(t));
+      const effort = byText('Effort');
+      const term = byText('Open Claude in Terminal');
+      const glyph = term.querySelector('.cmp-row-value svg').getBoundingClientRect();
+      const pop = document.getElementById('cmp-pop').getBoundingClientRect();
+      const heights = rows.filter((r) => r.classList.contains('cmp-row')).map((r) => [r.querySelector('.cmp-row-label').textContent, Math.round(r.getBoundingClientRect().height * 10) / 10]);
+      const pitches = [];
+      for (let i = 1; i < rows.length; i += 1) if (rows[i].classList.contains('cmp-row') && rows[i - 1].classList.contains('cmp-row')) pitches.push([rows[i].querySelector('.cmp-row-label').textContent, Math.round((centre(rows[i]) - centre(rows[i - 1])) * 10) / 10]);
+      const header = rows.find((r) => r.classList.contains('cmp-section'));
+      return {
+        effortLabel: effort.querySelector('.cmp-row-label').textContent, levelColor: getComputedStyle(effort.querySelector('.cmp-level')).color, labelColor: getComputedStyle(effort.querySelector('.cmp-row-label')).color,
+        glyphW: glyph.width, glyphRight: pop.right - glyph.right, hint: byText('MCP servers').querySelector('.cmp-row-hint').textContent, memory: byText('Memory').querySelector('.cmp-row-hint').textContent,
+        headerToFirst: centre(rows[rows.indexOf(header) + 1]) - centre(header), pitches, heights, hasFast: Boolean(byText('Fast mode')),
+      };
+    })()`);
+    assert.equal(info.effortLabel, 'Effort (High)');
+    assert.equal(info.levelColor, 'rgb(161, 162, 162)', 'the level is muted');
+    assert.notEqual(info.levelColor, info.labelColor);
+    assert.ok(Math.abs(info.glyphW - 12.2) < 0.3 && Math.abs(info.glyphRight - 17.2) <= 1.5, `glyph ${info.glyphW} wide, ${info.glyphRight} from the edge`);
+    assert.deepEqual([info.hint, info.memory], ['Connected tools', 'What Claude remembers']);
+    // Box centres: header 26 high (centre 13) + the 2.4 N-105 adds + half a 28 row = 29.4. spec-diff3 measured text centres, 24 before and 26.4 after the 2.4.
+    assert.ok(Math.abs(info.headerToFirst - 29.4) <= 0.6, `header to first row ${info.headerToFirst}`);
+    for (const [label, pitch] of info.pitches) assert.ok(Math.abs(pitch - 28) <= 0.6, `${label}: pitch ${pitch}`);
+    for (const [label, height] of info.heights) assert.ok(Math.abs(height - 28) <= 0.6, `${label}: height ${height}`);
+    assert.equal(info.hasFast, false, 'Fast mode is shown only when the CLI offers it');
   } finally {
     await page.close();
   }

@@ -1388,3 +1388,47 @@ test('a message the CLI edited (trailing whitespace trimmed, picture token added
   assert.deepEqual(sentIds(log), ['e1']);
   channel.dispose();
 });
+
+test('a message stuck in front does not take the record of a newer one: the newest text-only message is Sent by its own text', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, 'old [Image #1]\n@/x/attachments/paste-0123456789abcdef.png', { clientId: 'old' });
+  clock.t += 1000;
+  await channel.send(SID, '> butir 2 sampai 4. apa aja?', { clientId: 'newest' });
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: '> butir 2 sampai 4. apa aja?' } });
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['newest']);
+  assert.deepEqual(channel.delivery.queuedOf(SID).map((q) => q.clientId), ['old']);
+  channel.dispose();
+});
+
+test('a record is matched once; the picture token and the image line do not stop a record with the same words from matching', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, '[Image #1] berkali2\n@/x/attachments/paste-0123456789abcdef.png', { clientId: 'a' });
+  clock.t += 1000;
+  world.records.push({ type: 'user', timestamp: iso(clock.t), message: { content: [{ type: 'image', source: { data: 'AA' } }, { type: 'text', text: ' berkali2 ' }] } });
+  await channel.poll();
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['a']);
+  channel.dispose();
+});
+
+test('a Queued message of a session that no longer works is let go after 15 s; while the session works it stays', async () => {
+  const { channel, log, world, clock } = setup({ state: 'working' });
+  world.accept = () => false;
+  await channel.send(SID, 'gone', { clientId: 'g1' });
+  clock.t += 20000;
+  await channel.poll();
+  assert.deepEqual(sentIds(log), [], 'the agent still works: the queue may hold it');
+  world.row.state = 'done';
+  clock.t -= 19000;
+  await channel.poll();
+  assert.deepEqual(sentIds(log), [], 'younger than 15 s');
+  clock.t += 19000;
+  await channel.poll();
+  assert.deepEqual(sentIds(log), ['g1']);
+  assert.equal(channel.tracking, false);
+  channel.dispose();
+});

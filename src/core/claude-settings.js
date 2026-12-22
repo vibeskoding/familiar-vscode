@@ -4,7 +4,9 @@
 // 2026-12-22). The CLI watches its settings files and applies an edit to a running session, so writing the key is the whole action. Only the user
 // file is written, one key, with every other key kept; a file that is not plain JSON is never rewritten (comments would be lost).
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { filesWithin } = require('./safe-path');
 
 const FILE = 'settings.json';
 const LOCAL_FILE = 'settings.local.json';
@@ -83,7 +85,8 @@ async function read({ configDir, cwd, trusted = false, log }) {
   const out = {};
   const user = await targetOf(path.join(configDir, FILE), configDir);
   const files = user ? [user] : [];
-  if (cwd && trusted === true) files.push(path.join(cwd, '.claude', FILE), path.join(cwd, '.claude', LOCAL_FILE));
+  // A `.claude` folder can be a link to a network share, which the reader's own refusal of a linked file does not see.
+  if (cwd && trusted === true) files.push(...await filesWithin([path.join(cwd, '.claude', FILE), path.join(cwd, '.claude', LOCAL_FILE)], [cwd, os.homedir()]));
   for (const file of files) {
     const json = await readJson(file, log);
     if (json) for (const key of READ_KEYS) if (VALID[key](json[key])) out[key] = json[key];

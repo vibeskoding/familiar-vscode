@@ -38,8 +38,11 @@ function hasUnsafe(text) {
 
 /** True for `C:\` or `C:/` at the start of `p` (a Windows drive path). */
 const hasDrive = (p) => p.length > 2 && isLetter(p[0]) && p[1] === ':' && (p[2] === '\\' || p[2] === '/');
-/** True for a UNC share, a device path or an extended-length path (`\\host\share`, `\\?\C:\x`, `\\.\pipe`, `//host/share`): never opened (it would touch the network or a device). */
-const isNetworkPath = (p) => p.length > 1 && (p[0] === '\\' || p[0] === '/') && (p[1] === '\\' || p[1] === '/');
+/**
+ * True for a UNC share, a device path or an extended-length path (`\\host\share`, `\\?\C:\x`, `\\.\pipe`, `//host/share`), and for the NT form
+ * `\??\UNC\host\share` that Windows reads the same way although it starts with one separator: never opened (it would touch the network or a device).
+ */
+const isNetworkPath = (p) => (p.length > 1 && (p[0] === '\\' || p[0] === '/') && (p[1] === '\\' || p[1] === '/')) || /^[\\/]\?\?[\\/]/.test(p);
 /** True for an absolute path of either platform. */
 const isAbsolute = (p) => (p[0] === '/' && !isNetworkPath(p)) || hasDrive(p);
 

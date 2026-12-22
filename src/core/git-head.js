@@ -53,8 +53,11 @@ async function readHead(file, { read = fs.promises.open } = {}) {
  */
 const trustedFor = (cwd, p) => [isNetworkPath(cwd) ? p.parse(cwd).root : cwd];
 
-/** True when `target` exists and no link on the way leads off to a share; false when one does; undefined when it cannot be read. */
-const reachable = (target, trusted, options) => realpathNoShare(target, trusted, options).then(Boolean, () => undefined);
+/** True only when `target` was followed to its end and nothing on the way leads off to a share; anything that stops the walk is false. */
+const reachable = (target, trusted, options) => realpathNoShare(target, trusted, options).then(Boolean, () => false);
+
+/** As `reachable`, but a folder that is simply not there passes: the walk up may still find the repository above it. */
+const mayWalk = (cwd, trusted, options) => realpathNoShare(cwd, trusted, options).then(Boolean, (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
 /**
  * The repository that holds `cwd`: `{ root, gitDir, linked }` for the nearest `.git` going up (a directory, or a file naming one), or undefined. `root` is the
@@ -64,17 +67,17 @@ async function findRepo(cwd, { fsApi = fs, p = path, stat = fsApi.promises.stat,
   if (typeof cwd !== 'string' || !p.isAbsolute(cwd)) return undefined;
   const trusted = trustedFor(cwd, p);
   const via = { fsApi, p };
-  if (await reachable(cwd, trusted, via) === false) return undefined;
+  if (!await mayWalk(cwd, trusted, via)) return undefined;
   for (let dir = cwd; ; dir = p.dirname(dir)) {
     const dot = p.join(dir, '.git');
     // Only a `.git` that is itself a link needs following: the folders above it are those of `cwd`, looked at already.
     const link = await fsApi.promises.lstat(dot).then((s) => s.isSymbolicLink(), () => false);
-    if (link && await reachable(dot, trusted, via) !== true) return undefined;
+    if (link && !await reachable(dot, trusted, via)) return undefined;
     const info = await stat(dot).catch(() => undefined);
     if (info && info.isDirectory()) return { root: dir, gitDir: dot, linked: false };
     if (info && info.isFile()) {
       const gitDir = gitdirOf(await readHead(dot, { read }).catch(() => ''), dir, p);
-      if (!gitDir || await reachable(gitDir, trusted, via) === false) return undefined;
+      if (!gitDir || !await reachable(gitDir, trusted, via)) return undefined;
       return { root: dir, gitDir, linked: LINKED_WORKTREE.test(gitDir) };
     }
     if (p.dirname(dir) === dir) return undefined;
@@ -90,7 +93,7 @@ async function readState(cwd, options = {}) {
   if (!repo) return undefined;
   const { p = path, fsApi = fs } = options;
   const head = p.join(repo.gitDir, 'HEAD');
-  if (await reachable(head, trustedFor(cwd, p), { fsApi, p }) === false) return undefined;
+  if (!await reachable(head, trustedFor(cwd, p), { fsApi, p })) return undefined;
   const text = await readHead(head, { read: options.read || fsApi.promises.open }).catch(() => undefined);
   const branch = text === undefined ? undefined : parseHead(text);
   return branch ? { branch, linked: repo.linked } : undefined;

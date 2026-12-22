@@ -66,9 +66,9 @@ test('the page carries the protocol version and the tokens, and no literal colou
   assert.deepEqual(tokens.literalColours(page.replace(tokens.toFixedCss(), '')), [], 'the only literals are the fixed colours per theme kind');
 });
 
-test('the header has the buttons in the contract order: title, add folder, pill, bookmark, history, new chat (Q-21: our add-folder button is outermost, the reference controls keep their places)', () => {
+test('the header has the buttons in the contract order: title, context text, task list, pill, add folder, approvals, bookmark, history, new chat (owner 2026-12-22: the pill before our buttons, the vendor buttons anchored right)', () => {
   const page = html();
-  const order = ['title', 'add-dir', 'pill', 'approvals', 'bookmark', 'history', 'new-chat'].map((id) => page.indexOf(` id="${id}"`));
+  const order = ['title', 'hdr-ctx', 'todo', 'pill', 'add-dir', 'approvals', 'bookmark', 'history', 'new-chat'].map((id) => page.indexOf(` id="${id}"`));
   assert.ok(order.every((i) => i > 0), 'all present');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order');
   assert.equal(new Set(ids(page)).size, ids(page).length, 'ids are unique');

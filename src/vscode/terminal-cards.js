@@ -8,8 +8,8 @@ const { TerminalEnv, STATES, INFO_TEXT, RESTART_TEXT } = require('./terminal-env
 const pluginEnv = require('../core/plugin-env');
 
 const SETTING = 'cards.terminalSessions';
-/** Kept under the old name: a profile that was asked before is not told again. */
-const ASKED_KEY = 'familiar.terminalCards.asked';
+/** A new key: the old `familiar.terminalCards.asked` also marks a profile that answered "Not Now" to the earlier question, which has no stored false, so the new default turns it on and that profile must be told. */
+const ASKED_KEY = 'familiar.terminalCards.informed';
 const OLD_CLI_NOTE = `Approval cards for terminal sessions need Claude Code CLI ${pluginEnv.MIN_CLI_VERSION} or later. Familiar does not add anything to your terminals.`;
 const WINDOWS_NOTE = 'Approval cards for terminal sessions are not available on Windows yet. Familiar does not add anything to your terminals.';
 const STOPPED = `Approval cards in terminals are off and Familiar removed its environment variable. ${RESTART_TEXT}`;

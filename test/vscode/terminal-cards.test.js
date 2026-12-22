@@ -137,8 +137,17 @@ test('first run: nothing is said when the user switched it off, or when this pro
   } finally {
     off.done();
   }
+  const earlier = load();
+  try {
+    await earlier.context.globalState.update('familiar.terminalCards.asked', true);
+    await earlier.panels.cards.onTab();
+    assert.equal(earlier.fake.state.messages.length, 1, 'a profile that clicked Not Now to the old question has no stored false: the default turned it on, so it is told');
+  } finally {
+    earlier.done();
+  }
   const told = load();
   try {
+    assert.equal(told.terminalCards.ASKED_KEY, 'familiar.terminalCards.informed');
     await told.context.globalState.update(told.terminalCards.ASKED_KEY, true);
     await told.panels.cards.onTab();
     assert.equal(told.fake.state.messages.length, 0);

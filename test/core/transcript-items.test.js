@@ -76,7 +76,7 @@ test('tools: rows by kind with file, range, counts, body and state (read, edit w
   assert.equal(rows[4].lines, 3);
   assert.equal(rows[5].desc, 'https://example.test/x');
   assert.deepEqual([rows[6].desc, rows[6].tally], ['explore: Find it', { tokens: 221700, tools: 4, ms: 10000 }]);
-  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look', textCut: false }, true]);
+  assert.deepEqual([rows[7].body, rows[7].queued], [{ t: 'msg', to: 'reviewer', text: 'Please look', textCut: false, reply: 'queued' }, true]);
 });
 
 test('a call without a result is pending; a long command and output are cut and the full output is a request', async () => {

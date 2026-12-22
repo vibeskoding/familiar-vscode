@@ -1334,6 +1334,8 @@ test('tool bodies draw: a multi-line command with the continuation glyph, stderr
   t.result(g.id, 'a.js\nb.js');
   const m = t.tool('mcp__db__query', { sql: 'select 1' });
   t.result(m.id, 'rows: 1');
+  const sm = t.tool('SendMessage', { to: 'reviewer', summary: 'Hi', message: 'Please look' });
+  t.result(sm.id, 'queued for reviewer');
   const r = t.tool('Read', { file_path: '/w/repo/.env' });
   t.result(r.id, 'PreToolUse:Read hook blocking error from command: "guard.sh": no secrets', { isError: true });
   const { page, done } = await open(t);
@@ -1351,6 +1353,7 @@ test('tool bodies draw: a multi-line command with the continuation glyph, stderr
     assert.deepEqual(await text(page, '.kv dt'), ['sql']);
     assert.deepEqual(await text(page, '.kv dd'), ['select 1']);
     assert.match((await text(page, '.hook-box'))[0], /no secrets/);
+    assert.deepEqual([await text(page, '.msg-foot'), await text(page, '.msg-status')], [['queued for reviewer'], ['Done']], 'a message card has its reply strip and its status line');
     assert.equal(await count(page, '.group-head .mark.warn'), 1, 'a group with a blocked call leads with the amber mark');
     assert.deepEqual([await count(page, '.row[data-state="blocked"] .dot'), await count(page, '.badge.blocked')], [1, 1], 'a blocked row has its dot and the pill');
     assert.deepEqual(await text(page, '.path-line'), ['.env'], 'a read row puts its path on its own line');

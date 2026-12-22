@@ -200,7 +200,13 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   function messageBody(body, item, index) {
     const full = ui.full.has(`${item.i}:${index}:msg`);
     return h('div', { class: 'block msg' }, h('div', { class: 'muted', text: t('tool.msg.to', { recipient: body.to }) }), h('div', { text: full ? ui.full.get(`${item.i}:${index}:msg`) : body.text }),
-      body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+      body.textCut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'msg', 'data-row': String(index), text: t('tool.fullText') }) : undefined,
+      body.reply ? h('div', { class: 'msg-foot code-text', text: body.reply }) : undefined);
+  }
+
+  /** The status line under a message card: whether the recipient still works or is done, with a small document glyph, `message-log` (inert: the recipient's transcript is not reachable from here). */
+  function messageStatus(row) {
+    return h('div', { class: 'msg-status muted' }, h('span', { text: t(row.state === 'pending' ? 'trn.msg.running' : 'trn.msg.done') }), icon('message-log', 'msg-glyph'));
   }
 
   /**
@@ -249,7 +255,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     if (expandable && open) {
       if (r.body && r.body.t === 'cmd') wrap.append(commandBody(r, item, index));
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
-      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
+      else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index), messageStatus(r));
       else if (r.body && r.body.t === 'out') wrap.append(resultBlock(r, item, index));
       else if (r.body && r.body.t === 'kv') wrap.append(keyValueBody(r, item, index));
       else if (r.body && r.body.t === 'todo') wrap.append(h('div', { class: 'block todo-block' }, todoItems(r.body.items, t)));

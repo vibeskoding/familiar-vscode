@@ -206,6 +206,7 @@ function cleanRow(row) {
   } else if (body && body.t === 'msg') {
     body.to = visibleLine(body.to);
     body.text = visibleText(body.text);
+    if (body.reply !== undefined) body.reply = visibleLine(body.reply);
   } else if (body && body.t === 'plan') {
     body.md = visibleText(body.md);
   } else if (body && body.t === 'diff') {
@@ -339,7 +340,8 @@ function todoBody(row, name, input) {
 
 function messageBody(row, input, res) {
   const text = cap(str(input.message) || str(input.content), MAX_FIELD);
-  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut };
+  const reply = res ? resultText(res.block).split('\n').find((l) => l.trim()) : undefined;
+  row.body = { t: 'msg', to: str(input.to || input.recipient).slice(0, 120), text: text.text, textCut: text.cut, ...(reply ? { reply: reply.trim().slice(0, MAX_DESC) } : {}) };
   row.open = true;
   row.queued = Boolean(res) && row.state === 'done';
 }

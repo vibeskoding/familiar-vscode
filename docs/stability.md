@@ -36,6 +36,8 @@ A setting key keeps its type and keeps accepting every value in its set. Default
 | Key | Type | Values |
 |---|---|---|
 | `familiar.archiveAfterDays` | number | any number from 0 (0 = never archive by age) |
+| `familiar.attachInTerminal.enabled` | boolean | true or false |
+| `familiar.claudePanel.enabled` | boolean | true or false |
 | `familiar.keepOnClose` | boolean | true or false |
 | `familiar.continueOnClose` | boolean | true or false |
 | `familiar.autoHandoff` | boolean | true or false |

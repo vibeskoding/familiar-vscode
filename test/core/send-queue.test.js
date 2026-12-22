@@ -73,3 +73,9 @@ test('security: saved files and names that read as a second mention are dropped 
   assert.deepEqual(item.files.map((f) => f.path), ['/repo/my docs/a b.txt']);
   assert.deepEqual(item.named, ['a@b.txt']);
 });
+
+test('security: a saved path or name with an invisible character before @ is dropped from a queued message', () => {
+  const bad = ['a \u{E0001}@~/x', 'a \u0001@~/x'];
+  const item = cleanItem({ id: 'a', text: 't', files: bad.map((p) => ({ kind: 'file', name: 'x', path: `/repo/${p}` })), named: bad });
+  assert.deepEqual([item.files, item.named], [[], []]);
+});

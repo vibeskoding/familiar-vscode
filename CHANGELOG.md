@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Long or crafted text no longer freezes the extension host or the chat panel: the approval card's risk hints, the path links and the first line of a bookmark are read in linear time.
 - A side question (`/btw`) runs only for a session whose folder lies inside a trusted workspace folder; elsewhere the popup says why and starts nothing.
 - A read-only session is refused by the extension itself, not only by the chat page.
+- A message is no longer written into a permission prompt that opened after an older session listing had started: the read before a write now waits that listing out and reads again.
+- Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.

@@ -522,6 +522,10 @@
 .link,
 .file-link,
 .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--familiar-target-min);
+  margin-block: calc((var(--familiar-tx-body-line) - var(--familiar-target-min)) / 2);
   padding: 0;
   border: 0;
   background: none;

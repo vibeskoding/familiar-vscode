@@ -18,9 +18,6 @@ function mentionPath(cwd, file) {
   return file;
 }
 
-/** True for a path that can be named in a message: no space and no @, which would start another mention (the CLI's quoting for mentions is not documented). */
-const isMentionable = (p) => !/[@\s]/.test(p);
-
 /** Every folder above each file of `files` (mention paths with `/`), once each, up to MAX_INDEXED. O(files * depth). */
 function foldersOf(files) {
   const found = new Set();
@@ -62,4 +59,4 @@ function search(files, dirs, query, limit = MAX_RESULTS) {
   return out.slice(0, limit).map(({ path: p, dir }) => ({ path: p, dir }));
 }
 
-module.exports = { MAX_RESULTS, MAX_INDEXED, isMentionable, mentionPath, foldersOf, search };
+module.exports = { MAX_RESULTS, MAX_INDEXED, mentionPath, foldersOf, search };

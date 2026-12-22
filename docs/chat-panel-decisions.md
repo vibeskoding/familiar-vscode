@@ -41,7 +41,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 **Why.** Recommendation R1 of the input spike (spikes/io/REPORT.md, 2026-12-22): a terminal that someone detached turns into agent view, and the next paste would start a new background session. A short-lived terminal removes that, and findings S1 (input lost within 150 ms of creation) and S2 (a restored draft glued to the next paste) are handled once, at the start of a burst.
 
-**Consequence.** The first message after an idle period costs about 1 s. A message is confirmed in the transcript within 1.5 s or sent once more after Ctrl+U; a message typed while the agent works is written once and never repeated, because the CLI queues it and a second write would queue it twice. Commands are sent only when they are in the session's own list (`claude -p "/context" --output-format stream-json --verbose --no-session-persistence`, run without a model turn, kept 10 minutes per folder), so `/access` can never complete to `/access-review`.
+**Consequence.** The first message after an idle period costs about 1 s. A message is confirmed in the transcript within 1.5 s or sent once more after Ctrl+U; a message typed while the agent works is written once and never repeated, because the CLI queues it and a second write would queue it twice. Commands are sent as typed (D-11); the session's own list (read without a model turn, only in a trusted window) feeds the slash menu and refuses nothing.
 
 **Decided by** the brief of E4 (2026-12-22).
 
@@ -53,7 +53,7 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 
 ## D-6. The host owns every path; the page names an attachment by an id (2026-12-22)
 
-**Decision.** A file picked with + stays in the host (`AttachmentSet`); the page gets `{ id, kind, name }` and sends the ids. A pasted image is checked by its first bytes against its declared type, capped at 5 MiB and written with mode 0600 under the extension's storage, and deleted with its chip or its panel. A saved draft keeps the chips (id, kind, name) but not the paths, so after a window reload the text and the cursor return and the chips do not.
+**Decision.** A file picked with + stays in the host (`AttachmentSet`); the page gets `{ id, kind, name }` and sends the ids. A pasted image is checked by its first bytes against its declared type and written with mode 0600 under the extension's storage, and deleted with its chip or its panel. A saved draft keeps the chips (id, kind, name) but not the paths, so after a window reload the text and the cursor return and the chips do not.
 
 **Why.** The protocol's rule that the webview never sends a path (E2) keeps a compromised page from making the host mention or read a file it did not pick.
 
@@ -83,6 +83,29 @@ A change of the state shape raises `STATE_VERSION` in `src/core/panel-protocol.j
 1. keys `promptId, type, message, rowSource, sessionKind`; `message.content` is the string `<bash-input> echo famspike</bash-input>`;
 2. keys `promptId, type, message, rowSource, turnOrigin, turnPromptId, turnPosition, sessionKind`; `message.content` is the string `<bash-stdout>famspike</bash-stdout><bash-stderr></bash-stderr>` (stdout and stderr in one string, both tags always present).
 No exit status is carried, and no `isMeta`. The CLI strips exactly the `!` and keeps the rest verbatim: `!echo nospace` gives `<bash-input>echo nospace</bash-input>` and `!  echo two` gives `<bash-input>  echo two</bash-input>`, so a space after the tag is the user's own. The shape while the agent works (queued) was not observed. The probe takes `<bash-input>` as the proof that a command arrived.
+
+## D-11. No artificial limits: the context window is the limit (2026-12-22, owner rule)
+
+**Decision (owner, verbatim: "jangan dibatasi, batas maksimal adalah context window").** The composer adds no limit of its own. The CLI and the context window decide what is too much. What changed:
+
+| Removed | Now |
+|---|---|
+| The 10-image and 10-attachment limit, the 5 MiB image limit, the 10 MiB file limit | Any number and any size are attached or pasted. |
+| The 102,400-byte message cap (M-28), its counter strip and its refusal | A message of any size is sent whole. A long one is written in pieces of 32,768 characters inside the one bracketed paste (checked on the real CLI: 162,054 characters, 5 pieces, arrived intact in one user record). |
+| Refusing a path with a space, an @ or a quote | Accepted. The CLI reads `@"path with spaces"` as one mention (checked on the real CLI 2.1.348: it attached the file; `@my docs/a b.txt` unquoted did not). A path with a double quote itself has no quoting and goes as the plain absolute path. |
+| The never-send list, the refusal of names outside the session's list, the refusal of a command with a leading blank | Every command name is sent as typed, trimmed of leading blanks, and the CLI answers. `/exit` and `/quit` (with or without leading blanks) are the one mapping: the panel closes its tab and the session keeps running; nothing is typed. |
+| The cap of 50 tracked messages, the 30-minute forget of a queued message, the cap of 50 pending messages, the cap of 5 unsent messages | No cap; a queued message stays Queued until the transcript shows it. |
+
+| Kept | Technical reason |
+|---|---|
+| Raw keys outside the frames (Ctrl+C, Ctrl+D, Ctrl+Z, Left) are never written, and the sanitiser removes control characters and the Unicode tag block | A control byte inside a paste could end the paste or act as a key; tag characters are invisible text. Not a limit on what the user may say. |
+| Nothing is written into a session that waits for the user (D-8) | Enter would answer the prompt. |
+| Ctrl+U only for an idle session and a prompt older than 2 s | It clears a restored draft that would be glued to the paste; a prompt of an ordinary running turn has no draft, so the rule never blocks a send. |
+| The 15 s Sending timeout, the 1.5 s confirm window and one resend | From the spike's rules and the contract (FC-TRN-21): how long to wait for the transcript, not how much may be sent. |
+| The image type check by first bytes; files the host wrote are deleted after Sent, with the panel, and swept at start | The file is written under an image extension; housekeeping, not a limit. |
+| Schema ceilings (a message up to 64 Mi characters, an image up to 256 Mi characters of base64, 100,000 items in a list) | A schema needs a ceiling so a runaway page cannot exhaust the editor's memory with one message; far above anything a person sends. |
+| Limits of the UI itself: the box grows to 40% of the panel height, 50 mention suggestions, 2,000 command names in the menu, 20 cached folders, 20,000 indexed files | Layout and cache bounds, not limits on what is sent. |
+| The 24 h forgetting of an unanswered mode press, the 60 s wait for a notification question | Staleness rules (the session probably ended; no answer is no decision). |
 
 ## Open items
 

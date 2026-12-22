@@ -163,23 +163,17 @@ test('send: the text goes through the channel as one message with its client id;
   }
 });
 
-test('send: a refusal shows its note and turns the bubble into Not sent; a command that is not allowed is never written', async () => {
+test('send: a refusal (waiting) gives the text back to the box with no Not sent bubble; a channel failure keeps its bubble and its Retry', async () => {
   const { t, panel, input } = await open();
   try {
-    input.state.sendResult = { status: 'refused', reason: 'blocked' };
-    panel.send({ v: 1, type: 'composer.send', text: '/exit', clientId: 'c1', attachments: [] });
-    await waitFor(() => notices(panel).length > 0, 'a note');
-    assert.deepEqual(notices(panel), ['That command is not sent from the panel']);
-    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'blocked']], 'a refusal gives the text back to the box: no Not sent bubble, no Retry');
+    input.state.sendResult = { status: 'refused', reason: 'waiting' };
+    panel.send({ v: 1, type: 'composer.send', text: 'continue', clientId: 'c1', attachments: [] });
+    await waitFor(() => panel.got('input.refused').length > 0, 'the refusal');
+    assert.deepEqual(panel.got('input.refused').map((m) => [m.clientId, m.reason]), [['c1', 'waiting']]);
     assert.equal(panel.got('input.delivery').length, 0);
-    input.state.sendResult = { status: 'refused', reason: 'unknown' };
-    panel.send({ v: 1, type: 'composer.send', text: '/access', clientId: 'c2', attachments: [] });
-    await waitFor(() => notices(panel).length > 1, 'a second note');
-    assert.equal(notices(panel)[1], 'That command is not in this session’s list');
     input.state.sendResult = { status: 'failed' };
     panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c3', attachments: [] });
-    await waitFor(() => notices(panel).length > 2, 'a third note');
-    assert.equal(notices(panel)[2], 'The message could not be sent');
+    await waitFor(() => notices(panel).some((n) => n === 'The message could not be sent'), 'a note');
     assert.ok(!panel.got('input.delivery').some((m) => m.clientId === 'c3'), 'a failed write is reported by the channel, not twice');
     assert.ok(!panel.got('input.refused').some((m) => m.clientId === 'c3'), 'a channel failure keeps its bubble and its Retry');
   } finally {
@@ -200,10 +194,9 @@ test('send: /btw never reaches the session; it raises the side-question event an
   }
 });
 
-test('a message over 204,800 characters, an unknown mode and a path in a payload are dropped by the protocol before any handler', async () => {
+test('an unknown mode and a path in a payload are dropped by the protocol before any handler', async () => {
   const { t, panel, input } = await open();
   try {
-    panel.send({ v: 1, type: 'composer.send', text: 'x'.repeat(204801), clientId: 'c1', attachments: [] });
     panel.send({ v: 1, type: 'composer.mode', mode: 'yolo' });
     panel.send({ v: 1, type: 'composer.send', text: 'hi', clientId: 'c1', attachments: [{ path: '/etc/passwd' }] });
     await flush();
@@ -544,29 +537,6 @@ test('a terminal step shows a note, and coming back reveals the panel again', as
 
 // ---------- attachments ----------
 
-test('attach: only regular files within the limit, up to ten; a folder, a missing file and a big file say why', async () => {
-  const { t, panel } = await open();
-  try {
-    const dir = path.join(DOCS, 'attach');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'ok.png'), 'x');
-    fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(10 * 1024 * 1024 + 1));
-    t.fake.state.openDialog = () => [t.fake.vscode.Uri.file(dir), t.fake.vscode.Uri.file(path.join(dir, 'missing')), t.fake.vscode.Uri.file(path.join(dir, 'big.bin')), t.fake.vscode.Uri.file(path.join(dir, 'ok.png'))];
-    panel.send({ v: 1, type: 'composer.attach' });
-    await waitFor(() => panel.got('composer.attached').length === 1, 'one chip');
-    assert.deepEqual([panel.got('composer.attached')[0].kind, panel.got('composer.attached')[0].name], ['image', 'ok.png']);
-    assert.deepEqual(notices(panel), ['That file cannot be attached', 'That file cannot be attached', 'That file is too large to attach']);
-    t.fake.state.openDialog = () => Array.from({ length: 12 }, () => t.fake.vscode.Uri.file(path.join(dir, 'ok.png')));
-    panel.send({ v: 1, type: 'composer.attach' });
-    await waitFor(() => panel.got('composer.attached').length === 10, 'ten chips');
-    await flush();
-    assert.equal(notices(panel).at(-1), 'You can attach up to 10 files');
-  } finally {
-    fs.rmSync(path.join(DOCS, 'attach'), { recursive: true, force: true });
-    t.cleanup();
-  }
-});
-
 test('paste image: a real PNG is stored with mode 0600 under the extension storage and removed with its chip; a mismatch, a fake type or an empty paste is refused', async () => {
   const { t, panel, entry } = await open();
   try {
@@ -733,23 +703,6 @@ test('a refused send does not delete the pasted image: the chip is still there f
   }
 });
 
-test('forty pasted images in one tick leave at most ten files, none for the extra ones, and the extra ones say why', async () => {
-  const { t, panel, entry } = await open();
-  try {
-    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
-    for (let i = 0; i < 40; i += 1) panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
-    await waitFor(() => notices(panel).length >= 30 && entry.composer.attachments.size === 10, 'thirty refusals and ten files');
-    await flush();
-    assert.equal(entry.composer.attachments.size, 10);
-    assert.equal(fs.readdirSync(storage).length, 10, 'no file beyond the limit was written');
-    assert.equal(entry.composer.reserved, 0);
-    panel.dispose();
-    await waitFor(() => fs.readdirSync(storage).length === 0, 'every file to go with the panel');
-  } finally {
-    t.cleanup();
-  }
-});
-
 test('images a crash or a reload left behind are swept when the panels register; other files are left alone', async () => {
   const t = setup({ input: makeInput() });
   try {
@@ -767,32 +720,65 @@ test('images a crash or a reload left behind are swept when the panels register;
   }
 });
 
-test('mention: a file or folder whose path holds a space or an @ is not offered', async () => {
-  const { t, panel } = await open();
+
+test('/exit and /quit close the panel tab and the session keeps running: nothing is stopped, nothing is typed', async () => {
+  const { t, panel, input } = await open();
   try {
-    const files = ['src/a.js', 'my docs/b.js', 'x @.env', 'dl/invoice @/id.pdf'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
-    t.fake.vscode.workspace.findFiles = async () => files;
-    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
-    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
-    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['src', 'src/a.js']);
+    input.state.sendResult = { status: 'detach' };
+    panel.send({ v: 1, type: 'composer.send', text: ' /exit', clientId: 'x1', attachments: [] });
+    await waitFor(() => panel.disposed, 'the tab to close');
+    assert.deepEqual(input.calls.stop, []);
+    assert.equal(t.panels.size, 0);
   } finally {
     t.cleanup();
   }
 });
 
-test('attach: a path with a space or an @ says it cannot be attached', async () => {
+test('attach: any regular file, of any size and any number; a folder and a missing file say they cannot be attached; a path with a space or an @ is kept and quoted when sent', async () => {
+  const { t, panel, input } = await open();
+  try {
+    const dir = path.join(DOCS, 'attach name @x');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ok file.png'), 'x');
+    fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(11 * 1024 * 1024));
+    t.fake.state.openDialog = () => [dir, path.join(dir, 'missing'), path.join(dir, 'big.bin'), ...Array.from({ length: 12 }, () => path.join(dir, 'ok file.png'))].map((p) => t.fake.vscode.Uri.file(p));
+    panel.send({ v: 1, type: 'composer.attach' });
+    await waitFor(() => panel.got('composer.attached').length === 13, 'thirteen chips');
+    assert.deepEqual(notices(panel), ['That file cannot be attached', 'That file cannot be attached']);
+    const ids = panel.got('composer.attached').slice(0, 2).map((m) => m.id);
+    panel.send({ v: 1, type: 'composer.send', text: 'look', clientId: 'a1', attachments: ids });
+    await waitFor(() => input.calls.send.length === 1, 'the send');
+    assert.match(input.calls.send[0][1], new RegExp(`^look\\n@"${dir.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}/big\\.bin"\\n@"`));
+  } finally {
+    fs.rmSync(path.join(DOCS, 'attach name @x'), { recursive: true, force: true });
+    t.cleanup();
+  }
+});
+
+test('forty pasted images in one tick are all attached, and every file goes with the panel (housekeeping, not a limit)', async () => {
+  const { t, panel, entry } = await open();
+  try {
+    const storage = path.join(t.context.globalStorageUri.fsPath, 'attachments');
+    for (let i = 0; i < 40; i += 1) panel.send({ v: 1, type: 'composer.pasteImage', mime: 'image/png', data: PNG.toString('base64') });
+    await waitFor(() => entry.composer.attachments.size === 40, 'forty chips');
+    assert.equal(fs.readdirSync(storage).length, 40);
+    assert.deepEqual(notices(panel), []);
+    panel.dispose();
+    await waitFor(() => fs.readdirSync(storage).length === 0, 'every file to go with the panel');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('mention: files and folders whose path holds a space or an @ are offered like any other', async () => {
   const { t, panel } = await open();
   try {
-    const dir = path.join(DOCS, 'attach name');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
-    t.fake.state.openDialog = () => [t.fake.vscode.Uri.file(path.join(dir, 'a.txt'))];
-    panel.send({ v: 1, type: 'composer.attach' });
-    await waitFor(() => notices(panel).length === 1, 'a note');
-    assert.equal(notices(panel)[0], 'A path with a space or an @ cannot be attached');
-    assert.equal(panel.got('composer.attached').length, 0);
+    const files = ['src/a.js', 'my docs/b.js', 'x @.env'].map((f) => t.fake.vscode.Uri.file(path.join(DOCS, f)));
+    t.fake.vscode.workspace.findFiles = async () => files;
+    panel.send({ v: 1, type: 'composer.mention', seq: 1, query: '' });
+    await waitFor(() => panel.got('composer.mentions').length > 0, 'the answer');
+    assert.deepEqual(panel.got('composer.mentions')[0].items.map((i) => i.path).sort(), ['my docs', 'my docs/b.js', 'src', 'src/a.js', 'x @.env']);
   } finally {
-    fs.rmSync(path.join(DOCS, 'attach name'), { recursive: true, force: true });
     t.cleanup();
   }
 });

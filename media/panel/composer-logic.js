@@ -7,9 +7,6 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.familiarComposerLogic = api;
 }(typeof globalThis === 'object' ? globalThis : this, function factory() {
-  /** FC-CMP-15: a message may be at most 102,400 bytes of UTF-8; the counter shows from 90 % of that. */
-  const MAX_MESSAGE_BYTES = 102400;
-  const COUNTER_FROM_BYTES = 92160;
   /** FC-CMP-14: the ring and the bar turn warning at 80 % and danger at 95 %. */
   const WARN_PERCENT = 80;
   const DANGER_PERCENT = 95;
@@ -29,6 +26,16 @@
     return String(text === undefined || text === null ? '' : text).replace(NEWLINES, '\n').replace(CONTROLS, '').replace(TAGS, '');
   }
 
+  /**
+   * How a path is named in a message: `@path`; a path with a space, an @ or a double quote is `@"path"`, which the CLI reads as one mention (checked on
+   * the real CLI 2.1.348: `@"my docs/a b.txt"` attached the file, `@my docs/a b.txt` did not); a path that holds a double quote itself has no quoting,
+   * so it is sent as the plain absolute path and the model still gets it. Never refused.
+   */
+  function mentionToken(path) {
+    if (!/[@\s"]/.test(path)) return `@${path}`;
+    return path.includes('"') ? path : `@"${path}"`;
+  }
+
   /** The distinct hidden-text characters in `text` as `U+202E` labels, at most five, so the box can say the text holds them. O(length). */
   function hiddenChars(text) {
     const found = new Set();
@@ -39,34 +46,13 @@
     return [...found];
   }
 
-  /** UTF-8 length of `text`, counted without building a buffer. O(length). */
-  function utf8Bytes(text) {
-    let bytes = 0;
-    for (let i = 0; i < text.length; i += 1) {
-      const code = text.charCodeAt(i);
-      if (code < 0x80) bytes += 1;
-      else if (code < 0x800) bytes += 2;
-      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-        bytes += 4;
-        i += 1;
-      } else bytes += 3;
-    }
-    return bytes;
-  }
-
-  /** FC-CMP-15: the size state of the text as it will be sent: `{ bytes, counter, over }`. Exactly 102,400 is allowed, 102,401 is not. */
-  function sizeOf(text) {
-    const bytes = utf8Bytes(sanitize(text));
-    return { bytes, counter: bytes >= COUNTER_FROM_BYTES, over: bytes > MAX_MESSAGE_BYTES };
-  }
-
   /**
    * FC-SND-02, 03, 07, 08: what the right end of the footer shows. `hasText` is true when the box holds anything to send (text or an
-   * attachment); `working` is the agent's state; `over` is FC-CMP-15; `sendable` is false without a live session or for a read-only one.
+   * attachment); `working` is the agent's state; `sendable` is false without a live session or for a read-only one.
    * Returns `{ send, stop, queue }`, each `'off'` (not drawn), `'disabled'` or `'enabled'`.
    */
-  function buttons({ hasText, working, over, sendable }) {
-    const ok = sendable && !over;
+  function buttons({ hasText, working, sendable }) {
+    const ok = sendable;
     if (!working) return { send: hasText && ok ? 'enabled' : 'disabled', stop: 'off', queue: 'off' };
     // Working: an empty box shows only Stop; text shows Stop and Queue (Send is replaced).
     return { send: 'off', stop: sendable ? 'enabled' : 'disabled', queue: hasText ? (ok ? 'enabled' : 'disabled') : 'off' };
@@ -175,7 +161,7 @@
   }
 
   return Object.freeze({
-    MAX_MESSAGE_BYTES, COUNTER_FROM_BYTES, WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, hiddenChars, utf8Bytes, sizeOf, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
+    WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
+    sanitize, hiddenChars, mentionToken, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
   });
 }));

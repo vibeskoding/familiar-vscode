@@ -15,22 +15,47 @@ const KEYS = Object.freeze({ escape: ESC, clearLine: '\u0015', enter: CR, cycleM
 /** Bytes a frame may start with, checked again by `InputChannel` before it writes. */
 const KNOWN_KEYS = new Set(Object.values(KEYS));
 
+/** A long paste is written in pieces of at most this many characters, inside the one bracketed paste, so the pty is never handed megabytes at once. */
+const CHUNK_CHARS = 32768;
+
 /**
- * One bracketed paste then CR, for `text` after `sanitize`; undefined when nothing is left to send (empty or only controls) or when it
- * is longer than FC-CMP-15 allows. The host re-checks the limit here because the page's check is a courtesy. O(length).
+ * One bracketed paste then CR, for `text` after `sanitize`; undefined when nothing is left to send (empty or only controls). There is no size
+ * limit: the CLI and the context window decide. O(length).
  */
 function pasteFrame(text) {
   const clean = logic.sanitize(text);
-  if (!clean.trim() || logic.utf8Bytes(clean) > logic.MAX_MESSAGE_BYTES) return undefined;
-  return `${PASTE_START}${clean}${PASTE_END}${CR}`;
+  return clean.trim() ? `${PASTE_START}${clean}${PASTE_END}${CR}` : undefined;
 }
 
-/** True when `bytes` is a frame Familiar may write: a fixed key, or a well-formed paste frame with no control character inside. */
+/**
+ * The same frame as pieces to write one after the other: the start marker with the first chunk, the next chunks, and the end marker with CR.
+ * A text of up to CHUNK_CHARS is one piece (the whole frame). A chunk never splits a surrogate pair. O(length).
+ */
+function pasteParts(text) {
+  const frame = pasteFrame(text);
+  if (!frame) return undefined;
+  const body = frame.slice(PASTE_START.length, frame.length - PASTE_END.length - CR.length);
+  if (body.length <= CHUNK_CHARS) return [frame];
+  const parts = [];
+  for (let at = 0; at < body.length;) {
+    let end = Math.min(body.length, at + CHUNK_CHARS);
+    const last = body.charCodeAt(end - 1);
+    if (end < body.length && last >= 0xd800 && last <= 0xdbff) end += 1;
+    parts.push(body.slice(at, end));
+    at = end;
+  }
+  parts[0] = PASTE_START + parts[0];
+  parts[parts.length - 1] += PASTE_END + CR;
+  return parts;
+}
+
+/** True when `bytes` is a piece Familiar may write: a fixed key, a whole paste frame, or one piece of a chunked paste (no control character inside). */
 function isKnownFrame(bytes) {
   if (KNOWN_KEYS.has(bytes)) return true;
-  if (!bytes.startsWith(PASTE_START) || !bytes.endsWith(`${PASTE_END}${CR}`)) return false;
-  const body = bytes.slice(PASTE_START.length, bytes.length - PASTE_END.length - CR.length);
-  return body === logic.sanitize(body);
+  let body = bytes;
+  if (body.startsWith(PASTE_START)) body = body.slice(PASTE_START.length);
+  if (body.endsWith(`${PASTE_END}${CR}`)) body = body.slice(0, body.length - PASTE_END.length - CR.length);
+  return body.length > 0 && body === logic.sanitize(body) && !body.includes(ESC);
 }
 
-module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, pasteFrame, isKnownFrame };
+module.exports = { ESC, CR, PASTE_START, PASTE_END, KEYS, CHUNK_CHARS, pasteFrame, pasteParts, isKnownFrame };

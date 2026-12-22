@@ -5,9 +5,8 @@
 const crypto = require('crypto');
 const path = require('path');
 const ids = require('./ids');
-const { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } = require('./composer-protocol');
+const logic = require('./composer-logic');
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ID_BYTES = 6;
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 const MAX_NAME_CHARS = 200;
@@ -28,7 +27,7 @@ function imageExtension(bytes) {
 /** A name for a chip: the file's base name on one line, at most 200 characters. */
 const nameOf = (file) => path.basename(String(file)).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, MAX_NAME_CHARS) || 'file';
 
-/** The attachments of one panel, bounded by MAX_ATTACHMENTS: `id -> { kind, name, path, own }` (`own`: the host wrote the file and removes it). */
+/** The attachments of one panel (no limit on their number): `id -> { kind, name, path, own }` (`own`: the host wrote the file and removes it). */
 class AttachmentSet {
   constructor() {
     this.items = new Map();
@@ -40,10 +39,7 @@ class AttachmentSet {
 
   /** Add an absolute file `file`; returns `{ id, kind, name }`, or `{ error: 'many' | 'bad' }`. */
   add(file, { kind = kindOf(file), name = nameOf(file), own = false } = {}) {
-    if (this.items.size >= MAX_ATTACHMENTS) return { error: 'many' };
     if (!ids.isAbsolutePath(file) || /[\u0000-\u001f\u007f-\u009f]/.test(file)) return { error: 'bad' };
-    // A space or an @ in the path would start another mention in the message; the CLI's quoting is not documented, so such a path is refused.
-    if (/[@\s]/.test(file)) return { error: 'name' };
     const id = crypto.randomBytes(ID_BYTES).toString('hex');
     this.items.set(id, { kind, name, path: file, own });
     return { id, kind, name };
@@ -79,9 +75,9 @@ class AttachmentSet {
   }
 }
 
-/** The message text with the attached files named below it, one `@path` per line. A path with a control character cannot get here (`add` refuses it). */
+/** The message text with the attached files named below it, one mention per line (`@path`, quoted when it has a space or an @). A path with a control character cannot get here (`add` refuses it). */
 function withMentions(text, files) {
-  return files.length ? `${text}${text.endsWith('\n') || !text ? '' : '\n'}${files.map((f) => `@${f}`).join('\n')}` : text;
+  return files.length ? `${text}${text.endsWith('\n') || !text ? '' : '\n'}${files.map(logic.mentionToken).join('\n')}` : text;
 }
 
-module.exports = { MAX_FILE_BYTES, MAX_IMAGE_BYTES, kindOf, imageExtension, nameOf, AttachmentSet, withMentions };
+module.exports = { kindOf, imageExtension, nameOf, AttachmentSet, withMentions };

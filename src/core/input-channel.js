@@ -5,7 +5,8 @@
 //   2 one write per message: bracketed paste, sanitised text, end of paste, CR;
 //   3 Stop is Esc, never Ctrl+C; confirm it, and send Esc once more after 1 s;
 //   4 Ctrl+U before a paste when the last prompt has no reply and no interrupt marker (a restored draft would be glued to the text);
-//   5 never `/exit`, `/quit`, Left, Ctrl+Z, Ctrl+D or Ctrl+C: they have no frame (input-frames.js); commands come from the session's list;
+//   5 never raw keys outside the frames (Left, Ctrl+Z, Ctrl+D, Ctrl+C: input-frames.js); /exit and /quit close the panel's tab instead of being typed; every other
+//     command is sent as typed (owner rule 2026-12-22: no artificial limits);
 //   6 the transcript is found again by session id on every read (`/clear` and `/cd` change it);
 //   7 a TUI dialog (`waitingFor: "dialog open"`) is answered with Enter only for /add-dir outside the folder (option 1, "for this
 //     session", never option 2), otherwise the terminal is revealed for that step (DV-3) and hidden again after.
@@ -209,17 +210,17 @@ class InputChannel {
 
   /**
    * Send `text` to the session. Resolves `{ status }`: `sent`, `queued` (the agent was working: written once, never repeated),
-   * `failed` (not confirmed after one more try; the delivery is Not sent), `noLive`, or `refused` with a `reason` (`empty`, `tooLong`,
-   * `blocked`, `unknown`, `unavailable`). `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command
-   * opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
+   * `failed` (not confirmed after one more try; the delivery is Not sent), `noLive`, or `detach` (/exit, /quit: nothing is written), or `refused` with a `reason` (`empty`, `waiting`).
+   * `clientId` names the bubble in the panel; `answer: 'enter'` answers a dialog the command opens with Enter. A command that opens a dialog and is not answered reveals the terminal for that step.
    */
   async send(sessionId, rawText, { clientId, answer, retry = false } = {}) {
     // The gate and the frame look at the same string: sanitised and trimmed, so a leading space or control cannot hide a command.
     const text = logic.sanitize(rawText).trim();
-    const frame = frames.pasteFrame(text);
-    if (!frame) return refused(text ? 'tooLong' : 'empty');
+    const parts = frames.pasteParts(text);
+    if (!parts) return refused('empty');
     const verdict = await this.deps.checkText(sessionId, text);
-    if (!verdict.ok) return refused(verdict.reason || 'unknown');
+    // /exit and /quit mean "leave": the panel closes its tab and the session keeps running. They are never typed (typed, they would detach the hidden terminal).
+    if (verdict.cls === 'detach') return { status: 'detach' };
     // A command with an argument (/model sonnet) runs without a dialog; /add-dir may open the trust dialog.
     const dialog = (verdict.cls === 'dialog' && !/\s/.test(text)) || verdict.name === 'add-dir';
     return this.serial(sessionId, async () => {
@@ -230,7 +231,7 @@ class InputChannel {
         const fresh = await this.deps.agentRow(sessionId, { maxAgeMs: 0 });
         if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
         got.row = fresh || got.row;
-        const result = await this.deliver(sessionId, got, { frame, text, clientId, retry });
+        const result = await this.deliver(sessionId, got, { parts, text, clientId, retry });
         if (dialog && result.status !== 'failed' && result.status !== 'queued') result.step = await this.step(sessionId, got.entry, answer);
         return result;
       } finally {
@@ -239,7 +240,7 @@ class InputChannel {
     });
   }
 
-  async deliver(sessionId, { entry, row }, { frame, text, clientId, retry }) {
+  async deliver(sessionId, { entry, row }, { parts, text, clientId, retry }) {
     const queued = row.state === 'working';
     if (clientId && !(retry && this.delivery.get(clientId))) this.delivery.start(clientId, { text, queued, sessionId });
     if (!queued && probes.draftMayRemain(await this.records(sessionId), { nowMs: this.now(), minAgeMs: DRAFT_MIN_AGE_MS })) {
@@ -247,7 +248,7 @@ class InputChannel {
       await this.sleep(CLEAR_SETTLE_MS);
     }
     let sentAt = this.now();
-    this.write(entry, frame);
+    for (const part of parts) this.write(entry, part);
     if (queued) return { status: 'queued' };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (await this.until(() => this.arrived(sessionId, sentAt), CONFIRM_MS, POLL_MS)) {
@@ -265,7 +266,7 @@ class InputChannel {
         this.write(entry, frames.KEYS.clearLine);
         await this.sleep(CLEAR_SETTLE_MS);
         sentAt = this.now();
-        this.write(entry, frame);
+        for (const part of parts) this.write(entry, part);
       }
     }
     if (clientId) this.delivery.failed(clientId);

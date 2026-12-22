@@ -33,8 +33,7 @@ const MODE_REFUSED_NOTE = Object.freeze({ unknown: 'cmp.note.mode.unknown', far:
 const PRESS_KEY = 'familiar.panel.modePress';
 /** A press that no prompt has answered for this long is forgotten (the session probably ended). */
 const PRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_PENDING = 50;
-const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', blocked: 'cmp.note.blocked', unknown: 'cmp.note.unknown', unavailable: 'cmp.note.unavailable', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
+const REFUSED_NOTE = Object.freeze({ waiting: 'cmp.note.waiting', path: 'cmp.note.attach.bad', mode: 'cmp.note.mode' });
 
 /** What the host keeps for one panel's composer. */
 class ComposerState {
@@ -53,8 +52,6 @@ class ComposerState {
     this.stepping = false;
     /** Messages sent from this panel that are not Sent yet: `clientId -> { text, state, files }`, so a rebuilt page gets them back. */
     this.pending = new Map();
-    /** Slots of the attachment limit taken by pasted images that are still being written. */
-    this.reserved = 0;
   }
 }
 
@@ -272,7 +269,7 @@ class PanelComposer {
   // ---------- sending ----------
 
   /**
-   * One note for a send that did not go out. A refusal (blocked, unknown, too long, waiting, no live session) writes nothing, so the page takes the
+   * One note for a send that did not go out. A refusal (nothing to send, waiting, no live session) writes nothing, so the page takes the
    * bubble back and puts the text in the box again (`input.refused`); only a failure of the channel is a Not sent with Retry.
    */
   report(entry, clientId, result) {
@@ -306,10 +303,16 @@ class PanelComposer {
     }
     const composer = this.state(entry);
     const full = attachments.withMentions(text, composer.attachments.paths(msg.attachments));
-    if (composer.pending.size >= MAX_PENDING) composer.pending.delete(composer.pending.keys().next().value);
     const record = { text: msg.text, state: 'sending', files: [] };
     composer.pending.set(msg.clientId, record);
     const result = await this.input.send(sessionId, full, { clientId: msg.clientId });
+    if (result.status === 'detach') {
+      // /exit and /quit: leave. The panel's tab closes; the session keeps running in the background.
+      composer.pending.delete(msg.clientId);
+      this.panels.post(entry, panelProtocol.message('input.refused', { clientId: msg.clientId, reason: 'detach' }));
+      entry.panel.dispose();
+      return;
+    }
     if (result.status === 'refused' || result.status === 'noLive') {
       // Nothing was written: the chips stay, and the page gets the text back.
       composer.pending.delete(msg.clientId);
@@ -478,34 +481,27 @@ class PanelComposer {
       if (entry.disposed || !uri || uri.scheme !== 'file') continue;
       const stat = await fs.promises.stat(uri.fsPath).catch(() => undefined);
       if (!stat || !stat.isFile()) this.note(entry, 'cmp.note.attach.bad');
-      else if (stat.size > attachments.MAX_FILE_BYTES) this.note(entry, 'cmp.note.attach.big');
       else this.added(entry, composer.attachments.add(uri.fsPath));
     }
   }
 
   added(entry, added) {
-    if (added.error) this.note(entry, { many: 'cmp.note.attach.many', name: 'cmp.note.attach.name' }[added.error] || 'cmp.note.attach.bad', 'error', { n: protocol.MAX_ATTACHMENTS });
+    if (added.error) this.note(entry, 'cmp.note.attach.bad');
     else this.panels.post(entry, panelProtocol.message('composer.attached', added));
   }
 
   /**
-   * A pasted image: decoded, size checked, its first bytes must say it is that image type; it is written to the extension's storage with mode 0600.
-   * The slot of the attachment limit is taken before the first await, so messages that arrive together cannot write more files than the limit,
-   * and a file that is not added is deleted.
+   * A pasted image: decoded; its first bytes must say it is the image type it claims (the file is written under that extension); it is written to the
+   * extension's storage with mode 0600. There is no limit on the number or the size of images; a file that is not added is deleted.
    */
   async pasteImage(entry, msg) {
     const composer = this.state(entry);
     const bytes = Buffer.from(msg.data, 'base64');
     const extension = attachments.imageExtension(bytes);
-    if (!bytes.length || bytes.length > protocol.MAX_IMAGE_BYTES || extension !== MIME_EXTENSION[msg.mime]) {
-      this.note(entry, bytes.length > protocol.MAX_IMAGE_BYTES ? 'cmp.note.attach.big' : 'cmp.note.attach.bad');
+    if (!bytes.length || extension !== MIME_EXTENSION[msg.mime]) {
+      this.note(entry, 'cmp.note.attach.bad');
       return;
     }
-    if (composer.attachments.size + composer.reserved >= protocol.MAX_ATTACHMENTS) {
-      this.note(entry, 'cmp.note.attach.many', 'error', { n: protocol.MAX_ATTACHMENTS });
-      return;
-    }
-    composer.reserved += 1;
     const file = path.join(this.storageDir, `paste-${crypto.randomBytes(8).toString('hex')}.${extension}`);
     try {
       await fs.promises.mkdir(this.storageDir, { recursive: true, mode: 0o700 });
@@ -517,8 +513,6 @@ class PanelComposer {
     } catch {
       this.removeFiles([{ own: true, path: file }]);
       this.note(entry, 'cmp.note.attach.bad');
-    } finally {
-      composer.reserved -= 1;
     }
   }
 
@@ -534,8 +528,7 @@ class PanelComposer {
     const hit = this.indexes.get(cwd);
     if (hit && this.clock() - hit.at < INDEX_TTL_MS) return hit;
     const uris = typeof vscode.workspace.findFiles === 'function' ? await vscode.workspace.findFiles('**/*', EXCLUDE, mentions.MAX_INDEXED).catch(() => []) : [];
-    // A path with a space or an @ cannot be named in a message without starting another mention: it is not offered.
-    const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath)).filter(mentions.isMentionable);
+    const files = uris.filter((u) => u.scheme === 'file').map((u) => mentions.mentionPath(cwd, u.fsPath));
     const value = { at: this.clock(), files, dirs: mentions.foldersOf(files) };
     this.indexes.set(cwd, value);
     return value;

@@ -146,6 +146,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.pinned.hidden = false;
   }
 
+  // The jump button is centred on the column, which lies in the scroller without its scrollbar gutter (LC-049).
+  const placeLatest = () => el.latest.style.setProperty('--familiar-tx-column-centre', `${el.scroller.offsetLeft + el.scroller.clientWidth / 2}px`);
+  new ResizeObserver(placeLatest).observe(el.scroller);
+  placeLatest();
+
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
 
@@ -159,9 +164,14 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     const line = h('div', { class: 'working', role: 'status', 'aria-live': 'off' },
       h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
       h('span', { class: 'verb' }),
+      h('span', { class: 'elapsed' }),
       h('span', { class: 'stop-hint' }, h('kbd', { text: 'Esc' }), h('span', { text: ` ${t('work.stopHint')}` })));
-    const text = line.querySelector('.verb');
-    const paint = () => { text.textContent = t('work.verb.line', { verb, elapsed: format.duration(Date.now() - startedAt, t) }); };
+    const verbText = line.querySelector('.verb');
+    const elapsedText = line.querySelector('.elapsed');
+    const paint = () => {
+      verbText.textContent = t('work.verb', { verb });
+      elapsedText.textContent = format.duration(Date.now() - startedAt, t);
+    };
     paint();
     tail.append(line);
     tick = setInterval(paint, 1000);

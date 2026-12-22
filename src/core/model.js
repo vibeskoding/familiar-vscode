@@ -337,6 +337,11 @@ function isRunningJob(s) {
   return Boolean(s) && s.kind === 'background' && (Boolean(s.pid) || isLiveJob(s));
 }
 
+/** True while the live state (`claude agents --json`, the shared `stateOf`) says this row is working; panel flags do not hide it. O(1). */
+function isWorkingJob(s) {
+  return isRunningJob(s) && stateOf({ ...s, inPanel: false, inOtherWindow: false }) === 'working';
+}
+
 /** Session ids of the background rows of `sessions`. O(n). */
 function backgroundIds(sessions) {
   return new Set(sessions.filter((s) => s.kind === 'background' && s.sessionId).map((s) => s.sessionId));
@@ -637,7 +642,7 @@ function countSessions(node) {
 
 module.exports = {
   STATES, UNGROUPED, isOpenChat, stateOf, stateIconOf, iconOf, relationOf, lastTurn, endStateOf, keyOf, labelOf, firstLine, summaryOf, recency, lastActive, age, localStamp, describe,
-  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
+  tooltipRows, stateCounts, stateWord, agoWords, accessibleLabel, isInside, canOpenInPanel, sameFolder, isElsewhere, isLiveJob, isRunningJob, isWorkingJob, panelStateUnknown, panelChatWithLabel, runsElsewhere, backgroundIds, movedToPanel, panelUri, backgroundForTab, dedupeBySession, withHiddenJobs, newSessionArgs, moveToBackgroundArgs,
   renameArgs, attachIdFrom, cleanName, flagSafeName, isExtensionHost, runsInUnknownPlace, encodeProjectDir, projectDirsUnder, extractCwds, cwdForProjectDir, parseAgents,
   byName, byLastActive, STATUS_ORDER, SORTS, sortKey, comparator, isArchived, clearedArchiveMarks, groupBackground, buildProjectTree, countSessions,
 };

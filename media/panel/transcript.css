@@ -1040,17 +1040,27 @@ figure.diagram {
 .working {
   display: flex;
   align-items: center;
-  gap: var(--familiar-tx-working-gap);
-  padding-block: var(--familiar-tx-leadin-gap) var(--familiar-tx-working-gap);
+  padding-block: var(--familiar-tx-working-lead) var(--familiar-tx-working-gap);
+}
+
+.working .verb {
+  margin-inline-start: var(--familiar-tx-working-gap);
+}
+
+.working .elapsed {
+  margin-inline-start: var(--familiar-tx-working-elapsed-gap);
+  color: var(--familiar-muted);
 }
 
 .dots {
   display: inline-flex;
-  gap: 2px;
+  flex: none;
+  justify-content: space-between;
   width: var(--familiar-tx-working-mark);
 }
 
 .dots i {
+  /* Period, delay and range are our own: the reference motion is unmeasured. */
   width: 3px;
   height: 3px;
   border-radius: 50%;
@@ -1088,6 +1098,16 @@ figure.diagram {
   margin-inline-start: auto;
   color: var(--familiar-muted);
   font-size: var(--familiar-tx-small-size);
+}
+
+.stop-hint kbd {
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--familiar-tx-kbd-width);
+  padding-inline: 0;
+  height: var(--familiar-tx-kbd-height);
+  text-align: center;
+  line-height: calc(var(--familiar-tx-kbd-height) - 2 * var(--familiar-divider-width));
 }
 
 kbd {
@@ -1188,7 +1208,7 @@ kbd {
 
 .tx-latest {
   position: absolute;
-  inset-inline-start: 50%;
+  left: var(--familiar-tx-column-centre, 50%);
   bottom: var(--familiar-tx-scroll-gap);
   display: flex;
   align-items: center;
@@ -1196,7 +1216,7 @@ kbd {
   box-sizing: border-box;
   width: var(--familiar-tx-scroll-button);
   height: var(--familiar-tx-scroll-button);
-  margin-inline-start: calc(-1 * var(--familiar-tx-scroll-button) / 2);
+  margin-left: calc(-1 * var(--familiar-tx-scroll-button) / 2);
   padding: 0;
   border: var(--familiar-divider-width) solid var(--familiar-widget-border);
   border-radius: 50%;
@@ -1215,8 +1235,8 @@ kbd {
 
 .tx-dot {
   position: absolute;
-  top: calc(-1 * var(--familiar-tx-new-dot) / 3);
-  inset-inline-end: calc(-1 * var(--familiar-tx-new-dot) / 3);
+  top: calc(50% - var(--familiar-tx-new-dot-dy) - var(--familiar-tx-new-dot) / 2);
+  inset-inline-end: calc(50% - var(--familiar-tx-new-dot-dx) - var(--familiar-tx-new-dot) / 2);
   width: var(--familiar-tx-new-dot);
   height: var(--familiar-tx-new-dot);
   border-radius: 50%;

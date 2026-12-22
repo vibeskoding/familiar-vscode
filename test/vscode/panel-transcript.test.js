@@ -309,8 +309,23 @@ test('transcript.file: a read row opens the file the transcript named, at its fi
   }
 });
 
-test('working: a live session whose turn is unanswered shows the working line; the answer hides it', async () => {
-  const sessions = [{ sessionId: sid(1), name: 'Session 1', cwd: DOCS, pid: process.pid + 1 }];
+test('working: only a live state of working shows the line, whatever the transcript tail looks like', async () => {
+  const sessions = [{ sessionId: sid(1), name: 'Session 1', cwd: DOCS, pid: process.pid + 1, kind: 'background', state: 'done' }];
+  const t = setup({ rows: { sessions } });
+  try {
+    const tr = new Transcript();
+    tr.user('Unanswered tail');
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    assert.equal(init(panel).working, null, 'a live process with an open turn but a state that is not working');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('working: a live state of working shows the line; the state leaving working hides it', async () => {
+  const sessions = [{ sessionId: sid(1), name: 'Session 1', cwd: DOCS, pid: process.pid + 1, kind: 'background', state: 'working' }];
   const t = setup({ rows: { sessions } });
   try {
     const tr = new Transcript();
@@ -325,6 +340,10 @@ test('working: a live session whose turn is unanswered shows the working line; t
     more.leaf = tr.leaf;
     more.text('Done');
     fs.appendFileSync(file, more.text_());
+    await waitFor(() => panel.got('transcript.append').length, 'the appended answer', 8000);
+    assert.equal(panel.got('transcript.working').length, 0, 'an answer in the tail does not hide the line while the live state says working');
+    sessions[0].state = 'done';
+    t.panels.sync();
     await waitFor(() => panel.got('transcript.working').length, 'the working message', 8000);
     assert.deepEqual(panel.got('transcript.working')[0].working, null);
   } finally {

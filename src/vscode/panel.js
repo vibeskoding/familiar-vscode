@@ -60,6 +60,7 @@ class Entry {
     this.result = undefined;
     this.trust = panelTrust.TRUSTED;
     this.live = false;
+    this.working = false;
     this.controls = undefined;
     this.changesTitle = undefined;
     this.opening = false;
@@ -504,6 +505,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
+    entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);
     this.transcripts.syncWorking(entry);
   }

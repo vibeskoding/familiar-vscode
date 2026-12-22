@@ -138,7 +138,7 @@ Our own working verbs (cat-themed, from the mobile brief section 24 S6; never th
 | cmp.ctx.aria | {pct}% of context used | ring name and popover line (0.3) |
 | cmp.ctx.compact | Compact conversation | ring tooltip action (0.3) |
 | cmp.clock.aria | Prompt cache: {min} minutes left | clock name; minutes rounded up (FC-CMP-17, 0.4) |
-| cmp.clock.min | {n}m | clock text, warm and cooling; hidden while the session works (FC-CMP-17, 0.4) |
+| cmp.clock.min | {n}m | clock text, warm and cooling; **visible while the session works since 2026-12-22 (Q-22, FC-CMP-17)** |
 | cmp.mode.aria | Mode: {mode}. Change mode | mode button name |
 | cmp.send | Send | send tooltip |
 | cmp.stop | Stop | stop tooltip |

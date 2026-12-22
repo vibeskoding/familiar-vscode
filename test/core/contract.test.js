@@ -274,7 +274,7 @@ const ROW_FIELDS = ['id', 'kind', 'name', 'pid', 'sessionId', 'startedAt', 'stat
 function exercise(row) {
   const folders = [CWD];
   model.stateOf(row);
-  model.iconOf(row, folders);
+  model.iconNameOf(row, { folders });
   model.relationOf(row, folders);
   model.describe(row);
   model.tooltipRows(row);

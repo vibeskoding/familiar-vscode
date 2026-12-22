@@ -45,13 +45,13 @@ function withTitle(title) {
 }
 
 /**
- * The tooltip of a session row: its title in bold, then each field as `**Key:** value` (State, Folder, Session id, Job id,
+ * The tooltip of a session row: its title in bold, then each field as `**Key:** value` (State, Location, Forked, Claude Code panel, Folder, Session id, Job id,
  * Process, Last active, Started, Prompt, Summary; empty fields are left out), wrapped at WIDTH characters (a path breaks
  * after a separator, any other long run anywhere) on at most three lines. `extra` rows come after, e.g. `['Window', ...]`.
  * The keys are Familiar's own words; every value is escaped text. O(total length of the fields).
  */
-function session(s, { extra = [], now = Date.now() } = {}) {
-  const { title, rows } = model.tooltipRows(s, now);
+function session(s, { extra = [], now = Date.now(), folders, archived } = {}) {
+  const { title, rows } = model.tooltipRows(s, now, { folders, archived });
   const all = [...rows, ...extra.map(([k, v]) => [k, text.cleanDisplay(v, 120)])];
   const md = withTitle(title).appendMarkdown('\n\n');
   all.forEach(([k, v], i) => {

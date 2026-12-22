@@ -35,6 +35,7 @@ const { PanelComposer } = require('./panel-composer');
 const { PanelDigest } = require('./panel-digest');
 const { currentFolder, folderOf } = require('../core/current-folder');
 const { PanelChat } = require('./panel-chat');
+const { NeedWatch } = require('./panel-need-watch');
 const { PanelBadge, waitingNeed } = require('./panel-badge');
 const { PanelStatus } = require('./panel-status');
 const { PanelSideQuestion } = require('./panel-sq');
@@ -111,6 +112,13 @@ class ChatPanels {
     this.counter = 0;
     this.sessions = new PanelSessions({ panels: this, life, data, folders, starter, allSessions, index, configDir, cardSettings: (key) => this.cards.sessionSettings(key) });
     this.badge = new PanelBadge({ icons: this.tabIcons() });
+    this.needWatch = new NeedWatch({
+      configDir,
+      life,
+      entries: () => this.entries.values(),
+      mark: (entry, on) => this.badge.mark(entry, 'waiting', on),
+      refresh: () => { if (jobs && jobs.refresh) jobs.refresh(); },
+    });
     this.events = new vscode.EventEmitter();
     this.onDidEmit = this.events.event;
     this.bookmarks = new Bookmarks(context.globalState);
@@ -470,6 +478,7 @@ class ChatPanels {
       panel.onDidDispose(() => this.drop(entry)),
     );
     this.entries.set(entry.key, entry);
+    this.needWatch.start();
     this.cards.attach(entry);
     this.updateLive(entry, state.sessionId ? this.rowsOf(new Set([state.sessionId])).get(state.sessionId) || [] : []);
     this.badge.apply(entry);
@@ -563,6 +572,7 @@ class ChatPanels {
     this.cards.drop(entry);
     this.detach(entry);
     this.entries.delete(entry.key);
+    if (!this.entries.size) this.needWatch.stop();
     if (this.onChange) this.onChange();
   }
 
@@ -685,7 +695,7 @@ class ChatPanels {
   /** Whether any row of the session has a running process, and what the buttons make of it. */
   updateLive(entry, rows) {
     entry.live = rows.some(isLive);
-    this.badge.mark(entry, 'waiting', waitingNeed(rows));
+    this.badge.mark(entry, 'waiting', entry.fileNeeds === true || waitingNeed(rows));
     // The composer reads the live state at every transcript growth; its answer is newer than this snapshot of the views' poll.
     if (!(entry.workingAt && Date.now() - entry.workingAt < WORKING_FRESH_MS)) entry.working = rows.some(model.isWorkingJob);
     this.syncControls(entry);

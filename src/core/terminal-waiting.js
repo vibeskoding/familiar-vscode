@@ -134,20 +134,40 @@ class SessionFiles {
   }
 
   /**
+   * True when a live process holds session `sessionId` and its file says it waits for the user, false when such a file says it
+   * does not, undefined when no live process has a file. Same cost as `waitingOf`. Never rejects.
+   */
+  async needsUser(sessionId) {
+    let answer;
+    for (const file of await this.liveFilesOf(sessionId)) {
+      answer = answer === true || (file.status === 'waiting' && hint.classify({ status: file.status, waitingFor: file.waitingFor, pid: file.pid }) !== 'none');
+    }
+    return answer;
+  }
+
+  /** The session files of `sessionId` whose process runs. */
+  async liveFilesOf(sessionId) {
+    if (typeof sessionId !== 'string') return [];
+    const wanted = sessionId.toLowerCase();
+    await this.scan();
+    const files = [];
+    for (const name of [...(this.index.get(wanted) || [])]) {
+      const file = await this.read(name);
+      if (file && file.sessionId === wanted && this.isAlive(file.pid)) files.push(file);
+    }
+    return files;
+  }
+
+  /**
    * `{ pid, situation, kind, entrypoint }` when a live process holds session `sessionId` and its file says it waits for a permission or a
    * question; undefined otherwise (no folder, no such session, not waiting, a stale file of a process that is gone). Never rejects. The folder is
    * listed at most every `scanMs`; each call stats only the files known for this session, and re-reads one only when it changed.
    */
   async waitingOf(sessionId) {
-    if (typeof sessionId !== 'string') return undefined;
-    const wanted = sessionId.toLowerCase();
-    await this.scan();
     let found;
-    for (const name of [...(this.index.get(wanted) || [])]) {
-      const file = await this.read(name);
-      if (!file || file.sessionId !== wanted) continue;
+    for (const file of await this.liveFilesOf(sessionId)) {
       const situation = situationOf(file);
-      if (situation && this.isAlive(file.pid)) found = { pid: file.pid, situation, kind: file.kind, entrypoint: file.entrypoint };
+      if (situation) found = { pid: file.pid, situation, kind: file.kind, entrypoint: file.entrypoint };
     }
     return found;
   }

@@ -45,7 +45,7 @@ The CLI is started for this in a private folder of the extension (`cli-discovery
 
 **Background** lists every session of the agent view (`claude agents`) and every session that is open in a chat panel, grouped by folder, like Projects: the folder of this window first, then the others by name (the sort order moves sessions, never folders) (a project's root is the folder of this window that contains the session, else the nearest folder with a `.git`, else the session's own folder). In a window with one folder, the sessions of that folder have no folder row: they come first, at the top of Background (and Archived), and their batch actions are under **This Project's Sessions** in the section's `…` menu. A group shows `· <count>`; its path is in the tooltip; a session inside a sub-folder shows that sub-folder first. Give a folder your own label with **Rename Alias…**; its path stays in the tooltip. The button in the section title switches to your own groups (`familiar.background.groupBy` = `custom`, with *Ungrouped* last); people who already had groups keep them. Click a session to open it in the Familiar panel; a running session is never stopped or restarted by a click. With `familiar.officialPanel.enabled` on, Retry in Chat Panel hands a session to the Claude Code panel: the panel cannot open a running background session, so an idle one is stopped first and reopened under the same id; a session that is working, still has background agents or shell commands running, or whose background work Familiar cannot read, is never stopped: it stays alive (attached in a terminal when `familiar.attachInTerminal.enabled` is on), and **Stop and open in panel** in the notification is the explicit way to stop it. After that stop the panel opens with a "continue" message already typed in its prompt box (it says Familiar stopped the session so it could open in the panel): press Enter to let the interrupted step go on, or edit or clear it first. Familiar never sends it.
 
-A session open in the Claude Code panel, in this window or another, stays listed here with the blue "In Claude Code panel" bullet, in its folder group. A click opens it in the Familiar panel to read, with a banner above the composer. Its context menu is the panel menu only (Open, Send to Background when the hand-off is on, Rename, Copy…): never Attach, Stop, Kill, Remove, Move, Delete or Archive, and it has no inline buttons, because stopping, killing or deleting a conversation that is open in a chat tab would break it or fork it, and the batch actions of a folder skip it. Such a session is never archived. When its chat tab closes, the same row continues as a background job. A chat-panel process that holds no conversation yet (no transcript: for example one the Claude Code extension starts when a window opens, with no tab) is not a chat, so it is listed neither here nor under **Chat Panel**; it appears once a message is sent.
+A session open in the Claude Code panel, in this window or another, stays listed here with the bullet of its own status, in its folder group (the tooltip says it is open in the Claude Code panel). A click opens it in the Familiar panel to read, with a banner above the composer. Its context menu is the panel menu only (Open, Send to Background when the hand-off is on, Rename, Copy…): never Attach, Stop, Kill, Remove, Move, Delete or Archive, and it has no inline buttons, because stopping, killing or deleting a conversation that is open in a chat tab would break it or fork it, and the batch actions of a folder skip it. Such a session is never archived. When its chat tab closes, the same row continues as a background job. A chat-panel process that holds no conversation yet (no transcript: for example one the Claude Code extension starts when a window opens, with no tab) is not a chat, so it is listed neither here nor under **Chat Panel**; it appears once a message is sent.
 
 **Inline buttons.** Move the mouse over a session row in Projects, Background, Archived or Search to see its buttons, in this order: **Stop**, **Kill**, **Delete**. A running background job (also a running archived one) has all three; a stopped job, a saved conversation and an archived session have **Delete** only (there is no process to stop); Archived keeps **Unarchive** in front. Parent rows (a folder group, a Projects folder, a custom group) have **Delete All Sessions…**, and **Stop All Sessions** and **Kill All Sessions…** while a session below them runs. The same commands are in the right-click menu, so the keyboard reaches them too. Stop and Kill act at once; Delete asks once, and moves the conversation to Familiar's trash, where **Restore Deleted Session…** finds it. A chat-panel row, the Chat Panel group and the matched sentences under a search result have no inline buttons.
 
@@ -80,22 +80,31 @@ Click the search icon in a section title, or run **Familiar: Search Sessions…*
 
 ## Bullet legend
 
-The **colour** is the state. The **shape** shows whether a process is still running: a **full dot** means it runs, a **ring** means it has stopped or was retired.
+The full matrix of states and shapes, with the colour values, is in [session status icons](status-icons.md).
 
-| Bullet | Meaning |
-|---|---|
-| Yellow (`familiar.needsInput`) | Needs your input |
-| Amber, turning ring | Working |
-| Blue | Open in the Claude Code panel |
-| Green | Completed |
-| Bright red (`familiar.failed`) | Stopped or failed |
-| White (foreground colour) | Saved conversation |
-| White, `interrupted` | A saved conversation whose last turn you stopped yourself (Esc); it is not a failure |
-| Grey (`descriptionForeground`), `rewound` | A conversation that was rewound or forked into a newer chat; the newer chat is the one to open (its first 8 characters are in the tooltip). It stays in the list |
-| Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
-| Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
+The **colour** is the status:
 
-Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the three Familiar colours with `workbench.colorCustomizations`. The colours of the chat panel, its tab badge and the message box are explained in the [colour legend](colour-legend.md).
+| Colour | Status | Meaning |
+|---|---|---|
+| Purple | Idle | A saved conversation, one whose last turn you stopped yourself (Esc, shown as `interrupted`), or a running process with nothing pending |
+| Orange, turning arc | Running | Claude is working. The arc is the same for every session, whatever its folder |
+| Yellow | Needs input | A permission, question or plan waits for you |
+| Green | Done | The last turn completed |
+| Red | Killed | Stopped, killed or failed |
+| Grey | Archived | An archived session, or a conversation that a newer one replaced (rewound, forked, or continued after compaction) |
+
+The **shape** is where the session's folder lies, seen from this window, and whether the conversation was forked:
+
+| Shape | Folder | Forked |
+|---|---|---|
+| Solid disc | A folder open in this window | No |
+| Disc cut by a diagonal gap | A folder open in this window | Yes |
+| Ring with its lower left half filled | Below an open folder | No |
+| The same, with a break in the empty part | Below an open folder | Yes |
+| Hollow ring | Anywhere else, also a parent of an open folder | No |
+| Ring with two breaks | Anywhere else | Yes |
+
+The tooltip of a row names the status, the location, the session it was forked from, and whether it is open in the Claude Code panel. Blue appears only on the tab of a Familiar chat panel: the dot on its icon while that session needs input. The colours of the chat panel and the message box are explained in the [colour legend](colour-legend.md).
 
 ## Actions
 

@@ -8,7 +8,6 @@ const { waitFor } = require('./harness');
 const { window, job, sid, FOLDER, DEAD_PID } = require('./folders-fixture');
 const { holds, SWITCHES } = require('./when');
 
-const BLUE = 'charts.blue';
 const panel = (n, over = {}) => ({ kind: 'interactive', sessionId: sid(n), name: `Panel ${n}`, pid: DEAD_PID, inPanel: true, cwd: FOLDER, ...over });
 const elsewhere = (n, over = {}) => panel(n, { inPanel: undefined, inOtherWindow: true, name: `Other window ${n}`, ...over });
 const running = (n, over = {}) => job(n, { cwd: FOLDER, pid: DEAD_PID, state: 'working', ...over });
@@ -31,7 +30,7 @@ const shownRows = (t, count = 1, view) => waitFor(async () => { const r = await 
 const commandsFor = (viewItem, flags = { isWorkspaceTrusted: true, ...SWITCHES }) => [...new Set(MANIFEST.contributes.menus['view/item/context']
   .filter((e) => holds(e.when, viewItem, flags)).map((e) => e.command))].sort();
 
-test('sessions open in a chat panel of this or another window are listed in Background, in their folder group, with the blue chat-panel state', async () => {
+test('sessions open in a chat panel of this or another window are listed in Background, in their folder group, with their own status, the panel said in words', async () => {
   const t = window();
   try {
     const other = t.dir('other-project');
@@ -41,8 +40,8 @@ test('sessions open in a chat panel of this or another window are listed in Back
     for (const name of ['Panel 2', 'Other window 3']) {
       const { item, group } = by(name);
       assert.equal(group, undefined, `${name}: this window's folder has no folder row, its sessions come first`);
-      assert.equal(item.iconPath.color.id, BLUE, `${name}: the blue chat-panel state`);
-      assert.equal(item.iconPath.id, 'circle-filled', `${name}: a process runs`);
+      assert.match(item.iconPath.dark.fsPath, /root-(idle|done)-dark\.svg$/, `${name}: its own status, no colour of the panel`);
+      assert.match(item.tooltip.value, /\*\*Claude(&nbsp;| )Code(&nbsp;| )panel:\*\* open/, `${name}: the panel is named in the tooltip`);
       assert.match(item.accessibilityInformation.label, /in Claude Code panel/i, `${name}: said in words too`);
       assert.equal(item.command.command, 'familiar.open', `${name}: a click opens (focuses) it`);
     }

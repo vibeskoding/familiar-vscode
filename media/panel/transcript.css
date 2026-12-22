@@ -10,6 +10,8 @@
 
 .transcript {
   position: relative;
+  /* Keeps the pinned prompt's z-index inside the transcript: the header, its history popover and the panes always draw above it. */
+  isolation: isolate;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -102,7 +104,10 @@
   top: 0;
 }
 
-/* Pinned last prompt (FC-TRN-16): a zero-height sticky anchor whose bar hangs below it. */
+/* Pinned last prompt (FC-TRN-16, LC-243): a zero-height sticky anchor, so showing or hiding it never moves the rows. The wrap hangs
+   below it: an opaque mask over the whole strip (the top gap, the bar and its side margins, so no text shows around the rounded
+   corners) with a fading edge below, and the bar itself as an opaque two-line bubble without a border (the header already has the
+   divider). The next prompt's item pushes the wrap out as it arrives, so it is gone when a jump to that prompt lands. */
 .tx-pinned {
   position: sticky;
   top: 0;
@@ -110,21 +115,58 @@
   height: 0;
 }
 
-.pinned-bar {
+.pinned-wrap {
+  position: relative;
   box-sizing: border-box;
   width: min(var(--familiar-column-max), calc(100% - 2 * var(--familiar-column-margin)));
-  height: var(--familiar-tx-pinned-height);
   margin-inline: auto;
-  padding-inline: var(--familiar-tx-bubble-pad-x);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  line-height: var(--familiar-tx-pinned-height);
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
-  border-radius: var(--familiar-tx-bubble-radius);
-  /* Opaque panel fill, and a mask below the bar so no transcript text touches its lower edge (LC-243). */
+  padding-top: var(--familiar-tx-pinned-top);
+  transform: translateY(min(0px, calc(var(--familiar-tx-pinned-next, 100vh) - 100% - var(--familiar-tx-pinned-clear))));
+}
+
+.pinned-mask {
+  position: absolute;
+  inset: 0;
+  inset-inline: calc(-1 * var(--familiar-column-margin));
   background: var(--familiar-bg);
-  box-shadow: 0 var(--familiar-tx-pinned-clear) 0 var(--familiar-bg);
+  pointer-events: none;
+}
+
+.pinned-mask::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: calc(var(--familiar-tx-pinned-clear) + var(--familiar-tx-pinned-fade));
+  background: linear-gradient(var(--familiar-bg) var(--familiar-tx-pinned-clear), transparent);
+}
+
+.pinned-bar {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--familiar-tx-bubble-pad-y) var(--familiar-tx-bubble-pad-x);
+  border: 0;
+  border-radius: var(--familiar-tx-bubble-radius);
+  /* The bubble fill laid over the panel fill, so a translucent theme colour never lets the text below show through. */
+  background: linear-gradient(var(--familiar-widget-bg), var(--familiar-widget-bg)), var(--familiar-bg);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pinned-bar:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+.pinned-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--familiar-tx-pinned-lines);
 }
 
 .tx-item {

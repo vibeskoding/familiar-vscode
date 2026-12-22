@@ -134,15 +134,26 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     else if (count === 0) el.status.hidden = true;
   }
 
-  function showPinned(item) {
+  /** `next` is how far below the view top the next prompt starts, when it is close: the bar then leaves as that prompt arrives. */
+  function showPinned(item, next) {
     if (!item) {
       el.pinned.hidden = true;
       el.pinned.replaceChildren();
+      el.pinned.style.removeProperty('--familiar-tx-pinned-next');
       return;
     }
+    if (next === undefined) el.pinned.style.removeProperty('--familiar-tx-pinned-next');
+    else el.pinned.style.setProperty('--familiar-tx-pinned-next', `${next}px`);
     if (el.pinned.dataset.i === String(item.i) && !el.pinned.hidden) return;
     el.pinned.dataset.i = String(item.i);
-    el.pinned.replaceChildren(h('div', { class: 'pinned-bar', role: 'note', 'aria-label': t('trn.pinned.aria'), text: item.text.replace(/\s+/g, ' ').slice(0, 300) }));
+    const text = item.text.replace(/\s+/g, ' ').slice(0, 300);
+    const bar = h('button', { class: 'pinned-bar', type: 'button', 'aria-label': `${t('trn.pinned.aria')}: ${text}` },
+      h('span', { class: 'pinned-text', 'aria-hidden': 'true', text }));
+    bar.addEventListener('click', () => {
+      list.scrollToIndex(item.i);
+      el.scroller.focus({ preventScroll: true });
+    });
+    el.pinned.replaceChildren(h('div', { class: 'pinned-wrap' }, h('div', { class: 'pinned-mask', 'aria-hidden': 'true' }), bar));
     el.pinned.hidden = false;
   }
 

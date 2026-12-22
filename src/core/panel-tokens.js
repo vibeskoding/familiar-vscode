@@ -161,7 +161,10 @@ const SIZES = Object.freeze({
   'tx-system-glyph': '14px',
   'tx-system-gap': '8px',
   'tx-notice-detail-rows': '12',
-  'tx-pinned-height': '28px',
+  // The pinned prompt (our design, no capture: Q-20): two lines at most as a bubble, 8 below the header, text fades over 10 under it.
+  'tx-pinned-lines': '2',
+  'tx-pinned-top': '8px',
+  'tx-pinned-fade': '10px',
   'tx-status-pad': '24px',
   'tx-diagram-min': '120px',
   'tx-diagram-max': '320px',

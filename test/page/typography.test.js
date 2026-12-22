@@ -313,7 +313,7 @@ test('design review: the dark transcript at 900 px and the computed text styles 
   }
 });
 
-test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar with a mask, a 5 px scrollbar without arrows', { skip }, async () => {
+test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear under the last item, an opaque pinned bar with a fading mask, a 5 px scrollbar without arrows', { skip }, async () => {
   const page = await open();
   try {
     const m = await page.evaluate(MEASURE);
@@ -325,22 +325,27 @@ test('LC-242, 240, 243, 247: 22.6 from a table to the next line centre, 45 clear
       const scroller = document.getElementById('tx-scroller');
       const items = [...document.querySelectorAll('.tx-item')];
       const last = items[items.length - 1];
-      const bar = document.createElement('div');
-      bar.className = 'pinned-bar';
-      document.getElementById('tx-pinned').append(bar);
+      const wrap = document.createElement('div');
+      wrap.className = 'pinned-wrap';
+      wrap.innerHTML = '<div class="pinned-mask"></div><button class="pinned-bar"></button>';
+      document.getElementById('tx-pinned').append(wrap);
+      const bar = wrap.querySelector('.pinned-bar');
       const s = getComputedStyle(bar);
       const out = {
         clear: scroller.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom,
-        barBg: s.backgroundColor, barShadow: s.boxShadow,
+        barBg: s.backgroundColor, barImage: s.backgroundImage, barBorder: s.borderTopWidth, fade: getComputedStyle(wrap.querySelector('.pinned-mask'), '::after').backgroundImage, cover: getComputedStyle(wrap.querySelector('.pinned-mask')).backgroundColor,
         bar: getComputedStyle(scroller, '::-webkit-scrollbar').width,
         button: getComputedStyle(scroller, '::-webkit-scrollbar-button').display,
       };
-      bar.remove();
+      wrap.remove();
       return out;
     })()`);
     assert.ok(end.clear >= 45 - TOLERANCE, `clear space under the last item: ${end.clear}`);
-    assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)');
-    assert.match(end.barShadow, /0px 6px 0px 0px/);
+    assert.match(end.barImage, /linear-gradient/, 'the bubble fill lies over the panel fill');
+    assert.notEqual(end.barBg, 'rgba(0, 0, 0, 0)', 'the panel fill is opaque');
+    assert.equal(end.barBorder, '0px', 'no border: the header divider is the only line above it');
+    assert.match(end.fade, /linear-gradient/, 'the mask under the bar fades');
+    assert.notEqual(end.cover, 'rgba(0, 0, 0, 0)', 'the mask behind the bar and around its corners is opaque');
     assert.equal(end.bar, '5px');
     assert.equal(end.button, 'none');
   } finally {

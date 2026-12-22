@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ## [Unreleased]
 
 ### Changed
+- Familiar never injects a prompt into a session. The "Familiar (VS Code extension): ..." texts (the continue prompt of a closed chat tab and the pre-filled prompt of a stop-and-open hand-off) are sent only while `familiar.officialPanel.enabled` is on; the Familiar panel sends only what you type or pick.
 - **Open** goes to the Familiar panel, and so does a click on a session row (Projects, Background, Search), every button of a "needs input" notification and `familiar.open`. A session opens in a tab of this window whatever its folder: this project, a folder below it or a folder outside every open folder. No other window opens and no question is asked. The tab of a session of a folder outside this window's folders names that folder.
 - A session that the Claude Code panel holds is not opened a second time (that would fork it): Open says "Open in the Claude Code panel, or close it there first". Its state label is now "In Claude Code panel"; a session with a tab in the Familiar panel is marked "Familiar panel: open in this window" in its tooltip and in its screen reader label.
 - **Attach to Terminal** is off by default and behind the new setting `familiar.attachInTerminal.enabled`.

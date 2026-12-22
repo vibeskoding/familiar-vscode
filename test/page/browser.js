@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { buildHtml } = require('../../src/core/panel-html');
 const { tempDir } = require('../core/helpers');
+const { guardInstance } = require('../support/instance-guard');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const LAUNCH_TIMEOUT_MS = 20000;
@@ -110,7 +111,10 @@ class Cdp {
   }
 }
 
-/** Start the browser; resolves `{ cdp, close }`. The process is killed by `close` and, as a safety, after TTL. */
+/**
+ * Start the browser; resolves `{ cdp, close, profile }`. `close` ends the browser and removes its profile; so does this process ending
+ * by any means (instance-guard.js) and, as a safety, TTL.
+ */
 async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
   const profile = tempDir('test-browser-');
   const args = [
@@ -118,15 +122,9 @@ async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ];
   if (typeof process.getuid === 'function' && process.getuid() === 0) args.unshift('--no-sandbox');
-  const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
-  const stop = () => {
-    try {
-      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
-      else process.kill(-child.pid, 'SIGTERM');
-    } catch {
-      // Already gone.
-    }
-  };
+  const guard = guardInstance(profile);
+  const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const stop = () => guard.release();
   const ttl = setTimeout(stop, ttlMs);
   ttl.unref();
   const url = await new Promise((resolve, reject) => {
@@ -145,11 +143,11 @@ async function launchBrowser(executable, { ttlMs = 600000 } = {}) {
   const cdp = new Cdp(socket);
   return {
     cdp,
+    profile,
     async close() {
       clearTimeout(ttl);
       try { socket.close(); } catch { /* closed */ }
-      stop();
-      await Promise.race([new Promise((resolve) => child.once('exit', resolve)), new Promise((resolve) => setTimeout(resolve, 1500))]);
+      await stop();
     },
   };
 }

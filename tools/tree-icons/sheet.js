@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
+const { guardInstance } = require('../../test/support/instance-guard');
 
 const ROW_HEIGHT = 22;
 const BOX = 16;
@@ -14,6 +15,7 @@ const LABEL_X = 34;
 const THRESHOLD = 96;
 const CHROME_TIMEOUT_MS = 30000;
 const WIDTH = 150;
+const CACHE = path.join(__dirname, '..', '..', '.cache');
 
 // codicon code points (codicon.css of @vscode/codicons)
 const GLYPHS = {
@@ -95,14 +97,13 @@ function measure(img, row, dpr) {
   return { x: minX / dpr, y: minY / dpr, w: (maxX - minX + 1) / dpr, h: (maxY - minY + 1) / dpr, cx: (minX + maxX + 1) / 2 / dpr, cy: (minY + maxY + 1) / 2 / dpr, ink: mass / 255 / dpr / dpr };
 }
 
-function shoot(chrome, html, png, dpr, height) {
-  const result = spawnSync(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--allow-file-access-from-files', '--hide-scrollbars', `--force-device-scale-factor=${dpr}`,
+function shoot(chrome, profile, html, png, dpr, height) {
+  const result = spawnSync(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-sandbox', '--disable-gpu', '--allow-file-access-from-files', '--hide-scrollbars', `--force-device-scale-factor=${dpr}`,
     `--window-size=${WIDTH},${height}`, '--virtual-time-budget=1000', `--screenshot=${png}`, `file://${html}`], { timeout: CHROME_TIMEOUT_MS, encoding: 'utf8' });
   if (result.status !== 0 || !fs.existsSync(png)) throw new Error(`chrome failed: ${result.stderr}`);
 }
 
-/** Renders every theme, selection state and DPR; returns `[{ theme, selected, dpr, png, icons: { id: box } }]`. */
-function run({ chrome, font, out, media }) {
+function renderSheets(profile, { chrome, font, out, media }) {
   fs.mkdirSync(out, { recursive: true });
   const rows = defaultRows(media); const results = [];
   for (const theme of THEMES) {
@@ -112,13 +113,25 @@ function run({ chrome, font, out, media }) {
       fs.writeFileSync(html, pageOf(rows, theme, font, selected));
       for (const dpr of [1, 2]) {
         const png = path.join(out, `sheet-${theme.name}${selected ? '-selected' : ''}-${dpr}x.png`);
-        shoot(chrome, html, png, dpr, visible.length * ROW_HEIGHT);
+        shoot(chrome, profile, html, png, dpr, visible.length * ROW_HEIGHT);
         const img = decodePng(fs.readFileSync(png));
         results.push({ theme: theme.name, selected, dpr, png, icons: Object.fromEntries(visible.map((r, i) => [r.id, measure(img, i, dpr)])) });
       }
     }
   }
   return results;
+}
+
+/** Renders every theme, selection state and DPR; returns `[{ theme, selected, dpr, png, icons: { id: box } }]`. */
+function run(options) {
+  fs.mkdirSync(CACHE, { recursive: true });
+  const profile = fs.mkdtempSync(path.join(CACHE, 'sheet-profile-'));
+  const guard = guardInstance(profile);
+  try {
+    return renderSheets(profile, options);
+  } finally {
+    guard.release();
+  }
 }
 
 module.exports = { run, decodePng, measure, ROW_HEIGHT };

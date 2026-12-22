@@ -10,7 +10,7 @@
 //                           unset, a suite runs when its epic is in the build and is skipped with the reason when not (lib/features.js)
 //      FAMILIAR_E2E_HEADED  set to 1 to draw on the X display instead of Chromium's headless platform (Linux; CI uses it under xvfb-run)
 // The run folder `.cache/e2e/run-*` holds the fake machine, the VS Code logs and failure screenshots; it is removed when
-// every test passes and kept when one fails.
+// every test passes and kept when one fails. Every window is guarded (../support/instance-guard.js): a killed run leaves none behind.
 const cp = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -23,6 +23,7 @@ const { reloadCheck } = require('./reload-check');
 const { trace } = require('./lib/trace');
 const { PINNED_VSCODE } = require('./version');
 const { removeTreeBestEffort } = require('../support/remove-tree');
+const { guardInstance } = require('../support/instance-guard');
 
 const REPO = path.resolve(__dirname, '..', '..');
 // Test double with the chat panel extension's public id: Familiar offers its "open in the chat panel" routes only when it exists.
@@ -134,6 +135,7 @@ async function runSuite(vscodeExecutablePath, root) {
   const port = await freePort();
   const logsPath = path.join(fixture.userData, 'logs');
   trace(root, 'launcher: starting the suite window');
+  const guard = guardInstance(fixture.userData, { keepOnExit: true });
   try {
     await bounded(`the suite did not finish within ${SUITE_WATCHDOG_MS / 1000} s`, runTests({
       vscodeExecutablePath,
@@ -155,6 +157,8 @@ async function runSuite(vscodeExecutablePath, root) {
       return 'hung';
     }
     return false;
+  } finally {
+    await guard.release({ keep: true });
   }
 }
 
@@ -169,6 +173,7 @@ async function runReloadCheck(vscodeExecutablePath, root) {
     `--extensionDevelopmentPath=${CHAT_PANEL_STUB}`,
   ];
   trace(path.dirname(root), 'launcher: starting the reload-check window');
+  const guard = guardInstance(fixture.userData, { keepOnExit: true });
   try {
     const run = reloadCheck({ executable: vscodeExecutablePath, args, env: windowEnv(fixture), port, note: (m) => trace(path.dirname(root), m) });
     for (const line of await bounded(`the reload check did not finish within ${RELOAD_WATCHDOG_MS / 1000} s`, run, RELOAD_WATCHDOG_MS)) console.log(line);
@@ -177,6 +182,8 @@ async function runReloadCheck(vscodeExecutablePath, root) {
     console.error(`not ok Reload Window: ${e.message}`);
     if (/did not finish/.test(e.message)) await abortWindow(path.dirname(root), port, e.message);
     return false;
+  } finally {
+    await guard.release({ keep: true });
   }
 }
 
@@ -211,6 +218,7 @@ async function runDialogSuite(vscodeExecutablePath, root) {
   trace(root, 'launcher: starting the dialog-suite window');
   // The window's own output (renderer and main process errors) is kept next to its logs: a hung window says why there.
   const output = fs.openSync(path.join(dir, 'window-output.txt'), 'a');
+  const guard = guardInstance(fixture.userData, { keepOnExit: true });
   const child = cp.spawn(vscodeExecutablePath, args, { env, stdio: ['ignore', output, output] });
   const stop = () => new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
@@ -237,6 +245,7 @@ async function runDialogSuite(vscodeExecutablePath, root) {
     return false;
   } finally {
     await stop();
+    await guard.release({ keep: true });
   }
 }
 

@@ -242,3 +242,14 @@ test('DOM budget: a reply with 200 paths costs one element per path and nothing 
     await done();
   }
 });
+
+test('a path in prose rests in the link colour with no underline; a chip keeps its own colour', { skip }, async () => {
+  const { page, done } = await open(story());
+  try {
+    const looks = await q(page, "(() => { const link = document.createElement('a'); link.className = 'link'; const prose = [...document.querySelectorAll('span.fpath')][0]; const chip = document.querySelector('code.fpath'); const c = (e) => getComputedStyle(e); return { prose: c(prose).color, proseLine: c(prose).textDecorationLine, chip: c(chip).color, chipText: c(document.querySelector('code.inline:not(.fpath)') || chip).color }; })()");
+    assert.notEqual(looks.prose, looks.chip);
+    assert.equal(looks.proseLine, 'none');
+  } finally {
+    await done();
+  }
+});

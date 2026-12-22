@@ -243,6 +243,29 @@ test('discover: only an absolute program path is started; a bare or relative nam
   assert.equal(cli.record.spawns.length, 1, 'the absolute path is started');
 });
 
+test('discover: an npm claude.cmd install on Windows runs as node with the entry script and the same arguments, never through cmd.exe', async () => {
+  const npm = 'C:\\Users\\x\\AppData\\Roaming\\npm';
+  const lookup = {
+    platform: 'win32', env: { Path: '' }, exists: (file) => file === `${npm}\\node.exe`,
+    readFile: async () => Buffer.from('@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n'),
+  };
+  const { dir, home } = storageOf('shim');
+  const cli = fakeCli(healthy(fixture('real-cli-2.1.348')));
+  await caps.discover({ claudePath: `${npm}\\claude.cmd`, cwd: dir, home, spawner: cli.spawner, lookup });
+  const [{ command, args, options }] = cli.record.spawns;
+  assert.equal(command, `${npm}\\node.exe`);
+  assert.deepEqual(args, [`${npm}\\node_modules\\@anthropic-ai\\claude-code\\cli.js`, ...caps.INERT_ARGS]);
+  assert.equal(options.cwd, dir);
+  assert.ok(!options.shell, 'no shell');
+
+  // A launcher that cannot be run safely starts nothing; the absolute-path rule holds for it too.
+  const broken = fakeCli(() => undefined);
+  const unreadable = { ...lookup, readFile: async () => Buffer.from('@echo hi & calc') };
+  await assert.rejects(caps.discover({ claudePath: `${npm}\\claude.cmd`, cwd: dir, home, spawner: broken.spawner, lookup: unreadable }), { code: 'ESHIM' });
+  await assert.rejects(caps.discover({ claudePath: 'claude.cmd', cwd: dir, home, spawner: broken.spawner, lookup }), { code: 'EPROGRAM' });
+  assert.equal(broken.record.spawns.length, 0);
+});
+
 test('discover: a planted .claude, CLAUDE.md or .mcp.json in the folder stops the run before the CLI is started; nothing is repaired or deleted', async () => {
   for (const name of ['.claude', 'CLAUDE.md', 'CLAUDE.local.md', '.mcp.json']) {
     const { dir, home } = storageOf('planted');

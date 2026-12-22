@@ -48,6 +48,7 @@
      minimum, not verified); the editor font is then the fallback. */
   font-family: var(--familiar-chat-font-family);
   font-size: var(--familiar-chat-font-size);
+  color: var(--familiar-text);
   line-height: var(--familiar-tx-body-line);
   /* Equal gutters on both edges: the column stays centred on the panel (LC-003) whatever the scrollbar width. */
   scrollbar-gutter: stable both-edges;
@@ -245,7 +246,14 @@
   margin-block: var(--familiar-tx-para-gap) 0;
 }
 
-.md strong {
+.md strong,
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  color: var(--familiar-text-strong);
   font-weight: 600;
 }
 
@@ -365,6 +373,7 @@
   padding: 0 var(--familiar-tx-chip-pad-x);
   border-radius: var(--familiar-tx-chip-radius);
   background: var(--familiar-code-bg);
+  color: var(--familiar-code-text);
   line-height: var(--familiar-tx-chip-height);
   vertical-align: baseline;
 }
@@ -489,14 +498,15 @@ figure.diagram {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  border: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border: var(--familiar-divider-width) solid var(--familiar-table-border);
   border-radius: var(--familiar-tx-table-radius);
+  background: var(--familiar-table-fill);
 }
 
 .table th,
 .table td {
   padding: var(--familiar-tx-cell-pad-y) var(--familiar-tx-cell-pad-x);
-  border-top: var(--familiar-divider-width) solid var(--familiar-widget-border);
+  border-top: var(--familiar-divider-width) solid var(--familiar-table-border);
   text-align: start;
   vertical-align: top;
 }

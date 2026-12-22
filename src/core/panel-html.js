@@ -3,7 +3,7 @@
 // inline event handler and no style attribute. The host passes the webview's own `cspSource` and the two resource addresses; the
 // design tokens go into one nonce'd style element, the rest of the look is `media/panel/panel.css`, the behaviour `panel.js`.
 const { PROTOCOL_VERSION } = require('./panel-protocol');
-const { toCss } = require('./panel-tokens');
+const { toCss, toDarkCss } = require('./panel-tokens');
 const { svg } = require('./panel-icons');
 const { webviewCopy } = require('./panel-copy');
 const { composerHtml } = require('./composer-html');
@@ -120,7 +120,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, h
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">
-${toCss()}</style>
+${toCss()}${toDarkCss()}</style>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}
 ${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">

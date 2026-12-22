@@ -778,6 +778,248 @@
   }
  },
  {
+  "name": "option label variation selectors are unsafe",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"yes\ufe00\"},{\"label\":\"yes\ufe0e\"},{\"label\":\"a\ufe0f\"},{\"label\":\"yes\udb40\udd00\"},{\"label\":\"yes\udb40\uddef\"}]}]}",
+  "expect": {
+   "status": "ok",
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow writing a hook?",
+     "options": [
+      {
+       "label": "yes\ufe00",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "yes\ufe0e",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\ufe0f",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "yes\udb40\udd00",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "yes\udb40\uddef",
+       "recommended": false,
+       "safe": false
+      }
+     ]
+    }
+   ],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "option label fillers, braille blank, mongolian, annotation marks are unsafe",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"a\u3164\"},{\"label\":\"a\u115f\"},{\"label\":\"a\uffa0\"},{\"label\":\"a\u2800\"},{\"label\":\"a\u180b\"},{\"label\":\"a\u034f\"},{\"label\":\"a\ufff9\"},{\"label\":\"a\ud834\udd73\"},{\"label\":\"a\udb40\udc80\"},{\"label\":\"a\u2065\"}]}]}",
+  "expect": {
+   "status": "ok",
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow writing a hook?",
+     "options": [
+      {
+       "label": "a\u3164",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\u115f",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\uffa0",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\u2800",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\u180b",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\u034f",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\ufff9",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\ud834\udd73",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\udb40\udc80",
+       "recommended": false,
+       "safe": false
+      },
+      {
+       "label": "a\u2065",
+       "recommended": false,
+       "safe": false
+      }
+     ]
+    }
+   ],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "option label emoji with one presentation selector stays safe, with two it does not",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"\u2764\ufe0f\"},{\"label\":\"\u2714\ufe0f ok\"},{\"label\":\"\u2764\ufe0f\ufe0f\"}]}]}",
+  "expect": {
+   "status": "ok",
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow writing a hook?",
+     "options": [
+      {
+       "label": "\u2764\ufe0f",
+       "recommended": false,
+       "safe": true
+      },
+      {
+       "label": "\u2714\ufe0f ok",
+       "recommended": false,
+       "safe": true
+      },
+      {
+       "label": "\u2764\ufe0f\ufe0f",
+       "recommended": false,
+       "safe": false
+      }
+     ]
+    }
+   ],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "duplicate JSON object key: the last value wins, as JSON.parse does",
+  "block": "{\"v\":1,\"v\":2,\"items\":[]}",
+  "expect": {
+   "status": "version",
+   "version": 2,
+   "items": [],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "decision number 7.0 is the integer 7",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7.0,\"text\":\"t\"}]}",
+  "expect": {
+   "status": "ok",
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "t",
+     "undoable": true
+    }
+   ],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "decision number 1e1 is the integer 10",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":1e1,\"text\":\"t\"}]}",
+  "expect": {
+   "status": "ok",
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:10",
+     "n": 10,
+     "text": "t",
+     "undoable": true
+    }
+   ],
+   "invalid": [],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "decision number 7.5 is not an integer",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"decision\",\"n\":7.5,\"text\":\"t\"}]}",
+  "expect": {
+   "status": "ok",
+   "items": [],
+   "invalid": [
+    {
+     "index": 0,
+     "field": "n",
+     "reason": "n"
+    }
+   ],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "text of Unicode white space only is empty",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"\u00a0\u3000\u2003\ufeff\"}]}",
+  "expect": {
+   "status": "ok",
+   "items": [],
+   "invalid": [
+    {
+     "index": 0,
+     "field": "text",
+     "reason": "text"
+    }
+   ],
+   "skipped": 0
+  }
+ },
+ {
+  "name": "label of Unicode white space only is empty and fails the item",
+  "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"\u00a0\"}]}]}",
+  "expect": {
+   "status": "ok",
+   "items": [],
+   "invalid": [
+    {
+     "index": 0,
+     "field": "options[0].label",
+     "reason": "label"
+    }
+   ],
+   "skipped": 0
+  }
+ },
+ {
   "name": "option label emoji and combining marks safe",
   "block": "{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow writing a hook?\",\"options\":[{\"label\":\"\ud83d\udc4d yes\"},{\"label\":\"e\u0301\"},{\"label\":\"\u0646\u0639\u0645\"},{\"label\":\"\u306f\u3044\"}]}]}",
   "expect": {

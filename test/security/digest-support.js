@@ -26,7 +26,8 @@ function makeInput() {
 }
 
 const lastCounts = (panel) => panel.got('digest.counts').slice(-1)[0];
-const lastRows = (panel) => panel.got('digest.state').flatMap((m) => m.rows).reduce((all, r) => ({ ...all, [r.key]: r }), {});
+// A key the host does not hold (yet) comes back as `{ key, state: 'missing' }` (inline cards use it); it is not a row, so a wait for a row is not fooled by it.
+const lastRows = (panel) => panel.got('digest.state').flatMap((m) => m.rows).reduce((all, r) => (r.state === 'missing' ? { ...all, [r.key]: undefined } : { ...all, [r.key]: r }), {});
 const click = (panel, type, payload) => panel.send({ v: 1, type, ...payload });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
 

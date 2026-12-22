@@ -8,6 +8,7 @@
 // Time: O(options drawn) per rebuild; space: O(rows drawn).
 const { h } = require('./dom');
 const view = require('../core/digest-view');
+const { needsReview } = require('../core/digest-text');
 
 const COLLAPSED = new Set(['answered', 'elsewhere', 'undone', 'seen', 'superseded']);
 const WITH_OPTIONS = new Set(['open', 'sending']);
@@ -272,8 +273,10 @@ function createRowKit(env) {
       ui.clicked.set(row.key, at);
       ui.picks.set(row.key, index);
       ui.rove.set(row.key, index);
-      if (event.detail === 0) ui.advance = row.key;
-      post('digest.answer', { key: row.key, rev: row.rev, option: index, ...(event.shiftKey ? { mode: 'draft' } : {}) });
+      // A label that is long, holds a mention token or a command goes to the composer for the user to read; the host enforces the same rule.
+      const draft = event.shiftKey || needsReview(row.options && row.options[index] ? row.options[index].label : '');
+      if (event.detail === 0 && !draft) ui.advance = row.key;
+      post('digest.answer', { key: row.key, rev: row.rev, option: index, ...(draft ? { mode: 'draft' } : {}) });
     }
 
     const toggle = (set, id) => (set.has(id) ? set.delete(id) : set.add(id));
@@ -309,6 +312,11 @@ function createRowKit(env) {
     }
 
     function onKey(event) {
+      // A key held down repeats its press: a repeated Enter or Space never activates a button (a focus that moved under a held key must not click).
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target.closest && event.target.closest('[data-act]')) {
+        event.preventDefault();
+        return;
+      }
       const group = event.target.closest && event.target.closest('.dgs-options');
       if (!group || !ARROWS.has(event.key)) return;
       const { row, entry } = resolve(event.target);

@@ -441,3 +441,31 @@ test('a queued click whose item did not change is answered here when its message
     t.cleanup();
   }
 });
+
+test('a label that is long, holds a mention token or a command is never sent at once: the host puts it in the composer, whatever the page asks', async () => {
+  const labels = ['x'.repeat(250), 'yes @/home/u/.ssh/id_rsa', '/compact now', 'plain'];
+  const { t, panel, input } = await open((tr) => tr.text(reply(JSON.stringify({ v: 1, items: [{ kind: 'question', id: 'L-1', text: 'Pick', options: labels.map((label) => ({ label })) }] }))));
+  try {
+    const r = await revs(panel, ['q:L-1']);
+    for (let option = 0; option < 3; option += 1) click(panel, 'digest.answer', { key: 'q:L-1', rev: r['q:L-1'], option, mode: 'send' });
+    await waitFor(() => panel.got('composer.insert').length === 3, 'three inserts');
+    assert.deepEqual(panel.got('composer.insert').map((m) => m.text), labels.slice(0, 3).map((l) => `L-1: ${l}`));
+    assert.equal(input.calls.send.length, 0, 'nothing was sent at once');
+    click(panel, 'digest.answer', { key: 'q:L-1', rev: r['q:L-1'], option: 3 });
+    await waitFor(() => input.calls.send.length === 1, 'the plain label is sent');
+    assert.equal(input.calls.send[0][1], 'L-1: plain');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('one reply that cannot be read does not stop the scan: the next reply is still read', async () => {
+  const hostile = `\`\`\`familiar-digest\n${JSON.stringify({ v: 1, items: Array(130000).fill(1) })}\n\`\`\``;
+  const { t, panel } = await open((tr) => { tr.text(hostile); tr.text(reply()); });
+  try {
+    assert.equal(lastCounts(panel).scanning, false);
+    assert.deepEqual([lastCounts(panel).waiting, lastCounts(panel).decided], [1, 1]);
+  } finally {
+    t.cleanup();
+  }
+});

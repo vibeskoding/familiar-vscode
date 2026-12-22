@@ -23,11 +23,17 @@ const MAX_JSON_DEPTH = 256;
 /** An identifier format, not a size cap. `$` without the `m` flag matches only at the very end, so a trailing line feed does not pass. */
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 /**
- * What may not appear in an id, a label or the sent text: C0 and C1 controls and DEL (line feeds and tabs included: a label is one line), the
- * bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069), the zero-width and invisible characters (U+200B to U+200D, U+2060 to U+2064, U+00AD, U+FEFF, and the deprecated format characters U+206A to U+206F, which the spec does not list but which hide just as well),
- * the line and paragraph separators, Unicode tag characters (U+E0000 to U+E007F) and a lone surrogate (with the `u` flag a pair is one code point).
+ * What may not appear in an id, a label or the sent text: C0 and C1 controls and DEL (line feeds and tabs included: a label is one line), the line and
+ * paragraph separators, a lone surrogate (with the `u` flag a pair is one code point), the Braille blank, and every code point with the Unicode property
+ * `Default_Ignorable_Code_Point` (soft hyphen, the Hangul and halfwidth fillers, combining grapheme joiner, Mongolian free variation selectors, the
+ * zero-width and bidi controls, word joiner and the invisible operators, all variation selectors U+FE00 to U+FE0F and U+E0100 to U+E01EF, the Unicode
+ * tag characters, musical formatting characters, and the unassigned ones in those ranges), and the interlinear annotation marks. The one exception:
+ * the emoji and text presentation selectors U+FE0E and U+FE0F directly after a pictographic character (a heart, a check mark, a thumbs up), because a
+ * label that is a heart or a check mark is ordinary; a selector after anything else, or a second one, is unsafe, so the 4-bit channel of the 16 selectors is closed for text. These draw nothing and a model
+ * reads them: a label that holds one is not clickable and is never recommended (owner decision 2026-12-22, the security review M1). One regular
+ * expression, built once; a character class with no repetition, so it is linear.
  */
-const UNSAFE_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\u{e0000}-\u{e007f}\ud800-\udfff]/u;
+const UNSAFE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u2800\ufff9-\ufffb\ud800-\udfff]|(?![\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}|(?<!\p{Extended_Pictographic})[\ufe0e\ufe0f]/u;
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

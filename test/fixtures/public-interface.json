@@ -123,7 +123,8 @@
       ]
     },
     "familiar.digest.enabled": {
-      "type": "boolean"
+      "type": "boolean",
+      "scope": "machine"
     },
     "familiar.hiddenPollSeconds": {
       "type": "number",

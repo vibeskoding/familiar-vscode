@@ -1035,6 +1035,7 @@
         "familiar.digest.enabled": {
           "type": "boolean",
           "default": true,
+          "scope": "machine",
           "markdownDescription": "Show the decision digest in the Familiar panel: the buttons under an assistant reply that ends with a `familiar-digest` block, and the **Decisions** chip and list of everything waiting for you. Off: such a block is drawn as an ordinary code block and the chip is hidden. Read on every use."
         },
         "familiar.digest.answerMode": {

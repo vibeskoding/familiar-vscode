@@ -73,3 +73,25 @@ test('wireRow: a question row carries what to show, the exact strings it sends, 
   assert.deepEqual([d.undoText, d.undoable, d.choice, d.evidence, d.canSend], ['undo #7', true, 'C', 'e', false]);
   assert.equal(d.options, undefined);
 });
+
+const { needsReview, REVIEW_LABEL_CHARS } = require('../../src/core/digest-text');
+
+test('needsReview: a long label, a mention token, a command, a shell line or a newline goes to the composer; plain labels are sent at once', () => {
+  assert.equal(REVIEW_LABEL_CHARS, 200);
+  for (const label of ['x'.repeat(201), 'yes @/home/u/.ssh/id_rsa', '@file', 'see @"my file"', 'a [Image #1]', '/compact', '!rm -rf', '  /help', 'two\nlines']) assert.equal(needsReview(label), true, JSON.stringify(label));
+  for (const label of ['yes', 'x'.repeat(200), 'a@b.com', 'user@host', 'no, thanks', '5 @ 3', 'a/b', 'wow!', 'Image #1', 'email me @']) assert.equal(needsReview(label), false, JSON.stringify(label));
+  assert.equal(needsReview(undefined), false);
+});
+
+test('the id trie forgets an id once its question is answered, so memory follows the open ids', () => {
+  const { IdTrie } = require('../../src/core/digest-index');
+  const trie = new IdTrie();
+  trie.insert('ABC');
+  trie.insert('AB');
+  trie.remove('ABC');
+  assert.deepEqual(trie.match('AB: x', 0), { id: 'AB', after: 3 });
+  assert.equal(trie.match('ABC: x', 0), undefined, 'ABC is gone and AB is not followed by a colon there');
+  trie.remove('AB');
+  assert.equal(trie.root.next.size, 0, 'every node was pruned');
+  trie.remove('ZZ');
+});

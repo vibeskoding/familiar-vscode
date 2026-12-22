@@ -5,6 +5,17 @@
 // O(length of the text) for each function; nothing here sends.
 const { ID_RE, UNSAFE_RE, hasUnsafe } = require('./digest-schema');
 
+/**
+ * Characters after which an option's text is read in a place where it can be edited rather than sent at once. A long label cannot be read on a button
+ * without clamping it, and what a click sends must be what the user read, so it goes to the composer (owner decision 2026-12-22, review M3, M4). 200 is
+ * about three lines at a narrow width; it is a reading threshold, not a limit: the text is never cut or refused.
+ */
+const REVIEW_LABEL_CHARS = 200;
+/** An `@` that starts a word followed by a non-space (the CLI reads `@path` and `@"path"` as a file to attach), or the CLI's `[Image #n]` token. Linear. */
+const MENTION_RE = /(^|\s)@\S|\[Image #\d/;
+/** A first character the CLI treats as a command (`/`) or a shell line (`!`). */
+const COMMAND_RE = /^\s*[!/]/;
+
 /** The verb of an undo prompt: fixed, not localised (the assistant needs a stable word). */
 const UNDO_VERB = 'undo';
 const UNSAFE_ALL = new RegExp(UNSAFE_RE.source, 'gu');
@@ -15,6 +26,16 @@ function answerText(item, index) {
   const option = item.options[index];
   if (typeof item.id !== 'string' || !ID_RE.test(item.id) || !option || typeof option.label !== 'string' || !option.label.trim() || hasUnsafe(option.label)) return undefined;
   return `${item.id}: ${option.label}`;
+}
+
+/**
+ * True when the label must go to the composer for the user to read and send, never at once: it is long, holds a newline, an `@` mention token, an
+ * `[Image #n]` token, or starts as a slash command or a shell line. The host enforces it (the page cannot override it) and the page asks for the draft
+ * route itself for the same labels. O(length).
+ */
+function needsReview(label) {
+  const text = String(label === undefined || label === null ? '' : label);
+  return text.length > REVIEW_LABEL_CHARS || text.includes('\n') || MENTION_RE.test(text) || COMMAND_RE.test(text);
 }
 
 /** `undo #{n}` for a decision row, built from the digits of a positive safe integer; or undefined. */
@@ -41,4 +62,4 @@ function quoteForComposer(item) {
   return `${lines.join('\n')}\n${item.id}: `;
 }
 
-module.exports = { answerText, undoText, stripUnsafe, quoteForComposer, UNDO_VERB };
+module.exports = { needsReview, REVIEW_LABEL_CHARS, answerText, undoText, stripUnsafe, quoteForComposer, UNDO_VERB };

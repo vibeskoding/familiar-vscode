@@ -98,7 +98,8 @@ function parseMessage(text) {
       out.notes.push(result.status === 'version' ? { status: 'version', version: result.version } : { status: 'invalid' });
       continue;
     }
-    out.invalid.push(...result.invalid);
+    // A loop, not a spread: a block of 130,000 invalid items would overflow the call stack of `push(...)`.
+    for (const bad of result.invalid) out.invalid.push(bad);
     out.skipped += result.skipped;
     for (const item of result.items) {
       read.push(item);

@@ -30,9 +30,19 @@ test('every unsafe class makes an option not clickable and nothing else changes'
 });
 
 test('characters next to the unsafe ranges stay safe', () => {
-  for (const c of [' ', '~', '\u00a0', '\u2000', '\u200a', '\u2030', '\u205f', '\u2065', '\u2070', '\ufffd', '\u{e0080}', '\u{1f600}', '\u{10ffff}', '\u00e9', 'e\u0301']) {
+  for (const c of [' ', '~', '\u00a0', '\u2000', '\u200a', '\u2030', '\u205f', '\u2070', '\ufffd', '\u{1f600}', '\u{10ffff}', '\u00e9', 'e\u0301']) {
     assert.equal(hasUnsafe(`a${c}b`), false, JSON.stringify(c));
   }
+});
+
+test('every default-ignorable code point and the emoji-selector rule: invisible payload carriers are not clickable, ordinary emoji are', () => {
+  const unsafe = ['\u00ad', '\u034f', '\u115f', '\u1160', '\u17b4', '\u180b', '\u180f', '\u2065', '\u2800', '\u3164', '\uffa0', '\ufff0', '\ufff9', '\ufffb', '\u{1d173}', '\u{1d17a}', '\u{e0080}', '\u{e0100}', '\u{e01ef}', '\ufe00', '\ufe0d', '\ufe0e', '\ufe0f'];
+  for (const c of unsafe) assert.equal(hasUnsafe(`yes${c}`), true, JSON.stringify(c));
+  for (let cp = 0xe0100; cp <= 0xe01ef; cp += 1) assert.equal(hasUnsafe(`a${String.fromCodePoint(cp)}`), true, cp.toString(16));
+  for (let cp = 0xfe00; cp <= 0xfe0f; cp += 1) assert.equal(hasUnsafe(`a${String.fromCodePoint(cp)}`), true, cp.toString(16));
+  for (const ok of ['\u2764\ufe0f', '\u2714\ufe0f ok', '\u{1f44d}', '\u{1f600}', '\u00e9', 'e\u0301', '\u05e9\u05dc\u05d5\u05dd', '\u306f\u3044']) assert.equal(hasUnsafe(ok), false, JSON.stringify(ok));
+  assert.equal(hasUnsafe('\u2764\ufe0f\ufe0f'), true, 'a second selector is a payload');
+  assert.equal(hasUnsafe('a\ufe0f'), true, 'a selector after a letter is a payload');
 });
 
 test('an id has an identifier format and no size cap', () => {

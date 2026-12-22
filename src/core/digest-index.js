@@ -42,6 +42,24 @@ class IdTrie {
     node.end = true;
   }
 
+  /** Forget `id` and prune the nodes only it used: memory follows the ids that are open, not every id ever seen. O(id). */
+  remove(id) {
+    const path = [];
+    let node = this.root;
+    for (const ch of id) {
+      const child = node.next.get(ch);
+      if (!child) return;
+      path.push([node, ch, child]);
+      node = child;
+    }
+    node.end = false;
+    for (let i = path.length - 1; i >= 0; i -= 1) {
+      const [parent, ch, child] = path[i];
+      if (child.end || child.next.size) break;
+      parent.next.delete(ch);
+    }
+  }
+
   /**
    * The longest id that `text` starts with (from `from`) followed by optional blanks and a colon, as `{ id, after }` (`after` is the index
    * after the colon), or undefined. Time O(min(length of the match attempt, deepest id)).
@@ -186,14 +204,31 @@ class DigestIndex {
   }
 
   /**
-   * A user prompt `{ id, at, text, own, sentMsg }`: `own` says that this client sent it, and `sentMsg(key)` gives, for an item this client sent an answer
+   * Like `match`, for the item `key` that this client sent a click for: an id that ends in `:` or starts like another id is ambiguous in the text alone, so
+   * the host names the item whose own send is exactly this prompt. `{ rev, shown }` or undefined.
+   */
+  matchKey(text, key) {
+    const rev = this.latest.get(key);
+    if (!rev || rev.answer || rev.superseded || typeof text !== 'string') return undefined;
+    const from = skipBlanks(text);
+    if (rev.item.kind === 'question') {
+      if (!text.startsWith(rev.item.id, from)) return undefined;
+      let at = from + rev.item.id.length;
+      while (at < text.length && (text.charCodeAt(at) === 32 || text.charCodeAt(at) === 9)) at += 1;
+      return text[at] === ':' ? { rev, shown: text.slice(at + 1).replace(/^[ \t]+/, '') } : undefined;
+    }
+    return undoNumber(text, from) === rev.item.n ? { rev, shown: text.slice(from) } : undefined;
+  }
+
+  /**
+   * A user prompt `{ id, at, text, own, sentMsg, key }` (`key`: the item this client's own send for exactly this text was for): `own` says that this client sent it, and `sentMsg(key)` gives, for an item this client sent an answer
    * for that is still on its way, the id of the reply whose revision the user clicked. Returns the revision it answered (a prompt answers at most one
    * item), or undefined. See `match` for what answers what.
    * A send queued while the agent worked can land after the item changed: the prompt is the text the user saw when they clicked (a visible message, never
    * edited or cancelled here), it does not answer the newer revision, and that revision is marked `stale` (its row says "This changed. Review it again.").
    */
-  addUser({ id, at, text, own = false, sentMsg }) {
-    const found = this.match(text);
+  addUser({ id, at, text, own = false, sentMsg, key }) {
+    const found = (key && this.matchKey(text, key)) || this.match(text);
     if (!found) return undefined;
     const { rev, shown } = found;
     const sent = sentMsg ? sentMsg(rev.item.key) : undefined;
@@ -205,6 +240,7 @@ class DigestIndex {
     const option = rev.item.kind === 'question' ? rev.item.options.findIndex((o) => o.safe && o.label.trimEnd() === shown.trimEnd()) : -1;
     rev.answer = { msg: id, at: Number.isFinite(at) ? at : 0, own: Boolean(own), option, custom: rev.item.kind === 'question' && option < 0, text: shown };
     this.open.delete(rev);
+    if (rev.item.kind === 'question') this.ids.remove(rev.item.id);
     this.version += 1;
     return rev;
   }

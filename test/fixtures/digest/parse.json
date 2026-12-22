@@ -829,6 +829,86 @@
   }
  },
  {
+  "name": "a fence indented two spaces under a list item is a fence and is read",
+  "text": "- item\n\n  ```familiar-digest\n  {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n  ```",
+  "expect": {
+   "items": [
+    {
+     "kind": "question",
+     "key": "q:O-4",
+     "id": "O-4",
+     "text": "Allow?",
+     "options": [
+      {
+       "label": "yes",
+       "recommended": true,
+       "safe": true
+      },
+      {
+       "label": "no",
+       "recommended": false,
+       "safe": true
+      }
+     ]
+    },
+    {
+     "kind": "decision",
+     "key": "d:7",
+     "n": 7,
+     "text": "Use Mermaid",
+     "undoable": true,
+     "choice": "Mermaid"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "fence"
+  }
+ },
+ {
+  "name": "a fence inside a block quote is not read (documented limit)",
+  "text": "> ```familiar-digest\n> {\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"Allow?\",\"options\":[{\"label\":\"yes\",\"recommended\":true},{\"label\":\"no\"}]},{\"kind\":\"decision\",\"n\":7,\"text\":\"Use Mermaid\",\"choice\":\"Mermaid\"}]}\n> ```",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "none"
+  }
+ },
+ {
+  "name": "heuristic item text keeps trailing Unicode white space out",
+  "text": "Decided for you\n1. Use A\u00a0\u3000",
+  "expect": {
+   "items": [
+    {
+     "kind": "decision",
+     "key": "d:1",
+     "n": 1,
+     "text": "Use A",
+     "undoable": true,
+     "source": "text"
+    }
+   ],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
+  "name": "heuristic: a line holding U+2028 is not an item (the dot does not match it), the list ends there",
+  "text": "Decided for you\n1. Use A\u2028continues",
+  "expect": {
+   "items": [],
+   "invalid": [],
+   "skipped": 0,
+   "notes": [],
+   "source": "text"
+  }
+ },
+ {
   "name": "no marker at all",
   "text": "Just a reply with `code` and\n```js\nlet a = 1;\n```",
   "expect": {

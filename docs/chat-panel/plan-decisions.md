@@ -205,3 +205,18 @@ The transcript window and the digest index are separate. The page validates a bl
 | A key that two items share (in one block or in two blocks of one reply) drops every item with that key | Ambiguous: the user cannot tell which one a button answers; the strictest safe choice. Deviation from spec 6.2 and 6.4 (last wins), proposed by the mobile review, to be confirmed by the owner | `digest-schema.js`, `digest-parse.js`, spec 6.2, 6.4 |
 | `rev` is client-local | Each client hashes its own serialisation; the vectors pin `msg`, state and sent text only | spec 9.10, `digest-vectors.md` |
 | A click queued while the agent works and a revision that changes before it lands: the message stays as the user saw it; it does not answer the newer revision; that row stays open and says `digest.stale`; an unchanged item turns Answered here | The queued bubble is the user's visible text; answering a different question with it would be a message they did not read | `DigestIndex.addUser` (`sentMsg`), `panel-digest.js`, vectors |
+
+### 12.5 Fixes of the security review (2026-12-22, decided by the orchestrator under the owner's rules)
+
+| Finding | Fix |
+|---|---|
+| M1 invisible characters | `UNSAFE_RE` is built from `\p{Default_Ignorable_Code_Point}` plus controls, separators, the Braille blank and the interlinear marks; the quote for the composer uses the same class. Deviation from the order "all of U+FE00 to FE0F": U+FE0E and U+FE0F directly after a pictographic character stay allowed (ordinary emoji such as a heart; the reviewer's controls need them), every other selector use is unsafe. The composer's own `HIDDEN` chip class is not widened (a typed emoji would show a chip) |
+| M2 hostile reply | a loop replaces the spread of `result.invalid`; a message that fails in `feed` is logged and skipped; `scanning` is cleared in a `finally` |
+| M3, M4, L1 route | `needsReview(label)` (200 characters, `@` token, `[Image #n]`, leading `/` or `!`, newline): the host puts such text in the composer; the page asks for the draft route for the same labels; `answerMode=draft` always wins. 200 characters is a reading threshold, nothing is cut or refused |
+| L2 | `familiar.digest.enabled` has `scope: machine`; the public-interface snapshot and `docs/stability.md` say so |
+| L3 | one sentence added to the assistant instruction (spec 6.6) |
+| L4 | the host names the item whose own send is exactly the landed prompt (`DigestIndex.matchKey`) before the trie decides |
+| L5 | the id trie drops an id when its question is answered (memory follows the open ids) |
+| L6 | the dialog focuses the first row, not a button, on open; a repeated Enter or Space never activates a button |
+| L7 | `unicode-bidi: isolate` on labels, ids, the Sends line and the answer summary |
+| L8 | `digest.items` is posted only when the rows or the scanning flag changed |

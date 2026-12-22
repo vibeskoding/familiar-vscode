@@ -234,7 +234,8 @@ function mountDigest({ panel, t: lookup }) {
   function focusFirst() {
     const open = model.shown.find((r) => r.section === 'waiting' && WITH_FOCUS(r));
     const entry = open ? entries.get(open.key) : model.shown.length ? entries.get(model.shown[0].key) : undefined;
-    (entry ? tabStop(entry.item) : dom.close).focus();
+    // The row itself, not a button: a key still held when the dialog opens must not press the recommended answer (a fresh press is needed).
+    (entry ? entry.item : dom.close).focus();
   }
 
   /** After a keyboard answer the focus moves to the next open question, so the list can be cleared without hunting; never into the composer. */

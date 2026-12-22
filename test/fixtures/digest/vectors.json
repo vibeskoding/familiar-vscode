@@ -2110,5 +2110,98 @@
     }
    ]
   }
+ },
+ {
+  "name": "an answer with trailing Unicode white space (NBSP) still matches the option: trimming is the ECMAScript whitespace set",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "role": "user",
+    "id": "u1",
+    "at": 2000,
+    "text": "O-4: yes\u00a0",
+    "own": true
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 0,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "earlier",
+     "state": "answered",
+     "msg": "a1",
+     "text": "First?",
+     "answer": "yes\u00a0",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "an answer written for the second option with an ideographic space before the colon",
+  "events": [
+   {
+    "role": "assistant",
+    "id": "a1",
+    "at": 1000,
+    "text": "Reply text.\n\n```familiar-digest\n{\"v\":1,\"items\":[{\"kind\":\"question\",\"id\":\"O-4\",\"text\":\"First?\",\"options\":[{\"label\":\"yes\"},{\"label\":\"no\"}]}]}\n```\n"
+   },
+   {
+    "role": "user",
+    "id": "u1",
+    "at": 2000,
+    "text": "O-4\u3000: no",
+    "own": false
+   }
+  ],
+  "expect": {
+   "counts": {
+    "waiting": 1,
+    "decided": 0
+   },
+   "rows": [
+    {
+     "key": "q:O-4",
+     "kind": "question",
+     "section": "waiting",
+     "state": "open",
+     "msg": "a1",
+     "text": "First?",
+     "safe": [
+      true,
+      true
+     ],
+     "rec": [
+      false,
+      false
+     ],
+     "sends": [
+      "O-4: yes",
+      "O-4: no"
+     ]
+    }
+   ]
+  }
  }
 ]

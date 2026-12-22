@@ -762,3 +762,12 @@ body.vscode-high-contrast .dgs-card {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--familiar-dgs-line-clamp);
 }
+
+/* Labels, ids and the Sends line come from the assistant: isolate them so right-to-left letters never reorder their neighbours (review L7). */
+.dgs-label,
+.dgs-id,
+.dgs-sends,
+.dgs-unsafe-label,
+.dgs-summary-text {
+  unicode-bidi: isolate;
+}

@@ -185,7 +185,7 @@ test('the dialog opens from the chip: roles, loading, summary, sections newest f
     assert.match(dialog.tip, /GMT|UTC/, 'the tooltip has the absolute time with the offset');
     assert.equal(dialog.inert, 0, 'the rest of the panel is inert');
     assert.equal(dialog.loading, true);
-    assert.equal(await active(page), 'dgs-btn dgs-rec:opt0', 'focus on the first waiting item\'s option set');
+    assert.match(await active(page), /^dgs-item:/, 'focus on the first waiting row, not on a button: a held key cannot press the recommended answer');
     await shot(page, 'dialog-wide');
     await clean(page);
   } finally {
@@ -265,7 +265,7 @@ test('a keyboard answer moves the focus to the next open question; an answered r
   const { page, done } = await open();
   try {
     await openDialog(page, [question('O-2'), question('O-1')]);
-    assert.equal(await active(page), 'dgs-btn dgs-rec:opt0');
+    assert.match(await active(page), /^dgs-item:/);
     await act(page, "document.querySelector('[data-key=\"q:O-2\"] [data-act=opt]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))");
     await items(page, [question('O-2', { state: 'sending' }), question('O-1')]);
     await items(page, [question('O-2', { state: 'answered', section: 'earlier', answer: 'O-2: yes', canSend: false }), question('O-1')]);
@@ -548,6 +548,8 @@ test('real keys: Tab order, arrows move within the option set, Enter sends, Shif
     await page.waitFor("document.querySelector('.dgs-layer') && !document.querySelector('.dgs-layer').hidden", { what: 'the dialog' });
     await items(page, [question('O-2'), question('O-1')]);
     await page.waitFor("document.querySelector('.dgs-item')", { what: 'rows' });
+    assert.equal(await page.evaluate("document.activeElement.classList.contains('dgs-item')"), true, 'the dialog opens on the row, not on a button');
+    await realKey(page, 'Tab');
     assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt0');
     await realKey(page, 'ArrowRight');
     assert.equal(await page.evaluate("document.activeElement.dataset.fid"), 'opt1');

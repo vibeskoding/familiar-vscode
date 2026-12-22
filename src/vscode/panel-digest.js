@@ -40,6 +40,7 @@ class DigestState {
     this.seen = new Set(seen.map((s) => `${s.rev} ${s.key}`));
     this.lastCounts = '';
     this.lastRows = new Map();
+    this.lastItems = '';
     this.count = 0;
   }
 }
@@ -113,6 +114,7 @@ class PanelDigest {
     }
     const dg = this.state(entry);
     dg.lastCounts = '';
+    dg.lastItems = '';
     dg.lastRows.clear();
     dg.watch.clear();
     dg.open = false;
@@ -153,17 +155,28 @@ class PanelDigest {
       dg.last = undefined;
     }
     dg.scanning = true;
-    while (dg.scanned < session.size) {
-      const { entries, next } = await session.digestBatch(dg.scanned, dg.index.hasOpen());
-      if (entry.disposed || entry.dg !== dg || session.epoch !== dg.epoch) return;
-      for (const e of entries) this.feed(dg, e);
-      if (entries.length) dg.last = { i: entries[entries.length - 1].i, id: entries[entries.length - 1].id };
-      dg.scanned = next;
+    try {
+      while (dg.scanned < session.size) {
+        const { entries, next } = await session.digestBatch(dg.scanned, dg.index.hasOpen());
+        if (entry.disposed || entry.dg !== dg || session.epoch !== dg.epoch) return;
+        for (const e of entries) {
+          // One message that cannot be read yields nothing and the scan goes on: a hostile reply must not blind the digest for the rest of the session.
+          try {
+            this.feed(dg, e);
+          } catch (err) {
+            console.error('Familiar digest: a message could not be read:', err && err.message);
+          }
+        }
+        if (entries.length) dg.last = { i: entries[entries.length - 1].i, id: entries[entries.length - 1].id };
+        dg.scanned = next;
+        this.publish(entry);
+        if (dg.scanned < session.size) await this.yieldTurn();
+      }
+    } finally {
+      // Whatever ended the scan, the page is not left reading forever.
+      dg.scanning = false;
       this.publish(entry);
-      if (dg.scanned < session.size) await this.yieldTurn();
     }
-    dg.scanning = false;
-    this.publish(entry);
   }
 
   /** True when the last entry the digest read is no longer at its place (a rewind replaced the branch). */
@@ -178,8 +191,10 @@ class PanelDigest {
       return;
     }
     // A send queued while the agent worked can land after the item changed: the index then does not take it for an answer of the newer revision.
-    const hit = dg.index.match(e.text);
-    const rev = dg.index.addUser({ id: e.id, at: e.at, text: e.text, sentMsg: (key) => (dg.local.get(key) || {}).msg });
+    // An id that ends in `:` or starts like another id is ambiguous in the text alone: this client's own send for exactly this text names its item.
+    const own = [...dg.local].find(([, local]) => local.text === e.text.trim());
+    const hit = (own && dg.index.matchKey(e.text, own[0])) || dg.index.match(e.text);
+    const rev = dg.index.addUser({ id: e.id, at: e.at, text: e.text, key: own && own[0], sentMsg: (key) => (dg.local.get(key) || {}).msg });
     if (!rev) {
       if (hit && dg.index.stale.get(hit.rev.item.key) === hit.rev.id) dg.local.delete(hit.rev.item.key);
       return;
@@ -240,6 +255,10 @@ class PanelDigest {
   postItems(entry, dg, ctx) {
     const seen = this.seenOf(dg);
     const rows = dg.index.rows(seen).map((row) => this.rowFor(entry, dg, row, ctx));
+    // Only a change is posted (the same rows again would cost the page a pass over every row for nothing).
+    const signature = JSON.stringify([rows, dg.scanning]);
+    if (signature === dg.lastItems) return;
+    dg.lastItems = signature;
     this.panels.post(entry, panelProtocol.message('digest.items', { rows, scanning: dg.scanning }));
   }
 
@@ -253,6 +272,7 @@ class PanelDigest {
   onOpen(entry, msg) {
     const dg = this.state(entry);
     dg.open = msg.open;
+    dg.lastItems = '';
     if (dg.open) this.postItems(entry, dg, this.ctxOf(entry));
   }
 
@@ -275,6 +295,7 @@ class PanelDigest {
   publishNow(entry, dg) {
     dg.lastRows.clear();
     dg.lastCounts = '';
+    dg.lastItems = '';
     this.publish(entry);
   }
 
@@ -289,7 +310,10 @@ class PanelDigest {
     const rev = this.live(entry, dg, msg.key, msg.rev);
     const value = rev ? text.answerText(rev.item, msg.option) : undefined;
     if (!value) return;
-    if ((msg.mode || this.answerMode()) === 'draft') {
+    // The route is the host's: the user's setting `draft` wins over anything the page asks for; a label that is long, holds a mention token, a command
+    // or a newline goes to the composer for the user to read and send; only otherwise may the page choose (Shift asks for the draft, nothing asks for send over it).
+    const draft = this.answerMode() === 'draft' || text.needsReview(rev.item.options[msg.option].label) || msg.mode === 'draft';
+    if (draft) {
       this.insert(entry, value);
       return;
     }

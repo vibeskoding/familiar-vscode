@@ -20,8 +20,8 @@ const { visibleLine } = require('../core/visible-text');
 const { NOOP } = require('./lifecycle');
 
 const SCHEME = 'familiar-agent';
-/** The pane re-reads this often while it is open and visible. */
-const POLL_MS = 1500;
+/** The popup re-reads this often while it is open and visible (live, every second). */
+const POLL_MS = 1000;
 /** The chip's count may be this old (the composer asks about as often). */
 const COUNT_MAX_AGE_MS = 1000;
 /** Items of the inline transcript asked for in one page. */

@@ -349,7 +349,7 @@ The cards sit in their own region directly above the composer (with the Needs yo
 
 ## D-W3-agents. Agents pane, inline agent transcripts and background output (wave 3, 2026-12-22)
 
-**Decision.** The agents chip and the Agents row of the Command menu open an Agents pane in the Bookmarks pane's slot (`#agents-pane`, same frame; opening one closes the other). It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first) and, in a section, every background command, each with a status mark, tokens, tools, elapsed time and, on a second line, the last action. The selected row shows its prompt and tool calls (an agent) or its output (a command). An Agent row of the conversation expands to the agent's own transcript. The chip count is the running agents plus running commands (the main agent is not counted).
+**Decision.** The agents chip and the Agents row of the Command menu open the Agents view as a centred modal popup (owner request, 2026-12-22: "the modal popup is good and clean"; deviation DV-A9 from the side pane of FC-AGT-01 in contract 0.3, which the first version of this wave built). The Bookmarks and Workflow runs panes keep their pane form. It lists the main agent, every sub-agent (helpers indented under the agent that started them, running first) and, in a section, every background command, each with a status mark, tokens, tools, elapsed time and, on a second line, the last action. The selected row shows its prompt and tool calls (an agent) or its output (a command). An Agent row of the conversation expands to the agent's own transcript. The chip count is the running agents plus running commands (the main agent is not counted).
 
 | Part | Decision | Why |
 |---|---|---|
@@ -374,6 +374,17 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Why.** The owner asked for inline code to stand out more ("block ini harus lebih terhighlight"): a deliberate deviation from the 1:1 default, decided by the orchestrator on 2026-12-22. Contrast: fill 1.5:1 and border 3.3:1 on the dark panel, text 9.7:1 on the fill. The code is the wrapping chip of `fix/inline-code` (a fixed chip height clipped list items).
 
 **Undo.** Set `inline-code-bg` back to `#28292A` in `FIXED` (one line) and drop the border role.
+
+**The popup (2026-12-22, `feat/ui-agents-modal`).**
+
+| Part | Decision | Why |
+|---|---|---|
+| Shape | A layer over the whole panel holding one dialog: `role="dialog"`, `aria-modal`, 480 wide but never wider than the panel minus 32, at most 80 % high with an inner scroll, one border, the surface, radius and shadow tokens of the composer popovers (each with a `var()` fallback). It works at 320 px: figures drop under the name instead of being cut. | Owner request; sized to its content. |
+| Modal | The panel's other regions are `inert` while it is open (no focus, no click, no reach for assistive technology), Tab wraps, Esc closes from anywhere, the close cross and a click on the backdrop close it, and the focus returns to the control that opened it (the chip, else the box). | One mechanism (`inert`) instead of a hand-made trap. |
+| DOM | Built on the first open and never at rest (the page is over its element canary); rows are reconciled by ref, so a row node is patched and never rebuilt. | Keeps the DOM small; no flicker, no focus loss. |
+| Live | The host re-reads every second while the popup is open and sends only a change; the page counts a running row's elapsed time itself once a second and writes only text that changed. Nothing in the update path reads layout. | Owner request: real time. |
+| Detail | Choosing a row opens its detail inside that row's own item (prompt and tool calls, or the output), so the popup stays one surface; a live output is patched in place and keeps its scroll position. | One level of chrome. |
+| Size | 200 rows are drawn, "Show earlier agents" adds 200 more; no row is refused. | Owner: no limits; the DOM stays bounded by the user's choice. |
 
 ## D-bubble. The user bubble has one icon, Rewind to here (2026-12-22, reverses an earlier change)
 

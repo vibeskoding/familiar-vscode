@@ -735,3 +735,7 @@ Spike and evidence: `docs/chat-panel/spikes/compaction.md`.
 **Known limit.** A command that dies without any of these records stays "running" (the files hold no other sign).
 
 **The hand-off guard** (`core/tasks.js`, rules in `core/work-scan.js`) counts the same way: sub-agents' commands, `TaskStop`, Monitor, and nothing of an agent that was stopped or failed. It fails closed: a sub-agent file it cannot read makes the count unknown. It reads every file whole (a shell can run for hours), once and then only what was added, asynchronously; the first check of a very large session takes a few seconds.
+
+## D-agents-modal. The Agents window is centred and bounded (2026-12-23, owner, `fix/agents-modal`)
+
+**Decision.** Replaces the top-anchored frame of the measured reference (8.3 under the header, growing to the bottom). The dialog is centred horizontally and vertically in the panel, `min(560px, panel - 32px)` wide (the agent's transcript view stays 1000) and at most 70 % of the panel's height; the header and footer stay, the list scrolls.

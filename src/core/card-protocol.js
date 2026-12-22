@@ -5,10 +5,11 @@
 // `others` (a JSON array with one free text per question), which the host parses and checks against the questions it stored itself.
 // The page never sends a decision, a path or a session id: the host builds every decision from the request it keeps.
 const hook = require('./hook-protocol');
+const approvals = require('./approvals');
 
 const CARD_ID_CHARS = 40;
-/** What the card region says when no card is open: nothing, "approvals appear in the terminal", or "no approvals needed". */
-const NOTICES = Object.freeze(['none', 'hookoff', 'bypass']);
+/** What the card region says when no card is open: nothing, or "no approvals needed" (the mode asks for none). */
+const NOTICES = Object.freeze(['none', 'bypass']);
 const CHOICES = Object.freeze(['once', 'session', 'no', 'tell', 'approve', 'revise', 'skip', 'answer']);
 const MAX_PICKS_CHARS = 40;
 const MAX_OTHERS_CHARS = 4 * (hook.LIMITS.NOTE_CHARS + 8);
@@ -22,6 +23,9 @@ const INBOUND = Object.freeze({
   'card.retry': { id: { string: CARD_ID_CHARS } },
   'card.terminal': { id: { string: CARD_ID_CHARS } },
   'card.open': { id: { string: CARD_ID_CHARS } },
+  // The two buttons of the approvals popover: both carry nothing, the host decides what they do (the first runs the consent question).
+  'approvals.turnOn': {},
+  'approvals.settings': {},
 });
 
 /** Host to webview. `card` is built by the host from its own model (card-model.js `present`). */
@@ -29,6 +33,8 @@ const OUTBOUND = Object.freeze({
   'card.init': { notice: { enum: NOTICES } },
   'card.upsert': { card: 'object' },
   'card.notice': { notice: { enum: NOTICES } },
+  // The state of the approvals button of the header (src/core/approvals.js): what the session is, why, and whether the key route is on.
+  'card.approvals': { state: { enum: approvals.STATES }, route: { enum: approvals.ROUTES }, keys: 'boolean' },
 });
 
 /** Typed events the host raises for later epics (no webview involved). */

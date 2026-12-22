@@ -21,12 +21,13 @@ function load({ version = '2.1.348' } = {}) {
     clear() { calls.push('clear'); this.map.clear(); }, map: new Map(), persistent: true,
     prepend(name, value) { calls.push('prepend'); this.map.set(name, value); },
   };
-  const panels = { cards: { terminalInputs: async () => ({ spoolDir: `${storage}/hook/spool/shared`, hookDir: `${storage}/hook/bin`, publicKey: KEY }) } };
+  const synced = [];
+  const panels = { cards: { terminalInputs: async () => ({ spoolDir: `${storage}/hook/spool/shared`, hookDir: `${storage}/hook/bin`, publicKey: KEY }), syncAllApprovals: () => synced.push('sync') } };
   const cfg = () => fake.vscode.workspace.getConfiguration('familiar');
   const terminalCards = require('../../src/vscode/terminal-cards');
   const wired = terminalCards.register({ context, cfg, panels, life: undefined, cliVersion: () => version });
   const messages = () => fake.state.messages.map((m) => m.message);
-  return { fake, context, panels, cfg, wired, calls, storage, messages, terminalCards, done: hook.uninstall };
+  return { fake, context, panels, cfg, wired, calls, synced, storage, messages, terminalCards, done: hook.uninstall };
 }
 
 test('the setting is a boolean, machine scope, default off; the stop command is in the manifest and registered', () => {
@@ -154,6 +155,53 @@ test('a workspace cannot turn it on: the setting is machine scope, read from the
   try {
     assert.equal(MANIFEST.contributes.configuration.properties['familiar.cards.terminalSessions'].scope, 'machine');
     assert.equal(t.cfg().get('cards.terminalSessions'), false);
+  } finally {
+    t.done();
+  }
+});
+
+test('APPROVALS BUTTON: Turn on for terminals runs the same consent question (exact text, Turn On and Not Now), even after the first-run question was answered, and writes only on Turn On', async () => {
+  const { CONSENT_TEXT } = require('../../src/vscode/terminal-env');
+  const t = load();
+  try {
+    t.fake.state.answers.push('Not Now');
+    await t.panels.cards.onTab();
+    assert.equal(t.fake.state.messages.length, 1);
+    t.fake.state.answers.push('Not Now');
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.messages.length, 2, 'asked again on the click');
+    assert.equal(t.fake.state.messages[1].message, CONSENT_TEXT, 'the consent text is not bypassed or reworded');
+    assert.deepEqual(t.fake.state.messages[1].items, ['Turn On', 'Not Now']);
+    assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true, 'Not Now writes nothing');
+    t.fake.state.answers.push(undefined);
+    await t.panels.cards.onTurnOn();
+    assert.notEqual(t.fake.state.userSettings['familiar.cards.terminalSessions'], true, 'closing the question writes nothing');
+    t.fake.state.answers.push('Turn On');
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.userSettings['familiar.cards.terminalSessions'], true);
+    const asked = t.fake.state.messages.length;
+    await t.panels.cards.onTurnOn();
+    assert.equal(t.fake.state.messages.length, asked, 'with the setting on there is nothing to ask');
+  } finally {
+    t.done();
+  }
+});
+
+test('APPROVALS BUTTON: the cards read the terminal setting and its state live, and every change of either recomputes the tabs', async () => {
+  const t = load({ version: '2.1.100' });
+  try {
+    assert.deepEqual([t.panels.cards.terminals.enabled(), t.panels.cards.terminals.state()], [false, 'off']);
+    t.fake.state.userSettings['familiar.cards.terminalSessions'] = true;
+    assert.equal(t.panels.cards.terminals.enabled(), true);
+    const before = t.synced.length;
+    await t.wired.apply(true);
+    assert.ok(t.synced.length > before, 'apply recomputes the open tabs');
+    assert.equal(t.panels.cards.terminals.state(), 'oldCli');
+    const count = t.synced.length;
+    t.wired.onConfigChanged({ affectsConfiguration: (key) => key === 'familiar.cards.keyAnswers' });
+    assert.equal(t.synced.length, count + 1, 'the key route setting changes the popover words');
+    t.wired.onConfigChanged({ affectsConfiguration: () => false });
+    assert.equal(t.synced.length, count + 1, 'another setting changes nothing');
   } finally {
     t.done();
   }

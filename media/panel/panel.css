@@ -271,6 +271,96 @@ textarea {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
+/* Approvals button (ours, between the pill and the bookmark): the shield with a check when the session is watched, with a slash when it is not; the dot says a
+   request waits (amber, bigger) or the session is not watched (warning); a watched session with nothing waiting has no dot. It stays unseen until the host names its state. */
+[id="approvals"] {
+  position: relative;
+  margin-inline-end: calc(var(--familiar-header-button-pitch) - var(--familiar-header-button-size));
+}
+
+[id="approvals"][data-state="unknown"] {
+  visibility: hidden;
+}
+
+[id="approvals"] .appr-off,
+[id="approvals"][data-watched="false"] .appr-ok {
+  display: none;
+}
+
+[id="approvals"][data-watched="false"] .appr-off {
+  display: block;
+}
+
+.appr-dot {
+  position: absolute;
+  top: var(--familiar-appr-dot-inset);
+  inset-inline-end: var(--familiar-appr-dot-inset);
+  box-sizing: content-box;
+  width: var(--familiar-appr-dot-size);
+  height: var(--familiar-appr-dot-size);
+  border: var(--familiar-appr-dot-ring) solid var(--familiar-bg);
+  border-radius: 50%;
+  background: var(--familiar-warning);
+}
+
+[id="approvals"][data-state="watching"] .appr-dot {
+  display: none;
+}
+
+[id="approvals"][data-state="pending"] .appr-dot {
+  width: var(--familiar-appr-dot-size-pending);
+  height: var(--familiar-appr-dot-size-pending);
+  background: var(--familiar-crd-accent);
+}
+
+/* The approvals popover: the History popover's surface, under the header, at its end side. */
+.appr-pop {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: var(--familiar-history-margin);
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-appr-pop-gap);
+  box-sizing: border-box;
+  width: min(var(--familiar-appr-pop-width), calc(100% - 2 * var(--familiar-history-margin)));
+  padding: var(--familiar-appr-pop-gap);
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-size: var(--familiar-header-pill-size);
+}
+
+.appr-pop[hidden],
+.appr-actions[hidden] {
+  display: none;
+}
+
+.appr-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-history-pad);
+}
+
+.appr-line {
+  margin: 0;
+}
+
+.appr-line + .appr-line {
+  color: var(--familiar-muted);
+}
+
+.appr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-history-pad);
+}
+
+.appr-pop:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
 /* The body holds the chat column and, beside it, the Bookmarks pane. */
 .body {
   position: absolute;
@@ -491,6 +581,11 @@ textarea {
 
   .history-option[aria-selected="true"] {
     outline: var(--familiar-focus-width) solid Highlight;
+  }
+
+  .appr-dot {
+    forced-color-adjust: none;
+    background: Highlight;
   }
 }
 

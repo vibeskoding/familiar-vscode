@@ -244,6 +244,14 @@ const SIZES = Object.freeze({
   'history-radius': '9px',
   'history-row-radius': '5px',
   'history-shadow': '0 2px 8px',
+  // The approvals button of the header (ours): the status dot on its glyph (8 for a waiting request, 6 for the others, so the dot's size differs as well as its colour),
+  // its ring in the header's colour, and the popover (the History popover's surface, 320 wide at most, 12 px text).
+  'appr-dot-size': '6px',
+  'appr-dot-size-pending': '8px',
+  'appr-dot-inset': '2px',
+  'appr-dot-ring': '1.5px',
+  'appr-pop-width': '320px',
+  'appr-pop-gap': '8px',
   // Selection toolbar (ours, no measured reference): 28 high like a menu row, 6 from the text, 8 from the edges of the transcript area.
   'sel-height': '28px',
   'sel-gap': '6px',

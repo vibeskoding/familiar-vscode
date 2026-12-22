@@ -40,19 +40,36 @@ function register({ context, cfg, panels, cliVersion, life }) {
       else if (state === STATES.unsupportedPlatform) notify.info(WINDOWS_NOTE);
     }
     if (state !== STATES.waiting) turnedOn = false;
+    panels.cards.syncAllApprovals();
     return state;
   };
   panels.cards.onKeys = () => { apply().catch(() => undefined); };
 
+  panels.cards.terminals = { enabled: () => cfg().get(SETTING) === true, state: () => env.state };
+
   let asking = false;
+  /** The consent question: the text of O-4d and two buttons. Turn On sets the machine setting; Not Now, or closing it, changes nothing. */
+  const consent = async () => {
+    const choice = await notify.choose(CONSENT_TEXT, [TURN_ON, NOT_NOW], { severity: 'info', life });
+    if (choice === TURN_ON) await cfg().update(SETTING, true, vscode.ConfigurationTarget.Global);
+  };
   /** Once per profile, when the first Familiar panel tab opens with the setting off: explain, and offer to turn it on. Closing the question is "Not Now". */
   panels.cards.onTab = async () => {
     if (asking || cfg().get(SETTING) === true || context.globalState.get(ASKED_KEY) === true) return;
     asking = true;
     try {
       await context.globalState.update(ASKED_KEY, true);
-      const choice = await notify.choose(CONSENT_TEXT, [TURN_ON, NOT_NOW], { severity: 'info', life });
-      if (choice === TURN_ON) await cfg().update(SETTING, true, vscode.ConfigurationTarget.Global);
+      await consent();
+    } finally {
+      asking = false;
+    }
+  };
+  /** The popover's "Turn on for terminals": the same question, whenever the user asks for it, even after the first-run one was answered. One at a time. */
+  panels.cards.onTurnOn = async () => {
+    if (asking || cfg().get(SETTING) === true) return;
+    asking = true;
+    try {
+      await consent();
     } finally {
       asking = false;
     }
@@ -68,6 +85,7 @@ function register({ context, cfg, panels, cliVersion, life }) {
   };
   const onConfigChanged = (e) => {
     if (e.affectsConfiguration(`familiar.${SETTING}`)) apply(true).catch(() => undefined);
+    else if (e.affectsConfiguration('familiar.cards.keyAnswers')) panels.cards.syncAllApprovals();
   };
   return { env, commands, apply, onConfigChanged };
 }

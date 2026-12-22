@@ -156,15 +156,17 @@ test('sessionSettings: with no storage folder the cards are off and the call say
   const sim = setup({ storage: false });
   await assert.rejects(sim.cards.sessionSettings(SID), /not available/);
   await sim.cards.onReady(sim.entry);
-  assert.equal(sim.posted[0].notice, 'hookoff');
+  assert.equal(sim.posted[0].notice, 'none', 'no strip above the composer any more');
+  assert.deepEqual(sim.posted[1], { v: 1, type: 'card.approvals', state: 'off', route: 'terminalsOff', keys: false });
   sim.dispose();
 });
 
-test('a session without a spool folder says "approvals appear once you allow Familiar" and never waits for a hook', async () => {
+test('a session without a spool folder is not watched (the header button says so, no strip) and never waits for a hook', async () => {
   const sim = setup();
   await sim.cards.onReady(sim.entry);
-  assert.deepEqual(sim.posted.map((m) => m.type), ['card.init']);
-  assert.equal(sim.posted[0].notice, 'hookoff');
+  assert.deepEqual(sim.posted.map((m) => m.type), ['card.init', 'card.approvals']);
+  assert.equal(sim.posted[0].notice, 'none');
+  assert.equal(sim.posted[1].state, 'off');
   assert.equal(sim.rec.spool, undefined, 'no lease is ever written');
   sim.dispose();
 });
@@ -173,19 +175,18 @@ test('a session started with the settings gets its spool: notice none, lease fre
   for (const options of [{}, { sessionId: undefined, draftId: 'n1abc' }]) {
     const sim = setup(options);
     await sim.start();
-    assert.equal(sim.posted[0].notice, 'none');
+    assert.equal(sim.posted.find((m) => m.type === 'card.init').notice, 'none');
     assert.ok(Number(fs.readFileSync(sim.paths.leaseFile, 'utf8')) > Date.now() / 1000);
     sim.dispose();
   }
 });
 
-test('the notice follows the settings: a tab with none says "allow Familiar", and one whose session got its settings says none', async () => {
+test('the approvals state follows the settings: a tab with none is not watched, and one whose session got its settings is', async () => {
   const sim = setup();
   await sim.cards.onReady(sim.entry);
-  assert.equal(sim.posted[0].notice, 'hookoff');
+  assert.equal(sim.posted[1].state, 'off');
   await sim.cards.sessionSettings(sim.key);
-  assert.equal(sim.posted.at(-1).type, 'card.notice', 'sessionSettings refreshes the open tab');
-  assert.equal(sim.posted.at(-1).notice, 'none');
+  assert.deepEqual(sim.posted.at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false }, 'sessionSettings refreshes the open tab');
   sim.dispose();
 });
 
@@ -193,12 +194,12 @@ test('with the hook installed for every session (user scope) a session needs no 
   const sim = setup();
   await sim.cards.onReady(sim.entry);
   sim.cards.setUserHook(true);
-  assert.equal(sim.posted.at(-1).notice, 'none');
+  assert.deepEqual([sim.posted.at(-1).state, sim.posted.at(-1).route], ['watching', 'hook']);
   const made = await sim.cards.sessionSettings(SID);
   assert.deepEqual([made.file, made.args], [undefined, []]);
   assert.equal(fs.existsSync(path.join(sim.cards.settingsRoot, `${SID}.json`)), false, 'no file is written');
   sim.cards.setUserHook(false);
-  assert.equal(sim.posted.at(-1).notice, 'hookoff');
+  assert.deepEqual([sim.posted.at(-1).state, sim.posted.at(-1).route], ['off', 'terminalsOff']);
   sim.dispose();
 });
 
@@ -600,6 +601,107 @@ test('dispose stops every spool and the folder listener', async () => {
   assert.equal(sim.cards.recs.size, 0);
 });
 
+const approvalsOf = (sim) => sim.posted.filter((m) => m.type === 'card.approvals');
+
+test('APPROVALS BUTTON: a request turns it to pending the moment the card opens, and back to watching when the card resolves; nothing polls', async () => {
+  const sim = setup();
+  await sim.start();
+  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'watching', route: 'hook', keys: false });
+  const before = sim.life.live;
+  const id = await sim.request('Bash', { command: 'ls' });
+  assert.deepEqual(approvalsOf(sim).at(-1), { v: 1, type: 'card.approvals', state: 'pending', route: 'hook', keys: false });
+  assert.equal(sim.posted.at(-2).type, 'card.upsert', 'the card first, then the button');
+  await sim.send('card.answer', { id, choice: 'once' });
+  await sim.consume(id);
+  assert.equal(approvalsOf(sim).at(-1).state, 'watching');
+  assert.equal(sim.life.live, before, 'no timer was added for it');
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: an unchanged state is sent once; a rebuilt page (ready again) gets it again', async () => {
+  const sim = setup();
+  await sim.start();
+  const count = approvalsOf(sim).length;
+  sim.cards.refresh(sim.entry);
+  sim.cards.refresh(sim.entry);
+  assert.equal(approvalsOf(sim).length, count, 'refresh with nothing changed sends nothing');
+  await sim.cards.onReady(sim.entry);
+  assert.equal(approvalsOf(sim).length, count + 1, 'a new page asks for the state again');
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: a hidden tab that opens later learns the open request on attach (the card and the state arrive with ready)', async () => {
+  const sim = setup();
+  await sim.cards.ready;
+  await sim.cards.sessionSettings(sim.key);
+  const id = await sim.request('Bash', { command: 'ls' });
+  await sim.cards.onReady(sim.entry);
+  const states = approvalsOf(sim).map((m) => m.state);
+  assert.equal(states.at(-1), 'pending');
+  assert.ok(sim.posted.some((m) => m.type === 'card.upsert' && m.card.id === id));
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: the terminal setting and the key route are read live: a change recomputes every tab at once (true and false cases)', async () => {
+  const sim = setup();
+  let terminals = false;
+  let envState = 'off';
+  let keys = false;
+  sim.cards.terminals = { enabled: () => terminals, state: () => envState };
+  sim.cards.keyAnswers = () => keys;
+  await sim.cards.onReady(sim.entry);
+  const last = () => approvalsOf(sim).at(-1);
+  assert.deepEqual([last().state, last().route, last().keys], ['off', 'terminalsOff', false]);
+  terminals = true;
+  envState = 'on';
+  sim.cards.syncAllApprovals();
+  assert.deepEqual([last().state, last().route], ['off', 'elsewhere'], 'the setting is on, yet this session started where it does not reach');
+  envState = 'oldCli';
+  sim.cards.syncAllApprovals();
+  assert.equal(last().route, 'terminalsUnsupported');
+  keys = true;
+  sim.cards.syncAllApprovals();
+  assert.equal(last().keys, true);
+  const count = approvalsOf(sim).length;
+  sim.cards.syncAllApprovals();
+  assert.equal(approvalsOf(sim).length, count, 'no change, no message');
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: bypass mode counts as watched and has no strip other than its own words; a later mode takes it back', async () => {
+  const sim = setup();
+  await sim.start();
+  await sim.event('SessionStart', { mode: 'bypassPermissions' });
+  assert.deepEqual([approvalsOf(sim).at(-1).state, approvalsOf(sim).at(-1).route], ['watching', 'bypass']);
+  assert.equal(sim.posted.filter((m) => m.type === 'card.notice').at(-1).notice, 'bypass');
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: the two buttons of the popover change nothing themselves: Turn on asks through the consent flow, Open settings opens the filtered settings; nothing else is written', async () => {
+  const sim = setup();
+  await sim.cards.onReady(sim.entry);
+  const files = fs.readdirSync(sim.storageDir, { recursive: true });
+  const asked = [];
+  const opened = [];
+  sim.cards.onTurnOn = async () => { asked.push('consent'); };
+  sim.cards.openSettings = () => { opened.push('familiar.cards'); };
+  await sim.send('approvals.turnOn', {});
+  await sim.send('approvals.settings', {});
+  assert.deepEqual([asked, opened], [['consent'], ['familiar.cards']]);
+  assert.deepEqual(fs.readdirSync(sim.storageDir, { recursive: true }), files, 'no file written for it');
+  sim.cards.onTurnOn = undefined;
+  await sim.send('approvals.turnOn', {});
+  sim.dispose();
+});
+
+test('APPROVALS BUTTON: a payload on the two messages is refused (they carry nothing), and the state message has only its three fields', async () => {
+  const sim = setup();
+  await sim.cards.onReady(sim.entry);
+  assert.equal(cardProtocol.INBOUND['approvals.turnOn'] !== undefined && Object.keys(cardProtocol.INBOUND['approvals.turnOn']).length, 0);
+  assert.deepEqual(Object.keys(cardProtocol.OUTBOUND['card.approvals']), ['state', 'route', 'keys']);
+  sim.dispose();
+});
+
 test('modes: bypassPermissions says "no approvals needed", and a later mode takes it back', async () => {
   const sim = setup();
   await sim.start();
@@ -657,7 +759,7 @@ test('onReady again (the tab was hidden and came back) sends the notice and ever
   await sim.consume(a);
   sim.posted.length = 0;
   await sim.cards.onReady(sim.entry);
-  assert.deepEqual(sim.posted.map((m) => (m.card ? `${m.card.id === a ? 'a' : 'b'}:${m.card.state}` : m.type)), ['card.init', 'a:answered', 'b:pending']);
+  assert.deepEqual(sim.posted.map((m) => (m.card ? `${m.card.id === a ? 'a' : 'b'}:${m.card.state}` : m.type)), ['card.init', 'card.approvals', 'a:answered', 'b:pending']);
   assert.ok(b);
   sim.dispose();
 });
@@ -686,7 +788,8 @@ test('a shared spool folder that is a link is not used: no cards, no lease writt
   assert.equal(cards.spool, undefined);
   await assert.rejects(cards.sessionSettings(SID), /not a real folder/);
   await cards.onReady({ key: SID, state: { sessionId: SID, cwd: CWD }, disposed: false });
-  assert.equal(posted[0].notice, 'hookoff');
+  assert.equal(posted[0].notice, 'none');
+  assert.equal(posted[1].state, 'off');
   assert.deepEqual(fs.readdirSync(real), [], 'nothing is written through the link');
   cards.dispose();
 });
@@ -714,8 +817,8 @@ test('old spool folders and settings files are swept at registration; fresh ones
 test('the protocol: every card message type has a handler, and the router refuses a message with extra or wrong fields', async () => {
   const sim = setup();
   await sim.start();
-  assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.')), []);
-  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['card.answer', 'card.open', 'card.retry', 'card.terminal']);
+  assert.deepEqual(sim.router.unhandled().filter((t) => t.startsWith('card.') || t.startsWith('approvals.')), []);
+  assert.deepEqual(Object.keys(cardProtocol.INBOUND).sort(), ['approvals.settings', 'approvals.turnOn', 'card.answer', 'card.open', 'card.retry', 'card.terminal']);
   for (const payload of [{ choice: 'once' }, { id: 5, choice: 'once' }, { id: nextId(), choice: 'sudo' }, { id: nextId() }, { id: 'x'.repeat(41), choice: 'once' }, { id: nextId(), choice: 'once', note: 'n'.repeat(2001) }, { id: nextId(), choice: 'once', picks: 7 }]) {
     const result = await sim.send('card.answer', payload);
     assert.equal(result.ok, false, JSON.stringify(payload).slice(0, 60));

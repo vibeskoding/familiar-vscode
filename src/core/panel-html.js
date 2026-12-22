@@ -117,6 +117,9 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
     id: 'add-dir', icon: 'new-folder', label: t('hdr.addDir.soon'),
     extra: ` aria-disabled="true" data-label="${escapeHtml(t('hdr.addDir'))}" data-label-off="${escapeHtml(t('hdr.addDir.off'))}" data-label-soon="${escapeHtml(t('hdr.addDir.soon'))}"`,
   });
+  // Ours: the state of the session's approvals. Both glyphs are in the markup and the state shows one (and the dot); the button stays unseen until the host says which state it is (`card.approvals`), so it never claims one on a guess.
+  const cardText = cardCopy.webviewCopy();
+  const approvals = `<button type="button" class="icon-button" id="approvals" data-state="unknown" aria-label="${escapeHtml(cardText['card.appr.watching'])}" title="${escapeHtml(cardText['card.appr.watching'])}" aria-haspopup="dialog" aria-expanded="false">${svg('shield-check', 'appr-ok')}${svg('shield-slash', 'appr-off')}<span class="appr-dot" aria-hidden="true"></span></button>`;
   const history = iconButton({
     id: 'history', icon: 'history', label: t('hdr.history'), extra: ' aria-haspopup="dialog" aria-expanded="false" aria-controls="history-pop"',
   });
@@ -143,6 +146,7 @@ ${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcrip
       <h1 class="title" id="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h1>
       ${addDir}
       <button type="button" class="pill" id="pill" hidden><span class="figure added" id="pill-added"></span><span class="figure removed" id="pill-removed" hidden></span></button>
+      ${approvals}
       <div class="actions">
         ${bookmark}
         ${history}
@@ -166,12 +170,12 @@ ${transcript ? transcriptMarkup(transcript, copy) : ''}    </main>
   </div>
   <div class="dock" id="dock">
     <div class="tx-todo" id="tx-todo" hidden></div>
-    ${cardHtml((key) => cardCopy.webviewCopy()[key])}
+    ${cardHtml((key) => cardText[key])}
     ${composerHtml(t)}
   </div>
 </div>
 <script type="application/json" id="familiar-copy" nonce="${nonce}">${jsonForPage(copy)}</script>
-${copyBlock(nonce, cardCopy.webviewCopy())}
+${copyBlock(nonce, cardText)}
 <script nonce="${nonce}" src="${scriptUri}"></script>${composerUris.logic ? `\n<script nonce="${nonce}" src="${composerUris.logic}"></script>` : ''}${composerUris.script ? `\n<script nonce="${nonce}" src="${composerUris.script}"></script>` : ''}${cardUris.logic ? `\n<script nonce="${nonce}" src="${cardUris.logic}"></script>` : ''}${cardUris.script ? `\n<script nonce="${nonce}" src="${cardUris.script}"></script>` : ''}
 ${historyUri === undefined ? '' : `<script nonce="${nonce}" src="${historyUri}"></script>\n`}${transcript ? `<script nonce="${nonce}" src="${transcript.scriptUri}"></script>\n` : ''}</body>
 </html>

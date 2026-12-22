@@ -422,17 +422,6 @@
   color: var(--familiar-muted);
 }
 
-/* The queued entries list's one bar: Send now and Edit, under the last queued bubble, at the bubble side. */
-.queue-bar {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--familiar-tx-chip-pad-x);
-  margin-top: var(--familiar-tx-note-gap);
-  color: var(--familiar-muted);
-  font-size: var(--familiar-tx-tiny-size);
-  line-height: var(--familiar-tx-note-line);
-}
-
 /* ----- reply text (LC-030 to LC-032, LC-047) ----- */
 
 .tx-item.reply {

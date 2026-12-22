@@ -122,13 +122,23 @@ const COPY = Object.freeze({
   'trn.send.sending': 'Sending…',
   'trn.send.queued': 'Queued',
   'trn.send.failed': 'Not sent',
+  // The held queue above the box: one item per message that waits for the end of the turn.
+  'queue.aria': 'Queued messages',
+  'queue.state': 'Queued',
+  'queue.sendNow': 'Send now',
+  'queue.edit': 'Edit',
+  'queue.remove': 'Remove from queue',
+  'queue.removed': 'Removed',
+  'queue.undo': 'Undo',
+  'queue.actions': 'Actions for this queued message',
+  'queue.image': 'Image {n}',
+  'queue.edit.title': 'Edit queued message',
+  'queue.edit.label': 'Message',
+  'queue.edit.files': 'Attached',
+  'queue.edit.save': 'Save',
+  'queue.edit.cancel': 'Cancel',
   'trn.interrupted': 'Interrupted',
   'trn.retry': 'Retry',
-  'trn.queue.sendNow': 'Send now',
-  'trn.queue.sendNow.tip': 'Send the queued messages now (Ctrl+Enter)',
-  'trn.queue.edit': 'Edit',
-  'trn.queue.edit.tip': 'Take the queued messages back into the box (Up)',
-  'trn.queue.aria': 'Queued messages',
   'trn.expandMsg': 'Show the full message',
   'trn.collapseMsg': 'Show less',
   'trn.attach.n': 'Image {n}',
@@ -323,7 +333,7 @@ const WEBVIEW_KEYS = Object.freeze([
 ]);
 
 /** The keys the transcript page needs, all of the `trn.`, `tool.`, `work.`, `tbl.`, `code.`, `fmt.`, `st.` and `bm.` families that exist. */
-const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.']);
+const TRANSCRIPT_PREFIXES = Object.freeze(['trn.', 'tool.', 'work.', 'tbl.', 'code.', 'fmt.', 'st.', 'bm.', 'link.', 'shell.', 'todo.', 'err.render', 'sq.', 'agt.', 'digest.', 'queue.']);
 const TRANSCRIPT_EXCLUDED = new Set(['bm.title', 'bm.close']);
 
 /** `template` with each `{name}` replaced by `vars.name`; a placeholder without a value stays as written. O(length). */

@@ -84,8 +84,6 @@ const COPY = Object.freeze({
   'cmp.note.held.failed': 'Could not continue the chat here',
   'cmp.note.failed': 'The message could not be sent',
   'cmp.note.stop': 'Stop was not confirmed. Try again',
-  'cmp.note.sendNow': 'The queue could not be sent now. Try again',
-  'cmp.note.takeBack': 'The queued messages could not be taken back. Try again',
   'cmp.note.mode': 'The mode could not be changed from here',
   'cmp.note.mode.sent': 'Mode change sent. It shows here after your next message',
   'cmp.note.mode.pending': 'The mode is not known yet. Send a message and it shows here',

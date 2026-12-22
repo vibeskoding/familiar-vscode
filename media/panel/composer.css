@@ -1150,6 +1150,206 @@ body[data-focus="true"] .tx-item.group {
   transform-origin: center;
 }
 
+/* ----- the queue above the box: one dashed item per held message (LC-390 to LC-396) ----- */
+
+.qi-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--familiar-qi-gap);
+  margin-bottom: var(--familiar-qi-gap);
+}
+
+.qi-list[hidden] {
+  display: none;
+}
+
+.qi {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: var(--familiar-qi-max-width);
+  height: var(--familiar-qi-height);
+  padding-inline: var(--familiar-qi-pad-left) var(--familiar-qi-pad-right);
+  border: var(--familiar-qi-dash) dashed var(--familiar-qi-dash-colour);
+  border-radius: var(--familiar-qi-radius);
+  color: var(--familiar-fg);
+}
+
+.qi:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: 0;
+}
+
+.qi-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-inline-end: var(--familiar-qi-text-gap);
+}
+
+/* The word and the three buttons share one fixed area, so the box keeps its width on hover and on focus. */
+.qi-actions {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: calc(3 * var(--familiar-qi-btn));
+  height: 100%;
+}
+
+.qi-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: var(--familiar-qi-pad-right);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+  white-space: nowrap;
+}
+
+.qi-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--familiar-qi-btn);
+  height: var(--familiar-qi-btn);
+  padding: 0;
+  border: 0;
+  border-radius: var(--familiar-qi-btn-radius);
+  background: none;
+  color: var(--familiar-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.qi-btn .icon {
+  width: var(--familiar-qi-glyph);
+  height: var(--familiar-qi-glyph);
+}
+
+.qi-sendNow {
+  color: var(--familiar-fg);
+}
+
+.qi:hover .qi-btn,
+.qi:focus-within .qi-btn {
+  opacity: 1;
+}
+
+.qi:hover .qi-state,
+.qi:focus-within .qi-state {
+  opacity: 0;
+}
+
+.qi-btn:hover,
+.qi-btn:focus-visible {
+  background: var(--familiar-qi-hover);
+}
+
+.qi-btn:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+/* The Removed toast: a quiet line under the items with the one Undo button. */
+.qi-toast {
+  display: flex;
+  gap: var(--familiar-qi-pad-right);
+  align-items: center;
+  padding-inline: var(--familiar-qi-pad-left);
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+}
+
+.qi-undo,
+.qi-cancel,
+.qi-save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--familiar-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.qi-undo:hover {
+  text-decoration: underline;
+}
+
+.qi-undo:focus-visible,
+.qi-cancel:focus-visible,
+.qi-save:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+}
+
+/* The edit popup: the panel's own dialog shell, a multi-line field, the attached names, Cancel and Save. */
+.qi-dialog {
+  width: min(560px, calc(100% - 2 * var(--familiar-column-margin)));
+}
+
+.qi-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--familiar-qi-gap);
+  padding: var(--familiar-cmp-pad-x);
+}
+
+.qi-label {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-qi-state-size);
+}
+
+.qi-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(6 * var(--familiar-cmp-line));
+  max-height: 50vh;
+  padding: var(--familiar-qi-gap) var(--familiar-cmp-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-cmp-border);
+  border-radius: var(--familiar-cmp-radius);
+  background: var(--familiar-cmp-input-bg);
+  color: var(--familiar-fg);
+  font: inherit;
+  line-height: var(--familiar-cmp-line);
+  resize: vertical;
+}
+
+.qi-field:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: calc(-1 * var(--familiar-focus-width));
+}
+
+.qi-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--familiar-cmp-footer-pad);
+}
+
+.qi-file {
+  padding: 0 var(--familiar-cmp-chip-pad);
+  border-radius: var(--familiar-cmp-chip-radius);
+  background: var(--familiar-cmp-chip-bg);
+  font-size: var(--familiar-cmp-small-size);
+}
+
+.qi-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--familiar-cmp-footer-gap);
+}
+
+.qi-save[disabled] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
 /* A long label is cut with an ellipsis and never touches its hint: 12 stay free before the hint column (N-97). */
 .cmp-pop[data-kind="wide"] .cmp-row-label {
   box-sizing: border-box;

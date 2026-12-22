@@ -70,6 +70,8 @@ module.exports = {
   'input-channel': require('./input-channel'),
   'input-commands': require('./input-commands'),
   'input-delivery': require('./input-delivery'),
+  'send-queue': require('./send-queue'),
+  'queued-command': require('./queued-command'),
   'input-frames': require('./input-frames'),
   'input-probe': require('./input-probe'),
   lock: require('./lock'),

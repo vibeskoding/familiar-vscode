@@ -1,6 +1,6 @@
 'use strict';
 // Spacing around user bubbles and the waiting ones (owner report "too much space"): a bubble after a bubble is 10 below, a waiting message's caption sits 4
-// under its bubble and the queue bar 4 under the caption, a hidden caption takes no room, and a picture chip has its thumbnail and label side by side
+// under its bubble, a hidden caption takes no room, and a picture chip has its thumbnail and label side by side
 // (in a sent bubble and in a queued one, whose [Image #N] token is a chip with the thumbnail the box held). At 320, 400 and 600 px.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,7 +55,7 @@ const q = (page, expression) => page.evaluate(expression);
 const rect = (selector, index = 0) => `(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height }; })()`;
 
 for (const width of [320, 400, 600]) {
-  test(`${width} px: bubble to bubble 10, caption 4 under its bubble, bar 4 under the caption, and no caption room when it is empty`, { skip }, async () => {
+  test(`${width} px: bubble to bubble 10, caption 4 under its bubble, and no caption room when it is empty`, { skip }, async () => {
     const page = await open(width);
     try {
       const sent = [await q(page, rect('.tx-item.user .bubble', 0)), await q(page, rect('.tx-item.user .bubble', 1))];
@@ -64,11 +64,9 @@ for (const width of [320, 400, 600]) {
       await page.frames();
       const bubbles = [await q(page, rect('.pending .bubble', 0)), await q(page, rect('.pending .bubble', 1))];
       const captions = [await q(page, rect('.pending .delivery', 0)), await q(page, rect('.pending .delivery', 1))];
-      const bar = await q(page, rect('.queue-bar'));
       assert.equal(Math.round(captions[0].top - bubbles[0].bottom), 4, 'caption tucked under its bubble');
       assert.equal(Math.round(captions[0].h), 14);
       assert.equal(Math.round(bubbles[1].top - captions[0].bottom), 10, 'next bubble 10 under the caption');
-      assert.equal(Math.round(bar.top - captions[1].bottom), 4, 'bar 4 under the last caption');
       const last = await q(page, rect('.tx-item.user .bubble', 1));
       assert.equal(Math.round(bubbles[0].top - last.bottom), 10, 'the first waiting message right after a sent bubble');
       await q(page, "document.querySelectorAll('.pending .delivery')[0].replaceChildren(), true");

@@ -43,12 +43,14 @@ const DELIVERY_STATES = Object.freeze(['sending', 'queued', 'sent', 'failed']);
 
 /** Webview to host. */
 const INBOUND = Object.freeze({
-  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } } },
+  'composer.send': { text: { string: MAX_SEND_CHARS }, clientId: { string: MAX_CLIENT_ID_CHARS }, attachments: { array: { string: MAX_ID_CHARS }, max: MAX_LIST }, context: { optional: { shape: { key: { string: 40 }, file: 'boolean', selection: 'boolean' } } }, now: { optional: 'boolean' } },
   'composer.stop': {},
+  // The held queue (send-queue.js): each item is handled by its own id. Edit carries the new text; the host owns the item, its files and its place.
+  'queue.sendNow': { id: { string: MAX_CLIENT_ID_CHARS } },
+  'queue.edit': { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS } },
+  'queue.remove': { id: { string: MAX_CLIENT_ID_CHARS } },
+  'queue.undo': { id: { string: MAX_CLIENT_ID_CHARS } },
   'composer.retry': { clientId: { string: MAX_CLIENT_ID_CHARS } },
-  // The queue (FC-SND, interactive-mode docs): send what is queued now, or take it back into the box. Neither carries text: the host knows its own queue.
-  'composer.sendNow': {},
-  'composer.takeBack': {},
   // No confirmation flag: the host asks the user itself, and nothing the page sends can stand for the answer.
   'composer.mode': { mode: { enum: MODES } },
   // `model` is a catalogue id or `default`; the host looks it up in src/core/models.js and refuses anything else, so the page never names a CLI argument.
@@ -105,8 +107,8 @@ const OUTBOUND = Object.freeze({
   'composer.mentions': { seq: { int: [0, 1e9] }, items: { array: 'object', max: MAX_MENTIONS } },
   'composer.notice': { text: { string: MAX_NOTICE_CHARS }, tone: { enum: ['info', 'error', 'wait'] }, action: { optional: { enum: ['terminal', 'compact'] } } },
   'input.pending': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
-  // The entries the CLI gave back from its queue: their bubbles go and their text goes into the box, ahead of what is typed there.
-  'composer.takenBack': { items: { array: { shape: { clientId: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS } } }, max: MAX_LIST } },
+  // The messages Familiar holds while the session works, in order: what the page draws above the box. Files are by name only.
+  'queue.items': { items: { array: { shape: { id: { string: MAX_CLIENT_ID_CHARS }, text: { string: MAX_SEND_CHARS }, files: { array: { shape: { kind: { enum: ATTACHMENT_KINDS }, name: { string: 200 } } }, max: MAX_LIST } } }, max: MAX_LIST } },
   'input.refused': { clientId: { string: MAX_CLIENT_ID_CHARS }, reason: { string: 20 } },
   'input.delivery': { clientId: { string: MAX_CLIENT_ID_CHARS }, state: { enum: DELIVERY_STATES } },
   // Text for the box that the user did not type but chose (a digest button with Shift, Undo, Something else): inserted at the caret, after a blank line when the box holds a draft, never replacing it.

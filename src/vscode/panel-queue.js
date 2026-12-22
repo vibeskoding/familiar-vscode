@@ -1,0 +1,253 @@
+'use strict';
+// The host side of the held queue of the Familiar chat panel (core: send-queue.js; page: webview/queue.js). While a session works, a message is not
+// written into the CLI: it is held here as its own item, kept in the editor's saved state so a reload keeps it, and drawn above the box. When the
+// turn ends the first item goes out through the normal send path, then the next one after the next turn, in order. A session that waits for an
+// answer is never written to, so its items wait. Each item can be sent now (written to the CLI as typed, as a message typed during a turn is),
+// edited in place, or removed with an undo. Only the window that holds the session for writing sends (a read-only panel never does).
+const logic = require('../core/composer-logic');
+const attachments = require('../core/composer-attachments');
+const panelProtocol = require('../core/panel-protocol');
+const protocol = require('../core/composer-protocol');
+const { SendQueue } = require('../core/send-queue');
+const { isWaiting } = require('../core/input-channel');
+const { NOOP } = require('./lifecycle');
+
+/** The Memento key of `{ session id: [items] }`. */
+const QUEUE_KEY = 'familiar.sendQueue';
+/** How often a held queue looks at its session; the timer exists only while something is held. */
+const POLL_MS = 1000;
+/** After an item went out, the next waits this long at least: the turn it starts may not show as working yet. */
+const HOLD_MS = 8000;
+/** A removed item can be put back for this long, and at most this many are kept. */
+const UNDO_KEEP_MS = 30000;
+const UNDO_KEEP = 10;
+/** The longest a send waits to confirm that the session still works, and how old the listing it accepts may be. */
+const CHECK_MS = 300;
+const CHECK_AGE_MS = 500;
+
+const isCommand = (text) => text.trim().startsWith('/');
+
+class PanelQueue {
+  /** `composer` is the PanelComposer; `timers` and `clock` are test seams. */
+  constructor({ composer, memento, clock = Date.now, timers = { set: setInterval, clear: clearInterval } }) {
+    this.composer = composer;
+    this.memento = memento;
+    this.clock = clock;
+    this.timers = timers;
+    this.entries = new WeakMap();
+    this.live = new Set();
+    /** A later part (the session opening) says a panel is not ready to be written to: messages sent then are held and go out, in order, once it is (the poll sends them). */
+    this.notReady = () => false;
+  }
+
+  /** The held state of one panel. */
+  of(entry) {
+    let held = this.entries.get(entry);
+    if (!held) {
+      held = { queue: new SendQueue(), removed: [], timer: undefined, loaded: false, releasing: false, holdUntil: 0 };
+      this.entries.set(entry, held);
+      this.live.add(entry);
+    }
+    return held;
+  }
+
+  register(router) {
+    router
+      .on('queue.sendNow', (e, m) => this.sendNow(e, m.id))
+      .on('queue.edit', (e, m) => this.edit(e, m.id, m.text))
+      .on('queue.remove', (e, m) => this.remove(e, m.id))
+      .on('queue.undo', (e, m) => this.undo(e, m.id));
+    return this;
+  }
+
+  // ---------- keeping it ----------
+
+  /** The page is ready: read what was held for this session (once), and draw it. */
+  onReady(entry) {
+    const held = this.of(entry);
+    const sessionId = entry.state.sessionId;
+    if (!held.loaded && sessionId && this.memento) {
+      const saved = (this.memento.get(QUEUE_KEY) || {})[sessionId];
+      if (Array.isArray(saved)) held.queue = new SendQueue(saved);
+      held.loaded = true;
+    }
+    this.post(entry);
+    this.watch(entry);
+  }
+
+  post(entry) {
+    const items = this.of(entry).queue.list().map((i) => ({ id: i.id, text: i.text.slice(0, protocol.MAX_SEND_CHARS), files: i.files.map((f) => ({ kind: f.kind, name: f.name })) }));
+    this.composer.panels.post(entry, panelProtocol.message('queue.items', { items }));
+  }
+
+  async save(entry) {
+    const sessionId = entry.state.sessionId;
+    if (!this.memento || !sessionId) return;
+    const map = { ...(this.memento.get(QUEUE_KEY) || {}) };
+    const held = this.of(entry).queue;
+    if (held.length) map[sessionId] = held.toJSON();
+    else delete map[sessionId];
+    await this.memento.update(QUEUE_KEY, map);
+  }
+
+  changed(entry) {
+    this.post(entry);
+    this.save(entry).catch(NOOP);
+    this.watch(entry);
+  }
+
+  // ---------- the poll that sends the next item ----------
+
+  /** Run the timer while something is held; it ends by itself when the queue is empty or the panel is gone. */
+  watch(entry) {
+    const held = this.of(entry);
+    if (held.timer !== undefined || !held.queue.length || entry.disposed) return;
+    held.timer = this.timers.set(() => {
+      if (entry.disposed || !held.queue.length) this.stop(entry);
+      else this.pump(entry).catch(NOOP);
+    }, POLL_MS);
+    // The poll never keeps the process alive by itself.
+    if (held.timer && typeof held.timer.unref === 'function') held.timer.unref();
+  }
+
+  stop(entry) {
+    const held = this.of(entry);
+    if (held.timer !== undefined) this.timers.clear(held.timer);
+    held.timer = undefined;
+    this.live.delete(entry);
+  }
+
+  /** The session is free for the next item: live, ours to write to, not working, not waiting for an answer. */
+  async free(entry) {
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    if (!sessionId || !composer.active || this.notReady(entry) || (composer.state(entry).facts || {}).readOnly) return false;
+    const row = await composer.input.agentRow(sessionId, { maxAgeMs: POLL_MS - 200 }).catch(() => undefined);
+    return Boolean(row) && row.state !== 'working' && !isWaiting(row);
+  }
+
+  /** Send the first item when the turn has ended (one per turn: the hold covers the moment before the new turn shows). O(1) per poll. */
+  async pump(entry) {
+    const held = this.of(entry);
+    if (held.releasing || this.clock() < held.holdUntil || entry.disposed) return;
+    held.releasing = true;
+    try {
+      if (!(await this.free(entry))) return;
+      const first = held.queue.first();
+      if (!first || !held.queue.has(first.id)) return;
+      held.holdUntil = this.clock() + HOLD_MS;
+      await this.dispatch(entry, first.id);
+    } finally {
+      held.releasing = false;
+    }
+  }
+
+  // ---------- sending an item ----------
+
+  /** Take `id` out of the queue and write it through the normal send path; an item that was refused goes back where it was. */
+  async dispatch(entry, id) {
+    const { composer } = this;
+    const held = this.of(entry);
+    const sessionId = entry.state.sessionId;
+    const gone = held.queue.remove(id);
+    if (!gone) return;
+    const { item } = gone;
+    this.changed(entry);
+    const composerState = composer.state(entry);
+    const full = attachments.withMentions(logic.sanitize(item.text), [...item.files.map((f) => f.path), ...item.named]);
+    composerState.pending.set(item.id, { text: item.text, state: 'sending', files: item.files.map((f) => ({ ...f })) });
+    composer.panels.post(entry, panelProtocol.message('input.pending', { items: [{ clientId: item.id, state: 'sending', text: item.text.slice(0, protocol.MAX_SEND_CHARS) }] }));
+    const sending = composer.input.send(sessionId, full, { clientId: item.id });
+    composer.track();
+    const result = await sending;
+    if (result.status === 'refused' || result.status === 'noLive' || result.status === 'detach') {
+      // Nothing was written: the item goes back in its place, and the page draws it as queued again.
+      composerState.pending.delete(item.id);
+      held.queue.add(item, gone.index);
+      this.changed(entry);
+      if (result.status !== 'detach') composer.report(entry, undefined, result);
+      return;
+    }
+    composer.recordOwners(sessionId, item.files).catch(NOOP);
+    composer.report(entry, item.id, result);
+    composer.track();
+  }
+
+  // ---------- the page's actions ----------
+
+  async sendNow(entry, id) {
+    const held = this.of(entry);
+    if (!held.queue.has(id) || !entry.state.sessionId || !this.composer.active) return;
+    await this.dispatch(entry, id);
+  }
+
+  edit(entry, id, text) {
+    const held = this.of(entry);
+    const item = held.queue.list().find((i) => i.id === id);
+    if (!item || (!text.trim() && !item.files.length)) return;
+    if (held.queue.edit(id, text)) this.changed(entry);
+  }
+
+  remove(entry, id) {
+    const held = this.of(entry);
+    const gone = held.queue.remove(id);
+    if (!gone) return;
+    const now = this.clock();
+    held.removed = [{ ...gone, at: now }, ...held.removed.filter((r) => now - r.at < UNDO_KEEP_MS)];
+    for (const old of held.removed.splice(UNDO_KEEP)) this.composer.removeFiles(old.item.files);
+    this.changed(entry);
+  }
+
+  undo(entry, id) {
+    const held = this.of(entry);
+    const at = held.removed.findIndex((r) => r.item.id === id && this.clock() - r.at < UNDO_KEEP_MS);
+    if (at < 0) return;
+    const [back] = held.removed.splice(at, 1);
+    held.queue.add(back.item, back.index);
+    this.changed(entry);
+  }
+
+  // ---------- holding a message sent during a turn ----------
+
+  /**
+   * True when a message must be held and not written: something is already held (the order stays), or the footer facts say the session works and a
+   * fresh listing, asked for at most CHECK_MS, does not say otherwise (the facts can be a turn old, and a message sent right after a turn must not
+   * wait for the poll). A listing that hangs counts as no answer: the facts stand. A command (a text starting with `/`) is never held: it runs as typed.
+   */
+  async shouldHold(entry, text) {
+    const held = this.of(entry);
+    if (isCommand(text)) return false;
+    if (held.queue.length || this.notReady(entry)) return true;
+    if ((this.composer.state(entry).facts || {}).working !== true) return false;
+    const sessionId = entry.state.sessionId;
+    let timer;
+    const none = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(undefined), CHECK_MS);
+    });
+    try {
+      const row = await Promise.race([this.composer.input.agentRow(sessionId, { maxAgeMs: CHECK_AGE_MS }).catch(() => undefined), none]);
+      return !row || row.state === 'working';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Hold `msg` (a `composer.send` payload): its attachments move into the item, the box is told, the page draws the item. */
+  hold(entry, msg, named) {
+    const { composer } = this;
+    const sessionId = entry.state.sessionId;
+    const state = composer.state(entry);
+    const files = state.attachments.take(msg.attachments).map(({ kind, name, path, own }) => ({ kind, name, path, own: own === true }));
+    this.of(entry).queue.add({ id: msg.clientId, text: msg.text, files, named });
+    composer.recordOwners(sessionId, files).catch(NOOP);
+    composer.panels.post(entry, panelProtocol.message('composer.attachments', { items: state.attachments.list() }));
+    this.changed(entry);
+  }
+
+  dispose() {
+    for (const entry of this.live) this.stop(entry);
+    this.live.clear();
+  }
+}
+
+module.exports = { PanelQueue, QUEUE_KEY, POLL_MS, HOLD_MS, UNDO_KEEP_MS };

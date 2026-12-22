@@ -33,6 +33,14 @@ function summarise(head, tail) {
   if (/"rowSource":"harness"/.test(head) || /"rowSource":"harness"/.test(tail)) record.rowSource = 'harness';
   const operation = /"operation":"(\w+)"/.exec(head);
   if (operation) record.operation = operation[1];
+  if (/"type":"queued_command"/.test(head)) {
+    const mode = /"commandMode":"([a-z-]+)"/.exec(head) || /"commandMode":"([a-z-]+)"/.exec(tail);
+    const prompt = /"prompt":"((?:[^"\\]|\\.)*)/.exec(head);
+    // A line this long holds pictures: a task notification never does, so a mode that neither end shows is read as a person's.
+    record.type = 'attachment';
+    record.attachment = { type: 'queued_command', commandMode: mode ? mode[1] : 'prompt', prompt: prompt ? decode(prompt[1]) : '' };
+    return record;
+  }
   const string = /"content":"((?:[^"\\]|\\.)*)/.exec(head);
   const block = /"content":\[\{"type":"(\w+)"/.exec(head);
   if (record.type === 'user' || record.type === 'assistant') {

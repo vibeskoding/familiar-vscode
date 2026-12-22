@@ -77,7 +77,7 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | Bullet | Meaning |
 |---|---|
 | Yellow (`familiar.needsInput`) | Needs your input |
-| Blue, spinning | Working |
+| Amber, turning ring | Working |
 | Blue | Open in the Claude Code panel |
 | Green | Completed |
 | Bright red (`familiar.failed`) | Stopped or failed |
@@ -87,7 +87,7 @@ The **colour** is the state. The **shape** shows whether a process is still runn
 | Bright orange (`familiar.otherFolder`) | Its folder is not open in this window (Chat Panel group and Search only) |
 | Purple | Its folder contains the folder of this window (Chat Panel group and Search only) |
 
-Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the three Familiar colours with `workbench.colorCustomizations`.
+Background and Archived always show the state colour, whatever the folder: the folder group names where a session lives. Change the three Familiar colours with `workbench.colorCustomizations`. The colours of the chat panel, its tab badge and the message box are explained in the [colour legend](colour-legend.md).
 
 ## Actions
 

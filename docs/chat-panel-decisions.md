@@ -374,3 +374,15 @@ The cards sit in their own region directly above the composer (with the Needs yo
 **Why.** The owner asked for inline code to stand out more ("block ini harus lebih terhighlight"): a deliberate deviation from the 1:1 default, decided by the orchestrator on 2026-12-22. Contrast: fill 1.5:1 and border 3.3:1 on the dark panel, text 9.7:1 on the fill. The code is the wrapping chip of `fix/inline-code` (a fixed chip height clipped list items).
 
 **Undo.** Set `inline-code-bg` back to `#28292A` in `FIXED` (one line) and drop the border role.
+
+## D-bubble. The user bubble has one icon, Rewind to here (2026-12-22, reverses an earlier change)
+
+**Decision.** A user bubble carries one icon: Rewind to here (LC-037, glyph 16, centre 16 left of the bubble and 19 below its top, a hover box, dimmed at rest, shown on hover and on keyboard `:focus-visible`). A click starts the existing rewind: Esc twice and the terminal, where the CLI's own dialog asks what to rewind; while the agent works it is disabled with "Stop the turn first". The Edit and resend icon, the two-button column, the message menu idea and the `trn.edit` copy are removed.
+
+**Why.** The owner, 2026-12-22: the reference has one icon, and a second one under it was an extra nobody asked for ("don't invent extras"). It reverses the earlier decision of the same day (wave 3, ui-bubble) that added an Edit and resend icon under Rewind to satisfy FC-TRN-20.
+
+**What the user still has.** Rewinding through the CLI dialog. Whether the dialog puts the old prompt back into the CLI's own prompt box is the CLI's behaviour, which Familiar does not control or verify (UNVERIFIED here); Familiar's own box is not filled by it.
+
+**Also in this change (DOM budget, no visible change).** The icon and the time under a bubble are built when the pointer or focus first reaches it, a bubble is one tab stop (`tabindex 0`, contract focus ring) and the icon follows it in the tab order, and a short message is one element. The time stays available to a screen reader as the bubble's `aria-description`.
+
+**Undo.** `git revert` the commit "Bubble: one Rewind icon" (it removes `beginEdit` of the composer, `startEdit` of the transcript, `trn.edit`, the `.msg-acts` column).

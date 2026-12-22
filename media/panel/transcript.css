@@ -851,41 +851,39 @@ figure.code:focus-within .code-copy,
   top: 100%;
 }
 
-/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11, FC-TRN-20) ----- */
+/* ----- rewind affordance on the user bubble (LC-037, FC-TRN-11) ----- */
 
-.msg-acts {
+.rewind {
   position: absolute;
   inset-inline-start: calc(-1 * var(--familiar-tx-rewind-start));
   top: var(--familiar-tx-rewind-top);
-  display: flex;
-  flex-direction: column;
   opacity: 0;
   pointer-events: none;
 }
 
-/* The two icons share one column, so they can never overlap; they show on hover of the message or while one of them has keyboard focus (:has(:focus-visible), not :focus-within: a mouse click leaves focus on the button and must not pin the icons), and
-   at rest they take no clicks. Edit and resend (ours, FC-TRN-20) sits under Rewind to here. */
-.tx-item:hover .msg-acts,
-.bubble:focus-visible .msg-acts,
-.msg-acts:has(:focus-visible) {
+/* Shown on hover of the message and for the keyboard (the bubble or the icon with :focus-visible, never :focus: a click leaves focus on the button
+   and must not pin it); at rest it takes no clicks. */
+.tx-item:hover .rewind,
+.bubble:focus-visible .rewind,
+.rewind:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard (:focus-visible); a mouse click leaves none. */
-.msg-act:focus:not(:focus-visible) {
+/* The ring is the contract's focus style, drawn inside the button, and only for the keyboard; a mouse click leaves none. */
+.rewind:focus:not(:focus-visible) {
   outline: none;
 }
 
-.msg-act:focus-visible {
+.rewind:focus-visible {
   outline-offset: calc(-1 * var(--familiar-focus-width));
 }
 
-.msg-act:hover {
+.rewind:hover {
   color: var(--familiar-fg);
 }
 
-.msg-act[aria-disabled="true"] {
+.rewind[aria-disabled="true"] {
   cursor: default;
   opacity: var(--familiar-disabled-opacity);
 }

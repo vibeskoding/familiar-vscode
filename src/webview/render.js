@@ -60,19 +60,17 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   const messageText = (item, key) => (ui.full.has(`${item.i}:msg`) ? ui.full.get(`${item.i}:msg`) : item[key]);
   const fullMessageButton = (item) => (item.cut && !ui.full.has(`${item.i}:msg`) ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full-msg', text: t('trn.showFull') }) : undefined);
 
-  /** An agent that works cannot be rewound or edited (FC-TRN-20): the button stays in the tab order, says why, and does nothing. */
-  function actButton(act, label, glyph) {
+  /** Rewind to here (LC-037): while the agent works it stays in the tab order, says why ("Stop the turn first") and does nothing. */
+  function rewindButton() {
     const off = Boolean(ui.working);
-    return h('button', { type: 'button', class: `icon-button msg-act ${act}`, 'data-act': act, 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon(glyph));
+    const label = t('trn.rewind');
+    return h('button', { type: 'button', class: 'icon-button rewind', 'data-act': 'rewind', 'aria-label': label, title: off ? t('trn.act.off') : label, 'aria-disabled': off ? 'true' : undefined }, icon('discard'));
   }
 
-  /** The Rewind and Edit icons of a user bubble: built when the pointer or the keyboard first reaches the bubble, so a long list does not carry 9 elements per message. */
-  const userActs = () => h('div', { class: 'msg-acts' }, actButton('rewind', t('trn.rewind'), 'discard'), actButton('edit', t('trn.edit'), 'edit'));
-
-  /** What a user message adds when the pointer or focus first reaches it: the icons in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
+  /** What a user message adds when the pointer or focus first reaches it: the Rewind icon in the bubble and the time under it (both left out of the list at rest: DOM budget; a screen reader gets the time from the bubble's description). */
   function reachUser(bubble, item) {
     const row = bubble.parentElement;
-    if (!bubble.querySelector('.msg-acts')) bubble.prepend(userActs());
+    if (!bubble.querySelector('.rewind')) bubble.prepend(rewindButton());
     const when = item && !row.querySelector(':scope > .msg-time') ? stamp(item.ts) : undefined;
     if (when) row.append(when);
   }

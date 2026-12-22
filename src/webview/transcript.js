@@ -230,18 +230,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     verbTimer = undefined;
   }
 
-  let editWaiting = -1;
-
-  /** Put the text of user message `item` into the box and start the rewind of the CLI (the user picks the point there). */
-  function startEdit(item) {
-    editWaiting = -1;
-    const composer = window.familiarComposer;
-    const text = ui.full.has(`${item}:msg`) ? ui.full.get(`${item}:msg`) : (list.itemAt(item) || {}).text;
-    if (typeof text !== 'string' || !composer || typeof composer.beginEdit !== 'function') return;
-    composer.beginEdit(text);
-    post('transcript.rewind', { epoch, item });
-  }
-
   /** The pending bubbles in the order they were sent: the oldest first, ahead of the working line. */
   function placePending(bubble) {
     const last = [...tail.children].reverse().find((node) => node.classList.contains('pending') && node !== bubble);
@@ -365,7 +353,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       const key = item && (item.k === 'user' || item.k === 'assistant') ? `${msg.item}:msg` : `${msg.item}:${msg.row}${msg.part && msg.part !== 'out' ? `:${msg.part}` : ''}`;
       ui.full.set(key, msg.text);
       list.refresh(msg.item);
-      if (editWaiting === msg.item) startEdit(msg.item);
     },
     // A picture of a prompt: shrunk to a thumbnail off the page thread and put into every box that waits for it; no answer data means the transcript does not hold it.
     'transcript.imageData'(msg) {
@@ -400,7 +387,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.working = isObject(msg.working) ? msg.working : null;
       ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
-      list.rows.querySelectorAll('.msg-act').forEach((node) => {
+      list.rows.querySelectorAll('.rewind').forEach((node) => {
         const off = Boolean(ui.working);
         const label = node.getAttribute('aria-label');
         if (off) node.setAttribute('aria-disabled', 'true');
@@ -511,19 +498,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     rewind: (target) => {
       if (target.getAttribute('aria-disabled') !== 'true') post('transcript.rewind', { epoch, item: itemOf(target) });
     },
-    // Edit and resend (FC-TRN-20): the rewind goes the same terminal-step way, and the message text goes to the box; a refused rewind puts the box back.
-    // A message the window cut is read whole first, so the box never gets half of it.
-    edit: (target) => {
-      if (target.getAttribute('aria-disabled') === 'true') return;
-      const item = itemOf(target);
-      const entry = list.itemAt(item);
-      if (!entry) return;
-      if (ui.full.has(`${item}:msg`) || !entry.cut) startEdit(item);
-      else {
-        editWaiting = item;
-        post('transcript.full', { epoch, item, row: 0 });
-      }
-    },
     bookmark: (target) => post('transcript.bookmark', { epoch, id: target.dataset.id }),
     file: (target) => post('transcript.file', { epoch, item: itemOf(target), row: Number(target.dataset.row) }),
     full: (target) => post('transcript.full', { epoch, item: itemOf(target), row: Number(target.dataset.row), ...(target.dataset.part ? { part: target.dataset.part } : {}) }),
@@ -604,7 +578,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     if (act) act(target);
   });
 
-  // The icons of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icons follow it in the order.
+  // The Rewind icon of a user bubble and the time under it exist only once the pointer or focus reached it (DOM budget); a bubble is a tab stop, the icon follows it in the order.
   const reachBubble = (event) => {
     const bubble = event.target.closest && event.target.closest('.tx-item.user .bubble');
     if (!bubble || bubble.closest('.pending')) return;

@@ -141,7 +141,7 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.deepEqual(await text(page, '.agt-subtitle'), ['3 agents']);
     assert.deepEqual(await text(page, '.agt-name'), ['Session', 'Check the parser', '<img src=x onerror="window.__pwned=1">', 'Look around', 'npm run build', 'npm run lint'], 'the main row carries the session name; an agent row shows its description only');
     assert.deepEqual(await text(page, '.agt-sub'), ['Main agent · Opus 4 · 90k tokens in context', 'Running', 'Running', 'Finished', 'shell', 'shell']);
-    assert.deepEqual(await text(page, '.agt-time'), ['1m 1s', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens');
+    assert.deepEqual(await text(page, '.agt-time'), ['', '1m 5s', '5s', '12s', '3s', '9s'], 'the elapsed time over the tokens; none for the main agent');
     assert.deepEqual(await text(page, '.agt-tokens'), ['', '221.7k tokens', '', '4.2k tokens', '', ''], 'an absent figure is left out');
     assert.deepEqual(await text(page, '.agt-section'), ['2 background tasks']);
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.agt-list')].map((l) => [l.getAttribute('role'), l.children.length])"), [['list', 4], ['list', 2]]);
@@ -150,7 +150,7 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.equal(await count(page, '.agt-row .agt-chev svg'), 6, 'a chevron on every row');
     assert.equal(await count(page, '.agt-dialog img, .agt-dialog script, .agt-dialog [onerror]'), 0);
     assert.equal(await page.evaluate('window.__pwned === undefined'), true);
-    assert.equal(await page.evaluate('document.activeElement.dataset.ref'), 'a1', 'the focus goes to the first row');
+    assert.equal(await page.evaluate("document.activeElement.className.includes('agt-dialog')"), true, 'the focus rests on the dialog: no outline on open');
     assert.equal(await page.evaluate("document.querySelector('.agt-row').getAttribute('aria-label')"), 'Session, Working');
     const geometry = await page.evaluate(`(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect();
@@ -163,6 +163,9 @@ test('the list: title and subtitle, the main agent, agents as a tree with two li
     assert.deepEqual(geometry, [520, true, true, true, '1px', '1px', 16, '600', true], 'width 520, 8.3 under the header, centred, the tree line and the divider 1 px, title 16 / 600, the panel dimmed');
     const pitch = await page.evaluate("(() => { const r = [...document.querySelectorAll('.agt-item[data-kind=\"agent\"]')].map((e) => e.getBoundingClientRect()); return Math.round((r[1].top - r[0].top) * 10) / 10; })()");
     assert.ok(pitch >= 50 && pitch <= 52, `the pitch of two plain agent rows is 51, got ${pitch}`);
+    const dot = await page.evaluate("(() => { const r = document.querySelectorAll('.agt-row')[1]; const m = r.querySelector('.agt-mark').getBoundingClientRect(); const n = r.querySelector('.agt-line').getBoundingClientRect(); return Math.abs((m.top + m.height / 2) - (n.top + n.height / 2)) < 1.5; })()");
+    assert.equal(dot, true, 'the status dot is centred on the title line, not between the two lines');
+    assert.equal(await page.evaluate("document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i') !== null && getComputedStyle(document.querySelectorAll('.agt-row')[0].querySelector('.agt-mark i')).display"), 'block', 'the main row has its three-dot mark');
     assert.equal(await count(page, '.agt-dialog .agt-dialog, .agt-scroll .agt-scroll'), 0);
     await clean(page);
     await shot(page, 'dialog-1000');
@@ -208,6 +211,7 @@ test('the agent detail: back arrow, mark, title, status and figures, type, model
     assert.equal(await page.evaluate("document.querySelector('.agt-back').matches(':focus-visible')"), false);
     assert.equal(await page.evaluate("document.querySelector('.agt-back').getAttribute('aria-label')"), 'Back');
     assert.equal(await count(page, '.agt-head-detail .agt-mark'), 1);
+    assert.equal(await page.evaluate("Math.round(document.querySelector('.agt-meta').getBoundingClientRect().left - document.querySelector('.agt-dialog').getBoundingClientRect().left)"), 17, 'the meta lines start at the left padding (16.3 plus the border), under the back arrow');
     await page.waitFor("document.querySelector('.agt-report')", { what: 'the report' });
     assert.equal(await count(page, '.agt-report h1'), 1, 'Markdown is drawn');
     assert.equal(await page.evaluate("document.querySelector('.agt-report').classList.contains('clamped')"), true, 'a long report starts clamped');

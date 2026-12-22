@@ -78,7 +78,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const title = h('h2', { class: 'agt-title', id: 'agents-title', text: t('agt.title') });
     const subtitle = h('p', { class: 'agt-subtitle' });
     const headList = h('div', { class: 'agt-head agt-head-list' }, title, subtitle);
-    const back = h('button', { type: 'button', class: 'icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, icon('arrow-left'));
+    const back = h('button', { type: 'button', class: 'icon-button agt-back', 'aria-label': t('agt.back'), title: t('agt.back') }, icon('chevron-right'));
     const dMark = mark('done');
     const dTitle = h('h2', { class: 'agt-title agt-title-detail', id: 'agents-detail-title' });
     const meta1 = h('p', { class: 'agt-meta' });
@@ -214,7 +214,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     put(entry, 'name', entry.name, 'textContent', nameOf(row));
     put(entry, 'nameCls', entry.name, 'className', `agt-name${row.kind === 'command' ? ' code-text' : ''}`);
     put(entry, 'sub', entry.sub, 'textContent', subOf(row));
-    put(entry, 'time', entry.time, 'textContent', timeOf(row, now));
+    put(entry, 'time', entry.time, 'textContent', row.kind === 'main' ? '' : timeOf(row, now));
     put(entry, 'tokens', entry.tokens, 'textContent', row.kind === 'agent' ? tokensOf(row) : '');
     put(entry, 'aria', entry.button, 'ariaLabel', t('agt.row.aria', { label: nameOf(row), state: stateWord(row) }));
     put(entry, 'state', entry.mark, 'ariaBusy', row.state);
@@ -312,7 +312,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (ui.view === 'list') {
       for (const row of ui.rows) {
         const entry = entries.get(row.ref);
-        if (entry && isRunning(row)) put(entry, 'time', entry.time, 'textContent', timeOf(row, now));
+        if (entry && isRunning(row) && row.kind !== 'main') put(entry, 'time', entry.time, 'textContent', timeOf(row, now));
       }
     } else paintHead();
   }
@@ -552,10 +552,6 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
       if (row.kind === 'main') paintDetailBody();
       paintHead();
     }
-    if (ui.wantFocus && ui.view === 'list' && entries.size) {
-      ui.wantFocus = false;
-      [...entries.values()][0].button.focus();
-    } else if (ui.wantFocus && !dom.empty.hidden) ui.wantFocus = false;
     if (ui.rows.some(isRunning)) startTick();
     else stopTick();
   }
@@ -631,7 +627,6 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     dom.layer.hidden = false;
     setInert(true);
     ui.limit = ROWS_PAGE;
-    ui.wantFocus = true;
     setView('list');
     post('agents.open', { open: true });
     paintList();

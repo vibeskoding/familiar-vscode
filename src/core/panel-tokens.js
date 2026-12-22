@@ -42,6 +42,10 @@ const SIZES = Object.freeze({
   // (the actions' own gap, so it keeps the pitch 30 when the pill is hidden) and the pill's 2 left margin make the same 4.
   'header-pill-gap': '4px',
   'header-pill-gap-before': '2px',
+  // The context window text before the add-folder button (owner, 2026-12-22): 12 px, 8 from the title, 6 before the button; it drops below this panel width.
+  'header-ctx-size': '12px',
+  'header-ctx-gap': '8px',
+  'header-ctx-gap-after': '6px',
   'header-button-size': '28px',
   'header-button-pitch': '30px',
   'header-button-radius': '5px',

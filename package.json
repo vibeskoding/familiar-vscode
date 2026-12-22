@@ -1354,7 +1354,7 @@
     "build": "node esbuild.js --production",
     "vscode:prepublish": "npm run build",
     "test": "npm run test:unit && npm run test:page",
-    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
+    "test:unit": "node --test \"test/core/*.test.js\" \"test/vscode/*.test.js\" \"test/webview/*.test.js\" \"test/webview/renderers/**/*.test.js\" \"test/release/*.test.js\" \"test/tools/*.test.js\" \"test/smoke/*.test.js\" \"test/e2e/*.test.js\"",
     "test:page": "node --test --test-concurrency=1 \"test/page/*.test.js\"",
     "test:e2e": "npm run build && node test/e2e/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package",
@@ -1365,6 +1365,7 @@
     "@vscode/test-electron": "3.1.0",
     "esbuild": "0.28.2",
     "highlight.js": "11.13.0",
-    "marked": "18.4.2"
+    "marked": "18.4.2",
+    "temml": "0.14.1"
   }
 }

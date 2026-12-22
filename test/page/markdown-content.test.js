@@ -271,3 +271,13 @@ test('tables: border, fill and header weight come from the tokens, in dark and l
     }
   }
 });
+
+test('tables: a table is as wide as its content needs and never wider than the column', { skip }, async () => {
+  const page = await open(900, 'vscode-light', '| a | b |\n|---|---|\n| 1 | two words |\n');
+  try {
+    const m = await page.evaluate(`(() => { const t = [...document.querySelectorAll('.md')].pop().querySelector('.table table'); return { table: t.getBoundingClientRect().width, col: t.closest('.table').getBoundingClientRect().width }; })()`);
+    assert.ok(m.table < m.col / 2, `a small table shrinks to its content (${m.table} of ${m.col})`);
+  } finally {
+    await page.close();
+  }
+});

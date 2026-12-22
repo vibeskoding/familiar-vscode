@@ -306,7 +306,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       removeDelivery(clientId);
       return;
     }
-    if (!bubble) {
+    const created = !bubble;
+    if (created) {
       bubble = h('div', { class: 'tx-item user pending', 'data-client': clientId }, h('div', { class: 'bubble' }, h('div', { class: 'bubble-text' })), h('div', { class: 'delivery' }));
       ui.delivery.set(clientId, bubble);
       placePending(bubble);
@@ -322,7 +323,17 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       line.append(h('span', { text: t('trn.send.failed') }), ' ', h('button', { type: 'button', class: 'link-button', 'data-act': 'retry', 'data-client': clientId, text: t('trn.retry') }));
     }
     renderQueueBar();
-    if (list.stick) list.scrollToEnd();
+    // Sending is a request to follow the conversation: a new bubble (or a Send now) snaps the view to the end in this task, instantly and even
+    // when the reader had scrolled up, and again once the next frame's layout has settled (a late row height must not leave it under the composer).
+    if (created || state === 'sending') snapToEnd();
+    else if (list.stick) list.scrollToEnd();
+  }
+
+  function snapToEnd() {
+    list.scrollToEnd();
+    requestAnimationFrame(() => {
+      if (list.stick) list.scrollToEnd();
+    });
   }
 
   /** Remove the pending bubble of `clientId` (Sent, a send that was refused and whose text went back into the box, or an entry taken back). */

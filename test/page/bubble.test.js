@@ -284,3 +284,38 @@ test('a prompt record over the render cap that holds a picture is still a bubble
     await done();
   }
 });
+
+const OWNER_PATHS = ['a28c4c6dbc8b66a9', '64a0c6b2c25b6af1', 'b9b9bdde303ecea2', '9fa7a6d9914234e9'].map((h) => `/home/u/.vscode-server/data/User/globalStorage/vibeskoding.familiar/attachments/paste-${h}.png`);
+
+function ownerRecord() {
+  const t = new Transcript();
+  t.user(`\n\n\n<pasted_content id="ac2e">\n[Image #1] [Image #2] [Image #3] [Image #4] ini ui/ux dari claude extension terkait sticky user chat dan tabel\n${OWNER_PATHS.map((p) => `@${p}`).join('\n')}\n</pasted_content id="ac2e">`);
+  for (const p of OWNER_PATHS) t.add('attachment', { attachment: { type: 'file', filename: p, content: { type: 'image', file: { base64: PNG_8X4, type: 'image/png' } } } });
+  t.text('ok');
+  return t;
+}
+
+for (const width of [320, 400, 600]) {
+  test(`at ${width} px a message with blank lines, a paste wrapper, four tokens and four @path lines is a short collapsed bubble: no raw paths, four inline thumbnails, a chevron that expands`, { skip }, async () => {
+    const { page, done } = await open(ownerRecord(), { width, theme: 'vscode-dark' });
+    try {
+      await page.waitFor("document.querySelectorAll('.bubble-text .chip .thumb img').length === 4", { what: 'four inline thumbnails' });
+      const body = await q(page, "document.querySelector('.tx-item.user').textContent");
+      assert.ok(!body.includes('@/home') && !body.includes('pasted_content') && !body.includes('.png'), 'no raw path and no wrapper line');
+      assert.equal(await q(page, "document.querySelectorAll('.bubble .chips').length"), 0, 'every picture sits at its token');
+      assert.equal(await q(page, "document.querySelector('.bubble-text').textContent"), 'Image 1 Image 2 Image 3 Image 4 ini ui/ux dari claude extension terkait sticky user chat dan tabel', 'one clean line, no blank line before it');
+      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('clampable')"), true);
+      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('expanded')"), false, 'a long bubble starts collapsed');
+      assert.equal(await q(page, "document.querySelector('.bubble-chev').getAttribute('aria-expanded')"), 'false');
+      const line = await q(page, "parseFloat(getComputedStyle(document.querySelector('.bubble-text')).lineHeight)");
+      const collapsed = await box(page, '.bubble');
+      assert.ok(collapsed.h < 2 * (line + 12) + 40, `collapsed bubble is ${collapsed.h} px: two text lines, not a column of blanks and paths`);
+      await q(page, "document.querySelector('.bubble-chev').click(), true");
+      assert.equal(await q(page, "document.querySelector('.bubble').classList.contains('expanded')"), true);
+      assert.equal(await q(page, "document.querySelector('.bubble-chev').getAttribute('aria-expanded')"), 'true');
+      assert.ok(!(await q(page, "document.querySelector('.tx-item.user').textContent")).includes('@/home'), 'expanded, the references are still replaced by the pictures');
+    } finally {
+      await done();
+    }
+  });
+}

@@ -95,3 +95,16 @@ test('imageOf refuses a type the page cannot draw (svg, text) and never reads a 
   assert.equal(await s.imageOf(0, 1), undefined);
   assert.equal(await s.imageOf(1, 1), undefined);
 });
+
+test('the owner\'s record: blank lines, a paste wrapper, four tokens and four @path lines give one clean line and four pictures; the transcript text is untouched', () => {
+  const paths = ['a28c4c6dbc8b66a9', '64a0c6b2c25b6af1', 'b9b9bdde303ecea2', '9fa7a6d9914234e9'].map((h) => `/home/u/.vscode-server/data/User/globalStorage/x.familiar/attachments/paste-${h}.png`);
+  const record = `\n\n\n<pasted_content id="ac2e">\n[Image #1] [Image #2] [Image #3] [Image #4] ini ui/ux terkait sticky user chat dan tabel\n${paths.map((p) => `@${p}`).join('\n')}\n</pasted_content id="ac2e">`;
+  const split = splitImageMentions(record);
+  assert.equal(split.text, '[Image #1] [Image #2] [Image #3] [Image #4] ini ui/ux terkait sticky user chat dan tabel');
+  assert.deepEqual(split.names, paths);
+  assert.equal(splitImageMentions(split.text).text, split.text, 'idempotent');
+  assert.ok(record.includes('<pasted_content'), 'the input is a plain string: nothing was changed in it');
+  assert.deepEqual(splitImageMentions('\n\n  indented\n\n'), { text: '  indented', names: [] }, 'blank lines go, indentation stays');
+  assert.deepEqual(splitImageMentions('<pasted_content id="x">\nbody\n</pasted_content id="x">'), { text: 'body', names: [] });
+  assert.deepEqual(splitImageMentions('keep <b>this</b>\n<div>'), { text: 'keep <b>this</b>\n<div>', names: [] }, 'only the paste wrapper is cut');
+});

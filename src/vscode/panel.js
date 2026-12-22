@@ -139,6 +139,7 @@ class ChatPanels {
         this.chat.onInit(entry);
       },
       onText: (entry, result) => this.chat.onText(entry, result),
+      settle: (entry, items) => this.composer.settle(entry, items),
       onGrow: (entry) => {
         this.followFolder(entry).catch(NOOP);
         entry.poller.trigger().catch(NOOP);

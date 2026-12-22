@@ -318,6 +318,18 @@
   }
 }
 
+/* Below 360 px of popover the hints go, so the labels keep their full text; the hint stays in the row's tooltip. */
+.cmp-pop {
+  container-type: inline-size;
+}
+
+@container (max-width: 360px) {
+  .cmp-pop[data-kind="wide"] .cmp-row-hint,
+  .cmp-pop[data-kind="wide"] .cmp-slider {
+    display: none;
+  }
+}
+
 .cmp-pop[data-kind="small"] {
   inset-inline: auto;
   inset-inline-end: 0;
@@ -401,8 +413,12 @@
   display: none;
 }
 
-.cmp-row[data-bare="true"] .cmp-row-value {
-  grid-column: 5;
+.cmp-row[data-bare="true"][data-plain="true"] .cmp-row-label {
+  grid-column: 3 / 6;
+}
+
+.cmp-row[data-plain="true"] .cmp-row-hint {
+  grid-column: 4 / 6;
 }
 
 .cmp-section {
@@ -455,6 +471,7 @@
 }
 
 .cmp-row-hint {
+  grid-column: 4;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -464,6 +481,9 @@
 }
 
 .cmp-row-value {
+  grid-column: 5;
+  display: flex;
+  justify-content: flex-end;
   margin-inline-end: calc(var(--familiar-cmp-pop-gap) * -1);
   color: var(--familiar-muted);
   font-size: var(--familiar-cmp-small-size);

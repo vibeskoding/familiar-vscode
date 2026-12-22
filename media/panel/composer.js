@@ -268,6 +268,7 @@
       iconName ? icon(iconName) : h('span'), h('span', { cls: 'cmp-row-label', text: label }), h('span', { cls: 'cmp-row-hint', text: hint || '' }), slot,
     ]);
     if (isSwitch) node.setAttribute('aria-checked', on === null ? 'mixed' : String(on));
+    if (hint) node.title = hint;
     if (reason) {
       node.title = reason;
       node.setAttribute('aria-describedby', `cmp-opt-${id}-why`);
@@ -276,6 +277,7 @@
     if (tone) node.dataset.tone = tone;
     if (current) node.dataset.current = 'true';
     if (!hint) node.dataset.bare = 'true';
+    if (!value && !isSwitch && !(Number.isInteger(level) && level >= 0)) node.dataset.plain = 'true';
     node.addEventListener('click', () => {
       if (!off) run();
     });

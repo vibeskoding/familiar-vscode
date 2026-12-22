@@ -489,3 +489,31 @@ test('a listing of more than one chunk of rows gives every row once, in the same
   assert.deepEqual(cold.map((r) => r.firstPrompt), cold.map((r) => `prompt ${Number(r.sessionId.slice(-12))}`));
   assert.deepEqual(await new projects.ProjectsSource({ configDir: h.tempDir() }).list([repo]), []);
 });
+
+test('listAll: the sessions of every folder, whether or not it lies under an open folder; the roots filter of list is unchanged', async () => {
+  const { write, src } = fixture();
+  const elsewhere = path.join(h.REPO, 'work', 'elsewhere');
+  write(repo, 1, [first(repo, 'in repo')]);
+  write(elsewhere, 2, [first(elsewhere, 'in another folder')]);
+  const source = src();
+  assert.deepEqual((await source.list([repo])).map((r) => r.sessionId), [uuid(1)]);
+  assert.deepEqual((await src().listAll()).map((r) => r.sessionId).sort(), [uuid(1), uuid(2)]);
+});
+
+test('listAll: a transcript without a working folder, a non-transcript name and an empty config folder give no row and no error', async () => {
+  const { cfg, write, src } = fixture();
+  assert.deepEqual(await src().listAll(), [], 'no projects folder at all');
+  write(repo, 3, [{ type: 'summary' }]);
+  fs.writeFileSync(path.join(cfg, 'projects', model.encodeProjectDir(repo), 'notes.txt'), 'x');
+  assert.deepEqual(await src().listAll(), []);
+});
+
+test('listAll: bounded by maxFiles, newest first, and concurrent calls share one run', async () => {
+  const { write, src } = fixture();
+  for (let n = 1; n <= 5; n += 1) write(repo, n, [first(repo, `s${n}`)], T0 + n * 1000);
+  const small = new projects.ProjectsSource({ configDir: src().configDir, maxFiles: 3 });
+  assert.deepEqual((await small.listAll()).map((r) => r.sessionId).sort(), [uuid(3), uuid(4), uuid(5)], 'the newest three');
+  const source = src();
+  const [a, b] = await Promise.all([source.listAll(), source.listAll()]);
+  assert.equal(a, b, 'the same run');
+});

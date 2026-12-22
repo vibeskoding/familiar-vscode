@@ -8,6 +8,7 @@
 const { h } = require('./dom');
 const { Fenwick } = require('./fenwick');
 const { play } = require('./motion');
+const { morph, holdsSelection } = require('./morph');
 
 const OVERSCAN_PX = 1200;
 const STICK_PX = 8;
@@ -193,8 +194,15 @@ class VirtualList {
       let el = this.drawn.get(i);
       if (entry) {
         if (!el || el.__rev !== entry.rev) {
-          if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
-          el = this.render(entry.item);
+          if (el && el.dataset.filled && holdsSelection(el)) {
+            // The reader holds a selection here: patch the drawn row in place so its nodes, and with them the selection, stay.
+            const fresh = this.render(entry.item);
+            if (fresh.tagName === el.tagName) morph(el, fresh);
+            else el = fresh;
+          } else {
+            if (el && el.contains(document.activeElement)) refocus = { index: i, selector: selectorOf(document.activeElement) };
+            el = this.render(entry.item);
+          }
           el.__rev = entry.rev;
           fresh.push(el);
           el.dataset.filled = '1';
@@ -217,8 +225,7 @@ class VirtualList {
       }
     }
     for (const i of this.drawn.keys()) if (!keep.has(i)) this.drawn.delete(i);
-    const current = Array.from(this.rows.children);
-    if (current.length !== order.length || current.some((el, k) => el !== order[k])) this.rows.replaceChildren(...order);
+    reconcile(this.rows, order);
     if (refocus && refocus.selector) {
       const target = this.drawn.get(refocus.index) && this.drawn.get(refocus.index).querySelector(refocus.selector);
       if (target) target.focus({ preventScroll: true });
@@ -328,6 +335,29 @@ class VirtualList {
     this.rows.replaceChildren();
     this.drawn.clear();
     this.cache.clear();
+  }
+}
+
+/**
+ * Make the children of `parent` be `order` with the fewest moves: a node that is already in its place is never touched, so a selection inside it
+ * survives an item added or removed elsewhere (`replaceChildren` would detach and re-insert every row). O(children + order).
+ */
+function reconcile(parent, order) {
+  const wanted = new Set(order);
+  let at = parent.firstElementChild;
+  for (const el of order) {
+    while (at && !wanted.has(at)) {
+      const next = at.nextElementSibling;
+      at.remove();
+      at = next;
+    }
+    if (el === at) at = at.nextElementSibling;
+    else parent.insertBefore(el, at);
+  }
+  while (at) {
+    const next = at.nextElementSibling;
+    at.remove();
+    at = next;
   }
 }
 

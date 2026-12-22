@@ -8,6 +8,7 @@ const { svg } = require('../core/panel-icons');
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
 const { mountSideQuestion } = require('./sidequestion');
+const { mountSelectionBar } = require('./selection-bar');
 const { mountAgents } = require('./agents');
 const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
@@ -234,10 +235,21 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const tail = h('div', { class: 'tx-tail' });
   el.scroller.append(tail);
 
+  let workingPhase;
+
   function renderWorking() {
-    tail.querySelector('.working')?.remove();
+    const kept = tail.querySelector('.working');
+    // An append that finds the line already drawn for the same phase leaves it alone: drawing it again re-rolled the verb and restarted the dots on every append.
+    if (kept && ui.working && workingPhase === ui.working.phase && tick !== undefined) {
+      if (tail.lastChild !== kept) tail.append(kept);
+      list.syncNow();
+      if (list.stick) list.scrollToEnd();
+      return;
+    }
+    kept?.remove();
     stopTimers();
     if (!ui.working) return;
+    workingPhase = ui.working.phase;
     const startedAt = ui.working.since || Date.now();
     const verbs = copy.verbs.length ? copy.verbs : FALLBACK_COPY.verbs;
     let verb = ui.working.phase === 'compact' ? t('work.compacting') : verbs[Math.floor(Math.random() * verbs.length)];
@@ -344,7 +356,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
-      quoteButton.textContent = t('trn.quote');
       seq = 0;
       ui.full.clear();
       ui.pics.clear();
@@ -653,43 +664,16 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     el.scroller.focus({ preventScroll: true });
   });
 
-  // ---------- quote (FC-CMP-13): a selection in the transcript can be put in the composer ----------
+  // ---------- selection toolbar: Copy, Quote (FC-CMP-13) and Side question for the text selected in the transcript ----------
 
-  // The label is set when the copy arrives (`transcript.init`): until then there is no string to show, and a raw key must never reach the page.
-  const quoteButton = h('button', { type: 'button', class: 'tx-quote', hidden: true });
-  root.append(quoteButton);
-  let quoteText = '';
-  let quotePending = false;
-
-  function updateQuote() {
-    quotePending = false;
-    const selection = window.getSelection();
-    const composer = window.familiarComposer;
-    const inside = selection && !selection.isCollapsed && el.rows.contains(selection.anchorNode) && el.rows.contains(selection.focusNode);
-    quoteText = inside ? selection.toString().trim() : '';
-    if (!quoteText || !composer || typeof composer.insertQuote !== 'function') {
-      quoteButton.hidden = true;
-      return;
-    }
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    const box = root.getBoundingClientRect();
-    quoteButton.textContent = t('trn.quote');
-    quoteButton.hidden = false;
-    quoteButton.style.top = `${Math.max(0, rect.bottom - box.top + 4)}px`;
-    quoteButton.style.left = `${Math.max(0, Math.min(rect.right - box.left, box.width - quoteButton.offsetWidth))}px`;
-  }
-
-  document.addEventListener('selectionchange', () => {
-    if (quotePending) return;
-    quotePending = true;
-    requestAnimationFrame(updateQuote);
-  });
-  // The selection is read before the click moves focus, so a click on the button never loses what was selected.
-  quoteButton.addEventListener('mousedown', (event) => event.preventDefault());
-  quoteButton.addEventListener('click', () => {
-    if (quoteText) window.familiarComposer.insertQuote(quoteText);
-    window.getSelection().removeAllRanges();
-    quoteButton.hidden = true;
+  let sideQuestion;
+  const token = (name) => Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
+  const selectionBar = mountSelectionBar({
+    root, rows: el.rows, scroller: el.scroller, t, post,
+    composer: () => (window.familiarComposer && typeof window.familiarComposer.insertQuote === 'function' ? window.familiarComposer : undefined),
+    side: () => sideQuestion,
+    ensureIcon: panel.ensureIcon,
+    gap: token('sel-gap'), margin: token('sel-margin'),
   });
 
   // ---------- code size (OD-7), theme, lifecycle ----------
@@ -718,6 +702,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   fontWatcher.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   window.addEventListener('pagehide', () => {
     stopTimers();
+    selectionBar.dispose();
     themeWatcher.disconnect();
     fontWatcher.disconnect();
     list.dispose();
@@ -729,7 +714,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // The side question popup (/btw): its answers use the same renderer and highlighter.
-  mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  sideQuestion = mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
   // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
   mountAgents({ panel, t });
 }());

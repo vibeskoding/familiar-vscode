@@ -141,32 +141,6 @@
   background: var(--familiar-cmp-drop-bg);
 }
 
-/* The Quote offer next to a selection in the transcript. */
-.cmp-quote {
-  position: fixed;
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--familiar-cmp-quote-gap);
-  height: var(--familiar-cmp-btn-size);
-  padding: 0 var(--familiar-cmp-pop-gap);
-  border: 1px solid var(--familiar-cmp-separator);
-  border-radius: var(--familiar-cmp-btn-radius);
-  background: var(--familiar-cmp-chip-bg);
-  color: inherit;
-  font: inherit;
-  font-size: var(--familiar-cmp-small-size);
-  cursor: pointer;
-}
-
-.cmp-quote:hover {
-  background: var(--familiar-cmp-row-hover);
-}
-
-.cmp-quote:focus-visible {
-  outline: 1px solid var(--familiar-cmp-focus);
-}
-
 .cmp-shell {
   display: flex;
   align-items: center;

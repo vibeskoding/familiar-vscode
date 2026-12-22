@@ -77,6 +77,18 @@ test('a bare /btw opens the popup on what is there without asking; the Side ques
   }
 });
 
+test('sq.open (the selection toolbar) opens the popup on what is there and asks nothing', async () => {
+  const { t, panel, calls } = await open(async () => ok('A'));
+  try {
+    panel.send({ v: 1, type: 'sq.open' });
+    await waitFor(() => panel.got('sq.state').length === 1, 'the popup');
+    assert.deepEqual([last(panel).open, last(panel).items], [true, []]);
+    assert.equal(calls.length, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('refused: empty after trimming and a second question while one is answered start no process; 3,000 characters do', async () => {
   let finish;
   const { t, panel, calls } = await open(() => new Promise((resolve) => { finish = () => resolve(ok('done')); }));

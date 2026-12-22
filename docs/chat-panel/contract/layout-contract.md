@@ -579,3 +579,17 @@ Source: S43 (1441 x 990, 1.8 device px per CSS px, box 767.2 wide), pixel-sample
 
 Counts of section 22: 10 rows (LC-370 to LC-379).
 
+## 23. Task list as a header button and popover (owner order 2026-12-22; ui-todo, branch feat/todo-header, record D-todo-header; our design, no reference capture)
+
+| ID | Item | Rule |
+|---|---|---|
+| LC-380 | Header order (amends LC-020, LC-150, LC-246) | title, context text (feat/header-context), **task list button**, add-folder, diff pill, approvals button (feat/approvals-icon), bookmark, history, new chat; the task list button is a 28 box with a 16 glyph on the same 30 pitch as add-folder (end margin = pitch - 28) and is hidden while the session has no list; the vendor buttons do not move |
+| LC-381 | Task list button | glyph: our own `checklist` (stroke 1.25); mark: a 6 px dot 3 px in from the top and right of the box: activity colour while a task runs, done green when all are done, none otherwise; tooltip and aria-label carry the same text |
+| LC-382 | Tooltip | "Task list: {done} of {total} done. Now: {task}" while one runs, "... Next: {task}" when none runs, "Task list: all {total} done"; the task is cut at 80 characters in the tooltip only; text only, through the existing title tooltip |
+| LC-383 | Popover | role dialog "Task list"; anchored under the button, right edge on the button's right edge when it fits, 8 clamp inside the panel; at most 362 wide and never wider than the panel minus 16 (304 at 320); 4 under the button; at most 60 % of the panel height with an inner scroll; the History popover's surface, border, radius 9 and shadow; no backdrop; padding 8; head = title (weight 600) and a muted count "{done} of {total}"; rows 22 high with a 14 mark (hollow ring pending, activity ring in progress, green check with muted strikethrough text when done); 100 rows, then "Show {n} more" |
+| LC-384 | Removed | the dock `#tx-todo`, the tokens tx-todo-head and tx-todo-max and the task-list term of the dock floor (LC-309 and LC-311 lose it); FC-TRN-10 (the to-do stays visible in focus view) holds through the button |
+
+Behaviour (feature-contracts): FC-TODO-10 the popover opens on click; focus goes to the running task, else the first; Up, Down, Home and End move between rows; Esc closes and returns focus to the button; a click outside or focus leaving closes; a live update patches rows in place (focus stays); the task that becomes running is announced politely.
+
+Counts of section 23: 5 rows (LC-380 to LC-384).
+

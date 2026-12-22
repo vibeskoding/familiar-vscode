@@ -60,7 +60,7 @@ Status words: **planned** (contract row only), **building** (a branch is pushed,
 | F-048 | Command menu | ui-select, polish-menus | Ctrl+K menu with sections, toggles, effort slider, model picker, version line | merged | menu.*, cmp.* | both (keyboard parts desktop) |
 | F-049 | Keyboard | ui-keys, e5b-keys | Ctrl+K, Esc closes a popover then stops the turn, Focus the Message Box, no default key bindings | merged | commands | desktop |
 | F-050 | Waiting strip and hints | waiting-strip, hints-working | A strip when a request is waiting, working-line hints, no Esc hint (OD-14) | merged | work.*, st.* | both |
-| F-051 | Task list dock | ui-todo | A Task list with ticks above the composer | merged | todo.* | both |
+| F-051 | Task list header button and popover | feat/todo-header | A checklist icon next to the context text, only while there is a list; hover gives a text summary, click opens a popover under it (replaces the dock) | building | todo.*, hdr.todo | both |
 | F-052 | Side question | ui-btw | A popup that asks a question outside the session | merged | sq.* | both |
 | F-053 | Plan mode | ui-plan | Plan document, approval card, mode label | merged | card.*, cmp.* | both |
 | F-054 | Empty and error states | ui-empty, ui-errors | Empty session welcome, error, interrupted and offline rows | merged | new.*, err.* | both |

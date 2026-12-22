@@ -563,15 +563,13 @@
 
 /* The mode picker is a centred list, the model picker sits over its footer button; both keep their rows inside a 6 px inset. */
 .cmp-pop[data-kind="mode"],
-.cmp-pop[data-kind="ttl"],
 .cmp-pop[data-kind="model"] {
   inset-inline: 0;
   margin-inline: auto;
   padding: var(--familiar-cmp-pop-gap) 0;
 }
 
-.cmp-pop[data-kind="mode"],
-.cmp-pop[data-kind="ttl"] {
+.cmp-pop[data-kind="mode"] {
   width: min(var(--familiar-cmp-pop-mode), 100%);
 }
 
@@ -729,56 +727,159 @@
 }
 
 /* A row with a one-line effect under its label (the mode picker). */
-.cmp-pop[data-kind="mode"] .cmp-list,
-.cmp-pop[data-kind="ttl"] .cmp-list {
+.cmp-pop[data-kind="mode"] .cmp-list {
   grid-template-columns: calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap)) var(--familiar-cmp-icon) minmax(0, 1fr) calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-pop-gap));
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row,
-.cmp-pop[data-kind="ttl"] .cmp-row {
+.cmp-pop[data-kind="mode"] .cmp-row {
   grid-template-rows: auto auto;
   height: auto;
   min-height: var(--familiar-cmp-row-height-tall);
   align-content: center;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint,
-.cmp-pop[data-kind="ttl"] .cmp-row-hint {
+.cmp-pop[data-kind="mode"] .cmp-row-hint {
   white-space: normal;
 }
 
 .cmp-pop[data-kind="mode"] .cmp-row > svg,
-.cmp-pop[data-kind="ttl"] .cmp-row > svg,
-.cmp-pop[data-kind="mode"] .cmp-row > span:first-child,
-.cmp-pop[data-kind="ttl"] .cmp-row > span:first-child {
+.cmp-pop[data-kind="mode"] .cmp-row > span:first-child {
   grid-row: 1 / 3;
   grid-column: 2;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-label,
-.cmp-pop[data-kind="ttl"] .cmp-row-label {
+.cmp-pop[data-kind="mode"] .cmp-row-label {
   grid-column: 3;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row::after,
-.cmp-pop[data-kind="ttl"] .cmp-row::after {
+.cmp-pop[data-kind="mode"] .cmp-row::after {
   grid-column: 4;
   grid-row: 1;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row[data-current="true"],
-.cmp-pop[data-kind="ttl"] .cmp-row[data-current="true"] {
+.cmp-pop[data-kind="mode"] .cmp-row[data-current="true"] {
   opacity: 1;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-value,
-.cmp-pop[data-kind="ttl"] .cmp-row-value {
+.cmp-pop[data-kind="mode"] .cmp-row-value {
   display: none;
 }
 
-.cmp-pop[data-kind="mode"] .cmp-row-hint,
-.cmp-pop[data-kind="ttl"] .cmp-row-hint {
+.cmp-pop[data-kind="mode"] .cmp-row-hint {
   grid-column: 3;
+}
+
+/* The cache lifetime popover: the surface and type of the header popovers, a title line, one two-part control, one line of scope (owner, 2026-12-22). */
+.cmp-pop[data-kind="ttl"] {
+  width: min(var(--familiar-cmp-pop-ttl), 100%);
+  gap: var(--familiar-cmp-pop-gap);
+  padding: var(--familiar-cmp-pad-x);
+  overflow-y: auto;
+  border-color: var(--familiar-pill-border);
+  border-radius: var(--familiar-history-radius);
+  background: var(--familiar-widget-bg);
+  color: var(--familiar-widget-fg, var(--familiar-fg));
+  box-shadow: var(--familiar-history-shadow) var(--familiar-shadow);
+  font-family: var(--familiar-font-sans);
+  font-size: var(--familiar-chat-font-size);
+}
+
+.cmp-ttl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--familiar-cmp-pop-gap);
+}
+
+.cmp-ttl-head p,
+.cmp-ttl-note,
+.cmp-ttl-status {
+  margin: 0;
+}
+
+.cmp-ttl-title {
+  font-weight: 600;
+}
+
+.cmp-ttl-now,
+.cmp-ttl-note,
+.cmp-ttl-hint,
+.cmp-ttl-status {
+  color: var(--familiar-muted);
+  font-size: var(--familiar-dgs-small-size);
+}
+
+/* One control of two equal parts; the current one is filled like the primary button and carries a check. */
+.cmp-list.cmp-ttl-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: none;
+  gap: var(--familiar-divider-width);
+  padding: var(--familiar-divider-width);
+  overflow: visible;
+  border: var(--familiar-divider-width) solid var(--familiar-pill-border);
+  border-radius: var(--familiar-cmp-btn-radius);
+  scrollbar-gutter: auto;
+}
+
+.cmp-ttl-choices > .cmp-ttl-option {
+  grid-column: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--familiar-dgs-row-pad-y) var(--familiar-cmp-pop-gap);
+  border-radius: var(--familiar-cmp-btn-radius);
+  text-align: center;
+  cursor: pointer;
+}
+
+.cmp-ttl-option:hover,
+.cmp-ttl-option[aria-selected="true"] {
+  background: var(--familiar-cmp-row-hover);
+}
+
+.cmp-ttl-option[data-current="true"] {
+  background: var(--familiar-dgs-primary-bg);
+  color: var(--familiar-dgs-primary-fg);
+  outline: var(--familiar-divider-width) solid var(--familiar-dgs-contrast);
+  outline-offset: calc(-1 * var(--familiar-divider-width));
+}
+
+.cmp-ttl-option[data-current="true"] .cmp-ttl-hint {
+  color: inherit;
+}
+
+.cmp-pop[data-keys="true"] .cmp-ttl-option[aria-selected="true"] {
+  outline: var(--familiar-focus-width) solid var(--familiar-cmp-focus);
+  outline-offset: var(--familiar-divider-width);
+}
+
+.cmp-ttl-label {
+  display: flex;
+  align-items: center;
+  gap: var(--familiar-cmp-pop-gap);
+  font-weight: 600;
+}
+
+/* The empty cell mirrors the check, so the two labels stay centred alike. */
+.cmp-ttl-label > :first-child {
+  flex: none;
+  width: var(--familiar-cmp-icon);
+}
+
+.cmp-ttl-label::after {
+  content: "";
+  width: var(--familiar-cmp-icon);
+}
+
+.cmp-ttl-status:empty {
+  position: absolute;
+}
+
+.cmp-ttl-status[data-tone="error"] {
+  color: var(--familiar-fg);
+  font-weight: 600;
 }
 
 .cmp-slider {
@@ -943,17 +1044,6 @@
 .cmp-pop-button[aria-disabled="true"] {
   opacity: var(--familiar-disabled-opacity);
   cursor: default;
-}
-
-.cmp-pop-note {
-  margin: 0;
-  padding: var(--familiar-cmp-pop-gap) var(--familiar-cmp-pad-x) 0;
-  color: var(--familiar-muted);
-  font-size: var(--familiar-cmp-small-size);
-}
-
-.cmp-pop-note[data-role="title"] {
-  color: var(--familiar-fg);
 }
 
 .cmp-pop-reason {

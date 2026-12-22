@@ -67,6 +67,7 @@ function mountSessionMenu({ root, post, protocol }) {
 
   function open(at) {
     menu.hidden = false;
+    window.familiarPanel.placePopover(menu, button, 'content');
     button.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', onOutside, true);
     post('menu.open');

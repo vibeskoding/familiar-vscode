@@ -59,23 +59,10 @@ function createTodoHeader({ button, header, panel, t }) {
   const live = h('div', { class: 'todo-live', role: 'status', 'aria-live': 'polite' });
   header.append(live);
 
-  const px = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
-
-  /** Under the button, right edges aligned when it fits, clamped inside the panel with its margin; as wide as the token, never wider than the panel minus the margins. */
-  function place() {
-    if (!pop) return;
-    const margin = px('todo-pop-margin');
-    const gap = px('todo-pop-gap');
-    const box = panel.getBoundingClientRect();
-    const head = header.getBoundingClientRect();
-    const at = button.getBoundingClientRect();
-    const width = Math.max(0, Math.min(px('todo-pop-width'), box.width - 2 * margin));
-    const right = Math.min(Math.max(at.right, box.left + margin + width), box.right - margin);
-    pop.style.width = `${width}px`;
-    pop.style.left = `${right - width - head.left}px`;
-    pop.style.top = `${at.bottom - head.top + gap}px`;
-    pop.style.maxHeight = `${MAX_HEIGHT_SHARE * box.height}px`;
-  }
+  /** The shared rule of the header popovers (panel.js). */
+  const place = () => {
+    if (pop) window.familiarPanel.placePopover(pop, button);
+  };
 
   function build() {
     pop = h('div', { class: 'todo-pop', id: 'todo-pop', role: 'dialog', 'aria-label': t('todo.pop.aria'), tabindex: '-1', hidden: true },

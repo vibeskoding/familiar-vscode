@@ -340,13 +340,11 @@ textarea {
 /* The approvals popover: the History popover's surface, under the header, at its end side. */
 .appr-pop {
   position: absolute;
-  top: 100%;
-  inset-inline-end: var(--familiar-history-margin);
   display: flex;
   flex-direction: column;
   gap: var(--familiar-appr-pop-gap);
   box-sizing: border-box;
-  width: min(var(--familiar-appr-pop-width), calc(100% - 2 * var(--familiar-history-margin)));
+  overflow-y: auto;
   padding: var(--familiar-appr-pop-gap);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);
@@ -1033,13 +1031,11 @@ textarea {
 /* Session menu (the three dots, last of the header actions): the History popover's look, anchored to the right edge under the title row. */
 .session-menu {
   position: absolute;
-  top: 100%;
-  inset-inline-end: var(--familiar-history-margin);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  overflow-y: auto;
   width: max-content;
-  max-width: calc(100% - 2 * var(--familiar-history-margin));
   padding: var(--familiar-history-pad);
   border: var(--familiar-divider-width) solid var(--familiar-pill-border);
   border-radius: var(--familiar-history-radius);

@@ -90,22 +90,9 @@ function mountDigest({ panel, t: lookup, renderMarkdown }) {
 
   const sectionTitle = { waiting: 'digest.sec.waiting', decided: 'digest.sec.decided', earlier: 'digest.sec.earlier' };
 
-  const px = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--familiar-${name}`)) || 0;
-
-  /** Under the button, right edges aligned when it fits, clamped inside the panel with its margin; as wide as the token, never wider than the panel minus the margins. */
+  /** The shared rule of the header popovers (panel.js). */
   function placePop() {
-    if (!dom) return;
-    const margin = px('dgs-pop-margin');
-    const gap = px('dgs-pop-gap');
-    const box = root.getBoundingClientRect();
-    const head = header.getBoundingClientRect();
-    const anchor = button && !button.hidden ? button.getBoundingClientRect() : head;
-    const width = Math.max(0, Math.min(px('dgs-pop-width'), box.width - 2 * margin));
-    const right = Math.min(Math.max(anchor.right, box.left + margin + width), box.right - margin);
-    dom.pop.style.width = `${width}px`;
-    dom.pop.style.left = `${right - width - head.left}px`;
-    dom.pop.style.top = `${anchor.bottom - head.top + gap}px`;
-    dom.pop.style.maxHeight = `${MAX_HEIGHT_SHARE * box.height}px`;
+    if (dom) window.familiarPanel.placePopover(dom.pop, button);
   }
 
   function build() {

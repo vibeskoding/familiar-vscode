@@ -1066,7 +1066,8 @@
   }
 
   /** Send, or queue while the agent works: the same message either way (the host decides from the session's state). */
-  function send() {
+  /** `now` (Ctrl or Cmd+Enter): the message goes to the CLI at once, as a held item's Send now does, instead of waiting for the end of the turn. */
+  function send({ now = false } = {}) {
     const text = el.text.value;
     const shown = visibleChips();
     // A waiting session is not written to (FC-SND-09): Enter does what the disabled Send does, and the draft stays in the box.
@@ -1075,7 +1076,7 @@
     const leaving = isLeaveCommand(text);
     if ((!text.trim() && !shown.length) || (!leaving && (!session.live || session.readOnly || session.waiting === true))) return;
     if (shown.some((c) => !c.id)) {
-      sendWhenNamed = true;
+      sendWhenNamed = { now };
       return;
     }
     sendWhenNamed = false;
@@ -1091,7 +1092,7 @@
       const waiting = [clientId, 'sending', text];
       if (Object.keys(pics).length) waiting.push(pics);
       // While the session works (or messages are held) the host holds this one in its queue and draws it above the box: no bubble until it is sent.
-      const holds = session.working || held.size > 0;
+      const holds = !now && (session.working || held.size > 0);
       if (!holds && window.familiarTranscript && window.familiarTranscript.setDelivery) window.familiarTranscript.setDelivery(...waiting);
       if (!holds) expectWork(text);
     }
@@ -1103,7 +1104,7 @@
       if (chip.id) post('composer.unattach', { id: chip.id });
       else if (chip.ref) cancelled.add(chip.ref);
     }
-    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept() });
+    post('composer.send', { text, clientId, attachments: sent.map((c) => c.id), ...contextKept(), ...(now ? { now: true } : {}) });
     el.text.value = '';
     chips = [];
     thumbs.clear();
@@ -1134,6 +1135,12 @@
     event.preventDefault();
     if (action === 'close') closePop(true, true);
     else post('composer.stop');
+  }
+
+  /** Ctrl or Cmd+Enter: the typed text goes to the CLI at once; with an empty box the first held item does. */
+  function sendNow() {
+    if (el.text.value.trim() || chips.length) send({ now: true });
+    else if (held.size) post('queue.sendNow', { id: held.values().next().value });
   }
 
   /** Text the panel puts into the box by itself never starts a shell command: one space goes before a leading exclamation mark (FC-SHL-06). */
@@ -1192,7 +1199,8 @@
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      send();
+      if (event.ctrlKey || event.metaKey) sendNow();
+      else send();
     } else if (event.key === 'Escape' && !session.working && isShell()) {
       // Esc leaves Shell state, as in the CLI; the command text stays.
       event.preventDefault();
@@ -1427,7 +1435,7 @@
       }
       renderAll();
       saveDraft();
-      if (sendWhenNamed && chips.every((c) => c.id)) send();
+      if (sendWhenNamed && chips.every((c) => c.id)) send(sendWhenNamed);
     },
     'composer.context': (msg) => {
       const next = isObject(msg.context) ? msg.context : null;

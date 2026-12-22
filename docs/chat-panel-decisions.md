@@ -612,7 +612,7 @@ The owner asked why "Approvals appear here once you allow Familiar to watch this
 
 **Per item.** Send now writes that item as typed (the CLI queues it into the current turn by its own rules) and the others keep their order. Edit opens the panel's dialog shell with the text and the names of the files; Save keeps the position; Esc and Cancel change nothing; the text never goes into the box. Remove asks nothing and shows "Removed · Undo" for 5 s; the host keeps the item for 30 s so Undo puts it back in place.
 
-**Removed.** The shared "Send now · Edit" bar, the CLI take-back (Up key frame, Ctrl+U and Backspace clearing), the send-now chord (Ctrl+X Ctrl+S) and Ctrl+Enter. Nothing is written that the user did not choose. Commands (a text starting with `/`) are not held: the CLI runs them as typed.
+**Removed.** The shared "Send now · Edit" bar, the CLI take-back (Up key frame, Ctrl+U and Backspace clearing) and the send-now chord (Ctrl+X Ctrl+S). Ctrl+Enter (Cmd+Enter on macOS) stays: it sends the typed text to the CLI at once, or the first held item when the box is empty. Nothing is written that the user did not choose. Commands (a text starting with `/`) are not held: the CLI runs them as typed.
 
 **Reason it is Familiar's.** The CLI offers only "send all now" and "take all back"; exact per-item handling needs the queue on our side.
 

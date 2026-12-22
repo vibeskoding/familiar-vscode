@@ -393,3 +393,21 @@ test('the facts can be a turn old: a send right after the turn ended is written 
     t.cleanup();
   }
 });
+
+test('a send marked now is written during the turn even with items held, which stay in order; a waiting session refuses it', async () => {
+  const { t, panel, input } = await open();
+  try {
+    sendMsg(panel, 'held', 'q1');
+    await waitFor(() => ids(panel).length === 1, 'the item');
+    panel.send({ v: 1, type: 'composer.send', text: 'urgent', clientId: 'n1', attachments: [], now: true });
+    await waitFor(() => input.world.sends.length === 1, 'the send');
+    assert.deepEqual(input.world.sends, [['urgent', 'n1']]);
+    assert.deepEqual(ids(panel), ['q1']);
+    input.world.results.push({ status: 'refused', reason: 'waiting' });
+    panel.send({ v: 1, type: 'composer.send', text: 'no', clientId: 'n2', attachments: [], now: true });
+    await waitFor(() => panel.got('input.refused').length === 1, 'the text goes back to the box');
+    assert.deepEqual(ids(panel), ['q1']);
+  } finally {
+    t.cleanup();
+  }
+});

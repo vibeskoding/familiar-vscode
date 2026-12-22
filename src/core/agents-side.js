@@ -280,4 +280,4 @@ function shown(k, text) {
   return { k, text: visibleText(cut ? text.slice(0, ITEM_CHARS) : text), ...(cut ? { cut: true } : {}) };
 }
 
-module.exports = { SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };
+module.exports = { readMeta, SideFiles, sideDirOf, readDetail, readTrace, readTranscript, callLine, FILE_NAME };

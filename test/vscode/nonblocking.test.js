@@ -242,6 +242,7 @@ const SYNC_FS_ALLOWED = {
   'src/vscode/moving.js': { max: 2, open: 'B5', why: 'folder checks of Move, user-triggered, not the send path' },
   'src/vscode/terminals.js': { max: 1, open: 'B5', why: 'cwd check before a terminal opens, user-triggered' },
   'src/core/grouping.js': { max: 2, open: 'B12', why: 'repo-root walk of the sessions tree, 60 s TTL, not the chat path' },
+  'src/core/stream-launch.js': { max: 1, kept: true, why: 'injected `exists` default: one stat of the `script` program before a stream attach starts' },
   'src/core/target.js': { max: 1, kept: true, why: 'injected `fsApi.statSync` of the New chat folder check; one stat on a user action [UNVERIFIED: not traced to a call site]' },
 };
 

@@ -79,6 +79,12 @@ const COPY = Object.freeze({
   // The one string that names the terminal as the place of an answer. It is for a session Familiar cannot answer (R4, plan E5b B6d) and is the
   // only exception of the AR-1 lint (test/core/copy-lint.test.js); it must not be used for any other card state.
   'card.terminal.waiting': 'This request is waiting in the terminal where the session started', // ours
+  'card.asker': 'Asked by the {name} agent', // ours
+  'card.wait.title': 'The session is waiting for you', // ours
+  'card.why.several': 'No button: more than one call of this session has no result yet, so Familiar cannot tell which one the CLI is asking about', // ours
+  'card.why.unreadable': 'No button: the session is waiting, but Familiar cannot read which request is open', // ours
+  'card.why.dialog': 'No button: this is a dialog that a card cannot answer (sandbox, trust or another prompt)', // ours
+  'card.why.off': 'No button: answering from cards is off (setting familiar.cards.keyAnswers)', // ours
   'card.state.stale': 'This request is no longer open', // ours
   'card.state.gone': 'Answered elsewhere', // ours
   'card.state.unconfirmed': 'Not confirmed. The request may still be open', // ours

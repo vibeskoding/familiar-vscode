@@ -27,6 +27,7 @@ const ids = require('./ids');
 const probes = require('./input-probe');
 const { isAnswerFrame } = require('./answer-keys');
 const { DeliveryTracker, STATES } = require('./input-delivery');
+const { Claims, fromRecord, fromItem } = require('./delivery-match');
 
 /**
  * How long a new attach settles before the first byte. Measured 2026-12-22 (Linux, CLI 2.1.348, 20 trials per value, pty harness): a paste is lost
@@ -113,7 +114,10 @@ class InputChannel {
     this.opening = new Map();
     this.holds = new Map();
     this.rewinding = new Set();
+    // Records used per session, by the poll and by the page's transcript; `undrawn` holds the messages whose bubble the page still shows.
     this.claimed = new Map();
+    this.shown = new Map();
+    this.undrawn = new Map();
     this.limits = new Map();
     this.keepWhileWorking = keepWhileWorking;
     this.watching = new Map();
@@ -379,7 +383,7 @@ class InputChannel {
     if (!parts) return refused('empty');
     // The bubble is tracked from here: Sending shows at once and its clock runs, whatever the later steps do.
     const resend = retry && Boolean(clientId) && Boolean(this.delivery.get(clientId));
-    if (clientId && !resend) this.delivery.start(clientId, { text, queued: false, sessionId });
+    if (clientId && !resend) this.track(clientId, { text, queued: false, sessionId });
     this.inflight.set(sessionId, (this.inflight.get(sessionId) || 0) + 1);
     let result;
     try {
@@ -400,7 +404,10 @@ class InputChannel {
     if (result.status === 'failed') this.delivery.failed(clientId);
     else if (['refused', 'noLive', 'detach'].includes(result.status)) {
       if (resend) this.delivery.failed(clientId);
-      else this.delivery.take(clientId);
+      else {
+        this.delivery.take(clientId);
+        this.undrawn.delete(clientId);
+      }
     }
   }
 
@@ -469,9 +476,15 @@ class InputChannel {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
         const row = await this.row(sessionId, BEFORE_WRITE);
         if (isWaiting(row)) break;
-        if ((row && row.state === 'working') || await this.arrived(sessionId, sentAt)) {
+        if (await this.arrived(sessionId, sentAt)) {
           if (clientId) this.delivery.seen(clientId);
           return { status: 'sent' };
+        }
+        // A turn that started is no proof that it took this message: it is Queued until the transcript shows it.
+        if (row && row.state === 'working') {
+          if (clientId) this.delivery.queued(clientId);
+          entry.expectWorking = true;
+          return { status: 'queued' };
         }
         put(frames.KEYS.clearLine);
         await this.sleep(CLEAR_SETTLE_MS);
@@ -493,52 +506,46 @@ class InputChannel {
     return this.send(item.sessionId, text, { clientId, retry: true });
   }
 
-  /**
-   * Match what the session's transcript shows against the messages still waiting (Sending, Queued, Not sent). Each prompt record written since the
-   * oldest waiting message goes to the waiting message with the same text (pictures and image lines left out, `matchKey`); a record that no waiting
-   * message says (picture-only, edited by the CLI) goes to the oldest one left. A record is matched once (`claimed`), so the prompt of an older
-   * entry is never read as the start of a younger one and a message stuck at the front cannot take the record of a newer one. O(records * waiting).
-   */
+  /** Match what the session's transcript tail shows against the messages still waiting (Sending, Queued, Not sent); see delivery-match.js. */
   async reconcile(sessionId) {
-    const waiting = this.delivery.pending().filter((p) => this.delivery.get(p.clientId).sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt)
-      .map((p) => this.delivery.get(p.clientId));
-    if (!waiting.length) {
-      this.claimed.delete(sessionId);
-      return;
-    }
-    const since = waiting[0].sentAt;
+    if (!this.waitingOf(sessionId).length) return;
     const records = await this.records(sessionId);
-    const keyOf = (r) => r.uuid || `${r.timestamp}|${probes.matchKey(probes.userText(r))}`;
-    const claimed = this.claimed.get(sessionId) || new Set();
-    const fresh = records.filter((r) => probes.inputKind(r) === 'prompt' && Date.parse(r.timestamp) >= since && !claimed.has(keyOf(r)));
-    const left = [...waiting];
-    const unmatched = [];
-    for (const record of fresh) {
-      const says = probes.matchKey(probes.userText(record));
-      const at = says ? left.findIndex((w) => probes.matchKey(w.text) === says) : -1;
-      if (at >= 0) {
-        this.delivery.seen(left.splice(at, 1)[0].clientId);
-        continue;
-      }
-      // The CLI writes several queued messages as ONE prompt record: every waiting message whose text it holds is delivered.
-      const at2 = Date.parse(record.timestamp);
-      const inside = says ? left.filter((w) => w.sentAt <= at2 && probes.matchKey(w.text) && says.includes(probes.matchKey(w.text))) : [];
-      if (!inside.length) unmatched.push(record);
-      for (const w of inside) {
-        left.splice(left.indexOf(w), 1);
-        this.delivery.seen(w.clientId);
-      }
-    }
-    for (const record of unmatched) {
-      if (!left.length) break;
-      this.delivery.seen(left.shift().clientId);
-    }
-    this.claimed.set(sessionId, new Set([...claimed, ...fresh.map(keyOf)].filter((k) => records.some((r) => keyOf(r) === k))));
+    // The list is taken after the read: a message the page's transcript settled meanwhile is no longer waiting.
+    for (const item of this.claimsOf(this.claimed, sessionId).match(this.waitingOf(sessionId), records.map(fromRecord))) this.delivery.seen(item.clientId);
+  }
+
+  waitingOf(sessionId) {
+    return this.delivery.pending().map((p) => this.delivery.get(p.clientId)).filter((i) => i.sessionId === sessionId)
+      .sort((a, b) => a.sentAt - b.sentAt).map((i) => ({ clientId: i.clientId, text: i.text, sentAt: i.sentAt, failed: i.state === STATES.FAILED }));
+  }
+
+  claimsOf(ledger, sessionId) {
+    if (!ledger.has(sessionId)) ledger.set(sessionId, new Claims());
+    return ledger.get(sessionId);
+  }
+
+  /**
+   * The page's transcript is about to draw `items`: the ids of the waiting messages they hold, so that the page takes those bubbles away in the
+   * same step. They count as Sent. Its own ledger, apart from the poll's: a message the poll saw first still has its bubble to take away.
+   */
+  drawn(sessionId, items) {
+    const waiting = [...this.undrawn.values()].filter((i) => i.sessionId === sessionId).sort((a, b) => a.sentAt - b.sentAt)
+      .map((i) => ({ ...i, failed: this.delivery.get(i.clientId) && this.delivery.get(i.clientId).state === STATES.FAILED }));
+    return this.claimsOf(this.shown, sessionId).match(waiting, items.map(fromItem)).map(({ clientId }) => {
+      this.undrawn.delete(clientId);
+      this.delivery.seen(clientId);
+      return clientId;
+    });
+  }
+
+  track(clientId, fields) {
+    this.undrawn.set(clientId, { clientId, text: fields.text, sessionId: fields.sessionId, sentAt: fields.sentAt === undefined ? this.now() : fields.sentAt });
+    this.delivery.start(clientId, fields);
   }
 
   /** A message written before a reload and not yet seen: tracked again, so the transcript settles it (Sent, or Not confirmed once the session is idle). */
   adopt(sessionId, clientId, text, sentAt) {
-    if (!this.delivery.get(clientId)) this.delivery.start(clientId, { text, queued: true, sessionId, sentAt });
+    if (!this.delivery.get(clientId)) this.track(clientId, { text, queued: true, sessionId, sentAt });
   }
 
   /**
@@ -555,6 +562,17 @@ class InputChannel {
 
   /** Apply the Sending timeout, match what the transcript shows and let go of stale queued messages; the panel calls this about once a second while any wait. */
   async poll() {
+    // A slow read must not stack a second poll on the first.
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      await this.pollOnce();
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  async pollOnce() {
     this.delivery.tick();
     const sessions = new Set(this.delivery.pending().map((p) => this.delivery.get(p.clientId).sessionId));
     for (const sessionId of sessions) {
@@ -563,9 +581,9 @@ class InputChannel {
     }
   }
 
-  /** True while any message waits to show in the transcript (the panel keeps its poll timer only then). */
+  /** True while any message may still show by itself (the panel keeps its poll timer only then); one that is Not sent waits for the user. */
   get tracking() {
-    return this.delivery.pending().length > 0;
+    return this.delivery.pending().some((p) => p.state !== STATES.FAILED);
   }
 
   // ---------- answering a prompt (D-9a) ----------

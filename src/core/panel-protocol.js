@@ -124,6 +124,8 @@ const RECALL_ITEM = Object.freeze({ i: { int: [0, RECALL_MAX] }, text: { string:
 const RECALL_PAGE_MAX = 500;
 
 // ---- E3 ----
+/** The ids of the waiting bubbles the items of a transcript message replace. */
+const SETTLED = { array: { string: 64 }, max: 1000 };
 /** Limits of the transcript messages: indexes and counts of the list, the text of one request, and one window of items. */
 const MAX_INDEX = 10000000;
 /** Text the page may send or be sent in one message: a sanity bound against a corrupt message, not a limit on what a user can see (64 Mi characters). */
@@ -189,10 +191,15 @@ const INBOUND = Object.freeze({
   'file.open': { path: PATH, line: LINE_NO, col: LINE_NO },
   'file.stat': { path: PATH },
   'transcript.clip': { text: { string: MAX_CLIP_CHARS } },
-  // A diagram to open in the separate panel: its drawing as the page's `data:` URL and its source; the host checks the URL again (diagram-viewer.js) and derives the tab title itself.
-  'diagram.open': { url: { string: MAX_CLIP_CHARS }, source: { string: MAX_CLIP_CHARS } },
+  // ---- WP8 (preview panel): a fenced block to show large, and its new source. The host detects the format again and derives the title. ----
+  'preview.open': { key: { string: 200 }, lang: { string: 24 }, source: { string: MAX_CLIP_CHARS } },
+  'preview.update': { key: { string: 200 }, source: { string: MAX_CLIP_CHARS } },
   // ---- E6: a tool call id (the tool_use block id of an edit or write row), never a path ----
   'transcript.openDiff': { id: { string: 80 } },
+  // WP3 and WP4 (docs/rendering.md): pictures of tool results and of replies. Numbers and a key only, never a path.
+  'render.toolImage': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.toolImageView': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] } },
+  'render.replyImage': { ...ITEM, key: { string: 16 }, open: { optional: 'boolean' } },
   // ---- Session states: the welcome's tour link, the deleted state's action, the read-only line's action ----
   'session.tour': {},
   'session.goSessions': {},
@@ -234,14 +241,21 @@ const OUTBOUND = Object.freeze({
     scroll: { nullable: { shape: SCROLL } }, working: { nullable: { shape: WORKING } }, live: { optional: 'boolean' },
     todos: { optional: { array: { shape: TODO }, max: MAX_INDEX } },
     history: { optional: { int: [0, MAX_INDEX] } },
+    settled: { optional: SETTLED }, preview: { optional: { string: MAX_TEXT_CHARS } },
   },
   'transcript.items': { epoch: EPOCH, from: { int: [0, MAX_INDEX] }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE } },
   'transcript.append': {
     epoch: EPOCH, seq: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] },
-    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE },
+    est: { array: { int: [1, 100000] }, max: MAX_INDEX }, items: { array: 'object', max: MAX_ITEMS_PER_MESSAGE }, settled: { optional: SETTLED },
+    preview: { optional: { string: MAX_TEXT_CHARS } },
   },
+  // The reply being written, read from the session's screen (empty: none). `transcript.init` and `transcript.append` carry it too, so record and preview swap in one step.
+  'transcript.preview': { text: { string: MAX_TEXT_CHARS } },
   'transcript.full': { ...ITEM, row: { int: [0, MAX_INDEX] }, part: { optional: { enum: PARTS } }, text: { string: MAX_CLIP_CHARS } },
   'transcript.imageData': { ...ITEM, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  // WP3 and WP4 (docs/rendering.md).
+  'render.toolImageData': { ...ITEM, row: { int: [0, MAX_INDEX] }, n: { int: [0, MAX_INDEX] }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
+  'render.replyImageData': { ...ITEM, key: { string: 16 }, state: { enum: ['shown', 'ask', 'none'] }, name: { optional: { string: MAX_PATH_CHARS } }, mime: { optional: { enum: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'] } }, data: { optional: { string: MAX_PICTURE_CHARS } } },
   'transcript.largePage': { ...ITEM, rec: { int: [0, MAX_INDEX] }, from: { int: [0, MAX_INDEX] }, text: { string: MAX_CLIP_CHARS }, total: { int: [0, MAX_INDEX] }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.rowsPage': { ...ITEM, from: { int: [0, MAX_INDEX] }, rows: { array: 'object', max: 1000 }, next: { optional: { int: [0, MAX_INDEX] } } },
   'transcript.status': { epoch: EPOCH, status: { enum: TRANSCRIPT_STATUS }, note: { optional: { string: 500 } } },

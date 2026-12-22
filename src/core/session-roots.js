@@ -1,6 +1,6 @@
 'use strict';
-// The folders that count as a session's own, so a picture inside them shows without a click (no `vscode` import). Same rule as the pictures of a
-// reply. O(path components).
+// The folders that count as a session's own, so a picture inside them shows without a click (no `vscode` import). The one rule for the pictures of a
+// reply and of a sent prompt. O(path components).
 const path = require('path');
 const { realpathNoShare } = require('./safe-path');
 
@@ -24,4 +24,4 @@ async function sessionRoots({ current, job, home }) {
   return [...new Set([now, started])].filter((folder) => folder !== undefined && !tooWide(folder));
 }
 
-module.exports = { sessionRoots };
+module.exports = { sessionRoots, within };

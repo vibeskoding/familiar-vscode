@@ -6,9 +6,11 @@ const panelCopy = require('../../src/core/panel-copy');
 const protocol = require('../../src/core/panel-protocol');
 const { TranscriptSession } = require('../../src/core/transcript-session');
 const { PanelChat } = require('../../src/vscode/panel-chat');
+const { PanelMedia } = require('../../src/vscode/panel-media');
 
 class StandIn {
-  constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [] }) {
+  constructor({ file, cwd = '/w/repo', home = '/home/u', states = {}, scroll = null, working = null, live = working !== null, bookmarks = [], settle }) {
+    this.settle = settle;
     this.session = new TranscriptSession({ file, cwd });
     this.cwd = cwd;
     this.home = home;
@@ -24,11 +26,18 @@ class StandIn {
     this.page = undefined;
     this.queue = Promise.resolve();
     // The History popover and the Up-arrow recall are answered by the real host class over the same session.
-    this.chatEntry = { tx: { session: this.session, inited: false }, disposed: false, state: {} };
+    this.chatEntry = { tx: { session: this.session, inited: false }, disposed: false, state: { cwd } };
     this.chatHandlers = {};
     this.chat = new PanelChat({ post: (entry, message) => this.page.post(message).catch(() => undefined) });
     const router = { on: (type, fn) => { this.chatHandlers[type] = fn; return router; } };
     this.chat.register(router);
+    this.viewed = [];
+    new PanelMedia({
+      current: (_entry, msg) => (msg.epoch === this.session.epoch ? { session: this.session } : undefined),
+      post: (_entry, message) => this.page.post(message).catch(() => undefined),
+      placeOf: () => ({ cwd: this.cwd, home: this.home }),
+      images: { open: (view) => this.viewed.push(view) },
+    }).register(router);
   }
 
   /** Attach to `page` and answer what it posts. */
@@ -96,7 +105,7 @@ class StandIn {
     const body = await session.initPayload(this.scroll);
     this.seq = 0;
     await this.page.post(protocol.message('transcript.init', {
-      ...body, status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
+      ...body, ...this.settled(body.items), status: body.n > 0 ? 'ready' : 'empty', copy: panelCopy.transcriptCopy(), bookmarks: [...this.bookmarks], scroll: this.scroll, working: this.working, live: this.live, todos: await session.todoList(),
     }));
   }
 
@@ -109,9 +118,15 @@ class StandIn {
       return result;
     }
     this.seq += 1;
-    await this.page.post(protocol.message('transcript.append', await this.session.appendPayload(result.from, this.seq)));
+    const body = await this.session.appendPayload(result.from, this.seq);
+    await this.page.post(protocol.message('transcript.append', { ...body, ...this.settled(body.items) }));
     this.chat.onText(this.chatEntry, result);
     return result;
+  }
+
+  /** `settled` of a transcript message, when the test gives the host's matcher. */
+  settled(items) {
+    return this.settle ? { settled: this.settle(items) } : {};
   }
 
   async idle() {

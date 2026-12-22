@@ -15,6 +15,10 @@ const MAX_WINDOW = 60;
 const WINDOW_BYTES = 8 * 1024 * 1024;
 /** Records closer than this share one read. */
 const SPAN_GAP = 64 * 1024;
+/** Items sent with the first window when the page has no saved position: the last screen; and around a saved anchor. */
+const INIT_TAIL = 40;
+const INIT_BEFORE = 8;
+const INIT_AFTER = 32;
 const TRANSCRIPT_EXT = '.jsonl';
 const MAX_PROJECT_DIRS = 2000;
 
@@ -124,6 +128,26 @@ class TranscriptSession {
     const out = [];
     for (let i = start; i < end; i += 1) out.push(this.itemOf(i, docs));
     return { from: start, items: out };
+  }
+
+  /**
+   * The body of `transcript.init`: the height table of every entry and the first window, around `scroll.anchor` when the page saved a
+   * position that was not at the end, else the last screen. O(n) for the table, O(window) for the items.
+   */
+  async initPayload(scroll) {
+    const n = this.size;
+    const around = scroll && !scroll.stick && scroll.anchor < n;
+    const from = around ? Math.max(0, scroll.anchor - INIT_BEFORE) : Math.max(0, n - INIT_TAIL);
+    const to = around ? from + INIT_BEFORE + INIT_AFTER : n;
+    const window = await this.window(from, Math.min(to, from + MAX_WINDOW));
+    return { epoch: this.epoch, n, est: this.estimates(), from: window.from, items: window.items };
+  }
+
+  /** The body of `transcript.append` for the entries from `from` on (at most one window; the page asks for the rest). */
+  async appendPayload(from, seq) {
+    const start = Math.min(from, this.size);
+    const window = await this.window(start, start + MAX_WINDOW);
+    return { epoch: this.epoch, seq, from: start, n: this.size, est: this.estimates(start), items: window.items };
   }
 
   itemOf(i, docs) {
@@ -253,4 +277,4 @@ class TranscriptSession {
   }
 }
 
-module.exports = { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP };
+module.exports = { TranscriptSession, resolveTranscript, estimateHeight, MAX_WINDOW, WINDOW_BYTES, RENDER_CAP, INIT_TAIL, INIT_BEFORE, INIT_AFTER };

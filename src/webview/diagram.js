@@ -109,7 +109,8 @@ function createDiagrams({ assets, nonce, t, body = document.body }) {
     const zoomTo = (zoom) => {
       view.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
       const img = box.querySelector('img');
-      if (img) img.style.width = `${view.zoom * 100}%`;
+      if (img) img.style.width = view.zoom > MIN_ZOOM ? `${view.zoom * 100}%` : '';
+      box.toggleAttribute('data-zoomed', view.zoom > MIN_ZOOM);
       box.dataset.zoom = String(view.zoom);
     };
     const show = (result) => {

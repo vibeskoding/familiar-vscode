@@ -60,7 +60,7 @@ test('decision file: the signature, a line break, the text; a file with no line 
 test('signerOf: signs with the private key, exposes only the public key, refuses a broken pair', () => {
   const keys = auth.generateKeys();
   const signer = auth.signerOf(keys);
-  assert.deepEqual(Object.keys(signer).sort(), ['publicKey', 'sign']);
+  assert.deepEqual(Object.keys(signer).sort(), ['publicKey', 'sign', 'signAck']);
   assert.equal(auth.verify(signer.publicKey, ID, DIGEST, TEXT, signer.sign(ID, DIGEST, TEXT)), true);
   assert.throws(() => signer.sign(ID, 'not a digest', TEXT), /request digest/);
   assert.throws(() => auth.signerOf({ publicKey: 'x', privateKey: keys.privateKey }), /not a key pair/);

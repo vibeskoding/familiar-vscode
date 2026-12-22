@@ -12,7 +12,7 @@ const protocol = require('./hook-protocol');
 const spoolAuth = require('./spool-auth');
 
 const { LIMITS } = protocol;
-const SUB_DIRS = Object.freeze(['req', 'dec', 'cancel', 'lease']);
+const SUB_DIRS = Object.freeze(['req', 'dec', 'cancel', 'lease', 'ack']);
 const WINDOW_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** What identifies one version of a request file without reading it: size, modification time and inode. */
@@ -151,7 +151,7 @@ class HookSpool {
 
   /** Remove decision, cancel, request and lease files left by an earlier run (older than STALE_MS; a hook waits at most 10 minutes). */
   async sweep() {
-    for (const dir of [this.paths.decDir, this.paths.cancelDir, this.paths.reqDir, this.paths.leaseDir]) {
+    for (const dir of [this.paths.decDir, this.paths.cancelDir, this.paths.reqDir, this.paths.leaseDir, this.paths.ackDir]) {
       let names = [];
       try {
         names = await this.fs.promises.readdir(dir);
@@ -330,6 +330,24 @@ class HookSpool {
       throw e;
     } finally {
       await fs.promises.unlink(tmp).catch(() => {});
+    }
+  }
+
+  /**
+   * Tell the hook of request `id` that this window has the request and shows it as a card (a signed acknowledgement, `ack/<id>`, written through a
+   * temporary file and a rename). Only the window that has a tab for the request's session calls this, so a hook that finds no acknowledgement within
+   * its short bound (the terminal plugin's, 2 s) falls open: nobody can answer it. `digest` is the one `readRequest` returned. Rejects without a signing key.
+   */
+  async acknowledge(id, digest) {
+    if (!this.signer || typeof this.signer.signAck !== 'function') throw new Error('no signing key');
+    const target = this.paths.ack(id);
+    const tmp = nodePath.join(this.paths.ackDir, `.${id}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+    await this.fs.promises.writeFile(tmp, `${this.signer.signAck(id, digest)}\n`, { mode: FILE_MODE, flag: 'wx' });
+    try {
+      await this.fs.promises.rename(tmp, target);
+    } catch (e) {
+      await this.fs.promises.unlink(tmp).catch(() => {});
+      throw e;
     }
   }
 

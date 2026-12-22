@@ -4,7 +4,9 @@
 // written to a file the user maintains. The hooks are the ones of src/core/hook-settings.js (exec form, spool folder and public key as
 // arguments), so the program, its fail-open rules and its signature check are the same as for a session Familiar starts itself.
 //
-// The folder is rewritten from this code on every start and checked before each use: a real folder owned by this user, mode 0700, exactly the
+// The folder is rewritten from this code at every start of the extension and at every change of the setting, the CLI version or the signing key
+// (`TerminalEnv.apply`); it is not checked again before each terminal opens (the editor gives no hook before a terminal is created, and a check after
+// creation would be too late for that terminal). What is checked at each of those moments: a real folder owned by this user, mode 0700, exactly the
 // expected regular files owned by this user with mode 0600 and the expected bytes. Anything else (another process replaced a file, added one,
 // swapped the folder for a link) is repaired by rewriting, or the folder is not used. Every file is written to a temporary name and renamed, so
 // the CLI never reads a half-written file. Same-user processes can still race the repair; that is the accepted same-user limit of the review.
@@ -21,6 +23,13 @@ const FOLDER_NAME = 'terminal-plugin';
 const MANIFEST_FILE = path.join('.claude-plugin', 'plugin.json');
 const HOOKS_FILE = path.join('hooks', 'hooks.json');
 const FILE_MODE = 0o600;
+/**
+ * How long a terminal session's request waits for a window to say it shows a card for it. A session in a terminal (a script, `claude -p`) may have
+ * no tab: nobody could answer, and the CLI would have denied at once, so the hook falls open after this and the terminal or the `-p` default stays in
+ * charge (review F-10). A host that is slower than this loses the card for that request (the terminal dialog stays); once acknowledged, the
+ * hook waits for the answer as long as WAIT_SECONDS.
+ */
+const TERMINAL_ACK_MS = 2000;
 
 /** The folder of the plugin inside the extension's storage folder. */
 const pluginDirOf = (storageDir) => path.join(storageDir, FOLDER_NAME);
@@ -30,7 +39,7 @@ const pluginDirOf = (storageDir) => path.join(storageDir, FOLDER_NAME);
  * `platform`, `execPath`, `waitSeconds`); throws for a relative folder, a missing key, or Windows (no hook is built there).
  */
 function renderFiles(options) {
-  const hooks = hookSettings.buildHooks(options);
+  const hooks = hookSettings.buildHooks({ ackMs: TERMINAL_ACK_MS, ...options });
   const manifest = {
     name: PLUGIN_NAME,
     version: '1.0.0',
@@ -146,4 +155,4 @@ async function write(root, dir, files) {
   return digestOf(files);
 }
 
-module.exports = { PLUGIN_NAME, FOLDER_NAME, pluginDirOf, renderFiles, digestOf, inspect, write, remove };
+module.exports = { TERMINAL_ACK_MS, PLUGIN_NAME, FOLDER_NAME, pluginDirOf, renderFiles, digestOf, inspect, write, remove };

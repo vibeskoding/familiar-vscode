@@ -5,7 +5,8 @@
 // undocumented (observed on CLI 2.1.348, spikes/hook-in-extension.md E5, shape `{ pid, sessionId, cwd, kind, entrypoint, status:
 // "waiting", waitingFor: "permission prompt", name }`), so every field is read defensively: a file that does not fit says nothing, and an
 // unknown shape never raises an error. The answer to what is asked comes from the transcript (src/core/pending-call.js), never from this file.
-// Cost: one `stat` per file per look and one read per file that changed; at most MAX_FILES files are followed.
+// Cost: the folder is listed and its files stat-ed at most every SCAN_MS (5 s), shared by every tab; between scans a tab stats only the files already
+// known for its own session; a file is read again only when its time or size changed; at most MAX_FILES files are followed.
 const fs = require('fs');
 const path = require('path');
 const hint = require('./waiting-hint');
@@ -44,14 +45,43 @@ function situationOf(file) {
   return situation === 'permission' || situation === 'question' ? situation : undefined;
 }
 
+/** The folder is listed (and every file stat-ed) at most this often, however many tabs ask; in between only the files already known for the asked session are looked at. */
+const SCAN_MS = 5000;
+
 class SessionFiles {
-  /** `configDir` is the CLI's config folder. Test seams: `alive(pid)`, `fs`. */
-  constructor(configDir, { isAlive = alive, fsImpl = fs } = {}) {
+  /** `configDir` is the CLI's config folder. Test seams: `isAlive(pid)`, `fsImpl`, `now`, `scanMs`. */
+  constructor(configDir, { isAlive = alive, fsImpl = fs, now = Date.now, scanMs = SCAN_MS } = {}) {
     this.dir = path.join(configDir, 'sessions');
     this.isAlive = isAlive;
     this.fs = fsImpl;
+    this.now = now;
+    this.scanMs = scanMs;
     /** name -> { mtimeMs, size, file } : a file is re-read only when its time or size changed. */
     this.cache = new Map();
+    /** session id (lower case) -> the names of the files that name it: the files a tab looks at between two scans. */
+    this.index = new Map();
+    this.scanAt = -Infinity;
+    this.scanning = undefined;
+  }
+
+  /** Move `name` in the index from the session its cached parse named to the one `file` names (or out, for undefined). */
+  reindex(name, before, file) {
+    const from = before && before.file && before.file.sessionId;
+    const to = file && file.sessionId;
+    if (from === to) return;
+    if (from && this.index.has(from)) {
+      this.index.get(from).delete(name);
+      if (this.index.get(from).size === 0) this.index.delete(from);
+    }
+    if (to) {
+      if (!this.index.has(to)) this.index.set(to, new Set());
+      this.index.get(to).add(name);
+    }
+  }
+
+  forget(name) {
+    this.reindex(name, this.cache.get(name), undefined);
+    this.cache.delete(name);
   }
 
   /** The parsed file `name`, from the cache when it did not change. A file that cannot be read or parsed is `undefined`. */
@@ -61,10 +91,13 @@ class SessionFiles {
     try {
       st = await this.fs.promises.stat(target);
     } catch {
-      this.cache.delete(name);
+      this.forget(name);
       return undefined;
     }
-    if (!st.isFile() || st.size > MAX_FILE_BYTES) return undefined;
+    if (!st.isFile() || st.size > MAX_FILE_BYTES) {
+      this.forget(name);
+      return undefined;
+    }
     const hit = this.cache.get(name);
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.file;
     let file;
@@ -73,28 +106,44 @@ class SessionFiles {
     } catch {
       file = undefined;
     }
+    this.reindex(name, hit, file);
     this.cache.set(name, { mtimeMs: st.mtimeMs, size: st.size, file });
     return file;
   }
 
+  /** List the folder and read what changed, when the last scan is older than `scanMs`; concurrent callers share one scan. Never rejects. */
+  scan() {
+    if (this.scanning) return this.scanning;
+    if (this.now() - this.scanAt < this.scanMs) return Promise.resolve();
+    this.scanning = (async () => {
+      let names;
+      try {
+        names = (await this.fs.promises.readdir(this.dir)).filter((n) => FILE_NAME.test(n)).slice(0, MAX_FILES);
+      } catch {
+        for (const name of [...this.cache.keys()]) this.forget(name);
+        return;
+      }
+      const present = new Set(names);
+      for (const name of [...this.cache.keys()]) if (!present.has(name)) this.forget(name);
+      for (const name of names) await this.read(name);
+    })().catch(() => undefined).finally(() => {
+      this.scanAt = this.now();
+      this.scanning = undefined;
+    });
+    return this.scanning;
+  }
+
   /**
    * `{ pid, situation, kind, entrypoint }` when a live process holds session `sessionId` and its file says it waits for a permission or a
-   * question; undefined otherwise (no folder, no such session, not waiting, a stale file of a process that is gone). Never rejects.
+   * question; undefined otherwise (no folder, no such session, not waiting, a stale file of a process that is gone). Never rejects. The folder is
+   * listed at most every `scanMs`; each call stats only the files known for this session, and re-reads one only when it changed.
    */
   async waitingOf(sessionId) {
     if (typeof sessionId !== 'string') return undefined;
     const wanted = sessionId.toLowerCase();
-    let names;
-    try {
-      names = (await this.fs.promises.readdir(this.dir)).filter((n) => FILE_NAME.test(n)).slice(0, MAX_FILES);
-    } catch {
-      this.cache.clear();
-      return undefined;
-    }
-    const present = new Set(names);
-    for (const key of this.cache.keys()) if (!present.has(key)) this.cache.delete(key);
+    await this.scan();
     let found;
-    for (const name of names) {
+    for (const name of [...(this.index.get(wanted) || [])]) {
       const file = await this.read(name);
       if (!file || file.sessionId !== wanted) continue;
       const situation = situationOf(file);
@@ -104,4 +153,4 @@ class SessionFiles {
   }
 }
 
-module.exports = { MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };
+module.exports = { SCAN_MS, MAX_FILES, MAX_FILE_BYTES, parseSessionFile, situationOf, SessionFiles };

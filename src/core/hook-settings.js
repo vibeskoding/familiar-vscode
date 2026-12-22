@@ -12,6 +12,8 @@ const WAIT_SECONDS = 600;
 /** Seconds the hook may run beyond its wait before the CLI gives up on it. */
 const HOOK_MARGIN_S = 15;
 const LOG_ONLY_TIMEOUT_S = 10;
+/** The hook program's own patience while no window listens (media/hook/familiar-hook.js DEFAULT_PATIENCE_S); passed on only to reach the argument after it. */
+const PATIENCE_SECONDS = 600;
 /** Events that only append a metadata line (the panel learns the session's mode, and when a turn or a tool call ended). */
 const LOG_EVENTS = Object.freeze(['PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const KEY = /^[A-Za-z0-9_-]{1,64}$/;
@@ -41,14 +43,17 @@ function hookCommand(hookDir, event, tail, platform = process.platform, execPath
  * key that checks a decision are arguments (never the environment, which the session's own shell can read). Throws when a folder is not
  * absolute (a relative path would depend on the session's folder) or the key is missing.
  */
-function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS }) {
+function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform, execPath = process.execPath, waitSeconds = WAIT_SECONDS, ackMs }) {
   if (!ids.isAbsolutePath(spoolDir) || !ids.isAbsolutePath(hookDir)) throw new Error('the hook folders must be absolute paths');
   if (!spoolAuth.isPublicKey(publicKey)) throw new Error('the hook needs the public key that checks a decision');
   const entry = (event, tail, timeout) => {
     const { command, args } = hookCommand(hookDir, event, tail, platform, execPath);
     return [{ hooks: [{ type: 'command', command, args, timeout }] }];
   };
-  const hooks = { PermissionRequest: entry('PermissionRequest', [spoolDir, publicKey, String(waitSeconds)], waitSeconds + HOOK_MARGIN_S) };
+  if (ackMs !== undefined && !(Number.isInteger(ackMs) && ackMs > 0 && ackMs <= 999999)) throw new Error('the acknowledgement bound must be a whole number of milliseconds');
+  // With `ackMs` the hook falls open when no window acknowledges its request within that time (see approval-plugin.js); without it the hook waits for a window that returns.
+  const permission = [spoolDir, publicKey, String(waitSeconds), ...(ackMs === undefined ? [] : [String(PATIENCE_SECONDS), String(ackMs)])];
+  const hooks = { PermissionRequest: entry('PermissionRequest', permission, waitSeconds + HOOK_MARGIN_S) };
   for (const event of LOG_EVENTS) hooks[event] = entry(event, [spoolDir], LOG_ONLY_TIMEOUT_S);
   return hooks;
 }
@@ -77,4 +82,4 @@ async function writeSettingsFile({ dir, key, ...options }) {
 /** The CLI arguments that apply the settings file to one session. */
 const settingsArgs = (file) => ['--settings', file];
 
-module.exports = { WAIT_SECONDS, HOOK_MARGIN_S, LOG_EVENTS, NODE_HOOK, SH_HOOK, hookCommand, buildHooks, buildSettings, isOurs, writeSettingsFile, settingsArgs };
+module.exports = { PATIENCE_SECONDS, WAIT_SECONDS, HOOK_MARGIN_S, LOG_EVENTS, NODE_HOOK, SH_HOOK, hookCommand, buildHooks, buildSettings, isOurs, writeSettingsFile, settingsArgs };

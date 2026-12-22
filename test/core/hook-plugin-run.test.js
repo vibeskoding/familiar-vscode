@@ -51,6 +51,7 @@ test('the plugin hook entry is exec form, waits ten minutes by default and its C
   const dflt = JSON.parse(plugin.renderFiles({ spoolDir: spool, hookDir: fx.HOOK_DIR, publicKey: fx.KEYS.publicKey, platform: 'linux', execPath: process.execPath })[path.join('hooks', 'hooks.json')]).hooks.PermissionRequest[0].hooks[0];
   assert.equal(dflt.timeout, 600 + settings.HOOK_MARGIN_S);
   assert.ok(dflt.args.includes('600'));
+  assert.deepEqual(dflt.args.slice(-3), ['600', '600', '2000'], 'wait, patience, and the 2 s the terminal plugin gives a window to acknowledge');
 });
 
 test('no window listening: exit 0 at once with no output and no request file, p95 of 20 runs under the limit', { skip: !POSIX }, async () => {

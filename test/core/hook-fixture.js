@@ -26,7 +26,7 @@ const SIGNER = spoolAuth.signerOf(KEYS);
 function makeSpool({ lease = 30 } = {}) {
   const dir = tempDir('test-hook-');
   fs.chmodSync(dir, 0o700);
-  for (const sub of ['req', 'dec', 'cancel', 'lease']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
+  for (const sub of ['req', 'dec', 'cancel', 'lease', 'ack']) fs.mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
   if (lease !== false) fs.writeFileSync(path.join(dir, 'lease', 'w1'), `${Math.floor(Date.now() / 1000) + lease}\n`);
   return dir;
 }
@@ -54,12 +54,12 @@ const payload = (extra = {}) => JSON.stringify({
  * Run `program` for event `kind`. Resolves `{ code, signal, stdout, ms, child }` when it exits; `onStart(child)` runs right after the spawn
  * (to send a signal or write files while it waits). The child is killed after `limitMs` whatever happens.
  */
-function runHook(program, kind, { spool, key = KEYS.publicKey, wait, patience, stdin = '', env = {}, limitMs = 15000, onStart } = {}) {
+function runHook(program, kind, { spool, key = KEYS.publicKey, wait, patience, ack, stdin = '', env = {}, limitMs = 15000, onStart } = {}) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const args = [program.file, kind];
     if (spool !== undefined) args.push(spool);
-    if (program.name === 'node' && spool !== undefined) args.push(key === null ? '' : key, ...(wait !== undefined ? [String(wait)] : []), ...(patience !== undefined ? [String(patience)] : []));
+    if (program.name === 'node' && spool !== undefined) args.push(key === null ? '' : key, ...(wait !== undefined || ack !== undefined ? [String(wait === undefined ? 600 : wait)] : []), ...(patience !== undefined || ack !== undefined ? [String(patience === undefined ? 600 : patience)] : []), ...(ack !== undefined ? [String(ack)] : []));
     const child = spawn(program.command, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], timeout: limitMs, killSignal: 'SIGKILL' });
     let stdout = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });

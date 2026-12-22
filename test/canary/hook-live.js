@@ -6,12 +6,14 @@
 //
 // Account: ANTHROPIC_AUTH_TOKEN (and ANTHROPIC_BASE_URL) are passed through from the environment, never printed. Everything else of the CLI
 // is isolated: a private HOME, no marker of an outer session. The run starts only transient `-p` sessions with `--model haiku`: it never
-// starts, stops or removes a background job, and never touches the real ~/.claude. Three scenarios, each asking the model to write one file:
+// starts, stops or removes a background job, and never touches the real ~/.claude. Four scenarios, each asking the model to write one file:
 //   allow      a window listens and answers "allow once": the file is written.
 //   deny       a window listens and answers "no": the file is not written.
+//   no tab     a window listens but shows no card for the session (it never acknowledges): the hook falls open after its 2 s bound, the run
+//              ends by itself and is denied by the -p default: not written, and well inside the 10 minutes a held request would take.
 //   no window  nobody listens: the hook exits at once, the CLI's own handling applies (a -p run denies what nobody approves): not written,
 //              and the hook left no request behind.
-// Time: three model calls, each with a 120 s limit.
+// Time: four model calls, each with a 120 s limit.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -47,7 +49,7 @@ function runSession(launcher, cwd, env) {
   });
 }
 
-async function scenario(name, { launcher, base, answer }) {
+async function scenario(name, { launcher, base, answer, acknowledge = true }) {
   const root = path.join(base, name.replace(/\W/g, '-'));
   const home = path.join(root, 'home');
   const work = path.join(root, 'work');
@@ -63,7 +65,11 @@ async function scenario(name, { launcher, base, answer }) {
     onRequest: ({ id, request }) => {
       seen.push(id);
       if (!answer || !request) return;
-      spool.readRequest(id).then((found) => spool.answer(id, protocol.buildDecision('permission', request, { choice: answer }), found.digest, found.stamp));
+      if (!acknowledge) return;
+      spool.readRequest(id).then(async (found) => {
+        await spool.acknowledge(id, found.digest);
+        return spool.answer(id, protocol.buildDecision('permission', request, { choice: answer }), found.digest, found.stamp);
+      });
     },
   });
   if (answer) await spool.start();
@@ -77,7 +83,7 @@ async function scenario(name, { launcher, base, answer }) {
   }
   const wrote = fs.existsSync(path.join(work, 'out.txt'));
   log(name, `exit ${result.code}, ${seen.length} request(s) seen, file ${wrote ? 'written' : 'not written'}, ${Date.now() - started} ms`);
-  return { seen, wrote, leftover: fs.existsSync(path.join(spoolDir, 'req')) ? fs.readdirSync(path.join(spoolDir, 'req')) : [] };
+  return { ms: Date.now() - started, seen, wrote, leftover: fs.existsSync(path.join(spoolDir, 'req')) ? fs.readdirSync(path.join(spoolDir, 'req')) : [] };
 }
 
 async function main(launcher, baseArg) {
@@ -87,6 +93,8 @@ async function main(launcher, baseArg) {
   assert.ok(allow.wrote, 'the file must be written after the host allowed it');
   const deny = await scenario('deny', { launcher, base, answer: 'no' });
   assert.ok(deny.seen.length >= 1 && !deny.wrote, 'a denial must stop the write');
+  const noTab = await scenario('no tab', { launcher, base, answer: 'once', acknowledge: false });
+  assert.ok(noTab.seen.length >= 1 && !noTab.wrote && noTab.ms < 60_000, 'a window with no tab for the session must not hold the session');
   const none = await scenario('no window', { launcher, base, answer: undefined });
   assert.deepEqual([none.seen.length, none.wrote, none.leftover], [0, false, []], 'with no window the hook asks nobody and leaves nothing');
   fs.rmSync(base, { recursive: true, force: true });

@@ -11,6 +11,8 @@
 const crypto = require('crypto');
 
 const DOMAIN = 'familiar-decision-v2';
+/** The acknowledgement of a request ("a window with a card for this session has it"): its own domain, so a signed decision can never serve as one or the other way round. */
+const ACK_DOMAIN = 'familiar-ack-v1';
 const DIGEST_HEX = /^[0-9a-f]{64}$/;
 const KEY_B64 = /^[A-Za-z0-9+/]{40,120}={0,2}$/;
 const SIGNATURE_B64 = /^[A-Za-z0-9+/]{86}==$/;
@@ -46,6 +48,25 @@ function verify(publicKey, id, digest, text, signature) {
   }
 }
 
+const ackMessage = (id, digest) => Buffer.from(`${ACK_DOMAIN}\n${id}\n${digest}`, 'utf8');
+
+/** The base64 signature that acknowledges request `id` whose file held the bytes with SHA-256 `digest`. */
+function signAck(privateKeyPem, id, digest) {
+  if (!DIGEST_HEX.test(digest)) throw new Error('not a request digest');
+  return crypto.sign(null, ackMessage(id, digest), crypto.createPrivateKey(privateKeyPem)).toString('base64');
+}
+
+/** True when `signature` acknowledges request `id` with request digest `digest` under `publicKey`; malformed input is false, never a throw. */
+function verifyAck(publicKey, id, digest, signature) {
+  if (!isPublicKey(publicKey) || !DIGEST_HEX.test(digest) || typeof signature !== 'string' || !SIGNATURE_B64.test(signature)) return false;
+  try {
+    const key = crypto.createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+    return crypto.verify(null, ackMessage(id, digest), key, Buffer.from(signature, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
 /** The content of a decision file: the signature, a line break, the decision JSON. */
 const encodeDecisionFile = (signature, text) => `${signature}\n${text}`;
 
@@ -59,7 +80,7 @@ function decodeDecisionFile(content) {
 /** A signer for the host: `{ publicKey, sign(id, digest, text) }` over one key pair. */
 function signerOf({ publicKey, privateKey }) {
   if (!isPublicKey(publicKey) || typeof privateKey !== 'string') throw new Error('not a key pair');
-  return { publicKey, sign: (id, digest, text) => sign(privateKey, id, digest, text) };
+  return { publicKey, sign: (id, digest, text) => sign(privateKey, id, digest, text), signAck: (id, digest) => signAck(privateKey, id, digest) };
 }
 
-module.exports = { generateKeys, isPublicKey, digestOf, sign, verify, encodeDecisionFile, decodeDecisionFile, signerOf };
+module.exports = { generateKeys, isPublicKey, digestOf, sign, verify, signAck, verifyAck, ACK_DOMAIN, encodeDecisionFile, decodeDecisionFile, signerOf };

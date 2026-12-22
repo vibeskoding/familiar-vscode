@@ -31,7 +31,7 @@ const TOOL_NAME_CHARS = 200;
 const MODE_CHARS = 40;
 const EVENT_NAMES = Object.freeze(['PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'Stop', 'Interrupt', 'PermissionDenied']);
 const EVENT_WHATS = Object.freeze(['request', 'end', 'state']);
-const END_REASONS = Object.freeze(['decided', 'cancelled', 'timeout', 'term', 'lease']);
+const END_REASONS = Object.freeze(['decided', 'cancelled', 'timeout', 'term', 'lease', 'noack']);
 const EDIT_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -53,9 +53,11 @@ function spoolPaths(dir, path = require('path')) {
     reqDir: path.join(dir, 'req'),
     decDir: path.join(dir, 'dec'),
     cancelDir: path.join(dir, 'cancel'),
+    ackDir: path.join(dir, 'ack'),
     req: (id) => `${named('req')(id)}.json`,
     dec: named('dec'),
     cancel: named('cancel'),
+    ack: named('ack'),
   };
 }
 

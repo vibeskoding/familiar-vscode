@@ -285,10 +285,10 @@ What a run does, with a timeout on every step and no secret:
    listed with no variable or with a relative folder. The same script runs again with no CLI and must fail. A hook fires only after a model
    call, so this does not prove an answer; that is `test/canary/hook-live.js` (below).
 
-`test/canary/hook-live.js <launcher>` is a by-hand check with an account (not in CI): three transient `claude -p --model haiku` runs in a
+`test/canary/hook-live.js <launcher>` is a by-hand check with an account (not in CI): four transient `claude -p --model haiku` runs in a
 private `HOME`, each asking for one file write, with the real plugin and hook program and a `HookSpool` standing in for the window. Result
-of 2026-12-22 on Linux, CLI 2.1.348: window answers allow, the file is written; window answers no, it is not; no window, the hook asks
-nobody and the `-p` run denies. It starts no background job and reads nothing of the real `~/.claude`.
+of 2026-12-22 on Linux, CLI 2.1.348: window answers allow, the file is written; window answers no, it is not; a window with no tab (never acknowledges), the hook falls open after 2 s and the `-p`
+run denies; no window, the hook asks nobody and the `-p` run denies. It starts no background job and reads nothing of the real `~/.claude`.
 
 Run it locally (the download is about 250 to 320 MB; use a folder under `.cache/`):
 

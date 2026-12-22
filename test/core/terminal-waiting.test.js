@@ -94,3 +94,69 @@ test('waitingOf finds the session among many files', async () => {
   assert.equal(tw.MAX_FILES, 1000);
   assert.ok((await s.waitingOf('00000000-1111-4222-8333-000000000012')).pid === 12);
 });
+
+/** A SessionFiles whose clock the test moves and whose directory listings and stats are counted. */
+function counted(config, pids) {
+  const clock = { now: 1_000_000 };
+  const calls = { readdir: 0, stat: [], readFile: 0 };
+  const fsImpl = {
+    promises: {
+      readdir: (...a) => { calls.readdir += 1; return fs.promises.readdir(...a); },
+      stat: (f, ...a) => { calls.stat.push(path.basename(f)); return fs.promises.stat(f, ...a); },
+      readFile: (...a) => { calls.readFile += 1; return fs.promises.readFile(...a); },
+    },
+  };
+  return { clock, calls, s: new tw.SessionFiles(config, { isAlive: (pid) => pids.includes(pid), fsImpl, now: () => clock.now, scanMs: 5000 }) };
+}
+
+test('non-blocking: tabs share one listing per scan interval, and between scans a tab stats only the files of its own session', async () => {
+  const many = {};
+  for (let i = 1; i <= 50; i += 1) many[`${i}.json`] = { ...FILE, pid: i, sessionId: `00000000-1111-4222-8333-${String(i).padStart(12, '0')}`, status: 'working', waitingFor: '' };
+  const config = folder(many);
+  const { clock, calls, s } = counted(config, [7]);
+  const sid7 = '00000000-1111-4222-8333-000000000007';
+  await Promise.all(Array.from({ length: 6 }, () => s.waitingOf(sid7)));
+  assert.equal(calls.readdir, 1, 'six tabs at once: one listing');
+  assert.equal(calls.readFile, 50, 'each file read once');
+  calls.stat.length = 0;
+  calls.readdir = 0;
+  clock.now += 1000;
+  for (let i = 0; i < 4; i += 1) await s.waitingOf(sid7);
+  assert.equal(calls.readdir, 0, 'no listing inside the interval');
+  assert.deepEqual([...new Set(calls.stat)], ['7.json'], 'only the file of the asked session is looked at');
+  assert.equal(calls.readFile, 50, 'and nothing is read again');
+  clock.now += 5000;
+  await s.waitingOf(sid7);
+  assert.equal(calls.readdir, 1, 'after the interval the folder is listed again');
+});
+
+test('a session file that appears after a scan is found by the next scan, a file that starts waiting is seen at once', async () => {
+  const config = folder({});
+  const { clock, s } = counted(config, [1850951]);
+  assert.equal(await s.waitingOf(SID), undefined);
+  fs.writeFileSync(path.join(config, 'sessions', '1850951.json'), JSON.stringify({ ...FILE, status: 'working', waitingFor: '' }));
+  clock.now += 1000;
+  assert.equal(await s.waitingOf(SID), undefined, 'not listed yet: the interval has not passed');
+  clock.now += 5000;
+  assert.equal(await s.waitingOf(SID), undefined, 'known now, working');
+  const target = path.join(config, 'sessions', '1850951.json');
+  fs.writeFileSync(target, JSON.stringify(FILE));
+  fs.utimesSync(target, new Date(Date.now() + 9000), new Date(Date.now() + 9000));
+  clock.now += 1000;
+  assert.equal((await s.waitingOf(SID)).situation, 'permission', 'a known file that changed is seen at once, between scans');
+});
+
+test('a file that changes to another session moves in the index; a removed file leaves no trace', async () => {
+  const other = 'bbbbbbbb-1111-4222-8333-444444444444';
+  const config = folder({ '1850951.json': FILE });
+  const { s } = counted(config, [1850951]);
+  assert.equal((await s.waitingOf(SID)).pid, 1850951);
+  const target = path.join(config, 'sessions', '1850951.json');
+  fs.writeFileSync(target, JSON.stringify({ ...FILE, sessionId: other }));
+  fs.utimesSync(target, new Date(Date.now() + 3000), new Date(Date.now() + 3000));
+  assert.equal(await s.waitingOf(SID), undefined);
+  assert.equal((await s.waitingOf(other)).pid, 1850951);
+  fs.unlinkSync(target);
+  assert.equal(await s.waitingOf(other), undefined);
+  assert.deepEqual([s.cache.size, s.index.size], [0, 0]);
+});

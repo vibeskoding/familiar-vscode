@@ -6,6 +6,8 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
+const { mountAgents } = require('./agents');
+const { createAgentSub } = require('./agent-sub');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -44,7 +46,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), closedGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -68,6 +70,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   let colourer;
   let diagrams;
   let itemRenderer;
+  let agentSub;
   let tick;
   let verbTimer;
   const live = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
@@ -79,7 +82,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   function build() {
     colourer = createColourer({ assets, nonce });
     diagrams = createDiagrams({ assets, nonce, t });
-    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined });
+    agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
+    itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
       scroller: el.scroller, spacer: el.spacer, rows: el.rows,
       render: safeRender,
@@ -241,6 +245,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   // ---------- messages from the host ----------
 
   const handlers = {
+    'agents.subItems': (msg) => agentSub.onItems(msg),
     'transcript.init'(msg) {
       if (isObject(msg.copy) && isObject(msg.copy.strings)) copy = { strings: msg.copy.strings, verbs: Array.isArray(msg.copy.verbs) ? msg.copy.verbs : [] };
       epoch = msg.epoch;
@@ -335,9 +340,15 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     return item && item.dataset.i !== undefined ? Number(item.dataset.i) : -1;
   };
 
-  function toggleGroup(index) {
-    if (ui.openGroups.has(index)) ui.openGroups.delete(index);
-    else ui.openGroups.add(index);
+  /** `wasOpen`: the header said it was expanded. A group that runs is open by itself, so closing it is remembered apart (FC-CGP-01). */
+  function toggleGroup(index, wasOpen) {
+    if (wasOpen) {
+      ui.openGroups.delete(index);
+      ui.closedGroups.add(index);
+    } else {
+      ui.openGroups.add(index);
+      ui.closedGroups.delete(index);
+    }
     list.refresh(index);
   }
 
@@ -363,7 +374,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   }
 
   const actions = {
-    group: (target) => toggleGroup(itemOf(target)),
+    group: (target) => toggleGroup(itemOf(target), (target.closest('.group-head') || target).getAttribute('aria-expanded') === 'true' || target.classList.contains('collapse')),
     row: (target) => toggleRow(itemOf(target), Number(target.closest('[data-row]').dataset.row)),
     compact: (target) => {
       const key = `c${itemOf(target)}`;
@@ -443,6 +454,8 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       list.schedule();
     },
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
+    'agent-open': (target) => post('agents.transcript', { ref: target.dataset.id }),
+    'agent-earlier': (target) => agentSub.earlier(target.dataset.id),
     'diagram-copy': (target) => {
       post('transcript.clip', { text: target.closest('figure').source || '' });
       flash(target, 'trn.copied');
@@ -537,10 +550,13 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     themeWatcher.disconnect();
     fontWatcher.disconnect();
     list.dispose();
+    agentSub.dispose();
     colourer.clear();
   });
 
   window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  // ---- Wave 3 ---- The Agents pane (it shares the Bookmarks pane's slot) and the inline transcript of an Agent row.
+  mountAgents({ panel, t });
 }());

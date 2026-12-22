@@ -1054,13 +1054,13 @@ test('TOL-P1: a running mixed group: one sentence of verbs, " · N running", a r
     assert.equal(await page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
     assert.equal(await page.evaluate("document.querySelector('.group-head').getAttribute('aria-expanded')"), 'true', 'a running group is open');
     assert.equal(await page.evaluate("document.querySelector('.group-head').lastElementChild.classList.contains('group-chev')"), true, 'the chevron ends the header');
-    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Agent', 'Agent', 'Send message']);
+    assert.deepEqual(await text(page, '.row .kind'), ['Read', 'Edit', 'Bash', 'Bash', 'Bash', 'Send message'], 'an agent row shows its title only, no kind word (panel-spec-diff2, LC-142)');
     assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.row')].map((r) => r.dataset.state)"), ['done', 'done', 'done', 'blocked', 'running', 'running', 'running', 'done']);
     assert.deepEqual(await text(page, '.row .badge'), ['Blocked']);
     assert.deepEqual(await text(page, '.row .figs'), ['+2−2']);
     assert.deepEqual(await text(page, '.row .tally'), [], 'a running agent shows no tally');
     assert.deepEqual(await text(page, '.row .meta .muted'), ['2 lines', 'Queued']);
-    assert.equal(await count(page, '.row .chev'), 5, 'edit, three commands and the message have a chevron; reads and agents do not');
+    assert.equal(await count(page, '.row .chev'), 7, 'edit, three commands, the message and the two agents (their own transcript) have a chevron; reads do not');
   } finally {
     await done();
   }

@@ -38,7 +38,7 @@ const icon = (name, cls = '') => markup(h('span', { class: `glyph ${cls}`.trim()
  * `{ render(item) }`. `t(key, vars)` is the copy lookup; `ui` is the page's shared state (`bookmarks` Set of ids, `openGroups` Set of
  * item indexes, `openRows` Map of "item:row" to boolean, `working` and `lastIndex`); `renderMarkdown(source)` returns safe HTML.
  */
-function createItemRenderer({ t, ui, renderMarkdown, locale }) {
+function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
   const time = (ms) => (Number.isFinite(ms) && ms > 0 ? new Date(ms) : undefined);
   const clock = (ms) => {
     const d = time(ms);
@@ -175,14 +175,14 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     }
     index = r.ri !== undefined ? r.ri : index;
     const open = rowOpen(r, item, index);
-    const expandable = Boolean(r.body) || r.big;
+    const expandable = Boolean(r.body) || r.big || (r.kind === 'agent' && Boolean(agentBody));
     const state = r.state === 'pending' ? (running(item, r) ? 'running' : r.bg ? 'done' : 'stopped') : r.state;
     const descFull = ui.full.has(`${item.i}:${index}:desc`);
     const desc = r.file ? undefined : h('span', { class: `desc${descFull ? ' whole' : ''}`, title: descFull ? undefined : r.desc, text: descFull ? ui.full.get(`${item.i}:${index}:desc`) : r.desc });
     const descMore = r.descCut && !descFull && !r.file ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'desc', 'data-row': String(index), text: t('tool.fullText') }) : undefined;
     const line = h('div', { class: 'row-line', 'data-act': expandable ? 'row' : undefined, 'data-row': String(index) },
       h('span', { class: 'dot', 'data-state': state }),
-      h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
+      r.kind === 'agent' ? undefined : h('span', { class: 'kind muted', text: t(`tool.kind.${r.kind}`) }),
       desc,
       descMore,
       r.file ? fileParts(r, item, index) : undefined,
@@ -195,6 +195,7 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       else if (r.body && r.body.t === 'diff') wrap.append(diffBody(r.body));
       else if (r.body && r.body.t === 'msg') wrap.append(messageBody(r.body, item, index));
       else if (r.big) wrap.append(h('div', { class: 'block muted', text: t('trn.large', { size: format.size(r.big, t) }) }));
+      else if (r.kind === 'agent') wrap.append(agentBody(r, item, index));
     }
     if (r.notes) r.notes.forEach((note, k) => wrap.append(systemNote(item, index, k, note)));
     return wrap;
@@ -206,7 +207,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     const live = rows.filter((r) => running(item, r)).length;
     const isRunning = live > 0;
     const sum = summarize(rows, t);
-    const open = ui.openGroups.has(item.i) || isRunning;
+    // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
+    const open = ui.openGroups.has(item.i) || (isRunning && !ui.closedGroups.has(item.i));
+    const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const head = h('button', { type: 'button', class: 'group-head', 'data-act': 'group', 'aria-expanded': String(open) },
@@ -227,6 +230,8 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
       if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
       wrap.append(list);
+    } else if (peek.length) {
+      wrap.append(h('div', { class: 'group-rows peek', role: 'list' }, peek.map((r, i) => row(item, r, i))));
     }
     return wrap;
   }

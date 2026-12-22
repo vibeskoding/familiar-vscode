@@ -757,13 +757,13 @@ figure.diagram {
 }
 
 /* A running agent or background command: a disc with a lighter halo, 12 across, on a tighter pitch, 25.6 (LC-142). */
-.row[data-state="running"][data-kind="agent"] .row-line,
+.row[data-kind="agent"] .row-line,
 .row[data-state="running"][data-bg] .row-line {
   min-height: var(--familiar-tx-agent-pitch);
   padding-block: calc((var(--familiar-tx-agent-pitch) - var(--familiar-tx-body-line)) / 2);
 }
 
-.row[data-state="running"][data-kind="agent"] .dot,
+.row[data-kind="agent"] .dot,
 .row[data-state="running"][data-bg] .dot {
   top: calc(var(--familiar-tx-agent-pitch) / 2 - var(--familiar-tx-dot) / 2);
 }

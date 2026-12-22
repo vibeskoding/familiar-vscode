@@ -267,6 +267,8 @@ function below(abs, base) {
  * network or device form. The panel links a candidate only when the host finds it (file-links.js), so a wrong guess stays plain text. O(length).
  */
 function loosePlausible(base) {
+  // A second separator after `~` is no home path: joined to the home it can name a network share.
+  if (/^~[\\/]{2}/.test(base)) return false;
   if (isNetworkPath(base) || (base.indexOf('/') < 0 && base.indexOf('\\') < 0)) return false;
   const colon = base.indexOf(':');
   if (colon >= 0 && !(colon === 1 && hasDrive(base))) return false;

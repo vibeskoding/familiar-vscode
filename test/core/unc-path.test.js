@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { resolveWritten, mayReach } = require('../../src/core/file-target');
-const { scanPaths, pathOf } = require('../../src/core/path-scan');
+const { scanPaths, pathOf, codePathOf } = require('../../src/core/path-scan');
 const diffrebuild = require('../../src/core/diffrebuild');
 const { isOutputPath } = require('../../src/core/agents-output');
 
@@ -50,4 +50,14 @@ test('the diff reader and the agent output never touch a network file a transcri
   assert.equal(await diffrebuild.readInside('\\\\host\\share\\x', ['/repo']), undefined);
   assert.deepEqual(calls, []);
   assert.equal(isOutputPath('//host/share/tasks/a1.output', 'a1'), false);
+});
+
+test('inline code and code blocks offer no network form to look at, and every candidate the page would ask about resolves off the network', () => {
+  for (const written of [...HOSTILE, '~///host/share', '~//host', '~\\/host/share']) {
+    assert.equal(codePathOf(written), undefined, written);
+    for (const hit of scanPaths(`run ${written} now`)) {
+      const found = resolveWritten(hit.path, PLACE, win);
+      assert.ok(found.refused || !/^[\\/]{2}/.test(found.abs), `${written} -> ${hit.path}`);
+    }
+  }
 });

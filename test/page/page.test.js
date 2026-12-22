@@ -875,15 +875,18 @@ test('appsec F-2: a diagram cannot switch on HTML labels or a font with a remote
   }
 });
 
-test('appsec F-4: a code block over 2,000 characters stays plain; one of 2,000 colours in well under 250 ms even in the slowest grammar', { skip }, async () => {
+test('appsec F-4: a long block in the slowest grammar is coloured in bounded pieces: the highlighter never gets a long run, no call takes 250 ms', { skip }, async () => {
   const t = new Transcript();
   t.user('code');
-  t.text(`\`\`\`java\n${'$'.repeat(2000)}\n\`\`\`\n\n\`\`\`java\n${'$'.repeat(2001)}\n\`\`\``);
+  t.text(`\`\`\`java\nint a;\n\`\`\`\n\n\`\`\`java\n${'$'.repeat(20000)}\n\`\`\``);
   const { page, done } = await open(t);
   try {
-    await page.waitFor("document.querySelectorAll('figure.code')[0].querySelector('code').dataset.coloured", { what: 'the 2,000 block', ms: 5000 });
-    assert.equal(await page.evaluate("document.querySelectorAll('figure.code')[1].querySelector('code').dataset.coloured || ''"), '', 'the longer block is never sent to the highlighter');
-    assert.equal(await count(page, 'figure.code code.hljs'), 1);
+    await page.waitFor('globalThis.__familiarHljs && globalThis.__familiarHljs.getLanguage("java")', { what: 'the grammar', ms: 5000 });
+    // Every call from here on is measured; the block is drawn again so that all of it goes through the wrapper.
+    await page.evaluate("(() => { const h = globalThis.__familiarHljs; const real = h.highlight.bind(h); window.__calls = []; h.highlight = (code, options) => { const t0 = performance.now(); const out = real(code, options); window.__calls.push([code.length, performance.now() - t0]); return out; }; return true; })()");
+    await page.waitFor("(() => { const c = [...document.querySelectorAll('figure.code code')].pop(); return c.querySelector('.hl-piece') && [...c.childNodes].every((n) => n.nodeType === 1); })()", { what: 'the long block', ms: 60000 });
+    const calls = await page.evaluate('window.__calls');
+    assert.ok(calls.every(([length, ms]) => length <= 2001 && ms < 250), `longest ${Math.max(...calls.map((c) => c[0]))} characters, slowest ${Math.max(...calls.map((c) => c[1]))} ms`);
     const ms = await page.evaluate("(() => { const t0 = performance.now(); globalThis.__familiarHljs.highlight('$'.repeat(2000), { language: 'java', ignoreIllegals: true }); return performance.now() - t0; })()");
     assert.ok(ms < 250, `2,000 characters of the slowest grammar took ${ms} ms`);
   } finally {

@@ -1,15 +1,18 @@
 'use strict';
 // Code colouring with highlight.js (core only: each language is its own file, loaded when a block first needs it). Colours come from
 // the editor theme through the tokens of panel.css; this file only adds the class names. A block of any size is coloured: the page shows the plain
-// text first; when the block is on screen it is coloured in pieces of about CHUNK characters, in idle time, at most SLICE_MS of work at a time, so
-// a long block never blocks a frame. A piece ends where the grammar is back at its top level (checked, else the piece grows), and `done` is called
-// for each finished piece (the links of code-links.js). Time O(n) for a block of n characters; a construct that never closes is one pass.
+// text first; when the block is on screen it is coloured in pieces of CHUNK to 2 CHUNK characters, in idle time, at most SLICE_MS of work at a
+// time, so a long block never blocks a frame. A piece ends where the grammar is back at its top level (checked, else the piece grows while the
+// grammar is fast), and `done` is called for each finished piece (the links of code-links.js). Some grammars grow with the square of the length
+// (appsec F-4): a slow one is never given more than 2 CHUNK characters. Time O(n) for a block of n characters.
 const hljs = require('highlight.js/lib/core');
 const { languageFor } = require('./languages');
 const { loadScript } = require('./assets');
 
 const SLICE_MS = 4;
-const CHUNK = 4000;
+const CHUNK = 1000;
+/** A piece grows past 2 CHUNK only while the last try took under this: the next one, twice as long, costs up to four times as much. */
+const GROW_UNDER_MS = 8;
 /** How long a busy page may put off a slice. */
 const IDLE_TIMEOUT_MS = 200;
 /** Line ends tried after a cut that fell inside a construct, before the piece doubles. */
@@ -25,9 +28,8 @@ const BREAKS = [';', ',', '>', '}', ' '];
 globalThis.__familiarHljs = hljs;
 
 /**
- * Where the piece that starts at `from` ends, at about `size` characters and at most twice that: a line that starts at column one after an empty
- * line, else a line end, else a break inside a long line. A text with no break is one piece. Only the window is searched: O(size), but O(n) once
- * when the window holds no break.
+ * Where the piece that starts at `from` ends, between `size` and twice that: a line that starts at column one after an empty line, else a line
+ * end, else a break inside a long line, else `size` itself. The last piece is at most one and a half times `size`. O(size).
  */
 function cutAfter(text, from, size = CHUNK) {
   const low = from + size;
@@ -41,8 +43,7 @@ function cutAfter(text, from, size = CHUNK) {
     const at = window.indexOf(mark);
     if (at >= 0) return low + at + 1;
   }
-  const line = text.indexOf('\n', low + size);
-  return line < 0 ? text.length : line + 1;
+  return low;
 }
 
 /** The HTML of `piece`, and whether the grammar was at its top level at the end of it. */
@@ -57,18 +58,24 @@ function highlightPiece(piece, language, last) {
 
 /**
  * The piece of `text` from `from` that can be coloured on its own: `{ end, html }`. A cut inside a construct moves on a line at a time (at most
- * NEXT_LINES times: most constructs are short), then the piece doubles, so a construct that never closes costs O(n) in all.
+ * NEXT_LINES times: most constructs are short, and never past 2 CHUNK), then the piece doubles while the grammar is fast. When it is slow, or the
+ * piece reaches the end, the last try stands: a construct longer than that may lose its colour after the cut, never its text.
  */
-function nextPiece(text, from, language) {
+function nextPiece(text, from, language, now) {
   for (let size = CHUNK; ; size *= 2) {
     let end = cutAfter(text, from, size);
     if (!language) return { end };
-    for (let tries = 0; tries <= NEXT_LINES; tries++) {
+    let tried;
+    for (let tries = 0; ; tries++) {
+      const before = now();
       const { value, closed } = highlightPiece(text.slice(from, end), language, end === text.length);
-      if (closed) return { end, html: value };
+      tried = { end, html: value, closed, ms: now() - before };
+      if (closed) return tried;
       const line = text.indexOf('\n', end);
-      end = line < 0 ? text.length : line + 1;
+      if (tries === NEXT_LINES || line < 0 || line + 1 - from > size * 2) break;
+      end = line + 1;
     }
+    if (tried.ms >= GROW_UNDER_MS) return tried;
   }
 }
 
@@ -139,7 +146,7 @@ function createColourer({ assets, nonce, done = () => {}, now = () => performanc
       el.dataset.coloured = '1';
       if (job.language) el.classList.add('hljs');
     }
-    const { end, html } = nextPiece(job.text, job.from, job.language);
+    const { end, html } = nextPiece(job.text, job.from, job.language, now);
     const whole = job.from === 0 && end === job.text.length;
     const piece = whole ? el : el.ownerDocument.createElement('span');
     if (html !== undefined) piece.innerHTML = html;
@@ -189,7 +196,7 @@ function createColourer({ assets, nonce, done = () => {}, now = () => performanc
   const seen = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (isIntersecting && jobs.has(target)) ready.add(target);
-      else ready.delete(target);
+      else if (!isIntersecting && target.textContent.length > CHUNK) ready.delete(target);
     }
     if (ready.size) schedule();
   }, { rootMargin: NEAR_PX });
@@ -205,6 +212,11 @@ function createColourer({ assets, nonce, done = () => {}, now = () => performanc
       const enqueue = (known) => {
         jobs.set(el, { language: known, from: 0 });
         seen.observe(el);
+        // A short one (a diff row, most blocks) does not wait to be seen.
+        if (el.textContent.length <= CHUNK) {
+          ready.add(el);
+          schedule();
+        }
       };
       const plain = () => {
         if (el.textContent.length <= CHUNK) done(el, el);

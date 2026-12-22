@@ -28,10 +28,10 @@ test('a line that starts at column one after an empty line is the preferred cut'
   assert.ok(text.slice(cutAfter(text, 0)).startsWith('function next'));
 });
 
-test('one very long line is cut after a separator; a text with no break at all is one piece; 2 MB takes linear time', () => {
+test('a long line is cut after a separator, a run with no break at the size itself; no piece passes twice the size; 2 MB takes linear time', () => {
   const line = 'a=1;'.repeat(10000);
   assert.ok(pieces(line).every((p) => p.endsWith(';') && p.length <= CHUNK * 2));
-  assert.deepEqual(pieces('x'.repeat(50000)).map((p) => p.length), [50000]);
+  assert.ok(pieces('$'.repeat(50000)).every((p) => p.length <= CHUNK * 1.5));
   const started = Date.now();
   pieces('word\n'.repeat(400000));
   assert.ok(Date.now() - started < 2000);

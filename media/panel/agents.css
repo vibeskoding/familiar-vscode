@@ -6,16 +6,16 @@
   position: relative;
 }
 
-/* The layer dims the whole panel and holds the dialog top-anchored: 8.3 under the header, growing down to a limit 8.3 above the bottom. */
+/* The layer dims the whole panel and centres the dialog both ways (owner, 2026-12-23): as tall as its content up to a share of the panel, the list
+   scrolling under a header that stays. */
 .agt-layer {
   container-type: inline-size;
   position: absolute;
   inset: 0;
   z-index: var(--familiar-agt-layer);
-  display: grid;
-  place-items: start center;
-  box-sizing: border-box;
-  padding-block: calc(var(--familiar-header-height) + var(--familiar-agt-gap-edge)) var(--familiar-agt-gap-edge);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: color-mix(in srgb, var(--familiar-agt-backdrop) var(--familiar-agt-backdrop-alpha), transparent);
 }
 
@@ -29,7 +29,7 @@
   flex-direction: column;
   box-sizing: border-box;
   width: min(var(--familiar-agt-width), calc(100% - var(--familiar-agt-margin)));
-  max-height: 100%;
+  max-height: var(--familiar-agt-max-height);
   overflow: hidden;
   border-radius: var(--familiar-agt-radius);
   background: var(--familiar-agt-surface);
@@ -40,14 +40,6 @@
 
 .agt-dialog[data-view="trace"] {
   width: min(var(--familiar-agt-width-wide), calc(100% - var(--familiar-agt-margin)));
-}
-
-/* A narrow panel (LC-333, our rule until a capture exists): the dialog fills it, a margin of 16 each side. 568 = 520 + 2 x 16 less the owner's "like full". */
-@container (max-width: 567px) {
-  .agt-dialog,
-  .agt-dialog[data-view="trace"] {
-    width: calc(100% - var(--familiar-agt-margin-narrow));
-  }
 }
 
 .agt-dialog::after {

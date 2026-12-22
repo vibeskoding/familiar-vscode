@@ -517,3 +517,11 @@ Kept, each a technical safeguard that refuses nothing: syntax colouring of block
 **Why.** Decision 13 hid it during a turn because the request in flight restarts the cache; that was a design call of ours, not the owner's, and the standing rule is to match the reference first.
 
 **How.** The panel no longer passes the working state to `cacheClock`, so a working session is read like an idle one: the latest real reply sets the lifetime and the minutes. `cacheClock` itself keeps its `sessionState: 'working'` branch, because the shared conformance corpus (also used by the mobile app) tests it. The per-record lifetime, the warm, cooling and cold states and the accessible names are unchanged. During a long turn the figure counts from the last written reply, so it can reach cooling or cold before the new reply is recorded; that is the reference's behaviour too **[UNVERIFIED]**. The clock text is still the first item to overflow into the menu at narrow widths (FC-CMP-11).
+
+## D-9c. Both approval settings default on in the development line (2026-12-22, owner order)
+
+**Decision.** `familiar.cards.keyAnswers` and `familiar.cards.terminalSessions` have `"default": true` (machine scope stays). The terminal setting's first-run question (O-4d) became one information notice, shown once per profile. The key route is as built and reviewed: closed key table, identity from the job-file `needs` line (one-line Bash, Read, WebFetch), CLI 2.1.348 up to below 2.2.0, fail closed.
+
+**Why.** The owner is the risk owner and accepted the dogfood period that the independent review required for default-on ("then fix it", after being told the approvals icon would often read "not watched").
+
+**Guard.** `tools/release/key-route-approval.js` (run by `npm run preflight`) fails a release while `familiar.cards.keyAnswers` defaults to true unless `docs/security/key-route-release-approval.md` exists with `Approved: YYYY-MM-DD`, `Owner: <name>` and the review's conditions: B5 dialog signatures, a real-CLI contract test per CLI release, the dogfood result. That file is the owner's to write at release time. The terminal default is a note only.

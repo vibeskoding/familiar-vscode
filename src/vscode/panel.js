@@ -8,6 +8,7 @@
 // is the DiffPoller's business.
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const vscode = require('vscode');
 const { diffstat, host, ids, model } = require('../core');
 const panelCopy = require('../core/panel-copy');
@@ -181,7 +182,10 @@ class ChatPanels {
       answers: input.answers,
     }).register(this.router);
     // The cards start once the signing key is known (a read of the secret storage); until then a session gets no hook and keeps its terminal dialog.
-    if (context.secrets) loadKeys(context.secrets).then((keys) => this.cards.setKeys(keys), () => undefined);
+    if (context.secrets && context.globalStorageUri) {
+      const lockFile = path.join(context.globalStorageUri.fsPath, 'hook', 'keys.lock');
+      fs.promises.mkdir(path.dirname(lockFile), { recursive: true, mode: 0o700 }).then(() => loadKeys(context.secrets, { lockFile })).then((keys) => this.cards.setKeys(keys), () => undefined);
+    }
   }
 
   /** Register the panel serializer and the providers of the diff views; the returned disposables go to `context.subscriptions`. */

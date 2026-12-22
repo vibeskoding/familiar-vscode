@@ -304,12 +304,12 @@ test('new session: the session starts with its own approval hook settings file, 
     assert.equal(args.length, 2, 'no --session-id: --bg ignores it');
     const draftId = path.basename(args[1], '.json');
     const settings = JSON.parse(fs.readFileSync(args[1], 'utf8'));
-    assert.deepEqual(Object.keys(settings).sort(), ['env', 'hooks'], 'Familiar\'s own file: hooks and two variables, no mode, nothing of the owner\'s');
+    assert.deepEqual(Object.keys(settings).sort(), ['hooks'], 'Familiar\'s own file: hooks only (no environment, no mode, nothing of the owner\'s)');
     assert.match(draftId, /^n[a-z0-9]+$/, 'named after the draft');
     assert.ok(path.resolve(args[1]).startsWith(path.resolve(t.context.globalStorageUri.fsPath)), 'under the extension\'s own storage');
     const tab = t.panels.entries.get(sid(501));
     assert.equal(fs.readFileSync(path.join(t.panels.cards.bindRoot, sid(501)), 'utf8'), draftId, 'the session is linked to the folder made for it');
-    assert.equal(t.panels.cards.spoolDirOf(tab), path.join(t.panels.cards.spoolRoot, draftId));
+    assert.equal(await t.panels.cards.hasSettingsFile(tab), true, 'a reload still knows the session has the hook');
     assert.ok(t.panels.cards.recs.has(sid(501)) && !t.panels.cards.recs.has(draftId), 'the record follows the tab\'s new key');
   } finally {
     t.cleanup();

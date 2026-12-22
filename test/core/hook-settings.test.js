@@ -19,19 +19,21 @@ test('hookCommand: the blocking event runs the editor\'s own program as Node thr
     command: '/usr/bin/env', args: ['ELECTRON_RUN_AS_NODE=1', EXE, path.join(HOOKS, 'familiar-hook.js'), 'PermissionRequest', SPOOL, KEY],
   });
   assert.deepEqual(settings.hookCommand(HOOKS, 'Stop', [SPOOL], 'darwin', EXE), { command: '/bin/sh', args: [path.join(HOOKS, 'familiar-hook.sh'), 'Stop', SPOOL] });
-  assert.deepEqual(settings.hookCommand(HOOKS, 'Stop', [SPOOL], 'win32', EXE), { command: EXE, args: [path.join(HOOKS, 'familiar-hook.js'), 'Stop', SPOOL] });
-  assert.equal(settings.hookCommand(HOOKS, 'Stop', [SPOOL], 'win32').command, process.execPath);
-  for (const platform of ['linux', 'darwin', 'win32']) assert.notEqual(settings.hookCommand(HOOKS, 'PermissionRequest', [SPOOL, KEY], platform).command, 'node');
+  for (const platform of ['linux', 'darwin']) assert.notEqual(settings.hookCommand(HOOKS, 'PermissionRequest', [SPOOL, KEY], platform).command, 'node');
 });
 
-test('SECURITY: the settings never put the spool folder, the key or the wait into the session environment', () => {
-  for (const platform of ['linux', 'darwin', 'win32']) {
+test('Windows: no hook is built (F-4): the editor would have to run as Node through a session-wide variable, so the session keeps its terminal dialog', () => {
+  assert.throws(() => settings.hookCommand(HOOKS, 'Stop', [SPOOL], 'win32', EXE), /not available on Windows/);
+  assert.throws(() => settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform: 'win32', execPath: EXE }), /not available on Windows/);
+  assert.throws(() => settings.buildHooks({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform: 'win32', execPath: EXE }), /not available on Windows/);
+});
+
+test('SECURITY: the settings carry no environment: not the spool folder, not the key, not the wait, not ELECTRON_RUN_AS_NODE', () => {
+  for (const platform of ['linux', 'darwin']) {
     const built = settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform, execPath: EXE });
-    const text = JSON.stringify(built.env || {});
-    assert.ok(!text.includes('FAMILIAR_SPOOL') && !text.includes(SPOOL) && !text.includes(KEY) && !text.includes('FAMILIAR_WAIT'), platform);
+    assert.equal('env' in built, false, `${platform}: no environment at all in the settings (ELECTRON_RUN_AS_NODE is set on the one hook process through env(1))`);
+    assert.ok(!JSON.stringify(built).includes('FAMILIAR_SPOOL') && !JSON.stringify(built).includes('FAMILIAR_WAIT'), platform);
   }
-  assert.deepEqual(settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform: 'win32', execPath: EXE }).env, { ELECTRON_RUN_AS_NODE: '1' });
-  assert.equal('env' in settings.buildSettings({ spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY, platform: 'linux' }), false);
 });
 
 test('buildSettings: the blocking hook waits for the margin, the other events only log, and nothing sets a permission mode', () => {
@@ -72,14 +74,14 @@ test('isOurs: recognises a group that runs one of the hook files, and nothing el
   ]) assert.equal(settings.isOurs(other), false, JSON.stringify(other));
 });
 
-test('writeSettingsFile: writes valid JSON with mode 0600 under the key, and refuses a key that could leave the folder', () => {
+test('writeSettingsFile: writes valid JSON with mode 0600 under the key, and refuses a key that could leave the folder', async () => {
   const dir = path.join(h.tempDir('test-settings-'), 'settings');
-  const file = settings.writeSettingsFile({ dir, key: 'draft_1-a', spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY });
+  const file = await settings.writeSettingsFile({ dir, key: 'draft_1-a', spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY });
   assert.equal(file, path.join(dir, 'draft_1-a.json'));
   assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PermissionRequest[0].hooks[0].args.includes(SPOOL));
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   for (const key of ['', '../x', 'a/b', 'a\\b', 'a.b', 'x'.repeat(65), undefined, 5]) {
-    assert.throws(() => settings.writeSettingsFile({ dir, key, spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY }), /key/, String(key));
+    await assert.rejects(settings.writeSettingsFile({ dir, key, spoolDir: SPOOL, hookDir: HOOKS, publicKey: KEY }), /key/, String(key));
   }
 });
 

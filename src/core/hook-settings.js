@@ -1,7 +1,7 @@
 'use strict';
 // The settings that put the approval hook into a session (no `vscode` import). For a session Familiar starts they are a file handed to the
-// CLI with `--settings <file>` for that one session; with the owner's consent (src/core/hook-install.js) the same hooks go into the user
-// settings, so sessions started elsewhere get cards too. The hooks set no permission mode, so the owner's mode and rules apply as they always do.
+// CLI with `--settings <file>` for that one session. The hooks set no permission mode, so the owner's mode and rules apply as they always do.
+// Nothing here reads or writes the owner's own settings files.
 const fs = require('fs');
 const path = require('path');
 const ids = require('./ids');
@@ -20,14 +20,18 @@ const SH_HOOK = 'familiar-hook.sh';
 
 /**
  * The program and arguments that run the hook file of `event` on `platform`. The blocking PermissionRequest always runs the Node version (it
- * checks the signature of a decision), as the editor's own program (`execPath`) with ELECTRON_RUN_AS_NODE set: through `/usr/bin/env` on
- * POSIX, through the settings env on Windows. Never a bare `node` that the search path could resolve to another program. The log-only events
- * run the small sh version where there is a shell. If the editor's program is gone (the editor was updated), the hook cannot start: a
- * non-blocking error, so the terminal dialog stays. `tail` are the arguments after the file: the event and the spool folder.
+ * checks the signature of a decision), as the editor's own program (`execPath`) with ELECTRON_RUN_AS_NODE set for that one process through
+ * `/usr/bin/env`: never in the session's environment, never a bare `node` that the search path could resolve to another program. The
+ * log-only events run the small sh version. If the editor's program is gone (the editor was updated), the hook cannot start: a non-blocking
+ * error, so the terminal dialog stays. `tail` are the arguments after the file: the event and the spool folder.
+ *
+ * Windows: not supported. A command hook has no environment of its own (https://code.claude.com/docs/en/hooks, read 2026-12-22), so the
+ * editor could only run as Node through a session-wide variable, which would make every editor started from the agent's shell run as Node, or
+ * through cmd.exe with quoting that cannot be verified here. The call throws; the session keeps its terminal dialog and the key route.
  */
 function hookCommand(hookDir, event, tail, platform = process.platform, execPath = process.execPath) {
   const file = (name) => path.join(hookDir, name);
-  if (platform === 'win32') return { command: execPath, args: [file(NODE_HOOK), event, ...tail] };
+  if (platform === 'win32') throw new Error('the approval hook is not available on Windows');
   if (event === 'PermissionRequest') return { command: '/usr/bin/env', args: ['ELECTRON_RUN_AS_NODE=1', execPath, file(NODE_HOOK), event, ...tail] };
   return { command: '/bin/sh', args: [file(SH_HOOK), event, ...tail] };
 }
@@ -49,14 +53,9 @@ function buildHooks({ spoolDir, hookDir, publicKey, platform = process.platform,
   return hooks;
 }
 
-/**
- * The settings object of one session: the hooks, plus (Windows only) ELECTRON_RUN_AS_NODE in `env`, which makes the editor's program run
- * the Node hook file. Nothing else: no permission mode, no model, nothing of the owner's.
- */
+/** The settings object of one session: the hooks and nothing else: no environment, no permission mode, no model, nothing of the owner's. */
 function buildSettings(options) {
-  const platform = options.platform || process.platform;
-  const settings = { hooks: buildHooks(options) };
-  return platform === 'win32' ? { env: { ELECTRON_RUN_AS_NODE: '1' }, ...settings } : settings;
+  return { hooks: buildHooks(options) };
 }
 
 /** True when a hook entry of a settings file (`{ hooks: [{ command, args }] }`) runs one of Familiar's hook files. Marks our entries for update and removal. */
@@ -65,13 +64,13 @@ function isOurs(group) {
   return list.some((h) => h && Array.isArray(h.args) && h.args.some((a) => typeof a === 'string' && [NODE_HOOK, SH_HOOK].includes(path.basename(a.replace(/\\/g, '/')))));
 }
 
-/** Write the settings of session `key` to `<dir>/<key>.json` (mode 0600) and return the path. `key` is a draft or launch id: letters, digits, `_` and `-`. */
-function writeSettingsFile({ dir, key, ...options }) {
+/** Write the settings of session `key` to `<dir>/<key>.json` (mode 0600) and resolve the path. `key` is a draft or launch id: letters, digits, `_` and `-`. */
+async function writeSettingsFile({ dir, key, ...options }) {
   if (typeof key !== 'string' || !KEY.test(key)) throw new Error('the settings key must be letters, digits, underscore and dash');
   const settings = buildSettings(options);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `${key}.json`);
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 1)}\n`, { mode: 0o600 });
+  await fs.promises.writeFile(file, `${JSON.stringify(settings, null, 1)}\n`, { mode: 0o600 });
   return file;
 }
 

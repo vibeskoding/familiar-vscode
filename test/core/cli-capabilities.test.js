@@ -147,8 +147,8 @@ test('the effort levels are the current model\'s own; a model without effort has
   assert.deepEqual(caps.effortsFor(undefined, 'claude-sonnet-5-5'), ['low', 'medium', 'high', 'xhigh', 'max'], 'no snapshot: the seed');
 });
 
-test('toggles: Ultracode follows the /effort hint, Fast mode the model and the account, the flagged-message switch /config; no snapshot shows them all', () => {
-  assert.deepEqual(caps.togglesOf(undefined, null), { ultracode: true, fast: { available: true, reason: '' }, fallback: true, effort: true });
+test('toggles: Ultracode follows the /effort hint, Fast mode the model and the account, the flagged-message switch /config; no snapshot shows all but Fast mode (our addition: only when the CLI offers it)', () => {
+  assert.deepEqual(caps.togglesOf(undefined, null), { ultracode: true, fast: { available: true, reason: '', listed: false }, fallback: true, effort: true });
   const real = snapshotOf(fixture('real-cli-2.1.348'));
   assert.equal(caps.togglesOf(real, 'claude-opus-5-5').fast.listed, true, 'Opus supports fast mode');
   assert.equal(caps.togglesOf(real, 'claude-sonnet-5-5').fast.listed, false, 'Sonnet does not');

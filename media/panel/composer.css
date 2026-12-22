@@ -643,6 +643,7 @@
 }
 
 .cmp-section {
+  margin-bottom: var(--familiar-cmp-section-gap);
   box-sizing: border-box;
   height: var(--familiar-cmp-section-height);
   padding: 0 calc(var(--familiar-cmp-pad-x) - var(--familiar-cmp-row-inset));
@@ -771,6 +772,8 @@
   box-sizing: border-box;
   width: var(--familiar-cmp-slider-width);
   height: var(--familiar-cmp-slider-height);
+  border-radius: var(--familiar-cmp-slider-height);
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -779,19 +782,17 @@
   content: "";
   position: absolute;
   inset-inline: 0;
-  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
-  height: var(--familiar-cmp-slider-track);
-  border-radius: var(--familiar-cmp-slider-track);
+  top: 0;
+  height: 100%;
   background: var(--familiar-cmp-slider-rest);
 }
 
 .cmp-slider-fill {
   position: absolute;
   inset-inline-start: 0;
-  top: calc((var(--familiar-cmp-slider-height) - var(--familiar-cmp-slider-track)) / 2);
+  top: 0;
   width: calc(var(--familiar-cmp-slider-first) + var(--cmp-level) * var(--familiar-cmp-slider-pitch));
-  height: var(--familiar-cmp-slider-track);
-  border-radius: var(--familiar-cmp-slider-track);
+  height: 100%;
   background: var(--familiar-cmp-slider-fill);
 }
 
@@ -832,7 +833,8 @@
   box-sizing: border-box;
   width: var(--familiar-cmp-switch-width);
   height: var(--familiar-cmp-switch-height);
-  padding: var(--familiar-cmp-switch-pad);
+  padding: 0;
+  padding-inline-start: calc(var(--familiar-cmp-switch-off-inset) - var(--familiar-divider-width));
   border: var(--familiar-divider-width) solid var(--familiar-cmp-pop-border);
   border-radius: var(--familiar-cmp-switch-height);
   background: var(--familiar-cmp-switch-off);
@@ -849,6 +851,7 @@
 /* On: the blue track and a white knob at the right (LC-357). */
 .cmp-switch[data-on="true"] {
   justify-content: flex-end;
+  padding-inline: 0 calc(var(--familiar-cmp-switch-on-inset) - var(--familiar-divider-width));
   border-color: var(--familiar-cmp-switch-on);
   background: var(--familiar-cmp-switch-on);
 }
@@ -864,9 +867,6 @@
   border-style: dashed;
 }
 
-.cmp-switch[data-on="unknown"]::before {
-  opacity: var(--familiar-disabled-opacity);
-}
 
 .cmp-sr {
   position: absolute;
@@ -1091,7 +1091,7 @@
   column-gap: var(--familiar-cmp-pop-gap);
   height: auto;
   min-height: var(--familiar-cmp-row-height-model);
-  padding: 4px 9px 6px var(--familiar-cmp-pop-gap);
+  padding: 4px var(--familiar-cmp-model-check-pad) 6px var(--familiar-cmp-pop-gap);
 }
 
 .cmp-model-row::before,
@@ -1209,7 +1209,7 @@ body[data-focus="true"] .tx-item.group {
 /* The commands menu has no leading icon: the label starts 12.8 from the edge, the hint column 142.8, the value ends 17.2 from the right edge (LC-351 to LC-355). */
 .cmp-pop[data-kind="wide"] .cmp-list {
   column-gap: 0;
-  grid-template-columns: var(--familiar-cmp-menu-lead) 0 minmax(calc(var(--familiar-cmp-hint-column) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)), max-content) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
+  grid-template-columns: var(--familiar-cmp-menu-lead) 0 calc(var(--familiar-cmp-hint-column) - var(--familiar-divider-width) - var(--familiar-cmp-row-inset) - var(--familiar-cmp-menu-lead)) minmax(0, 1fr) auto var(--familiar-cmp-menu-trail);
 }
 
 .cmp-pop[data-kind="wide"] .cmp-row > svg {
@@ -1219,4 +1219,20 @@ body[data-focus="true"] .tx-item.group {
 
 .cmp-pop[data-kind="wide"] .cmp-row-value {
   margin-inline-end: 0;
+}
+
+/* A long label is cut with an ellipsis and never touches its hint: 12 stay free before the hint column (N-97). */
+.cmp-pop[data-kind="wide"] .cmp-row-label {
+  box-sizing: border-box;
+  padding-inline-end: calc(var(--familiar-cmp-pop-gap) * 2);
+}
+
+.cmp-row-label .cmp-level {
+  color: var(--familiar-cmp-level-ink);
+}
+
+.cmp-row-value > .icon {
+  width: 12.2px;
+  height: 12.2px;
+  color: var(--familiar-muted);
 }

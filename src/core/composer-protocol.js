@@ -85,7 +85,7 @@ const OUTBOUND = Object.freeze({
     drift: 'boolean', version: { string: 40 }, agentVersion: { nullable: { string: 40 } }, testedVersion: { string: 40 },
   },
   'composer.git': { branch: { nullable: { shape: { name: { string: 1024 }, detached: 'boolean' } } }, pr: { nullable: { shape: { number: { int: [1, 1e9] }, state: { enum: PR_STATES } } } } },
-  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 } },
+  'composer.menu': { sections: { array: 'object', max: MAX_MENU_SECTIONS }, version: { string: 200 }, versionTitle: { optional: { string: 200 } } },
   // What the CLI says it supports (models, versions, switches, commands), from the capability snapshot or the seed catalogue; posted when the page is ready and when the snapshot changes.
   'composer.capabilities': { picker: 'object', toggles: 'object' },
   'composer.commands': { names: { array: { string: 100 }, max: MAX_COMMANDS }, info: { optional: { array: 'object', max: MAX_COMMANDS } } },

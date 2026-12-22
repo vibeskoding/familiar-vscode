@@ -6,6 +6,7 @@
 // hidden panel's page is destroyed and rebuilt from the host's index.
 const { h, markup } = require('./dom');
 const { mountBookmarks } = require('./bookmarks');
+const { mountSideQuestion } = require('./sidequestion');
 const { VirtualList } = require('./list');
 const { createItemRenderer } = require('./render');
 const { createRenderer: createMarkdown } = require('./markdown');
@@ -543,4 +544,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   window.familiarTranscript = Object.freeze({ setDelivery, removeDelivery, scrollToEnd: () => list.scrollToEnd() });
   // ---- E7b ---- The body of the Bookmarks pane: its replies are drawn with this page's Markdown renderer and highlighter.
   mountBookmarks({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
+  // The side question popup (/btw): its answers use the same renderer and highlighter.
+  mountSideQuestion({ panel, t, renderMarkdown, decorate: (node, key) => enhance(node, { id: key, i: key }) });
 }());

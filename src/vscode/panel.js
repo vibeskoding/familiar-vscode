@@ -27,6 +27,7 @@ const { BookmarkPanes } = require('./panel-bookmarks');
 const { PanelCards } = require('./panel-cards');
 const { openChanges } = require('./panel-changes');
 const { PanelComposer, sweepAttachments } = require('./panel-composer');
+const { PanelSideQuestion } = require('./panel-sq');
 const { PanelDiffs } = require('./panel-diffs');
 const { PanelSessions, plainLabel } = require('./panel-sessions');
 const { Router } = require('./panel-router');
@@ -140,6 +141,11 @@ class ChatPanels {
       input, cli, folders, extensionVersion: context.extension && context.extension.packageJSON ? context.extension.packageJSON.version : '',
       storageDir: context.globalStorageUri ? path.join(context.globalStorageUri.fsPath, 'attachments') : undefined,
       memento: context.globalState, life,
+    }).register(this.router);
+    // The side question popup (/btw): answered by a fork of the session that is never saved; the box and the menu raise its events.
+    this.sideQuestions = new PanelSideQuestion({
+      panels: { post: (entry, message) => this.post(entry, message), entries: this.entries, onEmit: (listener) => this.onDidEmit(listener) },
+      composer: this.composer, claudePath: () => (typeof input.claudePath === 'function' ? input.claudePath() : undefined), life,
     }).register(this.router);
     // The approval, question and plan cards (E5). `cards.sessionSettings(key)` is what a session starter passes to the CLI.
     this.cards = new PanelCards({
@@ -309,6 +315,7 @@ class ChatPanels {
       cardUris: { logic: uri(MEDIA_DIR, 'card-logic.js'), script: uri(MEDIA_DIR, 'cards.js'), style: uri(MEDIA_DIR, 'cards.css') },
       // ---- E3 ----
       composerUris: { logic: uri(MEDIA_DIR, 'composer-logic.js'), script: uri(MEDIA_DIR, 'composer.js'), style: uri(MEDIA_DIR, 'composer.css') },
+      sqStyleUri: uri(MEDIA_DIR, 'sq.css'),
       csp: { 'img-src': ['data:'] },
       transcript: { scriptUri: uri(WEBVIEW_DIR, 'transcript.js'), styleUri: uri(MEDIA_DIR, 'transcript.css'), assetBase: uri(WEBVIEW_DIR, '') },
     });
@@ -563,6 +570,7 @@ class ChatPanels {
    */
   dispose() {
     this.bookmarkPanes.dispose();
+    this.sideQuestions.dispose();
     this.composer.dispose();
     this.cards.dispose();
     for (const entry of this.entries.values()) this.detach(entry);

@@ -676,6 +676,7 @@
   color: var(--familiar-inline-code-text);
   overflow-wrap: anywhere;
   font-size: var(--familiar-tx-inline-code-size);
+  line-height: var(--familiar-tx-chip-line);
   vertical-align: baseline;
 }
 

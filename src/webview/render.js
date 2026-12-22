@@ -425,9 +425,9 @@ function createItemRenderer({ t, ui, renderMarkdown, locale, agentBody }) {
     // What waits has changed nothing yet: it is left out of the words and the figures of what was done.
     const sum = summarize(rows.filter((r) => !waiting(item, r)), t);
     const state = isRunning ? 'running' : held ? 'waiting' : 'done';
-    // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01).
+    // A group the user closed while agents run stays closed, but the running agents keep their rows under the header (FC-CGP-01), except in focus view.
     const open = ui.openGroups.has(item.i) || ((isRunning || held > 0) && !collapsing(item) && !ui.closedGroups.has(item.i));
-    const peek = !open && isRunning ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
+    const peek = !open && isRunning && !collapsing(item) ? view.drawable.filter((r) => r.kind === 'agent' && running(item, r)) : [];
     const sentence = sum.sentence || (held ? phrase(t('tool.sum.waiting'), held) : rows.some((r) => r.ms) ? t('tool.thought', { time: format.duration(rows.find((r) => r.ms).ms, t) }) : t('tool.thinking'));
     const dotted = (cls, text) => h('span', { class: cls, text: ` \u00b7 ${text}` });
     const thinkOnly = rows.length > 0 && rows.every((r) => r.kind === 'think');

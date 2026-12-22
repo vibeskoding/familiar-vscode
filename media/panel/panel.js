@@ -24,7 +24,7 @@
   }
 
   /** What only the page holds (unsent text): the host's `init` and `state` messages replace the saved state, never these. */
-  const PAGE_KEYS = Object.freeze(['cardDrafts', 'sqDraft', 'queueDraft']);
+  const PAGE_KEYS = Object.freeze(['cardDrafts', 'sqDraft', 'queueDraft', 'focusView']);
 
   function replaceState(next) {
     const kept = PAGE_KEYS.filter((key) => state[key] !== undefined).map((key) => [key, state[key]]);

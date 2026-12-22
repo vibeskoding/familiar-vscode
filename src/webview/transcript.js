@@ -138,7 +138,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
-    colourer = createColourer({ assets, nonce, done: (code) => { if (code.closest('figure.code')) linkCode(code, files); } });
+    colourer = createColourer({ assets, nonce, done: (piece, code) => { if (code.closest('figure.code')) linkCode(piece, files); } });
     formats = createRendererPage({
       t, post, assets, nonce,
       resized: () => list.schedule(),

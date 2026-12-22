@@ -14,7 +14,7 @@ A path in the text that exists is a link. **What is shown differs from what is c
 | Local path | Material teal, dotted underline (chip when it is inline code). |
 | Web address | Material blue, solid underline and an arrow (no arrow inside a code block, which keeps its columns). |
 | Existence | The page asks in batches after drawing (`file.stat { paths }`); only a path the host found is a link, `data-linked` `file` or `dir`. Missing paths are asked again when new content arrives, on hover and when the window gets the focus. |
-| Code blocks | Paths and `http`/`https` addresses are links after highlighting (`src/webview/code-links.js`); only text nodes are split, so Copy and the text are unchanged. A block over 2,000 characters is not highlighted but is still linked. |
+| Code blocks | Paths and `http`/`https` addresses are links after highlighting (`src/webview/code-links.js`); only text nodes are split, so Copy and the text are unchanged. A block of any size is highlighted and linked: in pieces of about 4,000 characters, when on screen, in idle time (`src/webview/colour.js`). |
 
 | Aspect | Rule |
 |---|---|

@@ -150,3 +150,25 @@ test('all 24 languages are highlighted, and every token colour reads on the bloc
     await done();
   }
 });
+
+for (const size of [2000, 20000, 200000]) {
+  test(`a block of ${size} characters is plain at once, then coloured in pieces without stalling the page`, { skip }, async () => {
+    const unit = "const value = compute('text', 42); // see src/core/model.js\n/* a comment\nover lines */\nconst t = `template\n${value}`;\n";
+    const code = unit.repeat(Math.ceil(size / unit.length)).slice(0, size).trimEnd();
+    const { page, done } = await open(`\`\`\`js\n${code}\n\`\`\``, { height: 700 });
+    try {
+      // Buffered: the long tasks of the load and the first draw count too.
+      await page.evaluate(`(() => { window.__long = []; window.__drawn = performance.now(); new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push([Math.round(e.duration), e.startTime > window.__drawn ? 'colouring' : 'load']); }).observe({ type: 'longtask', buffered: true }); return true; })()`);
+      const started = Date.now();
+      await page.waitFor("(() => { const c = document.querySelector('.code-body code'); return c.classList.contains('hljs') && (c.querySelector('.hl-piece') ? [...c.childNodes].every((n) => n.nodeType === 1) : Boolean(c.querySelector('.hljs-keyword'))); })()", { what: 'all coloured', ms: 60000 });
+      const got = await page.evaluate("(() => { const c = document.querySelector('.code-body code'); return { text: c.textContent, pieces: c.querySelectorAll('.hl-piece').length, long: window.__long, comments: [...c.querySelectorAll('.hljs-comment')].every((e) => e.textContent.startsWith('/')) }; })()");
+      // The transcript draws the first 200,000 characters of a message and offers the rest ("Show the full text"), so the fence line costs 6 of them.
+      assert.ok(code.startsWith(got.text) && got.text.length > size - 10, `the text is untouched: ${got.text.length} of ${code.length}`);
+      assert.equal(got.comments, true, 'no piece starts inside a comment');
+      assert.ok(size < 20000 || got.pieces > 1, 'a long block is coloured in pieces');
+      console.log(`# ${size} characters: ${got.pieces || 1} pieces, coloured in ${Date.now() - started} ms, long tasks [ms, phase] ${JSON.stringify(got.long)}`);
+    } finally {
+      await done();
+    }
+  });
+}

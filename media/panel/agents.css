@@ -178,7 +178,6 @@
 .agt-back:focus-visible,
 .agt-toggle:focus-visible,
 .agt-btn:focus-visible,
-.agt-link:focus-visible,
 .agt-row:focus-visible,
 .agt-box:focus-visible,
 .agent-sub:focus-visible {
@@ -511,18 +510,8 @@
 /* ----- detail ----- */
 
 .agt-link {
-  display: block;
-  margin: 0 0 var(--familiar-agt-gap-small);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--familiar-agt-muted-ink);
-  font: inherit;
-  font-size: var(--familiar-agt-link-size);
-  text-decoration: underline;
-  text-decoration-color: var(--familiar-agt-underline);
-  text-underline-offset: var(--familiar-agt-gap-small);
-  cursor: pointer;
+  display: flex;
+  margin-block-end: var(--familiar-agt-gap-small);
 }
 
 .agt-report {
@@ -920,7 +909,6 @@
 
 .dgs-pop[data-keys] .dgs-item:focus-visible,
 .dgs-btn:focus-visible,
-.dgs-act:focus-visible,
 .dgs-summary:focus-visible {
   outline: var(--familiar-focus-width) solid var(--familiar-focus);
   outline-offset: var(--familiar-focus-width);
@@ -970,21 +958,6 @@
   }
 }
 
-.dgs-act {
-  min-height: var(--familiar-target-min);
-  padding: 0 var(--familiar-dgs-act-pad);
-  border: 0;
-  border-radius: var(--familiar-dgs-button-radius);
-  background: transparent;
-  color: var(--familiar-link);
-  font: inherit;
-  cursor: pointer;
-}
-
-.dgs-act:hover {
-  text-decoration: underline;
-}
-
 /* The text: inline Markdown (bold, code chips, links) clamped to 3 lines, Show more at the end of the clamp. */
 .dgs-bodytext {
   position: relative;
@@ -1028,19 +1001,9 @@
   line-clamp: var(--familiar-dgs-line-clamp);
 }
 
+/* Show more sits under the clamped text, never over it. */
 .dgs-more {
-  min-block-size: 0;
-  margin: 0;
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.dgs-more-end {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-end: 0;
-  padding-inline-start: 2.5em;
-  background: linear-gradient(to right, transparent, var(--familiar-widget-bg) 45%);
+  margin-block-start: var(--familiar-dgs-row-gap);
 }
 
 .dgs-line,

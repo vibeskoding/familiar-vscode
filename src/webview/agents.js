@@ -102,7 +102,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const doneC = doneToggle('tasks');
     const listAD = h('div', { class: 'agt-list agt-list-done', role: 'list', 'aria-label': t('agt.done.agents.aria'), hidden: true });
     const listCD = h('div', { class: 'agt-list agt-list-tasks agt-list-done', role: 'list', 'aria-label': t('agt.done.tasks.aria'), hidden: true });
-    const more = h('button', { type: 'button', class: 'link-button agt-more', 'data-act': 'more', text: t('agt.earlier'), hidden: true });
+    const more = h('button', { type: 'button', class: 'mini-button agt-more', 'data-act': 'more', text: t('agt.earlier'), hidden: true });
     const empty = h('p', { class: 'agt-empty', role: 'status', text: t('agt.empty'), hidden: true });
     const listView = h('div', { class: 'agt-view agt-view-list' }, empty, listA, doneA, listAD, heading, listC, doneC, listCD, more);
     const detailView = h('div', { class: 'agt-view agt-view-detail', hidden: true });
@@ -411,7 +411,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (ui.raw) body.textContent = info.report;
     else markup(body, renderMarkdown(info.report));
     return [
-      h('button', { type: 'button', class: 'agt-link', 'data-act': 'raw', text: ui.raw ? t('agt.report.rendered') : t('agt.report.raw') }),
+      h('button', { type: 'button', class: 'mini-button agt-link', 'data-act': 'raw', text: ui.raw ? t('agt.report.rendered') : t('agt.report.raw') }),
       body,
       long ? h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'report-more', 'aria-expanded': String(ui.reportOpen) }, ui.reportOpen ? t('agt.less') : t('agt.more'), icon(ui.reportOpen ? 'chevron-down' : 'chevron-right')) : undefined,
     ];
@@ -428,7 +428,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const reason = h('p', { class: 'agt-stop-reason agt-muted', id: 'agt-stop-reason', text: t(row.kind === 'command' ? 'agt.stop.off.task' : 'agt.stop.off') });
     return h('div', { class: 'agt-stop' }, h('div', { class: 'agt-actions' },
       h('button', { type: 'button', class: 'agt-btn agt-stop-btn', 'aria-disabled': 'true', 'aria-describedby': 'agt-stop-reason', text: t('agt.stop') }),
-      h('button', { type: 'button', class: 'link-button', 'data-act': 'terminal', text: t('agt.terminal') })), reason);
+      h('button', { type: 'button', class: 'mini-button', 'data-act': 'terminal', text: t('agt.terminal') })), reason);
   }
 
   function mainBody() {
@@ -447,7 +447,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
   function commandBody(row) {
     const out = ui.output && ui.output.ref === row.ref ? ui.output : undefined;
     const toggle = h('button', { type: 'button', class: 'agt-toggle', 'data-act': 'output-toggle', 'aria-expanded': String(ui.outputOpen) }, t('agt.output'), icon(ui.outputOpen ? 'chevron-down' : 'chevron-right'));
-    const refresh = h('button', { type: 'button', class: 'link-button agt-refresh', 'data-act': 'output-refresh', text: t('agt.output.refresh') });
+    const refresh = h('button', { type: 'button', class: 'mini-button agt-refresh', 'data-act': 'output-refresh', text: t('agt.output.refresh') });
     const header = h('div', { class: 'agt-output-head' }, toggle, ui.outputOpen ? refresh : undefined);
     if (!ui.outputOpen) return [header, stopBlock(row)];
     // `column-reverse` keeps the end of a growing output in view and a scrolled-up position where it is, with no script and no layout read.
@@ -457,7 +457,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     const box = h('div', { class: `agt-box agt-output-box${text ? '' : ' bare'}`, tabindex: '0', role: 'region', 'aria-label': t('agt.output') }, pre, status ? h('span', { class: 'agt-muted agt-output-status', text: status }) : undefined);
     return [
       header,
-      out && out.more ? h('button', { type: 'button', class: 'link-button', 'data-act': 'output-earlier', text: t('agt.output.earlier') }) : undefined,
+      out && out.more ? h('button', { type: 'button', class: 'mini-button', 'data-act': 'output-earlier', text: t('agt.output.earlier') }) : undefined,
       box,
       stopBlock(row),
     ];
@@ -512,7 +512,7 @@ function mountAgents({ panel, t: lookup, renderMarkdown, renderTools, openRows, 
     if (ui.trace.state === 'loading') kids.push(h('p', { class: 'agt-muted', role: 'status', text: t('agt.sub.loading') }));
     else if (ui.trace.state === 'none' || (!ui.trace.rows.length && ui.trace.total === 0)) kids.push(h('p', { class: 'agt-muted', text: t('agt.trace.none') }));
     else {
-      if (ui.trace.from > 0) kids.push(h('button', { type: 'button', class: 'link-button', 'data-act': 'trace-earlier', text: t('agt.trace.earlier', { n: ui.trace.from }) }));
+      if (ui.trace.from > 0) kids.push(h('button', { type: 'button', class: 'mini-button', 'data-act': 'trace-earlier', text: t('agt.trace.earlier', { n: ui.trace.from }) }));
       const tools = renderTools(ui.trace.rows, ui.trace.index);
       tools.classList.add('agt-trace-tools');
       kids.push(h('div', { class: 'agt-trace', 'aria-label': t('agt.trace.aria') }, tools));

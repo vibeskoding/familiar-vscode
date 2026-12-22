@@ -284,13 +284,13 @@ class TranscriptSession {
   resultOf(i, row, part) {
     return this.locked(async () => {
       const entry = this.index.entries[i];
-      if (!entry) return undefined;
+      if (!entry || (part === 'plan' && entry.kind !== E.TOOLS)) return undefined;
       if (entry.kind === E.SHELL) return items.fullShell(await this.docsOf(i), row);
       if (entry.kind === E.USER || entry.kind === E.ASSISTANT) return items.fullText(entry.kind, await this.docsOf(i));
       if (entry.kind !== E.TOOLS) return undefined;
       const docs = await this.blockDocs(i, row);
       if (part === 'cmd') return items.fullCommand(docs);
-      if (part === 'msg' || part === 'hook' || part === 'desc') return items.fullPart(docs, part);
+      if (part === 'msg' || part === 'hook' || part === 'desc' || part === 'plan') return items.fullPart(docs, part);
       return items.fullResult(docs, 0, { cwd: this.cwd });
     });
   }

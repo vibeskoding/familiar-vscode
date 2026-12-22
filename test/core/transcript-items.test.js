@@ -486,3 +486,23 @@ test('a field that fits is not offered whole; a part the row does not have answe
   assert.equal(await s.resultOf(1, 1, 'msg'), '');
   assert.equal(await s.resultOf(1, 0, 'out') === undefined, false, 'the plain result still answers');
 });
+
+test('plan: an ExitPlanMode call is a plan row with its Markdown, open, and an outcome from its result; the whole text is one request away', async () => {
+  const long = `# Plan\n${'- step\n'.repeat(2)}${'é'.repeat(MAX_TEXT + 5)}`;
+  const t = new Transcript();
+  t.user('plan it');
+  const waiting = t.tool('ExitPlanMode', { plan: '# Plan\n1. one\n2. two' });
+  const approved = t.tool('ExitPlanMode', { plan: 'ok' });
+  t.result(approved.id, 'User has approved your plan');
+  const rejected = t.tool('ExitPlanMode', { plan: 'no' });
+  t.result(rejected.id, 'The user does not want to proceed', { isError: true });
+  const big = t.tool('ExitPlanMode', { plan: long });
+  assert.ok(waiting.id && big.id);
+  const { s } = await sessionOf(t);
+  const rows = (await all(s))[1].rows;
+  assert.deepEqual(rows.map((r) => r.kind), ['plan', 'plan', 'plan', 'plan']);
+  assert.deepEqual([rows[0].body, rows[0].open, rows[0].outcome], [{ t: 'plan', md: '# Plan\n1. one\n2. two', cut: false }, true, undefined]);
+  assert.deepEqual([rows[1].outcome, rows[2].outcome], ['approved', 'rejected']);
+  assert.equal(rows[3].body.cut, true);
+  assert.equal(await s.resultOf(1, 3, 'plan'), long, 'the whole plan, not the cut one');
+});

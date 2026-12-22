@@ -294,6 +294,11 @@
   color: var(--familiar-cmp-error);
 }
 
+/* Plan mode: the label takes the accent colour, so the mode that only describes is visible at rest. */
+.cmp-mode[data-mode="plan"] {
+  color: var(--familiar-accent);
+}
+
 /* The mode glyph is the shield, crossed in bypass; the label is the full name until the narrow footer shortens it. */
 .cmp-mode .icon-off,
 .cmp-mode-short {

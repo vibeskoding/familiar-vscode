@@ -200,8 +200,38 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
     return wrap;
   }
 
+  /**
+   * A plan the model submitted (ExitPlanMode, FC-CRD-04): the Markdown text in a block of its own, outside the folded tool group, with the
+   * button that opens it in an editor tab and the outcome of the review once there is one.
+   */
+  function plan(item, r, index) {
+    const full = ui.full.has(`${item.i}:${index}:plan`);
+    const text = full ? ui.full.get(`${item.i}:${index}:plan`) : r.body.md;
+    const body = h('div', { class: 'md plan-text' });
+    markup(body, renderMarkdown(text));
+    const outcome = r.outcome ? t(r.outcome === 'approved' ? 'tool.plan.ok' : 'tool.plan.revise') : t('tool.plan.waiting');
+    return h('section', { class: 'plan-block', 'data-outcome': r.outcome || 'waiting', 'aria-label': t('tool.plan.title') },
+      h('div', { class: 'plan-head' },
+        h('span', { class: 'plan-title', text: t('tool.plan.title') }),
+        h('span', { class: 'plan-outcome', text: outcome }),
+        h('button', { type: 'button', class: 'icon-button plan-open', 'data-act': 'plan', 'data-row': String(index), 'aria-label': t('tool.plan.open'), title: t('tool.plan.open') }, icon('go-to-file'))),
+      body,
+      r.body.cut && !full ? h('button', { type: 'button', class: 'link-button', 'data-act': 'full', 'data-part': 'plan', 'data-row': String(index), text: t('tool.fullText') }) : undefined);
+  }
+
   function group(item) {
     const view = ui.groupRows(item);
+    const isPlan = (r) => r.kind === 'plan' && r.body && r.body.t === 'plan';
+    const indexed = view.drawable.map((r, i) => ({ r, i: r.ri !== undefined ? r.ri : i }));
+    const blocks = indexed.filter(({ r }) => isPlan(r)).map(({ r, i }) => plan(item, r, i));
+    if (!blocks.length) return groupOf(item, view, [], blocks);
+    const kept = indexed.filter(({ r }) => !isPlan(r));
+    if (!kept.length && !view.stubs.length) return h('div', { class: 'tx-item plan-group' }, blocks);
+    return groupOf(item, { ...view, drawable: kept.map(({ r }) => r) }, kept.map(({ i }) => i), blocks);
+  }
+
+  /** The folded group of the calls of `item`; `at` holds the row index of each drawable row when some rows were taken out, `after` the plan blocks that follow it. */
+  function groupOf(item, view, at, after) {
     const rows = [...view.drawable, ...view.stubs];
     const live = rows.filter((r) => running(item, r)).length;
     const isRunning = live > 0;
@@ -223,11 +253,12 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
       const shown = view.drawable.slice(0, view.limit);
       const hidden = view.drawable.length - shown.length;
       const waiting = view.remainingCalls;
-      const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, i)),
+      const list = h('div', { class: 'group-rows', role: 'list' }, shown.map((r, i) => row(item, r, at.length ? at[i] : i)),
         hidden + waiting > 0 ? h('button', { type: 'button', class: 'link-button more-calls', 'data-act': 'more-rows', text: t('tool.showMore', { n: Math.min(MORE_ROWS, hidden > 0 ? hidden : waiting) }) }) : undefined);
       if (!isRunning) list.append(h('button', { type: 'button', class: 'link-button collapse', 'data-act': 'group', text: t('tool.collapse') }));
       wrap.append(list);
     }
+    wrap.append(...after);
     return wrap;
   }
 

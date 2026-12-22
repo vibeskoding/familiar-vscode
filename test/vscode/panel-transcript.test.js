@@ -455,6 +455,32 @@ test('TL F-6: a handler that fails tells the page once that the transcript has a
   }
 });
 
+test('transcript.plan: Open in editor on a plan row gives the host the whole plan text; any other row, a user entry and a stale epoch open nothing', async () => {
+  const t = setup();
+  try {
+    const plans = [];
+    t.panels.transcripts.open.plan = async (text) => { plans.push(text); };
+    const tr = new Transcript();
+    tr.user('plan');
+    const read = tr.tool('Read', { file_path: '/w/a.txt' });
+    tr.result(read.id, 'x');
+    tr.tool('ExitPlanMode', { plan: '# Plan\n1. one' });
+    writeSession(t, 1, tr);
+    const panel = await t.open(1);
+    await waitFor(() => inits(panel).length, 'transcript.init');
+    const { epoch } = init(panel);
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 1, row: 0 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 0, row: 0 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch: epoch + 1, item: 1, row: 1 });
+    panel.send({ v: 1, type: 'transcript.plan', epoch, item: 1, row: 1 });
+    await waitFor(() => plans.length, 'the plan open');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(plans, ['# Plan\n1. one']);
+  } finally {
+    t.cleanup();
+  }
+});
+
 test('appsec F-8: a path that names a network share or a device is never opened, whatever the transcript says', async () => {
   const t = setup();
   try {

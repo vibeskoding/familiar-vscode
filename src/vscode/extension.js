@@ -751,6 +751,7 @@ function activate(context) {
       const s = await pick(arg, (x) => x.sessionId);
       if (s) await panels.open(s);
     },
+    'familiar.bookmarks': () => panels.showBookmarks(),
     'familiar.openInChatPanel': async (arg) => {
       const s = await pick(arg, (x) => x.sessionId && !x.inPanel && !x.inOtherWindow);
       if (s) await handoff.openInChatPanel(s);

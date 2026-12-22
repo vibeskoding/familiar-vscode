@@ -49,14 +49,16 @@ class ItemContent {
 class Transcripts {
   /**
    * `post(entry, message)` and `update(entry, patch)` of the container, `rowsOf(entry)` (rows of the entry's session), `configDir`, `store`
-   * (a Memento for the bookmarks). Test seams: `bookmarks`, `open` (`{ file, text, link, copy, status }` replacing the editor calls).
+   * (a Memento for the bookmarks), `onInit(entry)` (called each time a page has been given its list). Test seams: `bookmarks`,
+   * `open` (`{ file, text, link, copy, status }` replacing the editor calls).
    */
-  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), open = {} }) {
+  constructor({ post, update, rowsOf, configDir, store, bookmarks = new Bookmarks(store), onInit = NOOP, open = {} }) {
     this.post = post;
     this.update = update;
     this.rowsOf = rowsOf;
     this.configDir = configDir;
     this.bookmarks = bookmarks;
+    this.onInit = onInit;
     this.content = new ItemContent();
     this.open = {
       file: openFile, text: (text) => openText(this.content, text), link: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
@@ -138,6 +140,7 @@ class Transcripts {
     this.post(entry, panelProtocol.message('transcript.init', {
       ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
     }));
+    this.onInit(entry);
   }
 
   /** The tail saw new records (or a rewrite): send the changed tail of the list, or the whole init again after a reset. */

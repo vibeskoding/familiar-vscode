@@ -89,12 +89,13 @@ Background and Archived always show the state colour, whatever the folder: the f
 
 ## Actions
 
-Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 53 commands. The ones you will use most:
+Right-click a session, or open the Command Palette and type **Familiar**. Familiar adds 54 commands. The ones you will use most:
 
 | Action | What it does |
 |---|---|
 | Open | Opens the session in the chat panel (a terminal if the official extension is missing) |
 | Open in Familiar Panel | Opens the session in Familiar's own panel, a tab in the editor area with a header (title, the changes count `+n −m` of the session's folder, Bookmarks, History, Add folder, New chat). Opening the same session again shows its tab. Early preview: the transcript and the prompt box arrive in later versions; the changes count is read only in a trusted workspace, for a folder open in this window |
+| Bookmarks | Opens a list of the replies you bookmarked in every session, newest first, from the `…` menu of Projects or the Command Palette. Type to filter it; choosing a row opens that session in Familiar's panel and scrolls to the reply; the button at the end of a row removes the bookmark, with **Undo** for 8 seconds |
 | Retry in Chat Panel | Shown only after the chat panel refused a session: tries the panel again (Open goes to a terminal after a refusal) |
 | Move to This Project | For a session of another folder: moves it into this window's folder with Claude Code's `/cd`; it does not open it (choose it in the Open question to move and open in one step) |
 | Move to Folder… | Moves a session to a folder you pick; dragging session rows onto a folder does the same |

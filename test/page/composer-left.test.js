@@ -127,3 +127,32 @@ test('FC-CMP-11: at 400 px the footer never wraps; overflow follows the contract
     await page.close();
   }
 });
+
+test('LC-077, LC-078: the order is commands, ring, agents, model; the ring and the agents mark sit 8 to 12 apart and the model text starts 16 after the agents label; the ring is neutral, orange from 80 %, red from 95 %', { skip }, async () => {
+  const page = await open(900, { agents: 3, tokens: { used: 100000, limit: 200000 } });
+  try {
+    const run = await page.evaluate(`(() => {
+      const rect = (s) => document.querySelector(s).getBoundingClientRect();
+      const ids = [...document.getElementById('cmp-footer').children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.id);
+      const ring = rect('#cmp-ring .cmp-ring-svg'); const dots = rect('#cmp-agents .cmp-dots'); const label = rect('#cmp-agents-label'); const name = rect('#cmp-model-name');
+      return { ids, ringToDots: dots.left - ring.right, labelToName: name.left - label.right };
+    })()`);
+    assert.deepEqual(run.ids.slice(0, 4), ['cmp-add', 'cmp-cmds', 'cmp-ring', 'cmp-agents']);
+    assert.ok(run.ids.indexOf('cmp-agents') < run.ids.indexOf('cmp-model'));
+    assert.ok(run.ringToDots >= 8 && run.ringToDots <= 12, `ring to dots ${run.ringToDots}`);
+    assert.ok(Math.abs(run.labelToName - 16) <= 1, `label to model ${run.labelToName}`);
+    const colour = async (used) => {
+      await page.post(SESSION({ agents: 3, tokens: { used, limit: 100 } }));
+      return page.evaluate("getComputedStyle(document.querySelector('#cmp-ring .cmp-ring-fill')).stroke");
+    };
+    const [neutral, warning, danger] = [await colour(50), await colour(85), await colour(97)];
+    assert.equal(new Set([neutral, warning, danger]).size, 3);
+    assert.equal(neutral, 'rgb(157, 157, 157)');
+    assert.equal(warning, 'rgb(209, 134, 22)');
+    assert.equal(danger, 'rgb(248, 81, 73)');
+    const fonts = await page.evaluate(`['#cmp-model-name', '#cmp-model-effort', '#cmp-agents-label'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return [c.fontSize, c.color]; })`);
+    assert.deepEqual(fonts, [['12px', 'rgb(204, 204, 204)'], ['12px', 'rgb(157, 157, 157)'], ['12px', 'rgb(204, 204, 204)']]);
+  } finally {
+    await page.close();
+  }
+});

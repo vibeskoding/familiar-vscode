@@ -211,8 +211,16 @@
   color: var(--familiar-fg);
 }
 
+/* Ring and agents chip sit 12 apart (LC-078: 8 to 12): each pulls back by its own padding, which the footer gap then replaces. The model
+   text starts 16 after the agents label (measured on the reference by panel-spec-diff, 2026-12-22), so it keeps its padding. */
+.cmp-ring,
 .cmp-agents {
   margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
+}
+
+.cmp-ring {
+  width: calc(var(--familiar-cmp-icon) + 2 * var(--familiar-cmp-chip-pad));
+  padding: 0;
 }
 
 .cmp-dots {

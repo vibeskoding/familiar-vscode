@@ -150,11 +150,11 @@ function createItemRenderer({ t, ui, renderMarkdown, locale }) {
   }
 
   /**
-   * Whether a call is running now: it has no result yet and the session works. A call that went to the background (`bg`) outlives its turn,
-   * so it runs while the session works anywhere; any other call only while its group is the last one. A background call the session no
-   * longer works on shows as done: its notification, when it comes, is what ends it.
+   * Whether a call is running now. A call that went to the background (`bg`) outlives its turn: it runs while the session has a live process
+   * (`ui.live`: a pid or a running job), working or idle, and is done once the process is gone. Any other call runs only while its group is
+   * the last one and the session works.
    */
-  const running = (item, r) => r.state === 'pending' && (r.bg ? ui.working !== null : ui.workingLast(item.i));
+  const running = (item, r) => r.state === 'pending' && (r.bg ? ui.live : ui.workingLast(item.i));
 
   /** Whether row `index` of the group at `item` is open: the user's choice, else the default of its kind (FC-TRN-30). */
   const rowOpen = (row, item, index) => (ui.openRows.has(`${item.i}:${index}`) ? ui.openRows.get(`${item.i}:${index}`) : row.open === true);

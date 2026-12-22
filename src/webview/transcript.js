@@ -44,7 +44,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   // What the page keeps for the list: which groups and rows the user opened, which replies are bookmarked, whether the session works.
   const ui = {
-    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, lastIndex: -1, delivery: new Map(),
+    bookmarks: new Set(), openGroups: new Set(), openRows: new Map(), full: new Map(), more: new Map(), limit: new Map(), working: null, live: false, lastIndex: -1, delivery: new Map(),
     workingLast(index) {
       return this.working !== null && index === this.lastIndex;
     },
@@ -248,6 +248,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
       ui.limit.clear();
       ui.bookmarks = new Set(Array.isArray(msg.bookmarks) ? msg.bookmarks : []);
       ui.working = isObject(msg.working) ? msg.working : null;
+      ui.live = msg.live === true;
       ui.lastIndex = msg.n - 1;
       showStatus(msg.status, msg.n);
       list.reset({ est: msg.est, from: msg.from, items: msg.items, scroll: isObject(msg.scroll) ? msg.scroll : null });
@@ -293,6 +294,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     },
     'transcript.working'(msg) {
       ui.working = isObject(msg.working) ? msg.working : null;
+      ui.live = msg.live === true;
       list.rows.querySelectorAll('.tx-item.group').forEach((node) => list.refresh(Number(node.dataset.i)));
       renderWorking();
     },

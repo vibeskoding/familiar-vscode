@@ -30,10 +30,10 @@ test.after(async () => {
 });
 
 /** Write `transcript` and open the page on it. Resolves `{ page, stand, done }`; `scroll` and `bookmarks` seed the stand-in. */
-async function open(transcript, { width, height, scroll = null, working = null, bookmarks = [], dpr, timezone } = {}) {
+async function open(transcript, { width, height, scroll = null, working = null, live, bookmarks = [], dpr, timezone } = {}) {
   const file = path.join(tempDir('test-page-'), 's.jsonl');
   fs.writeFileSync(file, transcript.text_());
-  const stand = new StandIn({ file, scroll, working, bookmarks });
+  const stand = new StandIn({ file, scroll, working, live, bookmarks });
   const page = await browser.openPage(chrome, server, { width, height, dpr });
   page.onMessage = stand.attach(page);
   if (timezone) await page.send('Emulation.setTimezoneOverride', { timezoneId: timezone });
@@ -1177,6 +1177,30 @@ test('user bubble: the rewind icon sits 16 left of the bubble and 19 below its t
     await page.waitFor("getComputedStyle(document.querySelectorAll('.rewind')[1]).opacity === '1'", { what: 'the rewind icon on keyboard focus' });
   } finally {
     await done();
+  }
+});
+
+test('TOL-L1: an idle session with a live process still shows its background calls running; one with no process shows them done', { skip }, async () => {
+  const idleLive = await open(mixedGroup(), { working: null, live: true });
+  try {
+    assert.equal(await idleLive.page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'running');
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked \u00b7 3 running']);
+    assert.equal(await count(idleLive.page, '.working'), 0, 'the working line stays hidden: the session is idle');
+    await idleLive.page.post({ type: 'transcript.working', working: null, live: false });
+    await idleLive.page.frames();
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked'], 'the process ended: the calls read done');
+    await idleLive.page.post({ type: 'transcript.working', working: null, live: true });
+    await idleLive.page.frames();
+    assert.deepEqual(await text(idleLive.page, '.group-head .suffix'), ['\u00b7 1 blocked \u00b7 3 running']);
+  } finally {
+    await idleLive.done();
+  }
+  const idleDead = await open(mixedGroup(), { working: null, live: false });
+  try {
+    assert.equal(await idleDead.page.evaluate("document.querySelector('.group-head .mark').dataset.state"), 'done');
+    assert.deepEqual(await text(idleDead.page, '.group-head .suffix'), ['\u00b7 1 blocked']);
+  } finally {
+    await idleDead.done();
   }
 });
 

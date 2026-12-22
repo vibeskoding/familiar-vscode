@@ -160,9 +160,10 @@ class Transcripts {
     tx.seq = 0;
     tx.epoch = body.epoch;
     tx.working = this.workingOf(entry, tx);
+    tx.live = Boolean(entry.live);
     const status = body.n > 0 ? 'ready' : tx.missing ? 'missing' : 'empty';
     this.post(entry, panelProtocol.message('transcript.init', {
-      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working,
+      ...body, status, copy: panelCopy.transcriptCopy(), bookmarks: this.bookmarks.idsOf(entry.state.sessionId), scroll, working: tx.working, live: tx.live,
     }));
     this.onInit(entry);
   }
@@ -191,14 +192,16 @@ class Transcripts {
     return { since: Math.max(0, Math.floor(since)), phase: turn.open ? turn.phase : 'think' };
   }
 
-  /** Tell the page when the working line should show or hide. */
+  /** Tell the page when the working line should show or hide, and whether the session has a live process (its background tasks then still run). */
   syncWorking(entry) {
     const tx = entry.tx;
     if (!tx || !tx.inited || !entry.ready) return;
     const working = this.workingOf(entry, tx);
-    if (JSON.stringify(working) === JSON.stringify(tx.working)) return;
+    const live = Boolean(entry.live);
+    if (JSON.stringify(working) === JSON.stringify(tx.working) && live === tx.live) return;
     tx.working = working;
-    this.post(entry, panelProtocol.message('transcript.working', { working }));
+    tx.live = live;
+    this.post(entry, panelProtocol.message('transcript.working', { working, live }));
   }
 
   /** A hidden panel stops reading at once; it reads again when its page says `ready`. */

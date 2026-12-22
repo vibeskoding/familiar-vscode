@@ -4,8 +4,11 @@
 // records, whatever their place in the file, carry its `<status>` and, when the CLI writes it, a `<usage>` tally. Shapes as in `tasks.js`.
 // **[UNVERIFIED]** the layout of `<usage>` (three `name: number` lines) is read tolerantly: a figure that is not found is left out.
 
-const TASK_ID = '([A-Za-z0-9_-]{1,128})';
-const NOTE_BLOCK = /<task-notification>([\s\S]{0,4000}?)<\/task-notification>/g;
+const MAX_TASK_ID = 128;
+/** Characters of one notification read; the bound keeps the scan linear. */
+const MAX_NOTE_CHARS = 4000;
+const TASK_ID = `([A-Za-z0-9_-]{1,${MAX_TASK_ID}})`;
+const NOTE_BLOCK = new RegExp(`<task-notification>([\\s\\S]{0,${MAX_NOTE_CHARS}}?)</task-notification>`, 'g');
 const STATUS = /<status>([^<]{1,32})<\/status>/;
 const ID = new RegExp(`<task-id>${TASK_ID}</task-id>`);
 const FIGURES = [['tokens', /total_tokens\D{1,4}(\d{1,12})/], ['tools', /tool_uses\D{1,4}(\d{1,9})/], ['ms', /duration_ms\D{1,4}(\d{1,12})/]];

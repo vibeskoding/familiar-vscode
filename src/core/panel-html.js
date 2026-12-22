@@ -178,7 +178,7 @@ function buildHtml({ cspSource, nonce, scriptUri, styleUri, composerUris = {}, c
 <style nonce="${nonce}">
 ${toCss()}</style>
 <link rel="stylesheet" href="${styleUri}">${composerUris.style ? `\n<link rel="stylesheet" href="${composerUris.style}">` : ''}${cardUris.style ? `\n<link rel="stylesheet" href="${cardUris.style}">` : ''}
-${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
+${sqStyleUri ? `<link rel="stylesheet" href="${sqStyleUri}">\n` : ''}${transcript ? `<link rel="stylesheet" href="${transcript.styleUri}">\n<link rel="stylesheet" href="${transcript.assetBase}/renderers.css">\n` : ''}${agentsStyleUri ? `<link rel="stylesheet" href="${agentsStyleUri}">\n` : ''}${motionUri ? `<link rel="stylesheet" href="${motionUri}">\n` : ''}</head>
 <body data-protocol="${PROTOCOL_VERSION}">
 <!--sprite-->
 <div class="panel" id="panel" role="region" data-pane="closed">

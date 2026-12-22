@@ -1292,3 +1292,11 @@ test('a Queued message of a session that no longer works is Not sent after 15 s,
   assert.equal(channel.tracking, false);
   channel.dispose();
 });
+
+// N-1: `send` removes invisible characters, so the folder checked would not be the folder added.
+test('security: addDir refuses a folder that sanitize would turn into another one, and writes nothing', async () => {
+  const { channel, log } = setup();
+  for (const hidden of ['\u{E0001}', '\u{E007F}']) assert.deepEqual(await channel.addDir(SID, `${OUTSIDE}${hidden}`), { status: 'refused', reason: 'path' });
+  assert.equal(log.writes.length, 0);
+  channel.dispose();
+});

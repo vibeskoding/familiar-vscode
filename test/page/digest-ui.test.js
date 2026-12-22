@@ -882,20 +882,20 @@ test('compact rows: one meta line (id, age, muted tag) with Undo and Seen as sma
       const first = items[0]; const meta = first.querySelector('.dgs-meta'); const acts = [...first.querySelectorAll('.dgs-act')]; const text = first.querySelector('.dgs-text'); const more = first.querySelector('[data-act=text-toggle]'); const tag = first.querySelector('.dgs-tagtext');
       const lh = parseFloat(getComputedStyle(text).lineHeight) || 20;
       return { heights: items.map((i) => box(i).height), metaTop: box(meta).top, actsTop: acts.map((a) => box(a).top), actsH: acts.map((a) => box(a).height), actBorder: acts.map((a) => getComputedStyle(a).borderTopWidth + ' ' + getComputedStyle(a).backgroundColor), textLines: Math.round(box(text).height / lh),
-        textClamped: getComputedStyle(text).webkitLineClamp, moreInside: more && box(more).bottom <= box(text).bottom + 1 && box(more).right <= box(text).right + 1 && box(more).top >= box(text).top, moreHidden: more && more.hidden, tagBg: tag && getComputedStyle(tag).backgroundColor, tagPad: tag && getComputedStyle(tag).paddingLeft, tagSize: tag && [box(tag).height, box(meta).height],
+        textClamped: getComputedStyle(text).webkitLineClamp, moreBelow: more && box(more).top >= box(text).bottom - 0.5, moreHidden: more && more.hidden, tagBg: tag && getComputedStyle(tag).backgroundColor, tagPad: tag && getComputedStyle(tag).paddingLeft, tagSize: tag && [box(tag).height, box(meta).height],
         metaId: first.querySelector('.dgs-meta .dgs-id').textContent, metaAge: !!first.querySelector('.dgs-meta .dgs-age'), pills: document.querySelectorAll('.dgs-pop .dgs-tagline, .dgs-pop .dgs-actions').length, actsOpacity: getComputedStyle(items[1].querySelector('.dgs-acts')).opacity, focusedOpacity: getComputedStyle(first.querySelector('.dgs-acts')).opacity }; })()`);
     assert.equal(g.metaId, '#92');
     assert.equal(g.metaAge, true);
     assert.ok(g.actsTop.every((top) => Math.abs(top - g.metaTop) <= 4), `Undo and Seen are on the meta line: ${g.actsTop} against ${g.metaTop}`);
     assert.ok(g.actsH.every((h) => h <= 26), `small buttons: ${g.actsH}`);
-    assert.ok(g.actBorder.every((b) => b.startsWith('0px') && /rgba\(0, 0, 0, 0\)|transparent/.test(b)), `text buttons, not boxed: ${g.actBorder}`);
+    assert.ok(g.actBorder.every((b) => b.startsWith('1px')), `real buttons with the outline of the dialogs' secondary ones: ${g.actBorder}`);
     assert.equal(g.pills, 0, 'no boxed action row and no tag pill');
     assert.equal(g.tagBg, 'rgba(0, 0, 0, 0)', 'the tag is muted text, not a filled pill');
     assert.equal(g.tagPad, '0px');
     assert.ok(g.textLines <= 3, `at most 3 lines: ${g.textLines}`);
     assert.equal(g.textClamped, '3');
     assert.equal(g.moreHidden, false);
-    assert.equal(g.moreInside, true, 'Show more sits inside the clamp, at its end');
+    assert.equal(g.moreBelow, true, 'Show more is a button under the clamped text, never over it');
         assert.ok(g.heights[1] <= 56 && g.heights[2] <= 56, `a one-line row is tight: ${g.heights}`);
     // The test browser has no pointer (hover: none), where the actions are always shown; the rules themselves say: hidden at rest, shown on hover or focus within, shown on touch.
     const rules = await page.evaluate(`(() => { const out = { base: '', hover: false, touch: '' };
@@ -932,5 +932,27 @@ test('keyboard: Tab reaches Undo and Seen of a row, Enter on Undo posts digest.u
     await clean(page);
   } finally {
     await done();
+  }
+});
+
+test('at 320, 600 and 900 px every action of the Decisions popover is a small button and Show more never covers the text', { skip }, async () => {
+  const long = 'Mindmap stays as source with a one line note and is not widened to full Mermaid, because the light library does not load it. '.repeat(3);
+  for (const width of [320, 600, 900]) {
+    const { page, sent, done } = await open(width, 700);
+    try {
+      await page.evaluate("document.body.classList.replace('vscode-light', 'vscode-dark'), Object.entries({ '--vscode-button-secondaryBackground': '#313233', '--vscode-button-secondaryForeground': '#cccccc', '--vscode-widget-border': '#3c3c3c' }).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true");
+      await openDialog(page, [decision(89, { tag: 'text', text: long }), decision(88, { tag: 'text', text: long })]);
+      await page.evaluate("document.querySelector('.dgs-pop .dgs-item').focus(), true");
+      const found = await page.evaluate(`(() => {
+        const buttons = [...document.querySelectorAll('.dgs-pop .dgs-item button')].filter((b) => !b.hidden);
+        const covered = [...document.querySelectorAll('.dgs-pop .dgs-bodytext')].filter((t) => { const more = t.querySelector('[data-act=text-toggle]'); return more && !more.hidden && more.getBoundingClientRect().top < t.querySelector('.dgs-text').getBoundingClientRect().bottom - 0.5; }).length;
+        return [buttons.length > 0, buttons.filter((b) => getComputedStyle(b).borderTopWidth !== '1px' || b.getBoundingClientRect().height < 24).map((b) => b.textContent), covered, document.documentElement.scrollWidth <= innerWidth];
+      })()`);
+      assert.deepEqual(found, [true, [], 0, true], `${width} px`);
+      await shot(page, `decisions-${width}`);
+      await clean(page);
+    } finally {
+      await done();
+    }
   }
 });

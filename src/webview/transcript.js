@@ -25,7 +25,7 @@ const { createRenderer: createMarkdown } = require('./markdown');
 const { createColourer } = require('./colour');
 const { linkCode } = require('./code-links');
 const { createCodeBlocks } = require('./code-block');
-const { createDiagrams } = require('./diagram');
+const { createPage: createRendererPage } = require('./renderers/registry');
 const { jump: footnoteJump } = require('./footnotes');
 const { safeUrl } = require('../core/panel-links');
 const { codeSizesFor } = require('./code-size');
@@ -124,7 +124,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   /** What was open before focus view was turned on; undefined while it is off, or when the page started with it on. */
   let beforeFocus;
   let colourer;
-  let diagrams;
+  let formats;
   let digestCards;
   let queueView;
   let itemRenderer;
@@ -138,8 +138,18 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   const renderMarkdown = (source) => markdown(source);
 
   function build() {
-    colourer = createColourer({ assets, nonce , done: (code) => { if (code.closest('figure.code')) linkCode(code, files); } });
-    diagrams = createDiagrams({ assets, nonce, t, post, resized: () => list.schedule() });
+    colourer = createColourer({ assets, nonce, done: (code) => { if (code.closest('figure.code')) linkCode(code, files); } });
+    formats = createRendererPage({
+      t, post, assets, nonce,
+      resized: () => list.schedule(),
+      colour: (code, word) => colourer.colour(code, word),
+      restoreCode: (figure, key) => codeBlocks.restore(figure, key),
+      copySource: (target) => {
+        post('transcript.clip', { text: target.closest('figure').source || '' });
+        flash(target, 'trn.copied');
+      },
+    });
+    Object.assign(actions, formats.actions);
     agentSub = createAgentSub({ t, post, refresh: (index) => list.refresh(index), running: (item, row) => row.state === 'pending' && (row.bg ? ui.live : ui.workingLast(item.i)) });
     itemRenderer = createItemRenderer({ t, ui, renderMarkdown: (source) => markdown(source), locale: undefined, agentBody: (row, item) => agentSub.body(row, item) });
     list = new VirtualList({
@@ -197,27 +207,11 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     }
   }
 
-  /** Code colouring and diagrams of a drawn item (Markdown made them as plain blocks). */
+  /** What the formats do to a drawn item (Markdown made them as plain blocks): renderers/registry.js. */
   function enhance(node, item) {
-    let ordinal = 0;
     // A decision block of a reply of this session becomes a card (the Bookmarks pane and the side question draw replies of other sessions: plain code there).
     if (item.k === 'assistant' && digestCards) for (const figure of node.querySelectorAll('figure.code[data-digest]')) digestCards.hydrate(figure, item);
-    let block = 0;
-    for (const figure of node.querySelectorAll('figure.code')) {
-      codeBlocks.restore(figure, `${item.id || item.i}:${block++}`);
-      const code = figure.querySelector('code');
-      if (code) colourer.colour(code, figure.dataset.lang);
-    }
-    // The code of a diff snippet keeps its syntax colours, the language from the file's extension.
-    for (const box of node.querySelectorAll('.block.diff[data-file]')) {
-      const ext = (box.dataset.file.match(/\.([A-Za-z0-9]+)$/) || [])[1];
-      if (ext) for (const code of box.querySelectorAll('.diff-row code')) colourer.colour(code, ext);
-    }
-    for (const figure of node.querySelectorAll('figure.diagram')) {
-      diagrams.enhance(figure, `${item.id || item.i}:${ordinal}`, ordinal);
-      ordinal += 1;
-    }
-    return node;
+    return formats.enhance(node, item);
   }
 
   // ---------- status, pinned prompt, working line ----------
@@ -725,8 +719,9 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
-    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, msg.type)) return;
-    handlers[msg.type](msg);
+    if (!isObject(msg) || msg.v !== panel.protocol || typeof msg.type !== 'string') return;
+    if (Object.prototype.hasOwnProperty.call(handlers, msg.type)) handlers[msg.type](msg);
+    else formats.message(msg);
   });
 
   /** A new reply is announced once, politely, while the view follows the end: its first words. */
@@ -926,10 +921,6 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     diff: (target) => post('transcript.openDiff', { id: target.dataset.id }),
     'agent-open': (target) => post('agents.transcript', { ref: target.dataset.id }),
     'agent-earlier': (target) => agentSub.earlier(target.dataset.id),
-    'diagram-copy': (target) => {
-      post('transcript.clip', { text: target.closest('figure').source || '' });
-      flash(target, 'trn.copied');
-    },
     retry: (target) => window.dispatchEvent(new CustomEvent('familiar:retry', { detail: { clientId: target.dataset.client } })),
   };
 
@@ -1028,7 +1019,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCodeSize);
   const themeWatcher = new MutationObserver(() => {
     fitCodeSize();
-    diagrams.themeChanged();
+    formats.themeChanged();
   });
   themeWatcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   // A change of the editor font settings arrives as new variables on the root element: fit again.
@@ -1042,6 +1033,7 @@ const FALLBACK_COPY = Object.freeze({ strings: {}, verbs: ['Working'] });
     fontWatcher.disconnect();
     list.dispose();
     agentSub.dispose();
+    formats.dispose();
     colourer.clear();
   });
 

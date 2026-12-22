@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Long or crafted text no longer freezes the extension host or the chat panel: the approval card's risk hints, the path links and the first line of a bookmark are read in linear time.
 - A side question (`/btw`) runs only for a session whose folder lies inside a trusted workspace folder; elsewhere the popup says why and starts nothing.
 - A read-only session is refused by the extension itself, not only by the chat page.
+- A message is no longer written into a permission prompt that opened after an older session listing had started: the read before a write now waits that listing out and reads again.
+- Add Directory refuses a folder whose name holds invisible characters, which would have been removed on the way and have added another folder.
 
 ### Fixed
 - Chat panel: inline code and file chips are no longer bold inside bold text, headings and table heads.
@@ -21,7 +23,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 - Chat panel links: a link now opens with Ctrl+click (Cmd+click on macOS, Alt or Option+click when `editor.multiCursorModifier` is `ctrlCmd`, as in the terminal) or Enter; a plain click does nothing. Only a path that exists is a link, a folder included.
 - Chat panel colours: inline code, local paths (dotted underline) and web addresses (solid underline and arrow) each have their own colour in dark, light and high contrast themes; code blocks are highlighted with the same palette and use the inline code size.
+- Chat panel Agents window: one compact line per row. The state is the colour of the mark alone (the sidebar's colours; the word is in the tooltip), a background command has a shell icon instead of the word "shell", and finished agents and tasks are folded behind their counts, so the headings count what runs.
+- Chat panel popovers: every text action (Undo, Seen, Show more and the others in Decisions, the task list, the side question and the Agents window) is a small button in the dialogs' style, and Show more sits under the text instead of over it.
 - Chat panel popovers: History, Decisions, the task list and approvals are equally wide (at most 520, at most the panel minus 16) and sit under their buttons, 8 px inside the panel. The prompt cache lifetime popover is one two-part control with the current choice marked, and says when the choice is being saved, is saved, or why it was not.
+
+### Fixed
+- The background task count of the composer, the Agents window and Claude Code's terminal now agree: tasks started by sub-agents, moved to the background after running a while, or watched with Monitor are counted, and one ended by TaskStop or with its stopped agent is no longer counted as running.
+- Stopping or moving a session now sees the background commands its sub-agents started (it could end them without saying), and no longer refuses over a task that `TaskStop` or its stopped agent already ended.
+- The terminal icon is no longer drawn clipped.
 
 ### Added
 - Chat panel code blocks have a header with the language or file name and Copy, Wrap lines and Open in editor (an untitled document; nothing is run or written). A block over 20 lines shows "Show more", and its header stays in view while it scrolls. Paths and web addresses inside a block are links.

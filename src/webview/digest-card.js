@@ -121,10 +121,10 @@ function createDigestCards({ post, t, locale, openDialog, renderMarkdown, schedu
     };
     const title = h('h3', { class: 'dgs-card-title', text: t('digest.title') });
     card.summary = h('span', { class: 'dgs-card-sum' });
-    const openAll = h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'open-all', text: t('digest.openAll') });
+    const openAll = h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'open-all', text: t('digest.openAll') });
     const head = h('div', { class: 'dgs-card-head' }, title, card.summary, openAll);
     card.list = h('div', { class: 'dgs-list', role: 'list', 'aria-label': t('digest.list.aria') });
-    card.more = h('button', { type: 'button', class: 'link-button dgs-link', 'data-act': 'more-items', hidden: true });
+    card.more = h('button', { type: 'button', class: 'mini-button dgs-link', 'data-act': 'more-items', hidden: true });
     const kids = [head, card.list, card.more];
     if (result.invalid.length) kids.push(h('p', { class: 'dgs-card-note dgs-muted', text: t(pluralKey('digest.invalid', result.invalid.length, locale), { n: result.invalid.length }) }));
     card.node = h('section', { class: 'dgs-card', role: 'region' }, kids);

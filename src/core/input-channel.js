@@ -50,6 +50,8 @@ const OPEN_MS = 5000;
 const SEND_MAX_MS = 20000;
 /** The first listing of a send may be this old; the one right before the write is always fresh (the waiting rule). */
 const ROW_AGE_MS = 2000;
+/** The read that guards a write: no cached listing, and none that began before the read was asked for. */
+const BEFORE_WRITE = Object.freeze({ maxAgeMs: 0, fresh: true });
 /** While a turn runs and `keepWhileWorking` is on, the session is looked at this often to see whether its terminal may go (a listing this old will do). */
 const WATCH_MS = 3000;
 const WATCH_AGE_MS = 2000;
@@ -417,7 +419,7 @@ class InputChannel {
         this.write(got.entry, bytes);
       };
       // The row read before the settle may be old: read it again before anything is written.
-      const fresh = await this.row(sessionId, { maxAgeMs: 0 });
+      const fresh = await this.row(sessionId, BEFORE_WRITE);
       if (isWaiting(fresh) || isWaiting(got.row)) return refused('waiting');
       got.row = fresh || got.row;
       const result = await this.deliver(sessionId, got, { parts, text, clientId }, put);
@@ -465,7 +467,7 @@ class InputChannel {
       }
       if (attempt === 0) {
         // Before a second write: look again. A message that arrived late, a turn that started, or a prompt that now waits is not written twice.
-        const row = await this.row(sessionId, { maxAgeMs: 0 });
+        const row = await this.row(sessionId, BEFORE_WRITE);
         if (isWaiting(row)) break;
         if ((row && row.state === 'working') || await this.arrived(sessionId, sentAt)) {
           if (clientId) this.delivery.seen(clientId);
@@ -570,7 +572,7 @@ class InputChannel {
 
   /**
    * The ONE write into a session that waits for an answer (decision D-9a). `planned` is `{ frame, precondition }` from `planAnswer`: the frame must
-   * be an entry of the closed table of answer-keys.js. `preflight({ maxAgeMs })` re-reads the session and resolves `{ ok, reason?, jobId? }`;
+   * be an entry of the closed table of answer-keys.js. `preflight({ maxAgeMs, fresh })` re-reads the session and resolves `{ ok, reason?, jobId? }`;
    * it runs before anything is attached and again right before the byte is written, inside the session's chain, and the key goes out only when
    * both say ok and the second one read the very job the terminal is attached to. `confirm()` resolves true once the prompt is gone; it is polled
    * for ANSWER_CONFIRM_MS. One key per call, never repeated here: a key that is not confirmed ends `unconfirmed` and the caller must run a new
@@ -596,7 +598,7 @@ class InputChannel {
     const got = await this.ensure(sessionId, { maxAgeMs: POLL_AGE_MS });
     if (got.error) return { status: got.error === 'noLive' ? 'noLive' : 'failed' };
     // The settle is over: read the prompt again, strictly fresh, right before the byte. The terminal must be attached to the job that was read.
-    const last = await preflight({ maxAgeMs: 0 });
+    const last = await preflight(BEFORE_WRITE);
     if (!last.ok) return refused(last.reason || 'stale');
     if (last.jobId !== got.entry.jobId) return refused('session');
     if (job.cancelled) throw CANCELLED;
@@ -628,7 +630,7 @@ class InputChannel {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt) {
         // A second Esc on an idle empty prompt may open the rewind dialog: only when the turn still runs.
-        const row = await this.row(sessionId, { maxAgeMs: 0 });
+        const row = await this.row(sessionId, BEFORE_WRITE);
         if (!row || row.state !== 'working') return 'stopped';
       }
       const at = this.now();
@@ -655,7 +657,7 @@ class InputChannel {
     const got = await this.ensure(sessionId, { refuseWaiting: true });
     if (got.error === 'waiting') return 'waiting';
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
-    if (isWaiting(await this.row(sessionId, { maxAgeMs: 0 }))) return 'waiting';
+    if (isWaiting(await this.row(sessionId, BEFORE_WRITE))) return 'waiting';
     this.write(got.entry, frames.KEYS.cycleMode);
     await this.sleep(FLUSH_MS);
     return 'sent';
@@ -694,7 +696,7 @@ class InputChannel {
     if (got.error) return got.error === 'noLive' ? 'noLive' : 'failed';
     for (let n = 0; n < frames.REWIND.length; n += 1) {
       if (n) await this.sleep(frames.REWIND_GAP_MS);
-      const row = await this.row(sessionId, { maxAgeMs: 0 });
+      const row = await this.row(sessionId, BEFORE_WRITE);
       if (!row) return 'noLive';
       if (isWaiting(row)) return 'waiting';
       if (row.state === 'working') return 'busy';
@@ -713,7 +715,7 @@ class InputChannel {
     const open = await this.until(async () => isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
     if (!open) return 'none';
     // Enter answers the dialog that /add-dir opened, and only that one: exactly "dialog open", and the session was not waiting before the paste (send refused it).
-    const row = await this.row(sessionId, { maxAgeMs: 0 });
+    const row = await this.row(sessionId, BEFORE_WRITE);
     if (answer === 'enter' && row && row.waitingFor === 'dialog open') {
       put(frames.KEYS.enter);
       const gone = await this.until(async () => !isDialog(await this.row(sessionId, { maxAgeMs: POLL_AGE_MS })), DIALOG_WAIT_MS, DIALOG_POLL_MS);
@@ -751,8 +753,8 @@ class InputChannel {
    * Resolves `{ status }` as `send` does, `refused` for a path that is not a plain absolute path.
    */
   async addDir(sessionId, folder) {
-    if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder)) return refused('path');
-    const row = await this.row(sessionId, { maxAgeMs: 0 });
+    if (!ids.isAbsolutePath(folder) || /[\u0000-\u001f\u007f-\u009f]/.test(folder) || logic.sanitize(folder) !== folder) return refused('path');
+    const row = await this.row(sessionId, BEFORE_WRITE);
     if (!row || !row.jobId) return { status: 'noLive' };
     if (isWaiting(row)) return refused('waiting');
     const outside = !ids.isInside(folder, row.cwd);

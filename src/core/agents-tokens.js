@@ -4,7 +4,8 @@
 // the header, bottom limit 8.3 above the panel bottom, radius 7; title 16 / 600 on a 24 pitch; rows two lines on a 19.5 pitch, 51 apart; the tree
 // line at 21.8, the dot centre at 39.7, the figures ending 43.6 from the right, the chevron centred 32.7 from it. The measured dark colours are
 // FIXED values in panel-tokens.js; every colour role here keeps a theme variable as its fallback for the other theme kinds.
-// The running mark is our activity stand-in (`--familiar-activity`), never the reference's brand colour.
+// The list is one line per row (owner, 2026-12-22), and a mark says the state by colour alone, with the owner-locked status colours of
+// docs/status-icons.md (fixed per theme kind in panel-tokens.js; agents.test.js keeps them equal to the sidebar's).
 const SIZES = Object.freeze({
   // Frame (LC-320, LC-322, LC-333).
   'agt-width': '520px',
@@ -35,10 +36,11 @@ const SIZES = Object.freeze({
   'agt-title-left': '51.4px',
   'agt-close-right': '8.9px',
   // List rows (LC-325 to LC-327).
-  'agt-row-height': '48.9px',
-  'agt-row-gap': '1.9px',
+  'agt-row-height': '28px',
+  'agt-row-gap': '0px',
   // The title line's centre inside a row: the padding above it plus half a line (the dot and the tick end sit on it).
-  'agt-title-centre': '14.7px',
+  'agt-title-centre': '14px',
+  'agt-kind-icon': '13px',
   'agt-band-start': '7.8px',
   'agt-band-end': '16.1px',
   'agt-band-radius': '5px',
@@ -106,7 +108,12 @@ const COLOURS = Object.freeze({
   'agt-hover': 'var(--vscode-list-hoverBackground)',
   'agt-tree': 'var(--vscode-editorWidget-border)',
   'agt-divider': 'var(--vscode-panel-border)',
+  'agt-idle': 'var(--vscode-charts-purple)',
+  'agt-running': 'var(--vscode-charts-orange)',
+  'agt-input': 'var(--vscode-charts-yellow)',
   'agt-done': 'var(--vscode-charts-green)',
+  'agt-killed': 'var(--vscode-charts-red)',
+  'agt-archived': 'var(--vscode-disabledForeground)',
   'agt-box-fill': 'var(--vscode-textCodeBlock-background)',
   'agt-box-border': 'var(--vscode-widget-border)',
   'agt-prompt-fill': 'var(--vscode-editorWidget-background)',

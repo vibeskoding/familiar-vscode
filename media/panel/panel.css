@@ -1362,3 +1362,48 @@ button.gtag:hover {
 .dec-badge[hidden] {
   display: none;
 }
+
+/* A small real button, in the dialogs' secondary style, for every action of a popover that is not an icon (owner, 2026-12-22: no text-only actions). */
+.mini-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--familiar-target-min);
+  margin: 0;
+  padding: 0 var(--familiar-dgs-button-pad-x);
+  border: var(--familiar-divider-width) solid var(--familiar-dgs-outline);
+  border-radius: var(--familiar-dgs-button-radius);
+  background: var(--familiar-dgs-secondary-bg);
+  color: var(--familiar-dgs-secondary-fg);
+  font-family: inherit;
+  font-size: var(--familiar-dgs-small-size);
+  line-height: normal;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mini-button:hover {
+  background: var(--familiar-dgs-secondary-hover);
+}
+
+.mini-button:focus-visible {
+  outline: var(--familiar-focus-width) solid var(--familiar-focus);
+  outline-offset: var(--familiar-focus-width);
+}
+
+.mini-button[aria-disabled="true"] {
+  opacity: var(--familiar-disabled-opacity);
+  cursor: default;
+}
+
+.mini-button[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .mini-button {
+    border-color: ButtonText;
+  }
+}

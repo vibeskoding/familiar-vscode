@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { createFake, installFake } = require('./fake-vscode');
+const { waitFor } = require('./harness');
 const { cleanup, tempDir, writeJsonl } = require('../core/helpers');
 const model = require('../../src/core/model');
 const { ATTACH_COLS, ATTACH_ROWS } = require('../../src/core/attach-plan');
@@ -280,5 +281,37 @@ test('keepWhileWorking follows the platform: on for POSIX (the attach is wide), 
   } finally {
     posix.cleanup();
     win.cleanup();
+  }
+});
+
+// R-6: a listing that began before a permission prompt opened must not be what the write relies on.
+test('security: a listing in flight from before a permission prompt is not trusted by the read before the write: nothing is pasted', async () => {
+  const { AgentsSource } = require('../../src/core/sources');
+  const t = setup();
+  try {
+    const listed = [];
+    const source = new AgentsSource(() => 'claude', { runner: () => new Promise((resolve) => listed.push(resolve)) });
+    t.input.agents = source;
+    let reads = 0;
+    const agentRow = t.input.agentRow.bind(t.input);
+    t.input.agentRow = (...args) => { reads += 1; return agentRow(...args); };
+    const listing = (extra) => JSON.stringify([row(extra)]);
+    const working = listing({ state: 'working', status: 'busy' });
+    const prompted = listing({ state: 'blocked', status: 'waiting', waitingFor: 'permission prompt' });
+    const sending = t.input.send(SID, 'yes do it', { clientId: 'r6' });
+    await waitFor(() => listed.length === 1, 'the first read of the send');
+    listed[0](working);
+    await new Promise((resolve) => setImmediate(resolve));
+    // A live read begins while the terminal settles; the prompt opens after it began.
+    const older = source.listLight();
+    await waitFor(() => reads >= 2, 'the read before the write');
+    listed[1](working);
+    await older;
+    await new Promise((resolve) => setImmediate(resolve));
+    if (listed.length > 2) listed[2](prompted);
+    assert.equal((await sending).status, 'refused');
+    assert.deepEqual(t.created.flatMap((terminal) => terminal.sent), []);
+  } finally {
+    t.cleanup();
   }
 });

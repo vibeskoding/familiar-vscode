@@ -8,9 +8,8 @@
 // caveat (`local-command-caveat`) and every `system-reminder` block are instructions for the model and are never drawn.
 // The editor extension adds `ide_opened_file` and `ide_selection` blocks to a prompt for the model; they are hidden the same way. A
 // block that sits inside a prompt the user typed (before or after it) is cut out of the text; a prompt of only such blocks is not drawn.
-// Tool output is different: a read result ends with a system reminder the CLI appended, and only that last block is cut. A hidden-tag
-// block anywhere else in a result came from a file or a page the agent read (untrusted), so it is kept and shown as a system note, never
-// deleted. Errors are wrapped in `tool_use_error` and large outputs in `persisted-output`: `splitResult` unwraps them.
+// Tool output is different: a hidden-tag block in a result may have come from a file or a page the agent read (untrusted), the one the CLI
+// appends at the end included, so every one is kept and shown as a collapsed system note, never deleted. Errors are wrapped in `tool_use_error` and large outputs in `persisted-output`: `splitResult` unwraps them.
 // Complexity: O(length of the text).
 
 /** Outer tags whose record is never drawn. */
@@ -68,30 +67,14 @@ function stripHidden(text) {
   return `${out}${text.slice(copied)}`.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-const REMINDER_OPEN = '<system-reminder>';
-const REMINDER_CLOSE = '</system-reminder>';
-
 /**
- * `text` without the one reminder block the CLI appends at the very end of a tool result: only a block that closes at the end of the text,
- * and only the last. A block anywhere else is text the model received from a file or a page, so it is never cut here (see `splitResult`).
- * O(length).
- */
-function cutTrailingReminder(text) {
-  const end = text.trimEnd();
-  if (!end.endsWith(REMINDER_CLOSE)) return text;
-  const start = end.lastIndexOf(REMINDER_OPEN);
-  if (start < 0 || end.indexOf(REMINDER_CLOSE, start) !== end.length - REMINDER_CLOSE.length) return text;
-  return end.slice(0, start).trimEnd();
-}
-
-/**
- * A tool result as drawn: `{ text, notes }`. The trailing reminder of the CLI is cut; every other hidden-tag block (a reminder in the middle,
- * a caveat, an editor block) moves out of the text into `notes` (`{ tag, text }`, in order), which the page shows as a collapsed system note,
+ * A tool result as drawn: `{ text, notes }`. No hidden-tag block is ever deleted (a file or a page the agent read can end with one): every
+ * such block (a reminder anywhere, a caveat, an editor block) moves out of the text into `notes` (`{ tag, text }`, in order), which the page shows as a collapsed system note,
  * so nothing a file or a page put in front of the model is hidden from the user. The wrapper tags of an error and of a saved output are
  * taken off and the text inside stays. O(length).
  */
 function splitResult(text) {
-  const body = cutTrailingReminder(text);
+  const body = text;
   if (!body.includes('<')) return { text: body, notes: [] };
   const notes = [];
   let out = '';

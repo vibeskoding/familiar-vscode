@@ -144,8 +144,24 @@
     return found ? { name: found[1], rest: found[2] || '' } : undefined;
   }
 
+  const THOUSAND = 1000;
+  const ROUND_UP_TO_TEN_THOUSAND = 9950;
+  const ROUND_UP_TO_MILLION = 999500;
+
+  /**
+   * A token figure as in FC-HDR-03 and FC-TRN-23: below 1,000 exact; thousands with one decimal (6.7k), without a trailing zero; from 9,950 whole
+   * thousands (10k), rounded half up; from 999,500 millions with one decimal and no trailing zero (1M, 1.2M). A figure that is not a number gives '0'.
+   */
+  function formatCount(value) {
+    const n = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+    if (n < THOUSAND) return String(n);
+    if (n < ROUND_UP_TO_TEN_THOUSAND) return `${Math.round(n / 100) / 10}k`;
+    if (n < ROUND_UP_TO_MILLION) return `${Math.round(n / THOUSAND)}k`;
+    return `${Math.round(n / 100000) / 10}M`;
+  }
+
   return Object.freeze({
     MAX_MESSAGE_BYTES, COUNTER_FROM_BYTES, WARN_PERCENT, DANGER_PERCENT, RING_DEFAULT_THRESHOLD, OVERFLOW_ORDER,
-    sanitize, utf8Bytes, sizeOf, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
+    sanitize, utf8Bytes, sizeOf, formatCount, buttons, borderOf, ringTone, percentUsed, ringVisible, compactBlocked, overflow, matches, mentionAt, isSlashStart, slashParts,
   });
 }));

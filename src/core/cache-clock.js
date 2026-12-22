@@ -112,4 +112,4 @@ function clockOf(records, index, hostNow) {
   return { state: remaining * COOLING_DIVISOR <= ttlMs ? 'cooling' : 'warm', reason: null, ttl, minutes: Math.ceil(remaining / MS_PER_MINUTE) };
 }
 
-module.exports = { TTL_SECONDS, DEFAULT_TTL, parseTimestamp, isReply, qualifies, cacheClock };
+module.exports = { TTL_SECONDS, DEFAULT_TTL, parseTimestamp, isReply, qualifies, usageOf, cacheClock };

@@ -90,7 +90,8 @@ function lastOf(records, pick) {
 function contextTokens(record) {
   if (!cacheClock.isReply(record)) return undefined;
   const usage = (record.message && record.message.usage) || {};
-  const total = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+  const { read, write5m, write1h } = cacheClock.usageOf(record);
+  const total = (Number.isInteger(usage.input_tokens) ? usage.input_tokens : 0) + read + write5m + write1h;
   return total > 0 ? total : undefined;
 }
 

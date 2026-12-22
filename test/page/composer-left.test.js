@@ -1,0 +1,129 @@
+'use strict';
+// The left half of the composer footer in a real browser (LC-075 to LC-079, LC-087, FC-CMP-03, FC-CMP-04, FC-CMP-06, FC-CMP-11): positions,
+// the commands glyph, the animated pair of dots, the friendly model name. Skipped, with the reason, when no Chrome or Chromium is found.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const browser = require('./browser');
+const { DARK } = require('./dark-theme');
+
+const executable = browser.findBrowser();
+const skip = executable ? false : 'no Chrome or Chromium found (set FAMILIAR_BROWSER to an executable)';
+browser.requireBrowser(test, executable);
+let chrome;
+let server;
+
+test.before(async () => {
+  if (skip) return;
+  browser.ensureBuilt();
+  server = await browser.startServer({ composer: true });
+  chrome = await browser.launchBrowser(executable);
+});
+
+test.after(async () => {
+  if (chrome) await chrome.close();
+  if (server) await server.close();
+});
+
+const SESSION = (extra = {}) => ({
+  type: 'composer.session', live: true, working: false, readOnly: false, holder: null, mode: 'default', modes: ['default', 'plan'], modePending: false, modeNext: 'plan', modeNeedsConfirm: false,
+  model: 'claude-opus-5-5', effort: 'medium', tokens: null, agents: 0, clock: { visible: false, state: 'hidden', minutes: null }, drift: false, version: '2.0.0', agentVersion: '2.1.353', testedVersion: '2.1.353', ...extra,
+});
+
+async function open(width, session) {
+  const page = await browser.openPage(chrome, server, { width, height: 700, theme: 'vscode-dark' });
+  page.onMessage = () => undefined;
+  await page.send('Page.navigate', { url: `${server.origin}/` });
+  await page.waitFor('window.familiarPanel && document.getElementById("cmp-footer")', { what: 'the composer' });
+  await page.evaluate(`Object.entries(${JSON.stringify(DARK)}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v)), true`);
+  await page.post(SESSION(session));
+  await page.frames();
+  return page;
+}
+
+const geometry = (page, id) => page.evaluate(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); const b = document.getElementById('cmp-box').getBoundingClientRect(); return { cx: r.left + r.width / 2 - b.left, left: r.left - b.left, right: r.right - b.left, height: r.height, hidden: document.getElementById(${JSON.stringify(id)}).hidden }; })()`);
+
+test('LC-075, LC-076, LC-087: add and commands glyph centres sit 19 and 47 from the box left (within 1 px); the commands glyph is the slash square', { skip }, async () => {
+  const page = await open(900, {});
+  try {
+    const add = await geometry(page, 'cmp-add');
+    const cmds = await geometry(page, 'cmp-cmds');
+    assert.ok(Math.abs(add.cx - 19) <= 1, `add centre ${add.cx}`);
+    assert.ok(Math.abs(cmds.cx - 47) <= 1, `commands centre ${cmds.cx}`);
+    assert.equal(await page.evaluate("document.querySelector('#cmp-cmds use').getAttribute('href')"), '#ci-slash-box');
+    assert.equal(await page.evaluate("document.querySelectorAll('#ci-slash-box').length"), 1);
+    assert.deepEqual(await page.evaluate('window.__errors'), []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('FC-CMP-06, LC-078: the agents chip shows only while agents run: two pulsing dots in the activity colour and the label, never a spinner', { skip }, async () => {
+  const page = await open(900, {});
+  try {
+    assert.equal((await geometry(page, 'cmp-agents')).hidden, true);
+    await page.post(SESSION({ agents: 3 }));
+    await page.frames();
+    const chip = await page.evaluate(`(() => {
+      const chip = document.getElementById('cmp-agents'); const dots = [...chip.querySelectorAll('.cmp-dots i')];
+      return { hidden: chip.hidden, label: chip.textContent.trim(), dots: dots.length, names: dots.map((d) => getComputedStyle(d).animationName), delays: dots.map((d) => getComputedStyle(d).animationDelay),
+        running: dots.map((d) => getComputedStyle(d).animationPlayState), svg: chip.querySelectorAll('svg').length, labelColor: getComputedStyle(chip.querySelector('.cmp-label')).color, chipColor: getComputedStyle(chip).color };
+    })()`);
+    assert.equal(chip.hidden, false);
+    assert.equal(chip.label, '3 agents');
+    assert.equal(chip.dots, 2);
+    assert.deepEqual(chip.names, ['cmp-pulse', 'cmp-pulse']);
+    assert.notEqual(chip.delays[0], chip.delays[1]);
+    assert.deepEqual(chip.running, ['running', 'running']);
+    assert.equal(chip.svg, 0);
+    assert.equal(chip.labelColor, chip.chipColor);
+    await page.post(SESSION({ agents: 1 }));
+    assert.equal(await page.evaluate("document.getElementById('cmp-agents-label').textContent"), '1 agent');
+    await page.post(SESSION({ agents: 0 }));
+    assert.equal((await geometry(page, 'cmp-agents')).hidden, true);
+  } finally {
+    await page.close();
+  }
+});
+
+test('LC-079, FC-CMP-04: the model shows a friendly name in the text colour and the effort muted, 5 apart; clicking it opens the model picker', { skip }, async () => {
+  const page = await open(900, {});
+  try {
+    const model = await page.evaluate(`(() => {
+      const name = document.getElementById('cmp-model-name'); const effort = document.getElementById('cmp-model-effort');
+      const a = name.getBoundingClientRect(); const b = effort.getBoundingClientRect();
+      return { name: name.textContent, effort: effort.textContent, gap: b.left - a.right, nameColor: getComputedStyle(name).color, effortColor: getComputedStyle(effort).color, size: getComputedStyle(name).fontSize };
+    })()`);
+    assert.equal(model.name, 'Opus 5.5');
+    assert.equal(model.effort, 'Medium');
+    assert.ok(Math.abs(model.gap - 5) <= 1, `gap ${model.gap}`);
+    assert.notEqual(model.nameColor, model.effortColor);
+    assert.equal(model.size, '12px');
+    await page.evaluate("document.getElementById('cmp-model').click(), true");
+    await page.frames();
+    assert.equal(await page.evaluate("document.getElementById('cmp-pop').hidden"), false);
+    assert.match(await page.evaluate("document.getElementById('cmp-pop').getAttribute('aria-label')"), /Model and effort/);
+    await page.post(SESSION({ model: 'fable-5-2', effort: 'xhigh' }));
+    assert.equal(await page.evaluate("document.getElementById('cmp-model').textContent.trim()"), 'Fable 5.2Extra high');
+  } finally {
+    await page.close();
+  }
+});
+
+test('FC-CMP-11: at 400 px the footer never wraps; overflow follows the contract order; add and agents stay', { skip }, async () => {
+  const page = await open(400, { agents: 2, clock: { visible: true, state: 'warm', minutes: 42 }, tokens: { used: 100000, limit: 200000 } });
+  try {
+    const row = await page.evaluate(`(() => {
+      const f = document.getElementById('cmp-footer'); const tops = [...f.children].filter((c) => c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().height > 0).map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2));
+      const visible = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
+      return { tops: [...new Set(tops)].length, overflow: f.scrollWidth > f.clientWidth, moved: document.getElementById('cmp-more').dataset.moved, more: document.getElementById('cmp-more').hidden, add: visible('cmp-add'), agents: visible('cmp-agents'), cmds: visible('cmp-cmds'), model: visible('cmp-model') };
+    })()`);
+    assert.equal(row.tops, 1);
+    assert.equal(row.overflow, false);
+    assert.deepEqual([row.add, row.agents, row.more], [true, true, false]);
+    assert.equal(row.model, false);
+    assert.match(row.moved, /^clock model( ring)?( commands)?$/, 'the clock text, the model text, the ring and the commands button overflow in that order (FC-CMP-11)');
+    assert.equal(row.cmds, !row.moved.includes('commands'));
+  } finally {
+    await page.close();
+  }
+});

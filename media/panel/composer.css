@@ -182,9 +182,16 @@
   cursor: default;
 }
 
-.cmp-cmds .icon {
-  border: var(--familiar-divider-width) solid var(--familiar-icon);
-  border-radius: var(--familiar-cmp-btn-radius);
+/* Add and commands: a 28 pitch puts the glyph centres 19 and 47 from the box edge (LC-075, LC-076, LC-087). The commands glyph is a
+   square with a slash, drawn whole by the icon. */
+#cmp-add,
+.cmp-cmds {
+  width: var(--familiar-cmp-icon-btn);
+  padding: 0;
+}
+
+.cmp-cmds {
+  margin-left: calc(-1 * var(--familiar-cmp-footer-gap));
 }
 
 .cmp-cmds[data-dot="true"]::after {
@@ -197,16 +204,55 @@
   background: var(--familiar-cmp-info);
 }
 
-.cmp-agents {
-  color: var(--familiar-fg);
-}
-
-.cmp-agents .icon {
-  color: var(--familiar-cmp-activity);
-}
-
+/* Agents chip (LC-078): a pair of pulsing dots in the activity colour, the label in the normal text colour; never a spinner. */
+.cmp-agents,
 .cmp-model {
+  padding: 0 var(--familiar-cmp-chip-pad);
   color: var(--familiar-fg);
+}
+
+.cmp-agents {
+  margin-left: calc(-1 * var(--familiar-cmp-chip-pad));
+}
+
+.cmp-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--familiar-cmp-agent-dot-gap);
+}
+
+.cmp-dots i {
+  width: var(--familiar-cmp-agent-dot);
+  height: var(--familiar-cmp-agent-dot);
+  border-radius: 50%;
+  background: var(--familiar-cmp-activity);
+  animation: cmp-pulse var(--familiar-cmp-agent-pulse) ease-in-out infinite;
+}
+
+.cmp-dots i:last-child {
+  animation-delay: calc(var(--familiar-cmp-agent-pulse) / 2);
+}
+
+@keyframes cmp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cmp-dots i {
+    animation: none;
+  }
+}
+
+/* Model and effort (LC-079): the friendly name in the text colour, the effort muted, 5 apart. */
+.cmp-model {
+  gap: var(--familiar-cmp-model-gap);
 }
 
 .cmp-model-effort {

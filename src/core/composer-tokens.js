@@ -37,6 +37,13 @@ const SIZES = Object.freeze({
   'cmp-hint-column': '143px',
   'cmp-bar-height': '4px',
   'cmp-dot': '6px',
+  // Left footer (LC-075 to LC-079, LC-087): add and commands pitch 28 so their centres sit at 19 and 47; the agents mark is two animated dots; model and effort 5 apart.
+  'cmp-icon-btn': '28px',
+  'cmp-chip-pad': '4px',
+  'cmp-agent-dot': '4px',
+  'cmp-agent-dot-gap': '3px',
+  'cmp-agent-pulse': '1.2s',
+  'cmp-model-gap': '5px',
 });
 
 const COLOURS = Object.freeze({

@@ -22,7 +22,6 @@
 }
 
 .data-table {
-  margin-inline: auto;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }

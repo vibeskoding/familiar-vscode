@@ -1097,24 +1097,23 @@ figure.code:focus-within .code-copy,
   overflow-wrap: anywhere;
 }
 
-/* The copy button has its own strip above the table, at its end, so it never covers a cell; the action line below takes no room. */
+/* Every block starts at the left edge of the message, with the text. The copy button stands beside the table's top right corner, in a
+   column of its own: it costs no height and never covers a cell. The action line below takes a row under the table only. */
 .md .table {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  width: fit-content;
-  max-width: 100%;
-  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  justify-content: start;
+  align-items: start;
 }
 
 .md .table + * {
   margin-block-start: var(--familiar-tx-table-after-gap);
 }
 
-/* It shows on hover or focus within, and stays shown where there is no hover; its strip is always there, so nothing moves. */
+/* It shows on hover or focus within, and stays shown where there is no hover; its column is always there, so nothing moves. */
 .table-copy {
-  order: -1;
-  align-self: flex-end;
+  grid-area: 1 / 2;
   opacity: 0;
 }
 
@@ -1136,6 +1135,7 @@ figure.code:focus-within .code-copy,
 
 /* "Show all rows" stays in the flow under the table. */
 .table-actions {
+  grid-column: 1;
   display: flex;
   justify-content: flex-end;
   padding-top: var(--familiar-tx-chip-pad-x);
